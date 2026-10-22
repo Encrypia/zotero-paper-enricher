@@ -1,0 +1,31 @@
+{
+  "runtime": {
+    "version": "0.1.6",
+    "timestamp": "2026-10-22T18:19:22.395Z",
+    "appReady": true,
+    "menuReady": true,
+    "menuLocation": [
+      "zotero-itemmenu"
+    ],
+    "windowCount": 1,
+    "error": null
+  },
+  "tests": {
+    "passed": 27,
+    "failed": 0
+  },
+  "installedPackageSHA256": "a5be72a8a3512fe8bda8a5a9fa273adf418f4312c4e14151b1437d0d8d6efb40",
+  "runtimeChecks": {
+    "originalPaperOpenAlex": true,
+    "nonPaperIgnored": true,
+    "automaticOpenAlexWrite": true,
+    "autoStartedWithoutButtons": true,
+    "noScanOrStartButtons": true,
+    "selectionCaptured": true,
+    "existingAbstractPreserved": true,
+    "stopWorks": true,
+    "pubmedLiveXML": true
+  },
+  "independentLocalAPIReadback": true,
+  "productionPackageHasNoTestHook": true
+}

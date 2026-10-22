@@ -20,6 +20,35 @@
     if (!doi(expected) || doi(record?.doi) !== doi(expected)) return '';
     return clean(record.abstractText);
   }
+  function openalex(record, expected) {
+    if (!doi(expected) || doi(record?.doi) !== doi(expected)) return '';
+    const index = record.abstract_inverted_index;
+    if (!index || typeof index !== 'object' || Array.isArray(index)) return '';
+    const words = new Map();
+    for (const [word, positions] of Object.entries(index)) {
+      if (!word || !Array.isArray(positions)) return '';
+      for (const position of positions) {
+        if (!Number.isInteger(position) || position < 0 || position >= 10000 || words.has(position)) return '';
+        words.set(position, word);
+      }
+    }
+    if (!words.size) return '';
+    const ordered = [];
+    for (let i = 0; i < words.size; i++) { if (!words.has(i)) return ''; ordered.push(words.get(i)); }
+    return clean(ordered.join(' '));
+  }
+  function semantic(record, expected) {
+    return doi(expected) && doi(record?.externalIds?.DOI) === doi(expected) ? clean(record.abstract) : '';
+  }
+  function datacite(record, expected) {
+    const attributes = record?.data?.attributes;
+    if (!doi(expected) || doi(attributes?.doi) !== doi(expected)) return '';
+    return (attributes.descriptions || []).filter(x => /^abstract$/i.test(x.descriptionType || '')).map(x => clean(x.description)).filter(Boolean).join('\n\n');
+  }
+  function pubmed(record, expected) {
+    if (!doi(expected) || !(record?.dois || []).some(x => doi(x) === doi(expected))) return '';
+    return (record.abstractParts || []).map(x => (x.label ? x.label + ': ' : '') + clean(x.text)).filter(x => x.trim()).join('\n');
+  }
   function extractAbstract(text) {
     const t = String(text || '').replace(/\r/g, '');
     const start = /(?:^|\n)\s*(?:abstract|摘\s*要)\s*[:：.\-–]?\s*/i.exec(t);
@@ -38,7 +67,7 @@
     if (/timeout|timed out/i.test(String(error))) return '来源请求超时';
     return String(error?.message || error || '未知错误').replace(/(?:Bearer\s+|sk-)[\w.-]+/gi, '[REDACTED]').slice(0, 300);
   }
-  const api = {doi, clean, crossref, europe, extractAbstract, shouldWrite, classifyError};
+  const api = {doi, clean, crossref, europe, openalex, semantic, datacite, pubmed, extractAbstract, shouldWrite, classifyError};
   root.PaperEnricherCore = api;
   if (typeof module !== 'undefined') module.exports = api;
-})(globalThis);
+})(typeof _globalThis !== 'undefined' ? _globalThis : globalThis);

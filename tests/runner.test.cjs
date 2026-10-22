@@ -91,3 +91,120 @@ test('bootstrap registers resources, loads the application, and cleans up on shu
   await context.startup({resourceURI:{spec:'file:///test/'}});assert.equal(loaded.length,2);assert.equal(context.PaperEnricher.alive,true);
   context.shutdown();assert.equal(destroyed,true);
 });
+
+test('timeout is retried once and a successful second response is used',async()=>{
+  const h=harness([]);let calls=0;
+  h.Z.HTTP.request=async()=>{if(++calls===1)throw Error('Request timed out');return {response:{ok:true}}};
+  assert.equal((await h.app.json('https://example.org',{cancelled:false})).ok,true);assert.equal(calls,2);
+  h.Z.HTTP.request=async()=>{calls++;throw Error('Request timed out')};calls=0;
+  await assert.rejects(h.app.json('https://example.org',{cancelled:false}),/timed out/);assert.equal(calls,2);
+});
+test('403 is not retried and cancellation during retry wait stops requests',async()=>{
+  const h=harness([]);let calls=0;
+  h.Z.HTTP.request=async()=>{calls++;throw Object.assign(Error('Forbidden'),{status:403})};
+  await assert.rejects(h.app.json('https://example.org',{cancelled:false}),/Forbidden/);assert.equal(calls,1);
+  const job={cancelled:false};calls=0;h.Z.HTTP.request=async()=>{calls++;throw Error('Request timed out')};
+  h.Z.Promise.delay=async()=>{job.cancelled=true};
+  await assert.rejects(h.app.json('https://example.org',job),/已停止/);assert.equal(calls,1);
+});
+test('empty publisher page is reported without dereferencing a null document',async()=>{
+  const i=item(1),h=harness([i]);
+  h.Z.HTTP.request=async(_m,url,o)=>({response:url.includes('crossref')?{message:{DOI:i.data.DOI}}:url.includes('europepmc')?{resultList:{result:[]}}:null});
+  const row=(await preview(h,[i]))[0];
+  assert.equal(await h.app.abstract(i,row,{cancelled:false}),null);
+  assert.ok(row.errors.some(e=>e.includes('返回空页面')));assert.ok(row.errors.every(e=>!e.includes('querySelector')));assert.equal(i.saves,0);
+});
+test('manual paste requires preview and explicit confirmation, then records provenance',async()=>{
+  const i=item(1),h=harness([i]),row=(await preview(h,[i]))[0];
+  const ticket=await h.app.previewManual(row,longAbstract,'https://publisher.example/article');
+  assert.equal(i.saves,0);assert.equal(h.writes.length,0);
+  await assert.rejects(h.app.saveManual(ticket,false),/勾选确认/);
+  await assert.rejects(h.app.saveManual({...ticket},true),/先预览/);
+  const job=await h.app.saveManual(ticket,true);
+  assert.equal(i.saves,1);assert.equal(i.data.abstractNote,longAbstract);assert.equal(job.rows[0].sources[0].method,'manual-paste');
+  assert.equal(job.rows[0].sources[0].url,'https://publisher.example/article');
+  await assert.rejects(h.app.saveManual(ticket,true),/先预览/);
+});
+test('manual paste rechecks existing abstract, target DOI, and library permissions at save time',async()=>{
+  for(const change of ['abstract','doi','permission']){
+    const i=item(1),h=harness([i]),row=(await preview(h,[i]))[0];
+    const ticket=await h.app.previewManual(row,longAbstract,'https://publisher.example/article');
+    if(change==='abstract')i.data.abstractNote='User text';
+    if(change==='doi')i.data.DOI='10.1000/other';
+    if(change==='permission')h.Z.Libraries.get=()=>({editable:false});
+    await assert.rejects(h.app.saveManual(ticket,true));assert.equal(i.saves,0);assert.equal(h.app.busy,false);
+  }
+});
+test('manual paste rejects invalid text/source and never saves without a journal',async()=>{
+  const i=item(1),h=harness([i]),row=(await preview(h,[i]))[0];
+  await assert.rejects(h.app.previewManual(row,'short','https://example.org'),/正文/);
+  await assert.rejects(h.app.previewManual(row,longAbstract,'javascript:alert(1)'),/来源网页/);
+  const ticket=await h.app.previewManual(row,longAbstract,'https://example.org');
+  h.Z.File.putContentsAsync=async()=>{throw Error('disk full')};
+  await assert.rejects(h.app.saveManual(ticket,true),/disk full/);assert.equal(i.saves,0);
+});
+test('open DOI uses the live item DOI and browser launcher',async()=>{
+  const i=item(1),h=harness([i]),row=(await preview(h,[i]))[0];let launched;
+  h.Z.launchURL=url=>{launched=url};
+  assert.equal(await h.app.openDOI(row),'https://doi.org/10.1000/test1');assert.equal(launched,'https://doi.org/10.1000/test1');assert.equal(i.saves,0);
+});
+
+test('new providers require an exact DOI and use abstracts only',()=>{
+  const expected='10.1000/test',wrong='10.1000/other';
+  const words=longAbstract.split(' '),index={};words.forEach((w,i)=>(index[w]||=[]).push(i));
+  assert.equal(C.openalex({doi:'https://doi.org/'+expected,abstract_inverted_index:index},expected),longAbstract);
+  assert.equal(C.openalex({doi:wrong,abstract_inverted_index:index},expected),'');
+  for(const invalid of [{a:[0],b:[2]},{a:[0],b:[0]},{a:[-1]},{a:[0.5]},{a:[10000]}])assert.equal(C.openalex({doi:expected,abstract_inverted_index:invalid},expected),'');
+  assert.equal(C.semantic({externalIds:{DOI:expected},abstract:longAbstract},expected),longAbstract);
+  assert.equal(C.semantic({externalIds:{DOI:wrong},abstract:longAbstract},expected),'');
+  assert.equal(C.semantic({externalIds:{DOI:expected},tldr:{text:longAbstract}},expected),'');
+  const data=doi=>({data:{attributes:{doi,descriptions:[{descriptionType:'Abstract',description:longAbstract},{descriptionType:'Methods',description:'Must not be used'}]}}});
+  assert.equal(C.datacite(data(expected),expected),longAbstract);assert.equal(C.datacite(data(wrong),expected),'');
+  assert.equal(C.pubmed({dois:[expected],abstractParts:[{label:'RESULTS',text:longAbstract}]},expected),'RESULTS: '+longAbstract);
+  assert.equal(C.pubmed({dois:[wrong],abstractParts:[{text:longAbstract}]},expected),'');
+});
+test('OpenAlex fills an empty abstract after Crossref has none and records provider',async()=>{
+  const i=item(1),h=harness([i]);const index={};longAbstract.split(' ').forEach((w,n)=>(index[w]||=[]).push(n));const calls=[];
+  h.Z.HTTP.request=async(_m,url)=>{calls.push(url);return {response:url.includes('crossref')?{message:{DOI:i.data.DOI}}:{doi:i.data.DOI,abstract_inverted_index:index}}};
+  const rows=await preview(h,[i]);await h.app.run(rows,{abstract:true,pdf:false});
+  assert.equal(i.data.abstractNote,longAbstract);assert.equal(i.saves,1);assert.equal(calls.length,2);assert.equal(rows[0].sources[0].provider,'OpenAlex');
+});
+test('wrong OpenAlex DOI falls through and Semantic Scholar failure does not block DataCite',async()=>{
+  const i=item(1),h=harness([i]);
+  h.Z.HTTP.request=async(_m,url)=>{
+    if(url.includes('crossref'))return{response:{message:{DOI:i.data.DOI}}};
+    if(url.includes('openalex'))return{response:{doi:'10.1000/wrong',abstract_inverted_index:{Wrong:[0]}}};
+    if(url.includes('europepmc'))return{response:{resultList:{result:[]}}};
+    if(url.includes('semanticscholar'))throw Object.assign(Error('Rate limited'),{status:429});
+    if(url.includes('datacite'))return{response:{data:{attributes:{doi:i.data.DOI,descriptions:[{descriptionType:'Abstract',description:longAbstract}]}}}};
+    throw Error('Unexpected source');
+  };
+  const rows=await preview(h,[i]);await h.app.run(rows,{abstract:true,pdf:false});assert.equal(i.saves,1);assert.equal(rows[0].sources[0].provider,'DataCite');assert.ok(rows[0].errors.some(x=>x.includes('429')));
+});
+test('rate-limited provider is skipped for later items in the same job',async()=>{
+  const a=item(1),b=item(2),h=harness([a,b]);let openalexCalls=0;
+  h.Z.HTTP.request=async(_m,url)=>{
+    const doi=url.includes('test2')?'10.1000/test2':'10.1000/test1';
+    if(url.includes('crossref'))return{response:{message:{DOI:doi}}};
+    if(url.includes('openalex')){openalexCalls++;throw Object.assign(Error('Rate limited'),{status:429})}
+    return{response:{resultList:{result:[{doi,abstractText:longAbstract}]}}};
+  };
+  const rows=await preview(h,[a,b]);await h.app.run(rows,{abstract:true,pdf:false});assert.equal(openalexCalls,1);assert.equal(a.saves+b.saves,2);
+  assert.ok(rows[1].attempts.some(x=>x.provider==='OpenAlex'&&x.status.includes('跳过')));
+});
+test('selection ignores notes, attachments, web pages, deleted, feed and addon items without promoting parents',async()=>{
+  const paper=item(1),book=item(2);book.itemType='book';
+  const note={...item(3),parentItemID:1,isRegularItem:()=>false};
+  const pdf={...item(4),parentItemID:1,itemType:'attachment',isRegularItem:()=>false};
+  const page={...item(5),itemType:'webpage'},deleted={...item(6),deleted:true},feed={...item(7),isFeedItem:true},addon=item(8,{title:' Addon Item '});
+  const selected=[paper,book,note,pdf,page,deleted,feed,addon],h=harness(selected);
+  const rows=await preview(h,selected);assert.deepEqual(Array.from(rows,x=>x.id),[1,2]);
+  assert.equal((await preview(h,[note,pdf,page,addon])).length,0);
+  const captured=await h.app.preview({ZoteroPane:{getSelectedItems:()=>[book]}},{scope:'selected'},[paper]);assert.equal(captured[0].id,1);
+});
+test('cancellation during metadata lookup prevents subsequent PDF requests',async()=>{
+  const i=item(1),h=harness([i]);let pdfCalls=0;
+  h.app.abstract=async()=>{h.app.jobs.at(-1).cancelled=true;return{text:longAbstract,source:'https://example.org'}};
+  h.Z.Attachments.getFileResolvers=()=>{pdfCalls++;return []};
+  const rows=await preview(h,[i]);await h.app.run(rows,{abstract:true,pdf:true});assert.equal(pdfCalls,0);assert.equal(i.saves,0);
+});

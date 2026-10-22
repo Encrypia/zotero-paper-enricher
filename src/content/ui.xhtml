@@ -2,18 +2,24 @@
 <html xmlns="http://www.w3.org/1999/xhtml">
 <head><meta charset="utf-8"/><title>论文摘要与全文补全</title>
 <style>
-body{font:14px system-ui,sans-serif;margin:24px;color:#20312c;background:#f5f7f5}h1{font-size:23px;margin:0 0 10px}p{line-height:1.6}button,select{font:inherit;padding:8px 12px}button{cursor:pointer}label{display:inline-flex;align-items:center;gap:6px;margin:6px 14px 6px 0}.controls{padding:16px;background:white;border:1px solid #d7e0d9;border-radius:8px}.actions{display:flex;gap:10px;margin:16px 0}#run{background:#176c4f;color:white;border:0;border-radius:4px}#status{white-space:pre-wrap;margin:12px 0;line-height:1.6}#tablewrap{height:390px;overflow:auto;background:white}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #e0e7e2;padding:9px;text-align:left;vertical-align:top}th{position:sticky;top:0;background:#e5eee8}td:first-child{min-width:260px;max-width:400px}td:last-child{font-size:12px;max-width:250px;overflow-wrap:anywhere}small{color:#52645a}button:disabled{opacity:.5;cursor:default}
+body{font:14px system-ui,sans-serif;margin:24px;color:#20312c;background:#f5f7f5}h1{font-size:23px;margin:0 0 10px}p{line-height:1.6}button,select{font:inherit;padding:8px 12px}button{cursor:pointer}label{display:inline-flex;align-items:center;gap:6px;margin:6px 14px 6px 0}.controls{padding:16px;background:white;border:1px solid #d7e0d9;border-radius:8px}.actions{display:flex;gap:10px;margin:16px 0}#run{background:#176c4f;color:white;border:0;border-radius:4px}#status{white-space:pre-wrap;margin:12px 0;line-height:1.6}#tablewrap{height:390px;overflow:auto;background:white}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #e0e7e2;padding:9px;text-align:left;vertical-align:top}th{position:sticky;top:0;background:#e5eee8}td:first-child{min-width:260px;max-width:400px}td:nth-child(4){font-size:12px;max-width:250px;overflow-wrap:anywhere}small{color:#52645a}button:disabled{opacity:.5;cursor:default}
+#manual-panel{margin:18px 0;padding:18px;border:1px solid #9ebbad;background:white;border-radius:8px}#manual-panel h2{font-size:18px}#manual-panel textarea,#manual-source{display:block;width:100%;box-sizing:border-box;font:inherit;margin:8px 0;padding:8px}#manual-panel textarea{height:150px}#manual-preview{white-space:pre-wrap;max-height:230px;overflow:auto;background:#eef4f0;padding:12px}#manual-target,#manual-message{white-space:pre-wrap;overflow-wrap:anywhere}.row-actions button{display:block;margin-bottom:8px;min-width:170px}
 </style><script src="chrome://paper-enricher/content/ui.js"></script></head>
 <body><h1>论文摘要与全文补全</h1>
 <p>补回作者原文摘要，并查找可访问的全文文件。已有摘要与本地 PDF 自动跳过；处理记录保存在 Zotero 数据目录的 paper-enricher 文件夹。</p>
-<div class="controls">
-<label>范围 <select id="scope"><option value="selected">当前选中的论文</option><option value="collection">当前收藏夹</option></select></label>
-<label><input id="recursive" type="checkbox"/>包括子收藏夹</label><br/>
-<label><input id="abstract" type="checkbox" checked="checked"/>补齐空摘要</label>
-<label><input id="pdf" type="checkbox" checked="checked"/>查找缺失全文 PDF</label>
-<p><small>摘要来源：Crossref → Europe PMC → 已核对 DOI 的出版社页面 → Zotero DOI 识别 → 本地 PDF 明确标出的 Abstract 段落。没有 DOI 的条目仅尝试 PDF 提取，不凭题名自动配对。PDF 使用 Zotero 的 DOI、原网页和开放获取来源；部分出版社会要求验证码或登录。停止会阻止后续请求，当前下载可能需要等待返回。</small></p>
-</div>
-<div class="actions"><button id="preview">1. 扫描并预览</button><button id="run" disabled="disabled">2. 开始补全</button><button id="cancel" disabled="disabled">停止</button><button id="export" disabled="disabled">导出结果 JSON</button></div>
-<div id="status" role="status" aria-live="polite">请先在 Zotero 主窗口选中需要处理的论文，再扫描预览。</div>
-<div id="tablewrap"><table><thead><tr><th>论文</th><th>摘要</th><th>全文 PDF</th><th>来源 / 原因</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="controls"><p>自动处理刚才选中的文献；已有摘要和本地 PDF 保留，笔记、附件、网页等非文献条目自动忽略。</p>
+<p><small>摘要来源：Crossref → OpenAlex → Europe PMC → Semantic Scholar → DataCite → PubMed → 出版社页面 → Zotero DOI 识别 → 本地 PDF。在线来源必须核对 DOI。来源限流时继续尝试后续来源；可随时停止。</small></p></div>
+<div class="actions"><button id="cancel">停止</button><button id="export" disabled="disabled">导出结果 JSON</button></div>
+<div id="status" role="status" aria-live="polite">正在处理选中的文献…</div>
+<section id="manual-panel" hidden="hidden">
+<h2>手动补齐摘要</h2><p id="manual-target"></p>
+<p>先打开 DOI 页面并复制摘要正文，再点击该论文的“粘贴摘要并预览写入”。也可以直接在下方粘贴。若遇到登录或验证码，请在浏览器中自行完成。</p>
+<label for="manual-source">摘要来源网页</label><input id="manual-source" type="url"/>
+<label for="manual-text">摘要正文</label><textarea id="manual-text" placeholder="仅粘贴摘要正文，不要粘贴整篇网页或 AI 总结"></textarea>
+<button id="manual-preview-button">预览摘要</button><button id="manual-close">收起</button>
+<div id="manual-preview" hidden="hidden"></div>
+<label><input id="manual-confirm" type="checkbox"/>我已核对目标文献，确认以上内容是该文献的摘要正文</label>
+<button id="manual-save" disabled="disabled">确认写入此条目</button><p id="manual-message" role="status"></p>
+</section>
+<div id="tablewrap"><table><thead><tr><th>论文</th><th>摘要</th><th>全文 PDF</th><th>来源 / 原因</th><th>手动补齐</th></tr></thead><tbody id="rows"></tbody></table></div>
 </body></html>
