@@ -1,0 +1,9 @@
+trial/
+validation.json
+*.xpi
+*.zip
+__pycache__/
+*.log
+*.sqlite*
+.env*
+credentials*

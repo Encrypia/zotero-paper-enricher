@@ -1,0 +1,8 @@
+{
+  "manifest_version": 2,
+  "name": "论文摘要与全文补全",
+  "version": "0.1.0",
+  "description": "预览并批量补齐空摘要、查找可用全文，保留处理记录。",
+  "author": "Personal Research Tools",
+  "applications": {"zotero": {"id": "paper-enricher@local.research", "strict_min_version": "10.0", "strict_max_version": "10.*"}}
+}
