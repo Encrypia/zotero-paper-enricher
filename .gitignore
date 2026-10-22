@@ -1,9 +1,19 @@
-trial/
-validation.json
-*.xpi
-*.zip
-__pycache__/
+node_modules/
+dist/*
+!dist/.gitkeep
+work/*
+!work/.gitkeep
+backups/
+.env
+.env.*
+!.env.example
 *.log
+__pycache__/
 *.sqlite*
-.env*
 credentials*
+
+# Superseded packages stay local; only the current release package is tracked.
+/paper-enricher-0.1.3.xpi
+/paper-enricher-0.1.4.xpi
+/paper-enricher-0.1.5.xpi
+
