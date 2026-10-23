@@ -1,0 +1,59 @@
+<?xml version="1.0"?>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<title>AI 简记与关键词</title>
+<style>
+:root{color-scheme:light dark}
+body{font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif;margin:0;padding:20px 24px 32px;color:#1f2d27;background:#f5f7f5}
+h1{font-size:22px;margin:0 0 6px}h2{font-size:16px;margin:16px 0 6px}
+.top{position:sticky;top:0;background:#f5f7f5;padding-bottom:8px;border-bottom:1px solid #dbe4dd;z-index:2}
+.status-line{font-weight:600;overflow-wrap:anywhere}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
+button,input{font:inherit}
+button{padding:7px 13px;border:1px solid #176c4f;background:#fff;color:#176c4f;border-radius:5px;cursor:pointer}
+button.primary{background:#176c4f;color:#fff}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible{outline:3px solid #2f8f6b;outline-offset:2px}
+.messages{max-height:110px;overflow:auto;margin:8px 0}
+.message{margin:2px 0;padding:4px 8px;border-radius:4px;overflow-wrap:anywhere}
+.message-info{background:#eef4f0}.message-success{background:#e6f4ec}.message-warning{background:#fdf4e3}.message-error{background:#fbeaea;color:#8a1f1f}
+table{width:100%;border-collapse:collapse;background:#fff;table-layout:fixed}
+th,td{border-bottom:1px solid #e2e9e4;padding:8px;text-align:left;vertical-align:top}
+th{background:#e5eee8}
+.cell-title{width:60%}.title-text{overflow-wrap:anywhere;word-break:break-word}
+.cell-hint{display:block;color:#5b6f64;font-size:12px;margin-top:2px;overflow-wrap:anywhere}
+.chip{display:inline-flex;align-items:center;gap:4px;margin:3px 6px 3px 0;padding:2px 8px;background:#e5eee8;border-radius:12px;overflow-wrap:anywhere}
+.chip-remove{border:0;background:transparent;padding:0 2px;color:#41604f;cursor:pointer}
+.muted{color:#5b6f64}
+#new-terms{min-height:32px}
+</style>
+<script src="chrome://paper-enricher/content/ai-window.js"></script>
+</head>
+<body>
+<div class="top">
+<h1>AI 简记与关键词</h1>
+<p class="status-line" id="config-status" role="status" aria-live="polite">正在载入…</p>
+<div class="toolbar">
+<button id="btn-preview" type="button">1. 生成材料预览</button>
+<button id="btn-confirm" type="button" disabled="disabled">2. 确认发送</button>
+<button id="btn-run" type="button" class="primary" disabled="disabled">3. 批量生成</button>
+<button id="btn-cancel" type="button" disabled="disabled">停止</button>
+<span class="progress" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">0/0</span>
+</div>
+<div class="messages" id="messages" role="log" aria-live="polite"></div>
+<p class="muted">发送前必须先生成材料预览并确认；超过用量上限时不会发送。仅摘要的论文会把无法判断的字段标为未知。</p>
+</div>
+<table>
+<caption class="muted">同一文献列表批量生成（取消勾选可跳过某篇）</caption>
+<thead><tr><th scope="col">选择</th><th scope="col">文献</th><th scope="col">材料覆盖</th></tr></thead>
+<tbody id="items"></tbody>
+</table>
+<h2>新词容器</h2>
+<div class="toolbar">
+<label>容量 <input id="container-capacity" type="number" min="1" max="500" value="20"/></label>
+<button id="btn-clear-terms" type="button">清空容器</button>
+</div>
+<div id="new-terms" role="list" aria-live="polite"></div>
+</body>
+</html>

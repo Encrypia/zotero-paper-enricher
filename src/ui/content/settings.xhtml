@@ -1,0 +1,46 @@
+<?xml version="1.0"?>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<title>论文补全设置</title>
+<style>
+:root{color-scheme:light dark}
+body{font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif;margin:0;padding:20px 24px 32px;color:#1f2d27;background:#f5f7f5}
+h1{font-size:22px;margin:0 0 6px}h2{font-size:17px;margin:0 0 6px}
+.top{position:sticky;top:0;z-index:2;background:#f5f7f5;padding-bottom:8px;border-bottom:1px solid #dbe4dd}
+.status-line{font-weight:600;overflow-wrap:anywhere}
+.toolbar{display:flex;gap:10px;align-items:center;margin:10px 0}
+button,input,textarea,select{font:inherit}
+button{padding:6px 12px;border:1px solid #176c4f;background:#fff;color:#176c4f;border-radius:5px;cursor:pointer;margin-right:6px}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #2f8f6b;outline-offset:2px}
+.section{background:#fff;border:1px solid #d7e0d9;border-radius:8px;padding:14px 16px;margin:14px 0}
+.field{border-top:1px dashed #dbe4dd;padding-top:10px;margin-top:10px}
+.field:first-of-type{border-top:0;margin-top:0;padding-top:0}
+.provider-list{margin:8px 0 0;padding-left:20px}
+.provider-list li{margin:4px 0;overflow-wrap:anywhere}
+.control{margin:6px 0}
+.control label{display:block;font-weight:600}
+.control input[type=text],.control input[type=password],.control input[type=number],textarea{width:100%;box-sizing:border-box;padding:6px;margin-top:4px;border:1px solid #c9d6ce;border-radius:4px}
+textarea{min-height:74px}
+.messages{max-height:110px;overflow:auto;margin:8px 0}
+.message{margin:2px 0;padding:4px 8px;border-radius:4px;overflow-wrap:anywhere}
+.message-info{background:#eef4f0}.message-success{background:#e6f4ec}.message-warning{background:#fdf4e3}.message-error{background:#fbeaea;color:#8a1f1f}
+.cell-hint{display:block;color:#5b6f64;font-size:12px;margin-top:2px;overflow-wrap:anywhere}
+.muted{color:#5b6f64}
+</style>
+<script src="chrome://paper-enricher/content/settings-window.js"></script>
+</head>
+<body>
+<div class="top">
+<h1>论文补全设置</h1>
+<p class="status-line" id="config-status" role="status" aria-live="polite">正在载入设置…</p>
+<div class="toolbar">
+<button id="btn-reset" type="button">恢复默认</button>
+</div>
+<div class="messages" id="messages" role="log" aria-live="polite"></div>
+<p class="muted">勾选与顺序调整立即保存。密钥只保存凭据引用并遮蔽显示，界面不会写入密钥本体。</p>
+</div>
+<div id="sections"></div>
+</body>
+</html>

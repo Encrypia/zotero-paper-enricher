@@ -1,0 +1,202 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { createAbstractCandidate } from '../../src/contracts/abstract.js';
+import { createProviderError } from '../../src/contracts/errors.js';
+import type { ItemRef } from '../../src/contracts/identity.js';
+import type { JobContext } from '../../src/contracts/jobs.js';
+import type { MockJobContext } from '../../src/contracts/mocks/job-context.js';
+import { createMockJobContext } from '../../src/contracts/mocks/job-context.js';
+import { fixtureIdentity, fixtureItemRef, fixtureProvenance } from '../../src/contracts/mocks/fixtures.js';
+import { createMockServices } from '../../src/contracts/mocks/index.js';
+import { failed, succeeded } from '../../src/contracts/results.js';
+import { renderAbstractCell, renderFulltextCell } from '../../src/ui/display.js';
+import { createScanController, type ScanController } from '../../src/ui/scan-controller.js';
+import { canRun, canScan, statusLine } from '../../src/ui/scan-state.js';
+import { createFieldSelection } from '../../src/ui/types.js';
+
+const provenance = fixtureProvenance({ provider: 'crossref' });
+const candidateText = '候选摘要正文，用于离线流程测试。'.repeat(4);
+const items: ItemRef[] = ['K1', 'K2', 'K3'].map((itemKey) => fixtureItemRef({ itemKey }));
+
+interface Harness {
+  controller: ScanController;
+  mock: ReturnType<typeof createMockServices>;
+  context: () => MockJobContext | null;
+  counters: { writeAbstract: number; writeCitationGraph: number; writeMetrics: number };
+}
+
+function setup(): Harness {
+  const mock = createMockServices({
+    identity: {
+      resolve: async (ref: ItemRef, _ctx: JobContext) =>
+        succeeded(fixtureIdentity({ item: ref, title: `题名 ${ref.itemKey}` }), provenance),
+      resolveJournal: async () => succeeded(fixtureIdentity().journal, provenance),
+    },
+    abstract: {
+      findAbstract: async (identity, _ctx) => {
+        if (identity.item?.itemKey === 'K2') {
+          return failed(createProviderError({ status: 503, message: '来源暂不可用', provider: 'crossref' }));
+        }
+        return succeeded(
+          createAbstractCandidate({ identity, text: candidateText, provenance }),
+          provenance,
+        );
+      },
+    },
+  });
+
+  const counters = { writeAbstract: 0, writeCitationGraph: 0, writeMetrics: 0 };
+  const originalAbstract = mock.services.storage.writeAbstract;
+  mock.services.storage.writeAbstract = async (request, ctx) => {
+    counters.writeAbstract += 1;
+    return originalAbstract(request, ctx);
+  };
+  const originalGraph = mock.services.storage.writeCitationGraph;
+  mock.services.storage.writeCitationGraph = async (graph, ctx) => {
+    counters.writeCitationGraph += 1;
+    return originalGraph(graph, ctx);
+  };
+  const originalMetrics = mock.services.storage.writeMetrics;
+  mock.services.storage.writeMetrics = async (metrics, ctx) => {
+    counters.writeMetrics += 1;
+    return originalMetrics(metrics, ctx);
+  };
+
+  let latestContext: MockJobContext | null = null;
+  const controller = createScanController({
+    services: mock.services,
+    label: (item) => `文献 ${item.itemKey}`,
+    now: () => '2026-01-02T03:04:05.000Z',
+    initialFields: createFieldSelection({ citations: true }),
+    createContext: (jobId, signal, onProgress) => {
+      const ctx = createMockJobContext({ jobId, signal, reportProgress: onProgress });
+      latestContext = ctx;
+      return ctx;
+    },
+  });
+  controller.setScope({ mode: 'selected_items', items, collection: null });
+  return { controller, mock, counters, context: () => latestContext };
+}
+
+describe('补全窗口：范围 → 扫描 → 预览 → 执行', () => {
+  it('扫描只读，预览显示缺口与计划，执行按计划写入', async () => {
+    const harness = setup();
+    const { controller, mock, counters } = harness;
+    assert.equal(canScan(controller.state), true);
+    assert.equal(canRun(controller.state), false);
+
+    await controller.scan();
+    const preview = controller.state;
+    assert.equal(preview.phase, 'preview');
+    assert.equal(preview.rows.length, 3);
+    assert.equal(counters.writeAbstract, 0, '扫描阶段不得写入');
+    assert.equal(counters.writeCitationGraph, 0);
+    assert.ok(statusLine(preview).includes('计划写入'));
+
+    const failedRow = preview.rows.find((row) => row.label.endsWith('K2'));
+    const okRow = preview.rows.find((row) => row.label.endsWith('K1'));
+    assert.ok(failedRow && okRow);
+
+    const failedCell = renderAbstractCell(failedRow.abstract, failedRow.existingAbstract);
+    const emptyCell = renderFulltextCell(failedRow.fulltext);
+    assert.equal(failedCell.tone, 'failure');
+    assert.match(failedCell.text, /来源服务器错误/);
+    assert.equal(emptyCell.tone, 'empty');
+    assert.equal(emptyCell.text, '未找到可用全文');
+    assert.notEqual(failedCell.text, emptyCell.text);
+
+    assert.equal(canRun(controller.state), true);
+    await controller.run();
+    const done = controller.state;
+    assert.equal(done.phase, 'completed');
+    assert.equal(counters.writeAbstract, 2, 'K2 摘要失败，只写 K1/K3');
+    assert.equal(counters.writeCitationGraph, 6, '每篇两个方向');
+    assert.equal(counters.writeMetrics, 0, 'mock 返回空指标，不写入');
+    assert.equal(done.summary?.written, 5);
+    assert.equal(done.summary?.failed, 0);
+    assert.equal(mock.recorder.countOf('abstract', 'findAbstract'), 3);
+    assert.equal(mock.recorder.countOf('fulltext', 'findFulltext'), 3);
+    assert.ok((harness.context()?.progressUpdates.length ?? 0) > 0);
+  });
+
+  it('修改字段会作废预览，避免新旧配置混用', async () => {
+    const { controller } = setup();
+    await controller.scan();
+    assert.equal(controller.state.phase, 'preview');
+    controller.toggleField('metrics', false);
+    assert.equal(controller.state.phase, 'idle');
+    assert.equal(controller.state.rows.length, 0);
+    assert.match(controller.state.messages.at(-1)?.text ?? '', /重新扫描/);
+    controller.resetOptions();
+    assert.equal(controller.state.fields.metrics, true, '恢复默认选项后字段回到默认');
+  });
+});
+
+describe('补全窗口：取消与重试', () => {
+  it('取消后不再发起任何写入，重试只补未完成项', async () => {
+    const harness = setup();
+    const { controller, counters, mock } = harness;
+    const original = mock.services.storage.writeAbstract;
+    let first = true;
+    mock.services.storage.writeAbstract = async (request, ctx) => {
+      const result = await original(request, ctx);
+      if (first) {
+        first = false;
+        controller.cancel();
+      }
+      return result;
+    };
+
+    await controller.scan();
+    assert.equal(controller.state.phase, 'preview');
+    await controller.run();
+
+    const cancelled = controller.state;
+    assert.equal(cancelled.phase, 'cancelled');
+    assert.equal(counters.writeAbstract, 1);
+    assert.equal(counters.writeCitationGraph, 0);
+    assert.ok((cancelled.summary?.pending ?? 0) > 0);
+
+    const before = { ...counters };
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(counters, before, '取消后不得有新的写入');
+
+    await controller.retry();
+    const retried = controller.state;
+    assert.equal(retried.phase, 'completed');
+    assert.equal(counters.writeAbstract, 3);
+    assert.equal(counters.writeCitationGraph, 6);
+    assert.equal(retried.summary?.written, 5);
+    assert.equal(retried.summary?.pending, 0);
+  });
+
+  it('扫描阶段取消后不再继续抓取后续条目', async () => {
+    const mock = createMockServices({
+      identity: {
+        resolve: async (ref: ItemRef, _ctx: JobContext) =>
+          succeeded(fixtureIdentity({ item: ref, title: `题名 ${ref.itemKey}` }), provenance),
+        resolveJournal: async () => succeeded(fixtureIdentity().journal, provenance),
+      },
+      abstract: {
+        findAbstract: async (identity, _ctx) => {
+          if (identity.item?.itemKey === 'K2') controller.cancel();
+          return succeeded(createAbstractCandidate({ identity, text: candidateText, provenance }), provenance);
+        },
+      },
+    });
+    const controller = createScanController({
+      services: mock.services,
+      label: (item) => `文献 ${item.itemKey}`,
+      now: () => '2026-01-02T03:04:05.000Z',
+      createContext: (jobId, signal, onProgress) =>
+        createMockJobContext({ jobId, signal, reportProgress: onProgress }),
+    });
+    controller.setScope({ mode: 'selected_items', items, collection: null });
+    await controller.scan();
+    assert.equal(controller.state.phase, 'idle');
+    assert.equal(controller.state.rows.length, 0);
+    assert.equal(mock.recorder.countOf('abstract', 'findAbstract'), 2, 'K3 不应被扫描');
+    assert.equal(mock.recorder.countOf('fulltext', 'findFulltext'), 1, '取消后不再抓取全文');
+    assert.equal(mock.recorder.countOf('storage', 'writeAbstract'), 0);
+  });
+});

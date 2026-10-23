@@ -1,0 +1,165 @@
+import type { AbstractCandidate } from '../contracts/abstract.js';
+import type { CitationStatistics } from '../contracts/citations.js';
+import type { ProviderError } from '../contracts/errors.js';
+import type { FulltextCandidate } from '../contracts/fulltext.js';
+import type { CollectionRef, ItemRef, WorkIdentity } from '../contracts/identity.js';
+import type { JobScope, JobScopeKind } from '../contracts/jobs.js';
+import type { JournalMetric } from '../contracts/metrics.js';
+import type { OutcomeStatus } from '../contracts/status.js';
+
+/**
+ * 界面层共用模型。
+ *
+ * 本文件只描述界面状态，不调用服务；所有网络与持久化行为都在控制器里
+ * 通过 ServiceMap 完成，便于在 node:test 中直接验证状态机。
+ */
+
+/** 范围模式。收藏夹模式要求调用方先给出条目列表（界面不枚举收藏夹）。 */
+export type ScopeMode = 'selected_items' | 'collection' | 'collection_recursive';
+
+export interface ScopeSelection {
+  mode: ScopeMode;
+  items: ItemRef[];
+  collection: CollectionRef | null;
+}
+
+export function dedupeItemRefs(items: readonly ItemRef[]): ItemRef[] {
+  const seen = new Set<string>();
+  const result: ItemRef[] = [];
+  for (const item of items) {
+    const key = `${item.libraryId}/${item.itemKey}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({ libraryId: item.libraryId, itemKey: item.itemKey });
+  }
+  return result;
+}
+
+export function createScopeSelection(patch: Partial<ScopeSelection> = {}): ScopeSelection {
+  return {
+    mode: patch.mode ?? 'selected_items',
+    items: dedupeItemRefs(patch.items ?? []),
+    collection: patch.collection ?? null,
+  };
+}
+
+export function scopeIncludesSubcollections(scope: ScopeSelection): boolean {
+  return scope.mode === 'collection_recursive';
+}
+
+export function scopeToJobScope(scope: ScopeSelection): JobScope {
+  const kind: JobScopeKind = scope.mode === 'selected_items' ? 'selected_items' : 'collection';
+  return {
+    kind,
+    itemRefs: dedupeItemRefs(scope.items),
+    collection: scope.collection,
+    includeSubcollections: scopeIncludesSubcollections(scope),
+  };
+}
+
+/** 中文问题清单；空数组表示范围可用。 */
+export function validateScope(scope: ScopeSelection): string[] {
+  const issues: string[] = [];
+  if (scope.mode === 'selected_items' && scope.items.length === 0) {
+    issues.push('请先选择至少一篇文献');
+  }
+  if (scope.mode !== 'selected_items' && !scope.collection) {
+    issues.push('请从收藏夹右键进入，或先在 Zotero 中选择收藏夹');
+  }
+  return issues;
+}
+
+export function describeScope(scope: ScopeSelection): string {
+  if (scope.mode === 'selected_items') return `所选条目（${scope.items.length} 篇）`;
+  const suffix = scope.mode === 'collection_recursive' ? '含子收藏夹' : '仅当前收藏夹';
+  return `收藏夹 ${scope.collection?.collectionKey ?? '未选择'}（${suffix}，${scope.items.length} 篇）`;
+}
+
+/** 补全窗口可选的字段。缺省全开，关闭后不查询、不渲染。 */
+export const SCAN_FIELDS = ['abstract', 'fulltext', 'citations', 'metrics'] as const;
+
+export type ScanField = (typeof SCAN_FIELDS)[number];
+
+export const SCAN_FIELD_LABELS: Readonly<Record<ScanField, string>> = {
+  abstract: '原文摘要',
+  fulltext: '全文',
+  citations: '引用与被引',
+  metrics: '期刊指标',
+};
+
+export const SCAN_FIELD_HINTS: Readonly<Record<ScanField, string>> = {
+  abstract: '只填空摘要，已有内容不覆盖',
+  fulltext: '查找可访问版本；附件仍由 Zotero 管理',
+  citations: '一跳有向边：参考文献与被引',
+  metrics: '按期刊 ISSN 与论文年份查询',
+};
+
+export type FieldSelection = Record<ScanField, boolean>;
+
+export function createFieldSelection(patch: Partial<FieldSelection> = {}): FieldSelection {
+  return {
+    abstract: patch.abstract ?? true,
+    fulltext: patch.fulltext ?? true,
+    citations: patch.citations ?? false,
+    metrics: patch.metrics ?? true,
+  };
+}
+
+export function selectedFields(selection: FieldSelection): ScanField[] {
+  return SCAN_FIELDS.filter((field) => selection[field]);
+}
+
+/** 任意一次服务调用的界面状态：区分“未查询”和“查过没有”。 */
+export interface FieldState<T> {
+  status: OutcomeStatus;
+  value: T | null;
+  error: ProviderError | null;
+  note: string | null;
+}
+
+export function notQueried<T>(): FieldState<T> {
+  return { status: 'not_requested', value: null, error: null, note: null };
+}
+
+export function fromResult<T>(result: {
+  status: OutcomeStatus;
+  value: T | null;
+  error: ProviderError | null;
+  note: string | null;
+}): FieldState<T> {
+  return {
+    status: result.status,
+    value: result.value,
+    error: result.error,
+    note: result.note,
+  };
+}
+
+/** 引文扫描结果：统计用于展示，缓存标记用于判断缺口。 */
+export interface CitationScanValue {
+  statistics: CitationStatistics | null;
+  cachedCiting: boolean;
+  cachedReferenced: boolean;
+}
+
+export interface ScannedItem {
+  item: ItemRef;
+  label: string;
+  year: number | null;
+  journalTitle: string | null;
+  identity: FieldState<WorkIdentity>;
+  /** 条目当前已存的摘要正文；null 表示空。 */
+  existingAbstract: string | null;
+  abstract: FieldState<AbstractCandidate>;
+  fulltext: FieldState<FulltextCandidate>;
+  citations: FieldState<CitationScanValue>;
+  metrics: FieldState<JournalMetric[]>;
+}
+
+export function itemKeyOf(item: ItemRef): string {
+  return `${item.libraryId}/${item.itemKey}`;
+}
+
+export function itemLabel(item: ItemRef): string {
+  return item.itemKey;
+}

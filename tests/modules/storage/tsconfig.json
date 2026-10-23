@@ -1,0 +1,15 @@
+{
+  "extends": "../../../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rootDir": "../../..",
+    "outDir": "../../../work/tsc/m02"
+  },
+  "include": [
+    "../../../src/contracts/**/*.ts",
+    "../../../src/core/**/*.ts",
+    "../../../src/modules/storage/**/*.ts",
+    "../../../types/**/*.d.ts",
+    "./**/*.ts"
+  ]
+}

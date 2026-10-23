@@ -1,0 +1,382 @@
+import type { JobContext, JobProgress } from '../contracts/jobs.js';
+import { createJobProgress } from '../contracts/jobs.js';
+import { createNullLogger } from '../contracts/logging.js';
+import type { CollectionRef, ItemRef, WorkIdentity } from '../contracts/identity.js';
+import { itemRefKey } from '../contracts/identity.js';
+import type { MaterialCoverage } from '../contracts/material.js';
+import {
+  DEFAULT_RECOMMENDATION_BUDGET,
+  type Recommendation,
+  type RecommendationReasonFact,
+  type RecommendationRequest,
+  type RecommendationStatusFlag,
+} from '../contracts/recommendations.js';
+import type { ServiceMap } from '../contracts/services.js';
+import type { UiPreferenceStore } from './settings-state.js';
+import { describeImportStatus } from './display.js';
+import { errorMessage, infoMessage, successMessage, warningMessage, type UiMessage } from './messages.js';
+import { dedupeItemRefs, itemKeyOf } from './types.js';
+
+/**
+ * 推荐窗口：一次一批（默认 5），展示“本次依据”的文献列表与覆盖情况。
+ *
+ * 排除规则（用户确认）：只排除选中的那几篇（seedItems），不排除整个收藏夹内容；
+ * 其余候选按状态用不同色调标注：已在当前收藏夹 / 在文库不在收藏夹 / 不在文库。
+ */
+export type CandidateStatus = 'in_current_collection' | 'in_library_elsewhere' | 'not_in_library' | 'unknown';
+
+export type CandidateTone = 'success' | 'info' | 'muted';
+
+export interface CandidateView {
+  key: string;
+  work: WorkIdentity;
+  rank: number;
+  score: number | null;
+  status: CandidateStatus;
+  statusLabel: string;
+  tone: CandidateTone;
+  reasons: string[];
+  missing: string[];
+  flags: RecommendationStatusFlag[];
+  algorithmVersion: string;
+}
+
+export interface SeedView {
+  item: ItemRef;
+  label: string;
+  coverage: MaterialCoverage;
+  hasKeywords: boolean;
+  note: string | null;
+}
+
+export type RecommendPhase = 'idle' | 'running' | 'ready' | 'failed' | 'cancelled';
+
+export interface RecommendWindowState {
+  phase: RecommendPhase;
+  collection: CollectionRef | null;
+  includeSubcollections: boolean;
+  batchSize: number;
+  seeds: SeedView[];
+  candidates: CandidateView[];
+  visibleCount: number;
+  messages: UiMessage[];
+  importedKeys: string[];
+  progress: JobProgress;
+}
+
+const STATUS_TEXT: Readonly<Record<CandidateStatus, string>> = {
+  in_current_collection: '已在当前收藏夹',
+  in_library_elsewhere: '在文库，不在收藏夹',
+  not_in_library: '不在文库',
+  unknown: '状态未知',
+};
+
+const STATUS_TONE: Readonly<Record<CandidateStatus, CandidateTone>> = {
+  in_current_collection: 'success',
+  in_library_elsewhere: 'info',
+  not_in_library: 'muted',
+  unknown: 'muted',
+};
+
+export function classifyCandidate(
+  work: WorkIdentity,
+  collectionItemKeys: ReadonlySet<string> = new Set<string>(),
+): CandidateStatus {
+  if (!work.item) return 'not_in_library';
+  const key = itemRefKey(work.item);
+  if (key && collectionItemKeys.has(key)) return 'in_current_collection';
+  // 默认模式已排除当前收藏夹收录项；仍在库说明在文库的其他位置。
+  return 'in_library_elsewhere';
+}
+
+export function describeCandidateStatus(status: CandidateStatus): string {
+  return STATUS_TEXT[status];
+}
+
+function countText(count: number | null): string {
+  return count === null ? '' : ` ${count} 篇`;
+}
+
+export function formatReason(fact: RecommendationReasonFact): string {
+  switch (fact.kind) {
+    case 'cited_by_collection_item':
+      return `被收藏夹内${countText(fact.count)}文献引用`;
+    case 'shares_references':
+      return `共享${countText(fact.count)}参考文献`;
+    case 'co_cited':
+      return `与${countText(fact.count)}文献共同被引`;
+    case 'topic_overlap':
+      return '主题重合';
+    case 'method_overlap':
+      return '方法重合';
+    default:
+      return '相关';
+  }
+}
+
+/** 只把选中的种子作为 seedItems 与 excludeItems；不追加整夹内容。 */
+export function buildRecommendationRequest(input: {
+  collection: CollectionRef | null;
+  includeSubcollections: boolean;
+  seeds: readonly ItemRef[];
+  maxCandidates?: number;
+  draftCitationKeys?: string[] | null;
+}): RecommendationRequest {
+  const seeds = dedupeItemRefs(input.seeds);
+  const maxCandidates = input.maxCandidates ?? DEFAULT_RECOMMENDATION_BUDGET.maxCandidates;
+  return {
+    mode: 'not_in_collection',
+    collection: input.collection,
+    includeSubcollections: input.includeSubcollections,
+    seedItems: seeds,
+    excludeItems: seeds,
+    draftCitationKeys: input.draftCitationKeys ?? null,
+    budget: { depth: 1, maxCandidates },
+  };
+}
+
+export function describeImportPlan(candidate: CandidateView): string {
+  switch (candidate.status) {
+    case 'in_library_elsewhere':
+      return '将把文库中已有条目加入当前收藏夹（不新建条目）';
+    case 'not_in_library':
+      return '将在文库中新建条目并加入当前收藏夹';
+    case 'in_current_collection':
+      return '已在当前收藏夹，无需导入';
+    default:
+      return '状态未知，导入前请先确认条目位置';
+  }
+}
+
+export interface RecommendControllerOptions {
+  services: ServiceMap;
+  preferences: UiPreferenceStore;
+  now?: () => string;
+  initialCollection?: CollectionRef | null;
+  initialSeeds?: readonly ItemRef[];
+  /** 当前收藏夹内已收录的条目键（libraryId/itemKey），由接线层提供。 */
+  collectionItemKeys?: readonly string[];
+  createContext?: (jobId: string, signal: AbortSignal, onProgress: (update: Partial<JobProgress>) => void) => JobContext;
+}
+
+export interface RecommendController {
+  readonly state: RecommendWindowState;
+  subscribe(listener: (state: RecommendWindowState) => void): () => void;
+  setContext(input: {
+    collection?: CollectionRef | null;
+    includeSubcollections?: boolean;
+    batchSize?: number;
+    seeds?: readonly { item: ItemRef; label?: string; coverage?: MaterialCoverage; hasKeywords?: boolean; note?: string | null }[];
+    collectionItemKeys?: readonly string[];
+  }): void;
+  run(): Promise<RecommendWindowState>;
+  nextBatch(): void;
+  planImport(key: string): string | null;
+  importCandidate(key: string): Promise<RecommendWindowState>;
+  cancel(): void;
+  dispose(): void;
+}
+
+export function createRecommendController(options: RecommendControllerOptions): RecommendController {
+  const now = options.now ?? (() => new Date().toISOString());
+  const listeners = new Set<(state: RecommendWindowState) => void>();
+  let collectionItemKeys = new Set<string>(options.collectionItemKeys ?? []);
+  let controller: AbortController | null = null;
+  let jobCounter = 0;
+  let state: RecommendWindowState = {
+    phase: 'idle',
+    collection: options.initialCollection ?? null,
+    includeSubcollections: false,
+    batchSize: 5,
+    seeds: (options.initialSeeds ?? []).map((item) => ({
+      item,
+      label: itemKeyOf(item),
+      coverage: 'none',
+      hasKeywords: false,
+      note: null,
+    })),
+    candidates: [],
+    visibleCount: 5,
+    messages: [infoMessage('选择文献后点击“开始推荐”；每次只取一批。')],
+    importedKeys: [],
+    progress: createJobProgress(0),
+  };
+
+  const notify = (): void => {
+    for (const listener of [...listeners]) listener(state);
+  };
+
+  function push(message: UiMessage): void {
+    state = { ...state, messages: [...state.messages, message].slice(-20) };
+  }
+
+  function makeContext(jobId: string, signal: AbortSignal): JobContext {
+    return (
+      options.createContext?.(jobId, signal, (update) => {
+        state = { ...state, progress: { ...state.progress, ...update } };
+        notify();
+      }) ?? {
+        jobId,
+        signal,
+        logger: createNullLogger(),
+        now,
+        reportProgress: (update) => {
+          state = { ...state, progress: { ...state.progress, ...update } };
+          notify();
+        },
+      }
+    );
+  }
+
+  function toView(recommendation: Recommendation): CandidateView {
+    const status = classifyCandidate(recommendation.work, collectionItemKeys);
+    return {
+      key: itemRefKey(recommendation.work.item) ?? `${recommendation.work.doi ?? recommendation.rank}`,
+      work: recommendation.work,
+      rank: recommendation.rank,
+      score: recommendation.totalScore,
+      status,
+      statusLabel: describeCandidateStatus(status),
+      tone: STATUS_TONE[status],
+      reasons: recommendation.reasons.map(formatReason),
+      missing: [...recommendation.missingData, ...recommendation.coverageNotes],
+      flags: recommendation.statusFlags,
+      algorithmVersion: recommendation.algorithmVersion,
+    };
+  }
+
+  return {
+    get state() {
+      return state;
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    setContext(input) {
+      if (state.phase === 'running') return;
+      collectionItemKeys = new Set(input.collectionItemKeys ?? [...collectionItemKeys]);
+      state = {
+        ...state,
+        phase: 'idle',
+        collection: input.collection === undefined ? state.collection : input.collection,
+        includeSubcollections: input.includeSubcollections ?? state.includeSubcollections,
+        batchSize: Math.max(1, Math.trunc(input.batchSize ?? state.batchSize)),
+        visibleCount: Math.max(1, Math.trunc(input.batchSize ?? state.batchSize)),
+        seeds: input.seeds
+          ? input.seeds.map((entry) => ({
+              item: entry.item,
+              label: entry.label ?? itemKeyOf(entry.item),
+              coverage: entry.coverage ?? 'none',
+              hasKeywords: entry.hasKeywords ?? false,
+              note: entry.note ?? null,
+            }))
+          : state.seeds,
+        candidates: [],
+      };
+      notify();
+    },
+    async run() {
+      if (state.phase === 'running') return state;
+      const prefs = await options.preferences.read();
+      const batchSize = prefs.batchSize > 0 ? prefs.batchSize : state.batchSize;
+      if (!state.collection && !state.seeds.length) {
+        push(warningMessage('请从收藏夹或文献右键进入，先确定推荐种子。'));
+        notify();
+        return state;
+      }
+      const request = buildRecommendationRequest({
+        collection: state.collection,
+        includeSubcollections: state.includeSubcollections,
+        seeds: state.seeds.map((seed) => seed.item),
+      });
+      jobCounter += 1;
+      controller = new AbortController();
+      const ctx = makeContext(`pe-ui-recommend-${jobCounter}`, controller.signal);
+      state = { ...state, phase: 'running', progress: createJobProgress(1) };
+      notify();
+      try {
+        const result = await options.services.recommendations.recommend(request, ctx);
+        if (controller.signal.aborted) {
+          state = { ...state, phase: 'cancelled' };
+          push(warningMessage('已取消本次推荐。'));
+        } else if (!result.value) {
+          state = { ...state, phase: 'failed' };
+          push(errorMessage(`推荐失败：${result.error?.message ?? result.note ?? '来源未返回结果'}`));
+        } else {
+          const views = result.value.map(toView);
+          state = {
+            ...state,
+            phase: 'ready',
+            candidates: views,
+            batchSize,
+            visibleCount: Math.min(batchSize, views.length),
+            progress: { ...state.progress, completed: 1, currentLabel: null },
+          };
+          push(successMessage(`本次返回 ${views.length} 条候选，先显示前 ${Math.min(batchSize, views.length)} 条。`));
+        }
+      } catch (error) {
+        state = { ...state, phase: 'failed' };
+        push(errorMessage(`推荐失败：${String(error)}`));
+      }
+      controller = null;
+      notify();
+      return state;
+    },
+    nextBatch() {
+      const next = Math.min(state.candidates.length, state.visibleCount + state.batchSize);
+      state = { ...state, visibleCount: next };
+      notify();
+    },
+    planImport(key) {
+      const candidate = state.candidates.find((entry) => entry.key === key);
+      if (!candidate) return null;
+      return describeImportPlan(candidate);
+    },
+    async importCandidate(key) {
+      const candidate = state.candidates.find((entry) => entry.key === key);
+      if (!candidate) return state;
+      if (!state.collection) {
+        push(warningMessage('请先确定目标收藏夹，再导入推荐结果。'));
+        notify();
+        return state;
+      }
+      jobCounter += 1;
+      const ctx = makeContext(`pe-ui-import-${jobCounter}`, new AbortController().signal);
+      try {
+        const result =
+          candidate.status === 'in_library_elsewhere' && candidate.work.item
+            ? await options.services.storage.addExistingItemToCollection(candidate.work.item, state.collection, ctx)
+            : await options.services.storage.addItemFromIdentity(candidate.work, state.collection, ctx);
+        if (!result.value) {
+          push(errorMessage(`导入失败：${result.error?.message ?? '服务未返回结果'}`));
+        } else {
+          push(
+            result.value.status === 'failed' || result.value.status === 'denied'
+              ? errorMessage(describeImportStatus(result.value.status))
+              : successMessage(describeImportStatus(result.value.status)),
+          );
+          if (result.value.status === 'created' || result.value.status === 'linked_existing') {
+            state = { ...state, importedKeys: [...new Set([...state.importedKeys, key])] };
+          }
+        }
+      } catch (error) {
+        push(errorMessage(`导入失败：${String(error)}`));
+      }
+      notify();
+      return state;
+    },
+    cancel() {
+      if (state.phase !== 'running') return;
+      controller?.abort();
+      push(warningMessage('正在停止推荐…'));
+      notify();
+    },
+    dispose() {
+      controller?.abort();
+      listeners.clear();
+    },
+  };
+}

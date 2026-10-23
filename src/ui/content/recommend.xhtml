@@ -1,0 +1,58 @@
+<?xml version="1.0"?>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<title>推荐文献</title>
+<style>
+:root{color-scheme:light dark}
+body{font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif;margin:0;padding:20px 24px 32px;color:#1f2d27;background:#f5f7f5}
+h1{font-size:22px;margin:0 0 6px}h2{font-size:16px;margin:18px 0 6px}
+.top{position:sticky;top:0;background:#f5f7f5;padding-bottom:8px;border-bottom:1px solid #dbe4dd;z-index:2}
+.status-line{font-weight:600;overflow-wrap:anywhere}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
+button{font:inherit;padding:7px 13px;border:1px solid #176c4f;background:#fff;color:#176c4f;border-radius:5px;cursor:pointer}
+button.primary{background:#176c4f;color:#fff}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible{outline:3px solid #2f8f6b;outline-offset:2px}
+.messages{max-height:110px;overflow:auto;margin:8px 0}
+.message{margin:2px 0;padding:4px 8px;border-radius:4px;overflow-wrap:anywhere}
+.message-info{background:#eef4f0}.message-success{background:#e6f4ec}.message-warning{background:#fdf4e3}.message-error{background:#fbeaea;color:#8a1f1f}
+table{width:100%;border-collapse:collapse;background:#fff;table-layout:fixed;margin-bottom:12px}
+th,td{border-bottom:1px solid #e2e9e4;padding:8px;text-align:left;vertical-align:top}
+th{background:#e5eee8}
+.cell-title{width:40%}.title-text{overflow-wrap:anywhere;word-break:break-word}
+.cell-hint{display:block;color:#5b6f64;font-size:12px;margin-top:2px;overflow-wrap:anywhere}
+.status-success{color:#176c4f;font-weight:600}
+.status-info{color:#1f4f8a;font-weight:600}
+.status-muted{color:#6b7d72}
+#import-preview{min-height:22px;color:#41604f}
+.muted{color:#5b6f64}
+</style>
+<script src="chrome://paper-enricher/content/recommend-window.js"></script>
+</head>
+<body>
+<div class="top">
+<h1>推荐文献</h1>
+<p class="status-line" id="config-status" role="status" aria-live="polite">正在载入…</p>
+<div class="toolbar">
+<button id="btn-run" type="button" class="primary">开始推荐</button>
+<button id="btn-next" type="button" disabled="disabled">下一批</button>
+<span id="import-preview" role="status" aria-live="polite"></span>
+</div>
+<div class="messages" id="messages" role="log" aria-live="polite"></div>
+<p class="muted">只排除选中的那几篇种子文献；候选按状态标色：绿色=已在当前收藏夹，蓝色=在文库但不在收藏夹，灰色=不在文库。</p>
+</div>
+<h2>本次依据</h2>
+<table>
+<caption class="muted">种子文献与材料覆盖情况</caption>
+<thead><tr><th scope="col">文献</th><th scope="col">覆盖</th><th scope="col">说明</th></tr></thead>
+<tbody id="seeds"></tbody>
+</table>
+<h2>候选文献</h2>
+<table>
+<caption class="muted">一次一批，导入前会显示具体动作</caption>
+<thead><tr><th scope="col">文献</th><th scope="col">状态</th><th scope="col">理由与缺失</th><th scope="col">操作</th></tr></thead>
+<tbody id="results"></tbody>
+</table>
+</body>
+</html>

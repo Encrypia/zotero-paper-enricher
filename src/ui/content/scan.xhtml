@@ -1,0 +1,82 @@
+<?xml version="1.0"?>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<title>论文补全：扫描与预览</title>
+<style>
+:root{color-scheme:light dark}
+body{font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif;margin:0;padding:20px 24px 32px;color:#1f2d27;background:#f5f7f5}
+h1{font-size:22px;margin:0 0 6px}
+h2{font-size:17px;margin:18px 0 6px}
+p{margin:6px 0}
+.top{position:sticky;top:0;z-index:2;background:#f5f7f5;padding-bottom:8px;border-bottom:1px solid #dbe4dd}
+.status-line{font-weight:600;overflow-wrap:anywhere}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
+button,select,input{font:inherit}
+button{padding:7px 13px;border:1px solid #176c4f;background:#fff;color:#176c4f;border-radius:5px;cursor:pointer}
+button.primary{background:#176c4f;color:#fff}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #2f8f6b;outline-offset:2px}
+.fieldset{display:flex;flex-wrap:wrap;gap:8px 18px;padding:10px 14px;background:#fff;border:1px solid #d7e0d9;border-radius:8px}
+.fieldset label{display:inline-flex;gap:6px;align-items:center}
+.progress{font-variant-numeric:tabular-nums;color:#41604f}
+.messages{margin:8px 0;max-height:120px;overflow:auto}
+.message{margin:2px 0;padding:4px 8px;border-radius:4px;overflow-wrap:anywhere}
+.message-info{background:#eef4f0}
+.message-success{background:#e6f4ec}
+.message-warning{background:#fdf4e3}
+.message-error{background:#fbeaea;color:#8a1f1f}
+table{width:100%;border-collapse:collapse;background:#fff;table-layout:fixed}
+th,td{border-bottom:1px solid #e2e9e4;padding:8px;text-align:left;vertical-align:top}
+th{position:sticky;top:0;background:#e5eee8;z-index:1}
+.cell-title{width:26%}
+.title-text{display:block;overflow-wrap:anywhere;word-break:break-word}
+.cell-hint{display:block;color:#5b6f64;font-size:12px;margin-top:2px;overflow-wrap:anywhere}
+.cell-unqueried{background:#fafbfa}
+.cell-empty{color:#6b7d72}
+.cell-failure{color:#8a1f1f}
+.cell-partial{color:#8a5a12}
+.cell-plan{font-size:12px;overflow-wrap:anywhere}
+.cell-review{font-size:12px}
+.cell-empty[colspan]{text-align:center;color:#6b7d72;padding:18px}
+.muted{color:#5b6f64}
+</style>
+<script src="chrome://paper-enricher/content/scan-window.js"></script>
+</head>
+<body>
+<div class="top">
+<h1>论文补全：扫描与预览</h1>
+<p class="status-line" id="config-status" role="status" aria-live="polite">正在载入配置…</p>
+<div class="toolbar">
+<label>范围
+<select id="scope">
+<option value="selected_items">所选条目</option>
+<option value="collection">当前收藏夹</option>
+<option value="collection_recursive">当前收藏夹（含子收藏夹）</option>
+</select>
+</label>
+<button id="btn-scan" type="button">1. 扫描缺口</button>
+<button id="btn-run" type="button" class="primary" disabled="disabled">2. 执行写入</button>
+<button id="btn-cancel" type="button" disabled="disabled">停止</button>
+<button id="btn-retry" type="button" disabled="disabled">重试未完成</button>
+<button id="btn-reset-options" type="button">恢复默认选项</button>
+<span class="progress" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">0/0</span>
+</div>
+<div class="fieldset" role="group" aria-label="处理字段">
+<label><input id="field-abstract" type="checkbox" checked="checked"/>原文摘要</label>
+<label><input id="field-fulltext" type="checkbox" checked="checked"/>全文</label>
+<label><input id="field-citations" type="checkbox"/>引用与被引</label>
+<label><input id="field-metrics" type="checkbox" checked="checked"/>期刊指标</label>
+</div>
+<div class="messages" id="messages" role="log" aria-live="polite"></div>
+<p class="muted">扫描只读取，不写库；确认预览后再执行写入。已有摘要不会被覆盖，需复核的摘要要逐条勾选。</p>
+</div>
+<table>
+<caption class="muted">缺口与写入预览（未查询的字段不显示内容；— 表示已查询但没有数据；0 是真实零值）</caption>
+<thead>
+<tr><th scope="col">文献</th><th scope="col">原文摘要</th><th scope="col">全文</th><th scope="col">引用与被引</th><th scope="col">期刊指标</th><th scope="col">计划</th><th scope="col">复核</th></tr>
+</thead>
+<tbody id="rows"></tbody>
+</table>
+</body>
+</html>

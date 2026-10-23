@@ -1,0 +1,1279 @@
+/**
+ * StorageService 与 IdentityService 的离线实现。
+ *
+ * 装配方式（12 集成时替换 reader/writer/backend 的真实实现即可）：
+ *
+ * ```ts
+ * const { storage, identity } = createStorageServices({
+ *   reader: zoteroGateway,
+ *   writer: zoteroGateway,
+ *   backend: createMemoryStorageBackend(),
+ * });
+ * ```
+ *
+ * 约定：
+ * - 不联网、不直接访问 Zotero；所有条目读写都经过注入的接口；
+ * - 业务失败用 `WriteOutcome.status` 表达（denied/conflict/skipped），
+ *   只有真正异常才返回 `failed`；
+ * - 越界字段（libraryCatalog/callNumber 等）直接抛 `FieldOwnershipError`。
+ */
+
+import { TaskCancelledError, isAborted } from '../../core/cancellation.js';
+import { failureFrom } from '../../core/failure.js';
+import { MIN_ABSTRACT_CHARACTERS } from '../../contracts/abstract.js';
+import { createProviderError } from '../../contracts/errors.js';
+import {
+  AUTO_WRITE_CONFIDENCE,
+  itemRefKey,
+  type ItemRef,
+  type JournalIdentity,
+  type WorkIdentity,
+} from '../../contracts/identity.js';
+import type { JobContext } from '../../contracts/jobs.js';
+import type { AiNote } from '../../contracts/notes.js';
+import { createProvenance, type Provenance } from '../../contracts/provenance.js';
+import { cancelled, failed, notFound, partial, succeeded, type ProviderResult } from '../../contracts/results.js';
+import type { IdentityService } from '../../contracts/services.js';
+import {
+  FIELD_OWNERSHIP,
+  STORAGE_RECORD_KINDS,
+  type HistoryEntry,
+  type ItemAddOutcome,
+  type MigrationReport,
+  type StorageExport,
+  type StorageExportRecord,
+  type StorageRecordKind,
+  type StorageService,
+  type StoredAbstract,
+  type StoredCitationGraph,
+  type StoredMetricSet,
+  type StoredNoteSet,
+  type TagRemovalPlan,
+  type WriteOutcome,
+} from '../../contracts/storage.js';
+import {
+  RECORD_SCHEMA_VERSION,
+  STORAGE_SCHEMA_VERSION,
+  deepEqual,
+  recordContentEqual,
+  type StorageBackend,
+  type StoredRecordEnvelope,
+  type TagSnapshot,
+  type UndoRecord,
+} from './backend.js';
+import {
+  normalizeArxivId,
+  normalizeDoi,
+  normalizeOpenAlexId,
+  normalizePmid,
+  normalizeSemanticScholarId,
+  type IdentifierQuery,
+} from './doi.js';
+import { FieldOwnershipError, assertNoForbiddenFields } from './guards.js';
+import { buildJournalIdentity, buildWorkIdentity, compareIdentity, strongIdentifierFields, workIdentityKey } from './identity.js';
+import type { JournalAliasTable } from './issn.js';
+import { compareVersions, createStorageMigrations, upgradeRecordPayload } from './migrations.js';
+import { cleanText } from './text.js';
+import type { ZoteroItemRecord, ZoteroLibraryReader, ZoteroWriter } from './zotero.js';
+
+export interface AuditIdentity {
+  actor: HistoryEntry['actor'];
+  clientId: string | null;
+  requestId: string | null;
+}
+
+export interface StorageServiceOptions {
+  reader: ZoteroLibraryReader;
+  writer: ZoteroWriter;
+  backend: StorageBackend;
+  aliasTable?: JournalAliasTable;
+  /** 审计身份；requestId 缺省时用 ctx.jobId。 */
+  audit?: Partial<AuditIdentity>;
+  /** 新建条目与全库标签操作的缺省文库。 */
+  defaultLibraryId?: number | null;
+  /** 全库标签操作涉及的文库；缺省取 reader.libraryIds()。 */
+  libraryIds?: number[];
+  /** 插件写入标签的命名空间；null 表示不限制。默认 'pe/'。 */
+  tagNamespace?: string | null;
+  /** 摘要写入的目标字段，只允许 abstractNote。 */
+  abstractField?: string;
+}
+
+export interface IdentityServiceOptions {
+  reader: ZoteroLibraryReader;
+  aliasTable?: JournalAliasTable;
+}
+
+export interface StorageServices {
+  storage: StorageService;
+  identity: IdentityService;
+}
+
+let undoSequence = 0;
+let operationSequence = 0;
+
+function newUndoToken(): string {
+  undoSequence += 1;
+  return `undo-${Date.now().toString(36)}-${String(undoSequence).padStart(4, '0')}`;
+}
+
+function itemScope(ref: ItemRef): string {
+  return `item:${ref.libraryId}/${ref.itemKey}`;
+}
+
+function recordScope(kind: StorageRecordKind, key: string): string {
+  return `record:${kind}:${key}`;
+}
+
+function asTextOrNull(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  return String(value).trim() ? String(value) : null;
+}
+
+function sameText(left: string | null, right: string | null): boolean {
+  return (left ?? '').trim() === (right ?? '').trim();
+}
+
+function previewOf(value: string | null, limit = 240): string {
+  if (value === null) return '（空）';
+  const compact = value.replace(/\s+/g, ' ').trim();
+  return compact.length > limit ? `${compact.slice(0, limit)}…` : compact;
+}
+
+function writtenOutcome(fields: string[], undoToken: string | null): WriteOutcome {
+  return { status: 'written', writtenFields: fields, reason: null, conflictPreview: null, undoToken };
+}
+
+function skippedOutcome(reason: string): WriteOutcome {
+  return { status: 'skipped', writtenFields: [], reason, conflictPreview: null, undoToken: null };
+}
+
+function deniedOutcome(reason: string): WriteOutcome {
+  return { status: 'denied', writtenFields: [], reason, conflictPreview: null, undoToken: null };
+}
+
+function conflictOutcome(current: string | null, next: string): WriteOutcome {
+  return {
+    status: 'conflict',
+    writtenFields: [],
+    reason: '写入前的值与预览时不一致，条目可能已被修改；本次未写入',
+    conflictPreview: `当前值：${previewOf(current)}；拟写入：${previewOf(next)}`,
+    undoToken: null,
+  };
+}
+
+function deniedAdd(reason: string): ItemAddOutcome {
+  return { status: 'denied', item: null, reason, undoToken: null };
+}
+
+function localProvenance(ctx: JobContext, method: string, note: string | null = null): Provenance {
+  return createProvenance({ provider: 'plugin-storage', sourceUrl: null, fetchedAt: ctx.now(), method, note });
+}
+
+/** 校验外部来源记录：缺少 provider 或抓取时间不是 ISO 8601 时直接拒绝。 */
+function assertProvenance(value: Provenance | null | undefined, label: string): void {
+  if (!value) throw new TypeError(`${label} 缺少来源信息`);
+  if (!value.provider.trim()) throw new TypeError(`${label} 来源标识为空`);
+  createProvenance({
+    provider: value.provider,
+    sourceUrl: value.sourceUrl,
+    fetchedAt: value.fetchedAt,
+    schemaVersion: value.schemaVersion,
+    method: value.method,
+    note: value.note,
+  });
+}
+
+function readFieldText(record: ZoteroItemRecord | null, field: string): string | null {
+  if (!record) return null;
+  return asTextOrNull(record.fields[field]);
+}
+
+function sameTagList(left: readonly string[], right: readonly string[]): boolean {
+  if (left.length !== right.length) return false;
+  const sortedLeft = [...left].sort();
+  const sortedRight = [...right].sort();
+  return sortedLeft.every((tag, index) => tag === sortedRight[index]);
+}
+
+function fieldsMatchSnapshot(record: ZoteroItemRecord, snapshot: Record<string, string | null> | null): boolean {
+  if (!snapshot) return true;
+  return Object.entries(snapshot).every(([field, value]) => sameText(record.fields[field] ?? null, value));
+}
+
+function graphRecordKey(identity: WorkIdentity, direction: StoredCitationGraph['direction']): string | null {
+  const key = workIdentityKey(identity);
+  return key ? `${key}|${direction}` : null;
+}
+
+/** 新建条目的字段：缺失项不写，避免把 null 当成 0/空串写进 Zotero。 */
+function buildNewItemFields(identity: WorkIdentity): Record<string, string | null> {
+  const fields: Record<string, string | null> = {};
+  if (identity.title) fields.title = identity.title;
+  if (identity.doi) fields.DOI = identity.doi;
+  if (identity.year !== null) fields.date = String(identity.year);
+  if (identity.journal.title) fields.publicationTitle = identity.journal.title;
+  if (identity.journal.issn) fields.ISSN = identity.journal.issn;
+  const extraLines: string[] = [];
+  if (identity.pmid) extraLines.push(`PMID: ${identity.pmid}`);
+  if (identity.arxivId) extraLines.push(`arXiv: ${identity.arxivId}`);
+  if (identity.openAlexId) extraLines.push(`OpenAlex: ${identity.openAlexId}`);
+  if (identity.semanticScholarId) extraLines.push(`Semantic Scholar: ${identity.semanticScholarId}`);
+  if (identity.journal.issnL) extraLines.push(`ISSN-L: ${identity.journal.issnL}`);
+  if (extraLines.length) fields.extra = extraLines.join('\n');
+  return fields;
+}
+
+function creatorsFromAuthors(authors: readonly string[]): Array<{
+  firstName: string | null;
+  lastName: string | null;
+  name: string | null;
+  creatorType: string;
+}> {
+  return authors.map((author) => {
+    const trimmed = author.trim();
+    if (trimmed.includes(',')) {
+      const [last, first] = trimmed.split(',');
+      return {
+        firstName: cleanText(first ?? null),
+        lastName: cleanText(last ?? null),
+        name: null,
+        creatorType: 'author',
+      };
+    }
+    const parts = trimmed.split(/\s+/).filter((part) => part.length > 0);
+    if (parts.length > 1) {
+      return {
+        firstName: parts.slice(0, -1).join(' '),
+        lastName: parts[parts.length - 1] ?? null,
+        name: null,
+        creatorType: 'author',
+      };
+    }
+    return { firstName: null, lastName: null, name: trimmed || null, creatorType: 'author' };
+  });
+}
+
+export function createStorageService(options: StorageServiceOptions): StorageService {
+  const { reader, writer, backend } = options;
+  const aliasTable = options.aliasTable;
+  const abstractField = options.abstractField ?? FIELD_OWNERSHIP.abstract;
+  if (abstractField !== FIELD_OWNERSHIP.abstract) {
+    throw new FieldOwnershipError(
+      `摘要只能写入 ${FIELD_OWNERSHIP.abstract}，收到 ${abstractField}`,
+      abstractField,
+    );
+  }
+  const tagNamespace = options.tagNamespace === undefined ? 'pe/' : options.tagNamespace;
+  const audit: AuditIdentity = {
+    actor: options.audit?.actor ?? 'plugin',
+    clientId: options.audit?.clientId ?? null,
+    requestId: options.audit?.requestId ?? null,
+  };
+
+  const auditFor = (ctx: JobContext): AuditIdentity & { operationId: string } => {
+    operationSequence += 1;
+    return {
+      actor: audit.actor,
+      clientId: audit.clientId,
+      requestId: audit.requestId ?? ctx.jobId,
+      operationId: `${ctx.jobId}#${String(operationSequence).padStart(4, '0')}`,
+    };
+  };
+
+  const historyEntry = (
+    ctx: JobContext,
+    identity: AuditIdentity & { operationId: string },
+    action: string,
+    field: string | null,
+    previousValue: string | null,
+    newValue: string | null,
+    undoToken: string | null,
+  ): HistoryEntry => ({
+    at: ctx.now(),
+    action,
+    field,
+    previousValue,
+    newValue,
+    undoToken,
+    actor: identity.actor,
+    clientId: identity.clientId,
+    requestId: identity.requestId,
+    operationId: identity.operationId,
+  });
+
+  const run = async <T>(
+    provider: string,
+    ctx: JobContext,
+    body: () => Promise<ProviderResult<T>>,
+  ): Promise<ProviderResult<T>> => {
+    if (isAborted(ctx.signal)) return cancelled<T>();
+    try {
+      return await body();
+    } catch (error) {
+      if (error instanceof TaskCancelledError) return cancelled<T>();
+      if (error instanceof FieldOwnershipError) throw error;
+      ctx.logger.error(`${provider} 操作失败`, {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return failed<T>(failureFrom(error, provider));
+    }
+  };
+
+  const baseUndo = (
+    undoToken: string,
+    kind: UndoRecord['kind'],
+    identity: AuditIdentity & { operationId: string },
+    createdAt: string,
+  ): UndoRecord => ({
+    undoToken,
+    kind,
+    createdAt,
+    item: null,
+    field: null,
+    previousValue: null,
+    nextValue: null,
+    recordKind: null,
+    recordKey: null,
+    previousRecord: null,
+    nextRecord: null,
+    tag: null,
+    tagSnapshots: [],
+    createdItem: null,
+    itemSnapshot: null,
+    collection: null,
+    actor: identity.actor,
+    clientId: identity.clientId,
+    requestId: identity.requestId,
+    operationId: identity.operationId,
+    consumedAt: null,
+  });
+
+  const persistRecord = async (input: {
+    kind: StorageRecordKind;
+    key: string;
+    payload: unknown;
+    ctx: JobContext;
+    identity: AuditIdentity & { operationId: string };
+    action: string;
+    field?: string | null;
+    previousValue?: string | null;
+    nextValue?: string | null;
+  }): Promise<string> => {
+    const previousRecord = await backend.getRecord(input.kind, input.key);
+    const nextRecord: StoredRecordEnvelope = {
+      kind: input.kind,
+      key: input.key,
+      schemaVersion: RECORD_SCHEMA_VERSION,
+      payload: input.payload,
+      updatedAt: input.ctx.now(),
+    };
+    const undoToken = newUndoToken();
+    await backend.putRecord(nextRecord);
+    const undoRecord = baseUndo(undoToken, 'record', input.identity, input.ctx.now());
+    undoRecord.recordKind = input.kind;
+    undoRecord.recordKey = input.key;
+    undoRecord.previousRecord = previousRecord;
+    undoRecord.nextRecord = nextRecord;
+    undoRecord.field = input.field ?? null;
+    undoRecord.previousValue = input.previousValue ?? null;
+    undoRecord.nextValue = input.nextValue ?? null;
+    await backend.putUndo(undoRecord);
+    await backend.appendHistory(
+      recordScope(input.kind, input.key),
+      historyEntry(
+        input.ctx,
+        input.identity,
+        input.action,
+        input.field ?? null,
+        input.previousValue ?? null,
+        input.nextValue ?? null,
+        undoToken,
+      ),
+    );
+    return undoToken;
+  };
+
+  const resolveTargetLibrary = async (explicit: number | null): Promise<number | null> => {
+    if (explicit !== null) return explicit;
+    if (options.defaultLibraryId !== undefined && options.defaultLibraryId !== null) return options.defaultLibraryId;
+    if (options.libraryIds?.length) return options.libraryIds[0] ?? null;
+    const ids = await reader.libraryIds();
+    for (const id of ids) {
+      if (!(await reader.isReadOnly(id))) return id;
+    }
+    return ids[0] ?? null;
+  };
+
+  const resolveWork = (record: ZoteroItemRecord, ctx: JobContext): ProviderResult<WorkIdentity> => {
+    const built = buildWorkIdentity(record, aliasTable);
+    const provenance = localProvenance(ctx, 'zotero-item');
+    if (built.conflicts.length) {
+      const note = `标识冲突，需人工复核：${built.conflicts.join('；')}`;
+      ctx.logger.warn('身份解析发现冲突', { item: itemRefKey(record.ref), conflicts: built.conflicts });
+      return partial(built.identity, provenance, note);
+    }
+    return succeeded(built.identity, provenance);
+  };
+
+  const service: StorageService = {
+    async resolveIdentity(ref, ctx) {
+      return run('storage', ctx, async () => {
+        const record = await reader.getItem(ref);
+        if (!record) return notFound<WorkIdentity>([], '条目不在库中');
+        return resolveWork(record, ctx);
+      });
+    },
+
+    async readAbstract(ref, ctx) {
+      return run('storage', ctx, async () => {
+        const record = await reader.getItem(ref);
+        if (!record) return notFound<StoredAbstract>([], '条目不在库中');
+        const key = itemRefKey(ref);
+        const stored = key ? await backend.getRecord('abstract', key) : null;
+        const storedPayload = stored?.payload as StoredAbstract | null;
+        const text = readFieldText(record, abstractField);
+        return succeeded<StoredAbstract>(
+          {
+            text,
+            provenance: storedPayload?.provenance ?? null,
+            schemaVersion: stored?.schemaVersion ?? RECORD_SCHEMA_VERSION,
+          },
+          localProvenance(ctx, 'zotero-item'),
+        );
+      });
+    },
+
+    async writeAbstract(request, ctx) {
+      return run('storage', ctx, async () => {
+        const record = await reader.getItem(request.item);
+        if (!record) return notFound<WriteOutcome>([], '条目不在库中');
+        const provenance = localProvenance(ctx, 'write-abstract');
+        if (await reader.isReadOnly(request.item.libraryId)) {
+          return succeeded(deniedOutcome(`文库 ${request.item.libraryId} 为只读，未写入摘要`), provenance);
+        }
+
+        const built = buildWorkIdentity(record, aliasTable);
+        if (built.conflicts.length) {
+          return failed<WriteOutcome>(
+            createProviderError({
+              message: `条目标识冲突，拒绝写入摘要：${built.conflicts.join('；')}`,
+              identityMismatch: true,
+              provider: 'storage',
+            }),
+          );
+        }
+        const provenanceDois = [
+          ...(request.provenance.sourceUrl ? [normalizeDoi(request.provenance.sourceUrl)] : []),
+          ...(request.provenance.note ? [normalizeDoi(request.provenance.note)] : []),
+        ].filter((doi): doi is string => doi !== null);
+        const itemDoi = built.identity.doi;
+        if (itemDoi && provenanceDois.length && !provenanceDois.includes(itemDoi)) {
+          return failed<WriteOutcome>(
+            createProviderError({
+              message: `来源标识 ${provenanceDois.join(', ')} 与条目 DOI ${itemDoi} 不一致，已拒绝写入`,
+              identityMismatch: true,
+              provider: request.provenance.provider,
+            }),
+          );
+        }
+
+        const current = readFieldText(record, abstractField);
+        const expected = asTextOrNull(request.expectedCurrentValue);
+        const text = request.text.trim();
+        if (!text) return succeeded(skippedOutcome('候选摘要为空，未写入'), provenance);
+        if (!sameText(current, expected)) return succeeded(conflictOutcome(current, text), provenance);
+        if (current !== null && sameText(current, text)) {
+          return succeeded(skippedOutcome('摘要内容与当前值相同，无需写入'), provenance);
+        }
+        if (current !== null && !request.userConfirmed) {
+          return succeeded(skippedOutcome('条目已有摘要且未经用户确认，保留原值'), provenance);
+        }
+        if (text.length < MIN_ABSTRACT_CHARACTERS) {
+          return succeeded(
+            skippedOutcome(`候选摘要只有 ${text.length} 字符，少于最低 ${MIN_ABSTRACT_CHARACTERS} 字符`),
+            provenance,
+          );
+        }
+
+        const key = itemRefKey(request.item);
+        if (!key) return failed<WriteOutcome>(createProviderError({ message: '缺少条目键', provider: 'storage' }));
+        const previousRecord = await backend.getRecord('abstract', key);
+        const identity = auditFor(ctx);
+        const undoToken = newUndoToken();
+
+        await writer.setField(request.item, abstractField, text);
+        const nextRecord: StoredRecordEnvelope = {
+          kind: 'abstract',
+          key,
+          schemaVersion: RECORD_SCHEMA_VERSION,
+          payload: {
+            text,
+            provenance: request.provenance,
+            schemaVersion: RECORD_SCHEMA_VERSION,
+          } satisfies StoredAbstract,
+          updatedAt: ctx.now(),
+        };
+        await backend.putRecord(nextRecord);
+
+        const undoRecord = baseUndo(undoToken, 'field', identity, ctx.now());
+        undoRecord.item = { ...request.item };
+        undoRecord.field = abstractField;
+        undoRecord.previousValue = current;
+        undoRecord.nextValue = text;
+        undoRecord.recordKind = 'abstract';
+        undoRecord.recordKey = key;
+        undoRecord.previousRecord = previousRecord;
+        undoRecord.nextRecord = nextRecord;
+        await backend.putUndo(undoRecord);
+        await backend.appendHistory(
+          itemScope(request.item),
+          historyEntry(ctx, identity, 'write_abstract', abstractField, current, text, undoToken),
+        );
+        return succeeded(writtenOutcome([abstractField], undoToken), provenance);
+      });
+    },
+
+    async writeNote(item, note, ctx) {
+      return run('storage', ctx, async () => {
+        const record = await reader.getItem(item);
+        if (!record) return notFound<WriteOutcome>([], '条目不在库中');
+        assertNoForbiddenFields(note, 'AI 简记', [FIELD_OWNERSHIP.abstract]);
+        createProvenance({ provider: note.model || 'ai', fetchedAt: note.generatedAt, method: 'ai-note' });
+
+        const key = itemRefKey(item);
+        if (!key) return failed<WriteOutcome>(createProviderError({ message: '缺少条目键', provider: 'storage' }));
+        const existingRecord = await backend.getRecord('ai_note', key);
+        const existing = existingRecord?.payload as StoredNoteSet | null;
+        const variants = existing?.variants ? [...existing.variants] : [];
+        const identityOf = (value: AiNote): string => `${value.model}|${value.promptVersion}|${value.materialHash}`;
+        const index = variants.findIndex((variant) => identityOf(variant) === identityOf(note));
+        if (index >= 0 && deepEqual(variants[index], note)) {
+          return succeeded(skippedOutcome('相同简记已存在，未重复写入'), localProvenance(ctx, 'write-note'));
+        }
+        const previousValue = index >= 0 ? (variants[index]?.oneLine ?? null) : null;
+        if (index >= 0) variants[index] = note;
+        else variants.push(note);
+
+        const identity = auditFor(ctx);
+        const undoToken = await persistRecord({
+          kind: 'ai_note',
+          key,
+          payload: { item, variants, schemaVersion: RECORD_SCHEMA_VERSION } satisfies StoredNoteSet,
+          ctx,
+          identity,
+          action: 'write_note',
+          field: 'ai_note',
+          previousValue,
+          nextValue: note.oneLine,
+        });
+        await backend.appendHistory(
+          itemScope(item),
+          historyEntry(ctx, identity, 'write_note', 'ai_note', previousValue, note.oneLine, undoToken),
+        );
+        return succeeded(writtenOutcome([], undoToken), localProvenance(ctx, 'write-note'));
+      });
+    },
+
+    async readNotes(item, ctx) {
+      return run('storage', ctx, async () => {
+        const record = await reader.getItem(item);
+        if (!record) return notFound<StoredNoteSet>([], '条目不在库中');
+        const key = itemRefKey(item);
+        const stored = key ? await backend.getRecord('ai_note', key) : null;
+        if (!stored) return notFound<StoredNoteSet>([], '尚无 AI 简记');
+        const payload = stored.payload as StoredNoteSet;
+        return succeeded<StoredNoteSet>(
+          { item, variants: payload.variants, schemaVersion: stored.schemaVersion },
+          localProvenance(ctx, 'plugin-storage'),
+        );
+      });
+    },
+
+    async writeTags(item, tags, ctx) {
+      return run('storage', ctx, async () => {
+        const record = await reader.getItem(item);
+        if (!record) return notFound<WriteOutcome>([], '条目不在库中');
+        const provenance = localProvenance(ctx, 'write-tags');
+        if (await reader.isReadOnly(item.libraryId)) {
+          return succeeded(deniedOutcome(`文库 ${item.libraryId} 为只读，未写入标签`), provenance);
+        }
+        const normalized: string[] = [];
+        for (const tag of tags) {
+          const value = tag.trim();
+          if (!value) continue;
+          if (tagNamespace && !value.startsWith(tagNamespace)) {
+            return succeeded(
+              deniedOutcome(`标签 ${value} 不在 ${tagNamespace} 命名空间内，拒绝写入`),
+              provenance,
+            );
+          }
+          if (!normalized.includes(value)) normalized.push(value);
+        }
+        if (!normalized.length) return succeeded(skippedOutcome('没有可写入的标签'), provenance);
+        const current = [...record.tags];
+        const missing = normalized.filter((tag) => !current.includes(tag));
+        if (!missing.length) return succeeded(skippedOutcome('标签已存在，无需重复写入'), provenance);
+
+        const identity = auditFor(ctx);
+        const undoToken = newUndoToken();
+        const nextTags = [...current, ...missing];
+        await writer.addTags(item, missing);
+        const undoRecord = baseUndo(undoToken, 'tags', identity, ctx.now());
+        undoRecord.item = { ...item };
+        undoRecord.tag = null;
+        undoRecord.tagSnapshots = [{ item: { ...item }, previousTags: current, nextTags }];
+        await backend.putUndo(undoRecord);
+        await backend.appendHistory(
+          itemScope(item),
+          historyEntry(ctx, identity, 'write_tags', 'tags', current.join(','), nextTags.join(','), undoToken),
+        );
+        return succeeded(writtenOutcome(['tags'], undoToken), provenance);
+      });
+    },
+
+    async readCitationGraph(identity, direction, ctx) {
+      return run('storage', ctx, async () => {
+        const key = graphRecordKey(identity, direction);
+        if (!key) return notFound<StoredCitationGraph>([], '身份不足，无法定位已保存的引文图');
+        const stored = await backend.getRecord('citations', key);
+        if (!stored) return notFound<StoredCitationGraph>([], `尚无 ${direction} 方向的引文图`);
+        return succeeded<StoredCitationGraph>(stored.payload as StoredCitationGraph, localProvenance(ctx, 'plugin-storage'));
+      });
+    },
+
+    async writeCitationGraph(graph, ctx) {
+      return run('storage', ctx, async () => {
+        assertNoForbiddenFields(graph, '引文图', [FIELD_OWNERSHIP.abstract]);
+        for (const edge of graph.edges) assertProvenance(edge.provenance, '引文边');
+        for (const count of graph.counts) {
+          if (!count.provider.trim()) throw new TypeError('引文计数缺少来源标识');
+          createProvenance({ provider: count.provider, fetchedAt: count.fetchedAt });
+        }
+        const key = graphRecordKey(graph.identity, graph.direction);
+        if (!key) return succeeded(skippedOutcome('身份不足（缺少强标识与题名），未保存引文图'), localProvenance(ctx, 'write-citations'));
+        const identity = auditFor(ctx);
+        const undoToken = await persistRecord({
+          kind: 'citations',
+          key,
+          payload: graph,
+          ctx,
+          identity,
+          action: 'write_citations',
+        });
+        return succeeded(writtenOutcome([], undoToken), localProvenance(ctx, 'write-citations'));
+      });
+    },
+
+    async writeMetrics(metrics, ctx) {
+      return run('storage', ctx, async () => {
+        assertNoForbiddenFields(metrics, '期刊指标', [FIELD_OWNERSHIP.abstract]);
+        const journalKey = metrics.journalKey.trim();
+        if (!journalKey) {
+          return failed<WriteOutcome>(
+            createProviderError({ message: '期刊指标缺少 journalKey，无法保存', provider: 'storage' }),
+          );
+        }
+        for (const metric of metrics.metrics) assertProvenance(metric.provenance, '期刊指标');
+        const identity = auditFor(ctx);
+        const undoToken = await persistRecord({
+          kind: 'metrics',
+          key: journalKey,
+          payload: { ...metrics, journalKey, schemaVersion: RECORD_SCHEMA_VERSION } satisfies StoredMetricSet,
+          ctx,
+          identity,
+          action: 'write_metrics',
+        });
+        return succeeded(writtenOutcome([], undoToken), localProvenance(ctx, 'write-metrics'));
+      });
+    },
+
+    async history(ref, ctx) {
+      return run('storage', ctx, async () => {
+        const record = await reader.getItem(ref);
+        if (!record) return notFound<HistoryEntry[]>([], '条目不在库中');
+        const entries = await backend.listHistory(itemScope(ref));
+        return succeeded(entries, localProvenance(ctx, 'plugin-storage'));
+      });
+    },
+
+    async undo(undoToken, ctx) {
+      return run('storage', ctx, async () => {
+        const provenance = localProvenance(ctx, 'undo');
+        const undoRecord = await backend.getUndo(undoToken);
+        if (!undoRecord) return notFound<WriteOutcome>([], '撤销令牌不存在或已过期');
+        if (undoRecord.consumedAt) return succeeded(skippedOutcome('该撤销已执行过'), provenance);
+        const identity = auditFor(ctx);
+
+        if (undoRecord.kind === 'field') {
+          const item = undoRecord.item;
+          if (!item || !undoRecord.field) {
+            return succeeded(skippedOutcome('撤销记录不完整，无法执行'), provenance);
+          }
+          const record = await reader.getItem(item);
+          if (!record) return succeeded(skippedOutcome('条目已不存在，无需撤销'), provenance);
+          if (await reader.isReadOnly(item.libraryId)) {
+            return succeeded(deniedOutcome(`文库 ${item.libraryId} 为只读，未撤销`), provenance);
+          }
+          const current = readFieldText(record, undoRecord.field);
+          if (!sameText(current, undoRecord.nextValue)) {
+            return succeeded(conflictOutcome(current, undoRecord.nextValue ?? ''), provenance);
+          }
+          await writer.setField(item, undoRecord.field, undoRecord.previousValue);
+          if (undoRecord.recordKind && undoRecord.recordKey) {
+            if (undoRecord.previousRecord) await backend.putRecord(undoRecord.previousRecord);
+            else await backend.deleteRecord(undoRecord.recordKind, undoRecord.recordKey);
+          }
+          await backend.putUndo({ ...undoRecord, consumedAt: ctx.now() });
+          await backend.appendHistory(
+            itemScope(item),
+            historyEntry(ctx, identity, 'undo_write', undoRecord.field, current, undoRecord.previousValue, null),
+          );
+          return succeeded(writtenOutcome([undoRecord.field], null), provenance);
+        }
+
+        if (undoRecord.kind === 'record') {
+          if (!undoRecord.recordKind || !undoRecord.recordKey) {
+            return succeeded(skippedOutcome('撤销记录不完整，无法执行'), provenance);
+          }
+          const current = await backend.getRecord(undoRecord.recordKind, undoRecord.recordKey);
+          if (!recordContentEqual(current, undoRecord.nextRecord)) {
+            return succeeded(
+              {
+                status: 'conflict',
+                writtenFields: [],
+                reason: '记录在写入后已被修改，未覆盖',
+                conflictPreview: `记录键：${undoRecord.recordKey}`,
+                undoToken: null,
+              },
+              provenance,
+            );
+          }
+          if (undoRecord.previousRecord) await backend.putRecord(undoRecord.previousRecord);
+          else await backend.deleteRecord(undoRecord.recordKind, undoRecord.recordKey);
+          await backend.putUndo({ ...undoRecord, consumedAt: ctx.now() });
+          await backend.appendHistory(
+            recordScope(undoRecord.recordKind, undoRecord.recordKey),
+            historyEntry(ctx, identity, 'undo_record', null, null, null, null),
+          );
+          return succeeded(writtenOutcome([], null), provenance);
+        }
+
+        if (undoRecord.kind === 'tags') {
+          const snapshots = undoRecord.tagSnapshots;
+          if (!snapshots.length) return succeeded(skippedOutcome('没有需要恢复的标签'), provenance);
+          const live: Array<{ snapshot: TagSnapshot; record: ZoteroItemRecord }> = [];
+          for (const snapshot of snapshots) {
+            const record = await reader.getItem(snapshot.item);
+            if (!record) continue;
+            if (await reader.isReadOnly(snapshot.item.libraryId)) {
+              return succeeded(deniedOutcome(`文库 ${snapshot.item.libraryId} 为只读，未撤销`), provenance);
+            }
+            if (!sameTagList(record.tags, snapshot.nextTags)) {
+              return succeeded(
+                {
+                  status: 'conflict',
+                  writtenFields: [],
+                  reason: `条目 ${snapshot.item.libraryId}/${snapshot.item.itemKey} 的标签已被修改，未覆盖`,
+                  conflictPreview: `当前标签：${record.tags.join(',')}；期望：${snapshot.nextTags.join(',')}`,
+                  undoToken: null,
+                },
+                provenance,
+              );
+            }
+            live.push({ snapshot, record });
+          }
+          for (const { snapshot } of live) {
+            await writer.replaceTags(snapshot.item, snapshot.previousTags);
+            await backend.appendHistory(
+              itemScope(snapshot.item),
+              historyEntry(ctx, identity, 'undo_tags', 'tags', snapshot.nextTags.join(','), snapshot.previousTags.join(','), null),
+            );
+          }
+          await backend.putUndo({ ...undoRecord, consumedAt: ctx.now() });
+          return succeeded(writtenOutcome(live.length ? ['tags'] : [], null), provenance);
+        }
+
+        if (undoRecord.kind === 'item') {
+          const created = undoRecord.createdItem;
+          if (!created) return succeeded(skippedOutcome('撤销记录不完整，无法执行'), provenance);
+          if (await reader.isReadOnly(created.libraryId)) {
+            return succeeded(deniedOutcome(`文库 ${created.libraryId} 为只读，未撤销`), provenance);
+          }
+          const record = await reader.getItem(created);
+          if (!record) return succeeded(skippedOutcome('条目已不存在，无需撤销'), provenance);
+          if (!fieldsMatchSnapshot(record, undoRecord.itemSnapshot)) {
+            return succeeded(
+              {
+                status: 'conflict',
+                writtenFields: [],
+                reason: '条目在创建后被修改，未删除',
+                conflictPreview: `条目：${created.libraryId}/${created.itemKey}`,
+                undoToken: null,
+              },
+              provenance,
+            );
+          }
+          await writer.deleteItem(created);
+          await backend.putUndo({ ...undoRecord, consumedAt: ctx.now() });
+          return succeeded(writtenOutcome([], null), provenance);
+        }
+
+        const collection = undoRecord.collection;
+        const item = undoRecord.item;
+        if (!collection || !item) return succeeded(skippedOutcome('撤销记录不完整，无法执行'), provenance);
+        if (await reader.isReadOnly(item.libraryId)) {
+          return succeeded(deniedOutcome(`文库 ${item.libraryId} 为只读，未撤销`), provenance);
+        }
+        const record = await reader.getItem(item);
+        if (!record) return succeeded(skippedOutcome('条目已不存在，无需撤销'), provenance);
+        await writer.removeFromCollection(item, collection);
+        await backend.putUndo({ ...undoRecord, consumedAt: ctx.now() });
+        await backend.appendHistory(
+          itemScope(item),
+          historyEntry(ctx, identity, 'undo_collection', 'collections', collection.collectionKey, null, null),
+        );
+        return succeeded(writtenOutcome([], null), provenance);
+      });
+    },
+
+    async planTagRemoval(tag, ctx) {
+      return run('storage', ctx, async () => {
+        const target = tag.trim();
+        if (!target) {
+          return failed<TagRemovalPlan>(
+            createProviderError({ message: '标签不能为空', provider: 'storage' }),
+          );
+        }
+        const libraryIds = options.libraryIds ?? (await reader.libraryIds());
+        const affected: Array<{ ref: ItemRef; tags: string[] }> = [];
+        const collectionKeys = new Set<string>();
+        for (const libraryId of libraryIds) {
+          if (isAborted(ctx.signal)) return cancelled<TagRemovalPlan>();
+          const records = await reader.listItemsWithTag(libraryId, target);
+          for (const record of records) {
+            affected.push({ ref: { ...record.ref }, tags: [...record.tags] });
+            for (const collectionKey of record.collections) {
+              collectionKeys.add(`${libraryId}/${collectionKey}`);
+            }
+          }
+        }
+        affected.sort(
+          (left, right) => left.ref.libraryId - right.ref.libraryId || left.ref.itemKey.localeCompare(right.ref.itemKey),
+        );
+        if (!affected.length) return notFound<TagRemovalPlan>([], `库中没有标签 ${target}`);
+
+        const identity = auditFor(ctx);
+        const undoToken = newUndoToken();
+        const undoRecord = baseUndo(undoToken, 'tags', identity, ctx.now());
+        undoRecord.tag = target;
+        undoRecord.field = 'tags';
+        undoRecord.tagSnapshots = affected.map(({ ref, tags }) => ({
+          item: { ...ref },
+          previousTags: tags,
+          nextTags: tags.filter((current) => current !== target),
+        }));
+        await backend.putUndo(undoRecord);
+
+        const plan: TagRemovalPlan = {
+          tag: target,
+          scope: 'library',
+          itemCount: affected.length,
+          collectionCount: collectionKeys.size,
+          sample: affected.slice(0, 5).map(({ ref }) => ({ ...ref })),
+          includesUserTags: !target.startsWith('pe/'),
+          requiresTypedConfirmation: true,
+          undoToken,
+        };
+        return succeeded(plan, localProvenance(ctx, 'plan-tag-removal'));
+      });
+    },
+
+    async removeTag(plan, typedConfirmation, ctx) {
+      return run('storage', ctx, async () => {
+        const provenance = localProvenance(ctx, 'remove-tag');
+        if (typedConfirmation !== plan.tag) {
+          return succeeded(deniedOutcome('确认文本与标签原文不一致，未执行任何修改'), provenance);
+        }
+        const undoRecord = await backend.getUndo(plan.undoToken);
+        if (!undoRecord || undoRecord.kind !== 'tags') {
+          return notFound<WriteOutcome>([], '移除计划已失效，请重新生成');
+        }
+        if (undoRecord.consumedAt) return succeeded(skippedOutcome('该移除计划已执行过'), provenance);
+        const tag = plan.tag;
+        const items = undoRecord.tagSnapshots.map((snapshot) => snapshot.item);
+        const libraries = [...new Set(items.map((item) => item.libraryId))];
+        for (const libraryId of libraries) {
+          if (await reader.isReadOnly(libraryId)) {
+            return succeeded(deniedOutcome(`文库 ${libraryId} 为只读，未移除任何标签`), provenance);
+          }
+        }
+
+        const snapshots: TagSnapshot[] = [];
+        for (const item of items) {
+          if (isAborted(ctx.signal)) return cancelled<WriteOutcome>();
+          const record = await reader.getItem(item);
+          if (!record) continue;
+          const tags = [...record.tags];
+          if (!tags.includes(tag)) continue;
+          snapshots.push({
+            item: { ...item },
+            previousTags: tags,
+            nextTags: tags.filter((current) => current !== tag),
+          });
+        }
+        if (!snapshots.length) return succeeded(skippedOutcome(`标签 ${tag} 已不在这些条目上`), provenance);
+
+        const identity = auditFor(ctx);
+        for (const snapshot of snapshots) {
+          await writer.replaceTags(snapshot.item, snapshot.nextTags);
+          await backend.appendHistory(
+            itemScope(snapshot.item),
+            historyEntry(
+              ctx,
+              identity,
+              'remove_tag',
+              'tags',
+              snapshot.previousTags.join(','),
+              snapshot.nextTags.join(','),
+              plan.undoToken,
+            ),
+          );
+        }
+        const nextUndo: UndoRecord = { ...undoRecord, tagSnapshots: snapshots, item: null };
+        await backend.putUndo(nextUndo);
+        return succeeded(writtenOutcome(['tags'], plan.undoToken), provenance);
+      });
+    },
+
+    async addItemFromIdentity(identity, target, ctx) {
+      return run('storage', ctx, async () => {
+        const provenance = localProvenance(ctx, 'add-item');
+        const strongFields = strongIdentifierFields(identity);
+        if (!strongFields.length) {
+          return succeeded(
+            deniedAdd('缺少强标识（DOI/PMID/arXiv/OpenAlex/语义学者），仅题名匹配不得自动入库'),
+            provenance,
+          );
+        }
+        const libraryId = await resolveTargetLibrary(target?.libraryId ?? null);
+        if (libraryId === null) {
+          return failed<ItemAddOutcome>(
+            createProviderError({ message: '没有可写入的文库', provider: 'storage' }),
+          );
+        }
+        if (await reader.isReadOnly(libraryId)) {
+          return succeeded(deniedAdd(`文库 ${libraryId} 为只读，未新建条目`), provenance);
+        }
+        if (target && target.libraryId !== libraryId) {
+          return succeeded(deniedAdd('目标收藏夹与条目不在同一文库'), provenance);
+        }
+        if (target) {
+          const collections = await reader.listCollections(libraryId);
+          if (collections.length && !collections.some((collection) => collection.collectionKey === target.collectionKey)) {
+            return succeeded<ItemAddOutcome>(
+              { status: 'failed', item: null, reason: '目标收藏夹不存在', undoToken: null },
+              provenance,
+            );
+          }
+        }
+
+        const query: IdentifierQuery = {
+          doi: normalizeDoi(identity.doi),
+          pmid: normalizePmid(identity.pmid),
+          arxivId: normalizeArxivId(identity.arxivId),
+          openAlexId: normalizeOpenAlexId(identity.openAlexId),
+          semanticScholarId: normalizeSemanticScholarId(identity.semanticScholarId),
+        };
+        const existingRecords = await reader.findByIdentifiers(libraryId, query);
+        let best: { record: ZoteroItemRecord; confidence: number } | null = null;
+        for (const record of existingRecords) {
+          const built = buildWorkIdentity(record, aliasTable);
+          const comparison = compareIdentity(identity, built.identity);
+          if (comparison.conflicts.length || comparison.confidence <= 0) continue;
+          if (!best || comparison.confidence > best.confidence) {
+            best = { record, confidence: comparison.confidence };
+          }
+        }
+
+        if (best) {
+          if (best.confidence < AUTO_WRITE_CONFIDENCE) {
+            return succeeded(
+              deniedAdd(
+                `同库存在相似条目但置信度 ${best.confidence.toFixed(2)} 低于 ${AUTO_WRITE_CONFIDENCE}，需人工复核`,
+              ),
+              provenance,
+            );
+          }
+          const auditIdentity = auditFor(ctx);
+          if (target && !best.record.collections.includes(target.collectionKey)) {
+            const undoToken = newUndoToken();
+            await writer.addToCollection(best.record.ref, target);
+            const undoRecord = baseUndo(undoToken, 'collection', auditIdentity, ctx.now());
+            undoRecord.item = { ...best.record.ref };
+            undoRecord.collection = { ...target };
+            await backend.putUndo(undoRecord);
+            await backend.appendHistory(
+              itemScope(best.record.ref),
+              historyEntry(ctx, auditIdentity, 'add_to_collection', 'collections', null, target.collectionKey, undoToken),
+            );
+            return succeeded<ItemAddOutcome>(
+              {
+                status: 'linked_existing',
+                item: best.record.ref,
+                reason: '已存在同标识条目，已加入目标收藏夹',
+                undoToken,
+              },
+              provenance,
+            );
+          }
+          return succeeded<ItemAddOutcome>(
+            {
+              status: 'already_present',
+              item: best.record.ref,
+              reason: '条目已存在且已在目标收藏夹',
+              undoToken: null,
+            },
+            provenance,
+          );
+        }
+
+        const auditIdentity = auditFor(ctx);
+        const fields = buildNewItemFields(identity);
+        const created = await writer.createItem({
+          libraryId,
+          itemType: 'journalArticle',
+          fields,
+          creators: creatorsFromAuthors(identity.authors),
+        });
+        if (target) {
+          try {
+            await writer.addToCollection(created, target);
+          } catch (error) {
+            // 收藏夹写入失败时回滚刚建的条目，避免留下半成品。
+            try {
+              await writer.deleteItem(created);
+            } catch {
+              // 回滚失败交由上层错误处理；不掩盖原始错误
+            }
+            throw error;
+          }
+        }
+        const undoToken = newUndoToken();
+        const undoRecord = baseUndo(undoToken, 'item', auditIdentity, ctx.now());
+        undoRecord.createdItem = { ...created };
+        undoRecord.item = { ...created };
+        undoRecord.itemSnapshot = fields;
+        await backend.putUndo(undoRecord);
+        await backend.appendHistory(
+          itemScope(created),
+          historyEntry(ctx, auditIdentity, 'create_item', null, null, identity.title ?? identity.doi, undoToken),
+        );
+        return succeeded<ItemAddOutcome>({ status: 'created', item: created, reason: null, undoToken }, provenance);
+      });
+    },
+
+    async addExistingItemToCollection(ref, target, ctx) {
+      return run('storage', ctx, async () => {
+        const provenance = localProvenance(ctx, 'add-to-collection');
+        const record = await reader.getItem(ref);
+        if (!record) return notFound<ItemAddOutcome>([], '条目不在库中');
+        if (target.libraryId !== ref.libraryId) {
+          return succeeded(deniedAdd('收藏夹与条目不在同一文库'), provenance);
+        }
+        if (await reader.isReadOnly(ref.libraryId)) {
+          return succeeded(deniedAdd(`文库 ${ref.libraryId} 为只读，未加入收藏夹`), provenance);
+        }
+        const collections = await reader.listCollections(ref.libraryId);
+        if (collections.length && !collections.some((collection) => collection.collectionKey === target.collectionKey)) {
+          return succeeded<ItemAddOutcome>(
+            { status: 'failed', item: ref, reason: '目标收藏夹不存在', undoToken: null },
+            provenance,
+          );
+        }
+        if (record.collections.includes(target.collectionKey)) {
+          return succeeded<ItemAddOutcome>({ status: 'already_present', item: ref, reason: null, undoToken: null }, provenance);
+        }
+        const identity = auditFor(ctx);
+        const undoToken = newUndoToken();
+        await writer.addToCollection(ref, target);
+        const undoRecord = baseUndo(undoToken, 'collection', identity, ctx.now());
+        undoRecord.item = { ...ref };
+        undoRecord.collection = { ...target };
+        await backend.putUndo(undoRecord);
+        await backend.appendHistory(
+          itemScope(ref),
+          historyEntry(ctx, identity, 'add_to_collection', 'collections', null, target.collectionKey, undoToken),
+        );
+        return succeeded<ItemAddOutcome>({ status: 'linked_existing', item: ref, reason: null, undoToken }, provenance);
+      });
+    },
+
+    async exportJson(ctx) {
+      return run('storage', ctx, async () => {
+        const records: StorageExportRecord[] = (await backend.listRecords()).map((record) => ({
+          kind: record.kind,
+          key: record.key,
+          payload: record.payload,
+        }));
+        for (const scope of await backend.listHistoryScopes()) {
+          records.push({ kind: 'history', key: scope, payload: await backend.listHistory(scope) });
+        }
+        const payload: StorageExport = {
+          schemaVersion: STORAGE_SCHEMA_VERSION,
+          exportedAt: ctx.now(),
+          records,
+        };
+        return succeeded(payload, localProvenance(ctx, 'export-json'));
+      });
+    },
+
+    async importJson(payload, ctx) {
+      return run('storage', ctx, async () => {
+        const provenance = localProvenance(ctx, 'import-json');
+        if (
+          !payload ||
+          typeof payload !== 'object' ||
+          typeof payload.schemaVersion !== 'string' ||
+          !Array.isArray(payload.records)
+        ) {
+          return failed<MigrationReport>(
+            createProviderError({
+              message: '导入数据格式无效：需要 schemaVersion 与 records 数组',
+              provider: 'storage',
+            }),
+          );
+        }
+        const applied: string[] = [];
+        const skipped: string[] = [];
+        for (const record of payload.records) {
+          if (!record || typeof record !== 'object') {
+            skipped.push('无效记录（不是对象）');
+            continue;
+          }
+          const kind = (record as { kind?: unknown }).kind;
+          const key = (record as { key?: unknown }).key;
+          if (typeof kind !== 'string' || !(STORAGE_RECORD_KINDS as readonly string[]).includes(kind)) {
+            skipped.push(`未知记录类型：${String(kind)}`);
+            continue;
+          }
+          if (typeof key !== 'string' || !key.trim()) {
+            skipped.push(`记录缺少键：${kind}`);
+            continue;
+          }
+          if (kind === 'history') {
+            skipped.push(`history:${key}（append-only 审计，不导入）`);
+            continue;
+          }
+          const recordKind = kind as StorageRecordKind;
+          const upgrade = upgradeRecordPayload(
+            recordKind,
+            (record as { payload?: unknown }).payload,
+            payload.schemaVersion,
+          );
+          await backend.putRecord({
+            kind: recordKind,
+            key,
+            schemaVersion: RECORD_SCHEMA_VERSION,
+            payload: upgrade.payload,
+            updatedAt: ctx.now(),
+          });
+          applied.push(`${recordKind}:${key}`);
+        }
+        return succeeded<MigrationReport>(
+          {
+            fromVersion: payload.schemaVersion,
+            toVersion: STORAGE_SCHEMA_VERSION,
+            applied,
+            skipped,
+          },
+          provenance,
+        );
+      });
+    },
+
+    async migrate(ctx) {
+      return run('storage', ctx, async () => {
+        const provenance = localProvenance(ctx, 'migrate');
+        const storedVersion = await backend.getSchemaVersion();
+        const fromVersion = storedVersion ?? STORAGE_SCHEMA_VERSION;
+        const applied: string[] = [];
+        const skipped: string[] = [];
+        if (compareVersions(fromVersion, STORAGE_SCHEMA_VERSION) >= 0) {
+          if (storedVersion === null) await backend.setSchemaVersion(STORAGE_SCHEMA_VERSION);
+          skipped.push('已是最新版本');
+          return succeeded<MigrationReport>(
+            { fromVersion: STORAGE_SCHEMA_VERSION, toVersion: STORAGE_SCHEMA_VERSION, applied, skipped },
+            provenance,
+          );
+        }
+        let running = fromVersion;
+        for (const migration of createStorageMigrations()) {
+          if (compareVersions(running, STORAGE_SCHEMA_VERSION) >= 0) break;
+          if (migration.fromVersion !== running) continue;
+          await migration.apply(backend);
+          applied.push(migration.id);
+          running = migration.toVersion;
+        }
+        if (compareVersions(running, STORAGE_SCHEMA_VERSION) < 0) {
+          skipped.push(`缺少从 ${running} 到 ${STORAGE_SCHEMA_VERSION} 的迁移`);
+        }
+        await backend.setSchemaVersion(running);
+        return succeeded<MigrationReport>({ fromVersion, toVersion: running, applied, skipped }, provenance);
+      });
+    },
+  };
+
+  return service;
+}
+
+export function createIdentityService(options: IdentityServiceOptions): IdentityService {
+  const { reader } = options;
+  const aliasTable = options.aliasTable;
+
+  return {
+    async resolve(ref, ctx) {
+      if (isAborted(ctx.signal)) return cancelled<WorkIdentity>();
+      try {
+        const record = await reader.getItem(ref);
+        if (!record) return notFound<WorkIdentity>([], '条目不在库中');
+        const built = buildWorkIdentity(record, aliasTable);
+        const provenance = localProvenance(ctx, 'zotero-item');
+        if (built.conflicts.length) {
+          return partial(built.identity, provenance, `标识冲突，需人工复核：${built.conflicts.join('；')}`);
+        }
+        return succeeded(built.identity, provenance);
+      } catch (error) {
+        if (error instanceof TaskCancelledError) return cancelled<WorkIdentity>();
+        return failed<WorkIdentity>(failureFrom(error, 'identity'));
+      }
+    },
+
+    async resolveJournal(ref, ctx) {
+      if (isAborted(ctx.signal)) return cancelled<JournalIdentity>();
+      try {
+        const record = await reader.getItem(ref);
+        if (!record) return notFound<JournalIdentity>([], '条目不在库中');
+        const journal = buildJournalIdentity(record, aliasTable);
+        const provenance = localProvenance(ctx, 'zotero-item');
+        if (!journal.issn && !journal.issnL) {
+          if (!journal.title && journal.aliases.length === 0) {
+            return notFound<JournalIdentity>([], '条目没有期刊信息');
+          }
+          return partial(journal, provenance, '缺少 ISSN/ISSN-L，仅按刊名识别，需人工确认');
+        }
+        return succeeded(journal, provenance);
+      } catch (error) {
+        if (error instanceof TaskCancelledError) return cancelled<JournalIdentity>();
+        return failed<JournalIdentity>(failureFrom(error, 'identity'));
+      }
+    },
+  };
+}
+
+export function createStorageServices(options: StorageServiceOptions): StorageServices {
+  return {
+    storage: createStorageService(options),
+    identity: createIdentityService({ reader: options.reader, aliasTable: options.aliasTable }),
+  };
+}

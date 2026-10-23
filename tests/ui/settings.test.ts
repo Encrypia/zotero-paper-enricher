@@ -1,0 +1,226 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { createMockServices } from '../../src/contracts/mocks/index.js';
+import { createMockJobContext } from '../../src/contracts/mocks/job-context.js';
+import { createMockSettingsStore } from '../../src/contracts/mocks/services.js';
+import type { ModuleSettings, SettingsStore } from '../../src/contracts/settings.js';
+import {
+  buildDefaultModuleSettings,
+  createMemoryPreferenceStore,
+  createSettingsController,
+  maskCredentialRef,
+  validateAiConfigPatch,
+  validatePreferencesPatch,
+} from '../../src/ui/settings-state.js';
+
+const now = (): string => '2026-01-02T03:04:05.000Z';
+
+function withOpenAlexDisabled(module: ModuleSettings): ModuleSettings {
+  return {
+    ...module,
+    fields: module.fields.map((field) => ({
+      ...field,
+      providers: field.providers.map((provider) =>
+        provider.id === 'openalex' ? { ...provider, enabled: false } : provider,
+      ),
+    })),
+  };
+}
+
+function setup() {
+  const store = createMockSettingsStore([withOpenAlexDisabled(buildDefaultModuleSettings('abstract', now()))]);
+  let writes = 0;
+  let resets = 0;
+  const originalWrite = store.writeModule.bind(store);
+  store.writeModule = async (settings: ModuleSettings) => {
+    writes += 1;
+    await originalWrite(settings);
+  };
+  const originalReset = store.resetModule.bind(store);
+  store.resetModule = async (moduleId: string) => {
+    resets += 1;
+    await originalReset(moduleId);
+  };
+  const preferences = createMemoryPreferenceStore();
+  const { services } = createMockServices();
+  const controller = createSettingsController({
+    settings: store as SettingsStore,
+    preferences,
+    now,
+    ai: services.ai,
+    createContext: (jobId) => createMockJobContext({ jobId }),
+  });
+  return {
+    controller,
+    store,
+    preferences,
+    counters: () => ({ writes, resets }),
+  };
+}
+
+function providerEnabled(store: SettingsStore, moduleId: string, field: 'abstract', providerId: string) {
+  return store.readModule(moduleId).then((module) => {
+    const target = module?.fields.find((item) => item.field === field);
+    return target?.providers.find((provider) => provider.id === providerId)?.enabled ?? null;
+  });
+}
+
+describe('设置窗口：载入与状态行', () => {
+  it('载入模块并以状态行显示当前配置', async () => {
+    const { controller } = setup();
+    const model = await controller.load();
+    assert.equal(model.modules.length, 5);
+    assert.match(model.statusLine, /摘要来源/);
+    assert.match(model.statusLine, /AI：未配置/);
+    assert.match(model.statusLine, /推荐批次 5/);
+    assert.equal(model.isDefault, false, '已有存储的模块视为自定义配置');
+    const abstract = model.modules.find((module) => module.moduleId === 'abstract');
+    assert.ok(abstract);
+    assert.equal(abstract.fields.length, 1);
+    assert.equal(abstract.fields[0]?.providers.length, 8);
+  });
+});
+
+describe('设置窗口：勾选直接写回', () => {
+  it('启用来源立即写入并归一化顺序', async () => {
+    const { controller, store, counters } = setup();
+    await controller.load();
+    assert.equal(await providerEnabled(store, 'abstract', 'abstract', 'openalex'), false);
+    const model = await controller.setProviderEnabled('abstract', 'abstract', 'openalex', true);
+    assert.equal(counters().writes, 1);
+    assert.equal(await providerEnabled(store, 'abstract', 'abstract', 'openalex'), true);
+    const stored = await store.readModule('abstract');
+    const orders = stored?.fields[0]?.providers.map((provider) => provider.order) ?? [];
+    assert.deepEqual(orders, orders.map((_, index) => index));
+    assert.match(model.messages.at(-1)?.text ?? '', /已启用/);
+  });
+
+  it('调整来源顺序后保存并保持 0..n-1', async () => {
+    const { controller, store } = setup();
+    await controller.load();
+    await controller.moveProvider('abstract', 'abstract', 'local_pdf', -1);
+    const stored = await store.readModule('abstract');
+    const sorted = [...(stored?.fields[0]?.providers ?? [])].sort((a, b) => a.order - b.order).map((p) => p.id);
+    assert.ok(sorted.indexOf('local_pdf') < sorted.indexOf('publisher_page'));
+    assert.deepEqual(
+      sorted.map((_id, index) => index),
+      [0, 1, 2, 3, 4, 5, 6, 7],
+    );
+  });
+
+  it('字段开关写回模块设置', async () => {
+    const { controller, store } = setup();
+    await controller.load();
+    await controller.setFieldEnabled('metrics', 'partition', false);
+    const stored = await store.readModule('metrics');
+    assert.equal(stored?.fields.find((field) => field.field === 'partition')?.enabled, false);
+  });
+});
+
+describe('设置窗口：模板校验', () => {
+  it('非法模板被拒绝，合法模板保存并给出样例', async () => {
+    const { controller, store, counters } = setup();
+    await controller.load();
+    const before = counters().writes;
+    const rejected = await controller.setTemplate('metrics', 'partition', '{jif}');
+    assert.equal(counters().writes, before, '非法模板不写入');
+    assert.match(rejected.messages.at(-1)?.text ?? '', /模板不合法/);
+    const saved = await controller.setTemplate('metrics', 'partition', '{jcr_quartile}（{metric_year}）');
+    assert.equal(counters().writes, before + 1);
+    const stored = await store.readModule('metrics');
+    assert.equal(stored?.fields.find((field) => field.field === 'partition')?.template, '{jcr_quartile}（{metric_year}）');
+    const partition = saved.modules
+      .find((module) => module.moduleId === 'metrics')
+      ?.fields.find((field) => field.field === 'partition');
+    assert.deepEqual(partition?.templateIssues, []);
+    assert.equal(partition?.templateSample, 'Q1（2025）');
+  });
+});
+
+describe('设置窗口：AI 配置与密钥遮蔽', () => {
+  it('拒绝把密钥本体写进界面配置', async () => {
+    const { controller } = setup();
+    await controller.load();
+    const model = await controller.setAiConfig({ credentialRef: 'sk-abcdefgh12345678' });
+    assert.match(model.messages.at(-1)?.text ?? '', /密钥本体/);
+    assert.equal(model.preferences.ai.credentialLabel, '未配置');
+  });
+
+  it('只保存凭据引用并以遮蔽形式显示', async () => {
+    const { controller, preferences } = setup();
+    await controller.load();
+    const model = await controller.setAiConfig({
+      credentialRef: 'pe-ai-main',
+      model: 'example-model',
+      baseUrl: 'https://example.invalid/v1',
+    });
+    assert.equal(model.preferences.ai.credentialLabel, maskCredentialRef('pe-ai-main'));
+    assert.match(model.preferences.ai.credentialLabel, /…main/);
+    assert.ok(!JSON.stringify(model).includes('pe-ai-main'), '模型里不能出现原始引用字符串');
+    const stored = await preferences.read();
+    assert.equal(stored.aiConfig.credentialRef, 'pe-ai-main');
+    assert.equal(stored.aiConfig.model, 'example-model');
+  });
+
+  it('连接测试使用服务并给出中文结果', async () => {
+    const { controller } = setup();
+    await controller.load();
+    const message = await controller.testConnection();
+    assert.match(message.text, /连接失败|连接成功/);
+  });
+
+  it('配置校验覆盖 https、超时、并发与批次范围', () => {
+    assert.deepEqual(validateAiConfigPatch({ baseUrl: 'http://example.invalid' }), ['接口地址必须使用 https']);
+    assert.ok(validateAiConfigPatch({ timeoutMs: 0 }).length === 1);
+    assert.ok(validateAiConfigPatch({ maxConcurrency: 0 }).length === 1);
+    assert.ok(validatePreferencesPatch({ batchSize: 0 }).length === 1);
+    assert.ok(validatePreferencesPatch({ newTermCapacity: 0 }).length === 1);
+    assert.ok(validatePreferencesPatch({ usageLimitCharacters: -1 }).length === 1);
+  });
+});
+
+describe('设置窗口：偏好与恢复默认', () => {
+  it('偏好写回并反映到状态行', async () => {
+    const { controller, preferences } = setup();
+    await controller.load();
+    const model = await controller.updatePreferences({
+      batchSize: 8,
+      topJournalList: ['Nature', 'Science'],
+      journalAliases: [{ from: 'J. Test', to: 'Journal of Testing' }],
+    });
+    assert.match(model.statusLine, /推荐批次 8/);
+    assert.match(model.statusLine, /Top 列表 2 条/);
+    assert.match(model.statusLine, /别名 1 条/);
+    const stored = await preferences.read();
+    assert.equal(stored.batchSize, 8);
+    assert.deepEqual(stored.topJournalList, ['Nature', 'Science']);
+  });
+
+  it('恢复默认会重置全部模块与偏好', async () => {
+    const { controller, store, preferences, counters } = setup();
+    await controller.load();
+    await controller.updatePreferences({ batchSize: 9, newTermCapacity: 7 });
+    await controller.setProviderEnabled('abstract', 'abstract', 'openalex', true);
+    const model = await controller.resetAll();
+    assert.equal(counters().resets, 5);
+    assert.deepEqual(await store.listModules(), []);
+    assert.equal(model.isDefault, true);
+    assert.match(model.statusLine, /默认/);
+    assert.equal(model.preferences.batchSize, 5);
+    assert.equal(model.preferences.newTermCapacity, 20);
+    const abstract = model.modules.find((module) => module.moduleId === 'abstract');
+    assert.equal(abstract?.fields[0]?.providers.every((provider) => provider.enabled), true);
+    const stored = await preferences.read();
+    assert.equal(stored.batchSize, 5);
+  });
+
+  it('单模块恢复默认只影响该模块', async () => {
+    const { controller, store, counters } = setup();
+    await controller.load();
+    const model = await controller.resetModule('metrics');
+    assert.equal(counters().resets, 1);
+    const metrics = model.modules.find((module) => module.moduleId === 'metrics');
+    assert.ok(metrics);
+    assert.equal(await store.readModule('abstract') !== null, true, '其他模块保持不变');
+  });
+});

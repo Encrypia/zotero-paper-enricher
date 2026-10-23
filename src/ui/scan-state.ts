@@ -1,0 +1,365 @@
+import type { JobProgress } from '../contracts/jobs.js';
+import { createJobProgress } from '../contracts/jobs.js';
+import type { ItemRef } from '../contracts/identity.js';
+import type { OutcomeStatus } from '../contracts/status.js';
+import type { WriteStatus } from '../contracts/storage.js';
+import { errorMessage, warningMessage, type UiMessage } from './messages.js';
+import {
+  createFieldSelection,
+  createScopeSelection,
+  describeScope,
+  itemKeyOf,
+  selectedFields,
+  validateScope,
+  type FieldSelection,
+  type ScanField,
+  type ScannedItem,
+  type ScopeSelection,
+} from './types.js';
+import { planWrites, type PlannedWriteKind, type WritePlan } from './write-plan.js';
+
+/**
+ * 补全窗口状态机（纯函数）。
+ *
+ *   idle ──scan──▶ scanning ──ok──▶ preview ──run──▶ running ──▶ completed
+ *                     │                              │  ▲
+ *                     └──fail──▶ failed               │  └─retry─ preview
+ *                                                    ├─cancel─▶ cancelling ─▶ cancelled
+ *                                                    └─fail───▶ failed
+ *
+ * 修改范围或字段会作废预览，避免把旧的扫描结果当成新配置的预览。
+ */
+export type ScanPhase = 'idle' | 'scanning' | 'preview' | 'running' | 'cancelling' | 'completed' | 'cancelled' | 'failed';
+
+export interface ItemWriteResult {
+  kind: PlannedWriteKind;
+  status: WriteStatus | 'pending' | 'cancelled';
+  reason: string | null;
+}
+
+export interface RunItemOutcome {
+  item: ItemRef;
+  label: string;
+  status: OutcomeStatus;
+  writes: ItemWriteResult[];
+  messages: string[];
+}
+
+export interface RunSummary {
+  total: number;
+  written: number;
+  skipped: number;
+  failed: number;
+  cancelledCount: number;
+  pending: number;
+  items: RunItemOutcome[];
+}
+
+export interface SkippedRow {
+  item: ItemRef;
+  reason: string;
+}
+
+export interface ScanWindowState {
+  phase: ScanPhase;
+  scope: ScopeSelection;
+  fields: FieldSelection;
+  rows: ScannedItem[];
+  skipped: SkippedRow[];
+  progress: JobProgress;
+  messages: UiMessage[];
+  summary: RunSummary | null;
+  confirmedKeys: string[];
+  /** 重试时只处理这些条目键；空数组表示处理全部预览行。 */
+  retryKeys: string[];
+}
+
+export type ScanAction =
+  | { type: 'scope_changed'; scope: ScopeSelection }
+  | { type: 'field_toggled'; field: ScanField; enabled: boolean }
+  | { type: 'options_reset'; fields: FieldSelection }
+  | { type: 'scan_started'; label: string }
+  | { type: 'scan_progress'; progress: Partial<JobProgress> }
+  | { type: 'scan_succeeded'; rows: ScannedItem[]; skipped: SkippedRow[] }
+  | { type: 'scan_failed'; message: string }
+  | { type: 'scan_cancelled' }
+  | { type: 'cancelling' }
+  | { type: 'retry_prepared'; keys: string[] }
+  | { type: 'run_started'; total: number }
+  | { type: 'run_progress'; progress: Partial<JobProgress> }
+  | { type: 'run_completed'; summary: RunSummary }
+  | { type: 'run_cancelled'; summary: RunSummary }
+  | { type: 'run_failed'; message: string }
+  | { type: 'review_confirmed'; key: string }
+  | { type: 'message'; message: UiMessage };
+
+const MAX_MESSAGES = 20;
+
+export function createScanState(patch: Partial<ScanWindowState> = {}): ScanWindowState {
+  return {
+    phase: patch.phase ?? 'idle',
+    scope: createScopeSelection(patch.scope),
+    fields: createFieldSelection(patch.fields),
+    rows: patch.rows ?? [],
+    skipped: patch.skipped ?? [],
+    progress: patch.progress ?? createJobProgress(0),
+    messages: patch.messages ?? [],
+    summary: patch.summary ?? null,
+    confirmedKeys: patch.confirmedKeys ?? [],
+    retryKeys: patch.retryKeys ?? [],
+  };
+}
+
+function withMessage(state: ScanWindowState, message: UiMessage): UiMessage[] {
+  return [...state.messages, message].slice(-MAX_MESSAGES);
+}
+
+function mergeProgress(current: JobProgress, update: Partial<JobProgress>): JobProgress {
+  return {
+    total: update.total ?? current.total,
+    completed: update.completed ?? current.completed,
+    succeeded: update.succeeded ?? current.succeeded,
+    failed: update.failed ?? current.failed,
+    skipped: update.skipped ?? current.skipped,
+    currentLabel: update.currentLabel === undefined ? current.currentLabel : update.currentLabel,
+  };
+}
+
+function invalidate(state: ScanWindowState): ScanWindowState {
+  return {
+    ...state,
+    phase: 'idle',
+    rows: [],
+    skipped: [],
+    summary: null,
+    retryKeys: [],
+    progress: createJobProgress(0),
+    messages: withMessage(state, warningMessage('选项已改变，请重新扫描预览。')),
+  };
+}
+
+function busy(state: ScanWindowState): boolean {
+  return state.phase === 'scanning' || state.phase === 'running' || state.phase === 'cancelling';
+}
+
+export function reduceScan(state: ScanWindowState, action: ScanAction): ScanWindowState {
+  switch (action.type) {
+    case 'scope_changed': {
+      if (busy(state)) return state;
+      return invalidate({ ...state, scope: createScopeSelection(action.scope) });
+    }
+    case 'field_toggled': {
+      if (busy(state)) return state;
+      const fields = { ...state.fields, [action.field]: action.enabled };
+      return invalidate({ ...state, fields });
+    }
+    case 'options_reset': {
+      if (busy(state)) return state;
+      return invalidate({ ...state, fields: createFieldSelection(action.fields) });
+    }
+    case 'scan_started': {
+      if (!canScan(state)) return state;
+      return {
+        ...state,
+        phase: 'scanning',
+        rows: [],
+        skipped: [],
+        summary: null,
+        retryKeys: [],
+        progress: createJobProgress(state.scope.items.length),
+        messages: withMessage(state, { tone: 'info', text: action.label }),
+      };
+    }
+    case 'scan_progress': {
+      if (state.phase !== 'scanning' && state.phase !== 'cancelling') return state;
+      return { ...state, progress: mergeProgress(state.progress, action.progress) };
+    }
+    case 'scan_succeeded': {
+      if (state.phase !== 'scanning' && state.phase !== 'cancelling') return state;
+      return {
+        ...state,
+        phase: 'preview',
+        rows: action.rows,
+        skipped: action.skipped,
+        progress: {
+          ...state.progress,
+          total: action.rows.length,
+          completed: action.rows.length,
+          currentLabel: null,
+        },
+        messages: withMessage(state, {
+          tone: 'info',
+          text: `扫描完成：${action.rows.length} 篇，计划写入 ${planWrites(action.rows, {
+            fields: state.fields,
+            confirmedKeys: new Set(state.confirmedKeys),
+          }).writes.length} 项。`,
+        }),
+      };
+    }
+    case 'scan_failed': {
+      if (state.phase !== 'scanning' && state.phase !== 'cancelling') return state;
+      return {
+        ...state,
+        phase: 'failed',
+        messages: withMessage(state, errorMessage(action.message)),
+      };
+    }
+    case 'scan_cancelled': {
+      if (state.phase !== 'scanning' && state.phase !== 'cancelling') return state;
+      return { ...state, phase: 'idle', messages: withMessage(state, warningMessage('已停止扫描。')) };
+    }
+    case 'cancelling': {
+      if (state.phase !== 'scanning' && state.phase !== 'running') return state;
+      return { ...state, phase: 'cancelling', messages: withMessage(state, warningMessage('正在停止…')) };
+    }
+    case 'retry_prepared': {
+      if (!canRetry(state)) return state;
+      return {
+        ...state,
+        phase: 'preview',
+        retryKeys: [...action.keys],
+        summary: null,
+        messages: withMessage(state, {
+          tone: 'info',
+          text: `准备重试 ${action.keys.length} 篇未完成的条目。`,
+        }),
+      };
+    }
+    case 'run_started': {
+      if (!canRun(state)) return state;
+      return {
+        ...state,
+        phase: 'running',
+        progress: createJobProgress(action.total),
+        summary: null,
+        messages: withMessage(state, { tone: 'info', text: `开始执行：${action.total} 篇。` }),
+      };
+    }
+    case 'run_progress': {
+      if (state.phase !== 'running' && state.phase !== 'cancelling') return state;
+      return { ...state, progress: mergeProgress(state.progress, action.progress) };
+    }
+    case 'run_completed': {
+      if (state.phase !== 'running' && state.phase !== 'cancelling') return state;
+      return {
+        ...state,
+        phase: 'completed',
+        summary: action.summary,
+        retryKeys: [],
+        progress: { ...state.progress, currentLabel: null },
+        messages: withMessage(state, {
+          tone: action.summary.failed ? 'warning' : 'success',
+          text: `执行完成：写入 ${action.summary.written}，跳过 ${action.summary.skipped}，失败 ${action.summary.failed}。`,
+        }),
+      };
+    }
+    case 'run_cancelled': {
+      if (state.phase !== 'running' && state.phase !== 'cancelling') return state;
+      return {
+        ...state,
+        phase: 'cancelled',
+        summary: action.summary,
+        retryKeys: [],
+        progress: { ...state.progress, currentLabel: null },
+        messages: withMessage(state, {
+          tone: 'warning',
+          text: `已取消：完成 ${action.summary.written + action.summary.skipped} 篇，未执行 ${action.summary.pending} 项写入。`,
+        }),
+      };
+    }
+    case 'run_failed': {
+      if (state.phase !== 'running' && state.phase !== 'cancelling') return state;
+      return { ...state, phase: 'failed', messages: withMessage(state, errorMessage(action.message)) };
+    }
+    case 'review_confirmed': {
+      if (state.confirmedKeys.includes(action.key)) return state;
+      return { ...state, confirmedKeys: [...state.confirmedKeys, action.key] };
+    }
+    case 'message': {
+      return { ...state, messages: withMessage(state, action.message) };
+    }
+    default:
+      return state;
+  }
+}
+
+export function planForState(state: ScanWindowState): WritePlan {
+  const rows = state.retryKeys.length
+    ? state.rows.filter((row) => state.retryKeys.includes(itemKeyOf(row.item)))
+    : state.rows;
+  return planWrites(rows, {
+    fields: state.fields,
+    confirmedKeys: new Set(state.confirmedKeys),
+  });
+}
+
+export function canScan(state: ScanWindowState): boolean {
+  if (busy(state)) return false;
+  if (validateScope(state.scope).length) return false;
+  if (state.scope.items.length === 0) return false;
+  return selectedFields(state.fields).length > 0;
+}
+
+export function canRun(state: ScanWindowState): boolean {
+  if (state.phase !== 'preview') return false;
+  return planForState(state).writes.length > 0;
+}
+
+export function canCancel(state: ScanWindowState): boolean {
+  return state.phase === 'scanning' || state.phase === 'running';
+}
+
+export function canRetry(state: ScanWindowState): boolean {
+  if (!state.summary) return false;
+  return state.summary.failed > 0 || state.summary.pending > 0;
+}
+
+export function canPreviewAgain(state: ScanWindowState): boolean {
+  return !busy(state) && validateScope(state.scope).length === 0 && state.scope.items.length > 0;
+}
+
+/** 顶部的当前配置状态行（范围 + 字段 + 阶段）。 */
+export function statusLine(state: ScanWindowState): string {
+  const scopeText = `范围：${describeScope(state.scope)}`;
+  const fieldText = selectedFields(state.fields)
+    .map((field) => (field === 'abstract' ? '摘要' : field === 'fulltext' ? '全文' : field === 'citations' ? '引文' : '指标'))
+    .join('、');
+  const config = `字段：${fieldText || '未选择'}`;
+  switch (state.phase) {
+    case 'idle': {
+      const issues = validateScope(state.scope);
+      const suffix = issues.length ? `；${issues.join('；')}` : '；可以开始扫描预览。';
+      return `${scopeText} · ${config}${suffix}`;
+    }
+    case 'scanning':
+      return `${scopeText} · 正在扫描缺口…（${state.progress.completed}/${state.progress.total}）`;
+    case 'preview': {
+      const plan = planForState(state);
+      const review = plan.reviewKeys.length ? `，${plan.reviewKeys.length} 篇需人工复核` : '';
+      return `${scopeText} · 预览 ${state.rows.length} 篇：计划写入 ${plan.writes.length} 项，跳过 ${plan.skipped.length} 项${review}`;
+    }
+    case 'running':
+    case 'cancelling':
+      return `${scopeText} · 执行中 ${state.progress.completed}/${state.progress.total}${
+        state.progress.currentLabel ? `（${state.progress.currentLabel}）` : ''
+      }`;
+    case 'completed':
+      return state.summary
+        ? `${scopeText} · 完成：写入 ${state.summary.written}，跳过 ${state.summary.skipped}，失败 ${state.summary.failed}`
+        : `${scopeText} · 已完成`;
+    case 'cancelled':
+      return state.summary
+        ? `${scopeText} · 已取消：完成 ${state.summary.written + state.summary.skipped} 篇，未执行 ${state.summary.pending} 项`
+        : `${scopeText} · 已取消`;
+    case 'failed':
+      return `${scopeText} · ${state.messages.at(-1)?.text ?? '执行失败'}`;
+    default:
+      return `${scopeText} · ${config}`;
+  }
+}
+
+/** 进度条的可用部分（0..1）；未知总数时为 0。 */
+export function progressRatio(progress: JobProgress): number {
+  if (!progress.total) return 0;
+  return Math.min(1, Math.max(0, progress.completed / progress.total));
+}
