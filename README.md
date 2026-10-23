@@ -11,7 +11,7 @@
 
 建议先完成 01 的公共契约，再在多个对话开发各模块。目录骨架不是已实现接口，不能据此声称重构后的插件可运行；01 也不应假定 `src/` 为空。
 
-**公共契约已冻结：v1.0.0**（`src/contracts/README.md`）。业务模块按 `src/contracts/index.ts` 的类型与服务接口开发，用 `src/contracts/mocks/` 离线开发，公共接口变更只走 01。
+**公共契约已冻结：v1.1.0**（`src/contracts/README.md`）。业务模块按 `src/contracts/index.ts` 的类型与服务接口开发，用 `src/contracts/mocks/` 离线开发，公共接口变更只走 01。
 
 开发命令（Node v24.22.1、TypeScript 7.0.2）：
 

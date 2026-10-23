@@ -1,5 +1,5 @@
 import type { CitationCoverage, CitationDirection, CitationEdge, CitationSourceCount } from './citations.js';
-import type { ItemRef, WorkIdentity } from './identity.js';
+import type { CollectionRef, ItemRef, WorkIdentity } from './identity.js';
 import type { JobContext } from './jobs.js';
 import type { JournalMetric } from './metrics.js';
 import type { AiNote } from './notes.js';
@@ -67,6 +67,39 @@ export interface HistoryEntry {
   previousValue: string | null;
   newValue: string | null;
   undoToken: string | null;
+  /** v1.1.0：谁发起的变更。 */
+  actor: 'user' | 'agent' | 'plugin' | 'external' | 'unknown';
+  clientId: string | null;
+  requestId: string | null;
+  operationId: string | null;
+}
+
+/**
+ * 标签移除计划：执行前必须先生成并让用户确认。
+ *
+ * 范围是全库（跨收藏夹）；`requiresTypedConfirmation` 要求用户输入标签原文，
+ * 避免误触。执行前需快照原标签，以支持整体回滚。
+ */
+export interface TagRemovalPlan {
+  tag: string;
+  scope: 'library';
+  itemCount: number;
+  collectionCount: number;
+  /** 前若干个受影响条目，供预览。 */
+  sample: ItemRef[];
+  /** 是否包含无 `pe/` 前缀的用户标签。 */
+  includesUserTags: boolean;
+  requiresTypedConfirmation: true;
+  undoToken: string;
+}
+
+export type ItemAddStatus = 'created' | 'linked_existing' | 'already_present' | 'denied' | 'failed';
+
+export interface ItemAddOutcome {
+  status: ItemAddStatus;
+  item: ItemRef | null;
+  reason: string | null;
+  undoToken: string | null;
 }
 
 export interface StoredCitationGraph {
@@ -133,6 +166,21 @@ export interface StorageService {
   writeMetrics(metrics: StoredMetricSet, ctx: JobContext): Promise<ProviderResult<WriteOutcome>>;
   history(ref: ItemRef, ctx: JobContext): Promise<ProviderResult<HistoryEntry[]>>;
   undo(undoToken: string, ctx: JobContext): Promise<ProviderResult<WriteOutcome>>;
+  /** 全库移除某标签：先生成计划，用户按计划二次确认后才执行。 */
+  planTagRemoval(tag: string, ctx: JobContext): Promise<ProviderResult<TagRemovalPlan>>;
+  removeTag(plan: TagRemovalPlan, typedConfirmation: string, ctx: JobContext): Promise<ProviderResult<WriteOutcome>>;
+  /** 新建条目并加入目标收藏夹；已存在同标识条目时转为 linked_existing。 */
+  addItemFromIdentity(
+    identity: WorkIdentity,
+    target: CollectionRef | null,
+    ctx: JobContext,
+  ): Promise<ProviderResult<ItemAddOutcome>>;
+  /** 条目已在库但不在目标收藏夹：直接加入，不新建条目。 */
+  addExistingItemToCollection(
+    ref: ItemRef,
+    target: CollectionRef,
+    ctx: JobContext,
+  ): Promise<ProviderResult<ItemAddOutcome>>;
   exportJson(ctx: JobContext): Promise<ProviderResult<StorageExport>>;
   importJson(payload: StorageExport, ctx: JobContext): Promise<ProviderResult<MigrationReport>>;
   migrate(ctx: JobContext): Promise<ProviderResult<MigrationReport>>;

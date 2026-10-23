@@ -64,6 +64,15 @@ export interface AiMaterialInput {
 
 export type AiTaskName = 'notes' | 'keywords' | 'recommendation_explanation';
 
+/**
+ * 发送确认凭据。由 previewMaterials() 返回的 previewId 换取，
+ * generateStructured() 必须校验它，防止绕过预览直接花钱。
+ */
+export interface AiConfirmation {
+  previewId: string;
+  confirmedAt: string;
+}
+
 export interface AiStructuredRequest {
   task: AiTaskName;
   /** 固定系统任务说明，由调用模块提供，不随论文内容变化。 */
@@ -76,6 +85,14 @@ export interface AiStructuredRequest {
   cacheKey: string | null;
   /** 单篇或批量预算上限。 */
   maxInputCharacters: number | null;
+  /** v1.1.0 新增：未提供时 generateStructured 必须拒绝发送。 */
+  confirmation?: AiConfirmation | null;
+}
+
+/** 发送前必须持有预览确认；缺失即视为未授权发送。 */
+export function isConfirmedForSend(request: AiStructuredRequest): boolean {
+  const confirmation = request.confirmation ?? null;
+  return Boolean(confirmation?.previewId?.trim()) && Number.isFinite(Date.parse(confirmation?.confirmedAt ?? ''));
 }
 
 export interface AiStructuredResponse<T> {

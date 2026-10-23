@@ -1,6 +1,6 @@
-# 公共契约 v1（已冻结）
+# 公共契约 v1.1（已冻结）
 
-版本：`1.0.0`，见 [version.ts](version.ts) 的 `CONTRACTS_VERSION`。
+版本：`1.1.0`，见 [version.ts](version.ts) 的 `CONTRACTS_VERSION`。
 冻结后公共接口变更只能由基础任务集中处理；业务模块的诉求写入本模块 HANDOFF 的“接口变更请求”。
 
 ## 通用约定
@@ -34,7 +34,33 @@
 | `KeywordIndex` | [keywords.ts](keywords.ts) | `KeywordSource` 区分 `author`/`extracted`/`model`/`alias`；写 Zotero 标签默认关闭且带 `pe/` 命名空间 |
 | `Recommendation` | [recommendations.ts](recommendations.ts) | 默认模式 `not_in_collection` 指“不在当前收藏夹”；`not_cited_in_draft` 需草稿清单（`canUseDraftMode()`） |
 | 存储 | [storage.ts](storage.ts) | `StorageService` 是唯一写入入口；`WriteOutcome.status` 为 `written`/`skipped`/`conflict`/`denied`/`failed`；撤销需 `undoToken` |
-| 服务表 | [services.ts](services.ts) | `ServiceMap` 的十个服务名由 `SERVICE_NAMES` 固定，DI 容器拒绝未声明名称 |
+| 服务表 | [services.ts](services.ts) | `ServiceMap` 的十二个服务名由 `SERVICE_NAMES` 固定，DI 容器拒绝未声明名称 |
+| HTTP | [http.ts](http.ts) | `HttpClient` 统一超时/取消/状态码；自定义来源仅 https，地址禁止内嵌凭据 |
+| 设置 | [settings.ts](settings.ts) | 模块 → 字段 → 途径（开关 + 顺序 + 模板）；`resolveDisplayPreference()` 与 `shouldAnnotateSource()` 统一“按顺序取第一个有数据的、非首选才标注” |
+| 机构 | [affiliation.ts](affiliation.ts) | 一篇文章多个机构；机构与国家成对；国家显示 `美国（US）`，用 `Intl.DisplayNames` 本地化 |
+
+## 契约 v1.1.0 增补（全部为新增，不改 v1.0.0 字段语义）
+
+| # | 增补 | 用途 |
+|---|---|---|
+| 1 | `HttpClient` / `HttpResponse` / `validateCustomSourceUrl()` | 03/04/05/06/07 共用，避免各自重复定义 |
+| 2 | `ProviderSetting` / `FieldSettings` / `ModuleSettings` / `SettingsStore` | 用户可逐项开关、排序、新增来源 |
+| 3 | `DisplayPreference` + `resolveDisplayPreference()` / `shouldAnnotateSource()` | 统一来源展示规则 |
+| 4 | `CustomHttpSource` / `validateCustomHttpSource()` / `fillUrlTemplate()` / `extractByPath()` | 用户自定义来源（URL 模板 + 端点 + 字段映射） |
+| 5 | `MetricDisplayTemplate` / `renderMetricDisplay()` / `validateMetricTemplate()` | 分区模板；全无数据输出 `—，—，—` |
+| 6 | `JournalMetric.topJournal` + `topState()` / `renderTopBadge()` | Top 期刊三态（🔥 / 空 / ?） |
+| 7 | `renderImpactFactor()` | IF 独立字段，1 位小数 |
+| 8 | `AiStructuredRequest.confirmation` + `isConfirmedForSend()` | 未预览确认不得发送 |
+| 9 | `TagRemovalPlan` + `StorageService.planTagRemoval()` / `removeTag()` | 全库剔标签：预览 + 输入确认 + 可回滚 |
+| 10 | `EmbeddingProvider`（仅接口） | 向量检索预留，默认不启用 |
+| 11 | `StorageService.addItemFromIdentity()` / `addExistingItemToCollection()` + `ItemAddOutcome` | 推荐结果入库/入夹 |
+| 12 | `RecommendationRequest.seedItems` | 以选中文献为中心推荐 |
+| 13 | `DEFAULT_RECOMMENDATION_WEIGHTS` + `validateRecommendationWeights()` | 五项权重（连接 0.30 / 关键词 0.20 / 被引 0.20 / IF 0.15 / Top 0.15） |
+| 14 | `AffiliationRecord` / `WorkAffiliation` / `formatCountryLabel()` + `affiliation` 服务 | 机构与国家抓取（并入 03） |
+| 15 | `HistoryEntry.actor` / `clientId` / `requestId` / `operationId` | 审计字段（13 使用） |
+| 16 | `settings` 服务进入 `ServiceMap` | 各模块读取自身设置 |
+
+`SERVICE_NAMES` 现为 12 个：`identity`、`storage`、`settings`、`abstract`、`affiliation`、`fulltext`、`citations`、`metrics`、`ai`、`notes`、`keywords`、`recommendations`。
 
 ## 错误分类
 
@@ -72,4 +98,9 @@ npm run typecheck
 npm test          # tsc -p tsconfig.test.json && node --test "dist-test/tests/**/*.test.js"
 ```
 
-当前结果：`npm test` → 45 tests / 45 pass（Node v24.22.1、TypeScript 7.0.2）。
+当前结果：`npm test` → 65 tests / 65 pass（Node v24.22.1、TypeScript 7.0.2）。
+
+## Zotero 运行时类型
+
+`types/zotero.d.ts` 只声明本项目用到的成员，依据本机 Zotero 10.0.6（BuildID 20261007）
+`E:\Zotero\app\omni.ja` 的实际源码只读核对。未声明的 API 视为未核实，使用前必须重新核对。

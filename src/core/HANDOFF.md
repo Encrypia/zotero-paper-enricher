@@ -1,13 +1,15 @@
 # 基础架构与公共契约交接
 
-状态：**contracts v1.0.0 已冻结**；框架能力与 mock 已交付并有测试；尚未接入真实 Zotero 运行时。
+状态：**contracts v1.1.0 已冻结**；框架能力与 mock 已交付并有测试；`types/zotero.d.ts` 已按 Zotero 10.0.6 实际源码补齐；尚未接入真实 Zotero 运行时。
 
 ## 导出接口与契约版本
 
-- 契约版本：`1.0.0`（[src/contracts/version.ts](../contracts/version.ts) 的 `CONTRACTS_VERSION`、`SCHEMA_VERSION`）
-- 契约文档：[src/contracts/README.md](../contracts/README.md)
+- 契约版本：`1.1.0`（[src/contracts/version.ts](../contracts/version.ts) 的 `CONTRACTS_VERSION`、`SCHEMA_VERSION`）
+- 契约文档：[src/contracts/README.md](../contracts/README.md)（含 v1.1.0 的 16 项增补）
 - 契约入口：`src/contracts/index.ts`（全部类型与工厂函数）
-- 服务接口：`ServiceMap` 十个服务 —— `identity`、`storage`、`abstract`、`fulltext`、`citations`、`metrics`、`ai`、`notes`、`keywords`、`recommendations`；由 `SERVICE_NAMES` 固定，DI 容器拒绝未声明名称。
+- 服务接口：`ServiceMap` 十二个服务 —— `identity`、`storage`、`settings`、`abstract`、`affiliation`、`fulltext`、`citations`、`metrics`、`ai`、`notes`、`keywords`、`recommendations`；由 `SERVICE_NAMES` 固定，DI 容器拒绝未声明名称。
+- 新增文件：`http.ts`（`HttpClient`）、`settings.ts`（来源开关/顺序/模板/自定义来源）、`affiliation.ts`（机构与国家）。
+- Zotero 类型：`types/zotero.d.ts`，只声明用到的成员，依据 `E:\Zotero\app\omni.ja`（Zotero 10.0.6，BuildID 20261007）实际源码核对。
 - 核心能力（`src/core/index.ts`）：
   - `createServiceContainer()`：只注册契约声明的服务，重复注册/冻结后注册报错。
   - `createModuleRegistry()`：按 `provides`/`requires` 拓扑排序，循环依赖、缺依赖、启动失败回滚均报错。
@@ -29,7 +31,7 @@
 | 命令 | 结果 |
 | --- | --- |
 | `npm run typecheck` | 通过（exit 0） |
-| `npm test` | **45 tests / 45 pass / 0 fail**（Node v24.22.1，TypeScript 7.0.2） |
+| `npm test` | **65 tests / 65 pass / 0 fail**（Node v24.22.1，TypeScript 7.0.2） |
 | `python build.py`（0.1.6 基线回归） | 生成的 XPI SHA256 与 `startup-verification.json` 记录的 `a5be72a8…` 一致 |
 
 测试覆盖的失败与边界行为（`tests/core/`）：
@@ -47,7 +49,8 @@
 
 ## 已知限制与待集成事项
 
-- **未接入 Zotero**：契约与核心为纯 TS，无 `Zotero.*` 调用；`types/` 尚未提供 Zotero API 类型声明，未按规划假定 API 存在。
+- **未接入 Zotero**：契约与核心为纯 TS，无 `Zotero.*` 调用；`types/zotero.d.ts` 已声明用到的 API（依据 10.0.6 源码核对），未声明的 API 使用前必须重新核对。
+- **测试输出目录可并行**：`npx tsc -p tsconfig.test.json --outDir work/tsc/<模块>` 已验证可用（`work/` 已 gitignore），并行子 agent 不会争用 `dist-test/`。
 - **写入与 AI 的强制隔离靠接口约定**：`StorageService` 是唯一声明写入的服务，`AiService.generateStructured` 是唯一声明 AI 出网的接口；静态越界导入检查留待 12（集成）。
 - **无持久化实现**：存储迁移、导入导出、撤销只有契约与 mock，真实实现在 02。
 - **0.1.2 快照来源**：已安装包被 0.1.6 覆盖，快照取自 `backups/paper-enricher-before-20261023-014640.xpi`，哈希与来源见 [legacy/0.1.2/SOURCE.md](../../legacy/0.1.2/SOURCE.md)。

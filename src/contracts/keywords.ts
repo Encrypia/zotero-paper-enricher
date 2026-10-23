@@ -1,4 +1,5 @@
 import type { WorkIdentity } from './identity.js';
+import type { JobContext } from './jobs.js';
 import type { Provenance } from './provenance.js';
 import type { ProviderResult } from './results.js';
 
@@ -93,3 +94,28 @@ export function createKeywordIndex(patch: Partial<KeywordIndex> & { provenance: 
     provenance: patch.provenance,
   };
 }
+
+/**
+ * 向量检索扩展接口（v1.1.0）。
+ *
+ * 首版只定义接口、默认不启用：不实现、不依赖、也不在未配置时上传任何材料。
+ * 将来启用时必须先经过 07 的预览与确认流程。
+ */
+export interface EmbeddingRequest {
+  model: string;
+  materials: { materialId: string; text: string }[];
+}
+
+export interface EmbeddingProvider {
+  readonly id: string;
+  /** 未配置时为 false，调用方据此降级为结构化检索。 */
+  readonly enabled: boolean;
+  embed(request: EmbeddingRequest, ctx: JobContext): Promise<ProviderResult<number[][]>>;
+}
+
+/** 每篇关键词数量上限（可配置）与读者可见标签数（可配置）的默认值。 */
+export const DEFAULT_KEYWORDS_PER_ITEM = 10;
+export const DEFAULT_READER_TAG_COUNT = 8;
+
+/** 新词容器按词去重计数，默认容量 20；满了暂停整批。 */
+export const DEFAULT_NEW_TERM_CAPACITY = 20;

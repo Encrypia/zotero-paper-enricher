@@ -64,7 +64,12 @@ export interface RecommendationRequest {
   mode: RecommendationMode;
   collection: CollectionRef | null;
   includeSubcollections: boolean;
-  /** 需要排除的已收录条目。 */
+  /**
+   * v1.1.0：以选中文献为种子的推荐。
+   * 从收藏夹入口进入时为空数组；从文献右键进入时为选中的条目。
+   */
+  seedItems: ItemRef[];
+  /** 需要排除的已收录条目（通常就是选中的那些文献）。 */
   excludeItems: ItemRef[];
   /** not_cited_in_draft 模式必须提供的草稿引用标识。 */
   draftCitationKeys: string[] | null;
@@ -79,6 +84,34 @@ export function canUseDraftMode(request: RecommendationRequest): boolean {
 }
 
 export const DEFAULT_RECOMMENDATION_BUDGET: RecommendationBudget = { depth: 1, maxCandidates: 30 };
+
+export type RecommendationScoreName = 'collection_link' | 'keyword_match' | 'cited_by' | 'impact_factor' | 'top_journal';
+
+/**
+ * 五项默认权重（用户确认）。
+ * 缺失数据按 0 参与计算，同时写入 missingData 供界面标注，避免用户误以为论文质量差。
+ */
+export const DEFAULT_RECOMMENDATION_WEIGHTS: Readonly<Record<RecommendationScoreName, number>> = {
+  collection_link: 0.3,
+  keyword_match: 0.2,
+  cited_by: 0.2,
+  impact_factor: 0.15,
+  top_journal: 0.15,
+};
+
+/** 权重之和必须为 1（允许浮点误差）；否则排序不可比。 */
+export function validateRecommendationWeights(weights: Partial<Record<RecommendationScoreName, number>>): string[] {
+  const issues: string[] = [];
+  let sum = 0;
+  for (const [name, value] of Object.entries(weights)) {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric) || numeric < 0) issues.push(`权重 ${name} 必须是非负数`);
+    else sum += numeric;
+  }
+  if (issues.length) return issues;
+  if (Math.abs(sum - 1) > 1e-6) issues.push(`权重之和必须为 1，当前为 ${sum.toFixed(4)}`);
+  return issues;
+}
 
 /** 展示顺序：首选一篇，其余作为备选。 */
 export function sortRecommendations(items: readonly Recommendation[]): Recommendation[] {

@@ -1,4 +1,5 @@
 import type { AbstractResult } from '../abstract.js';
+import type { AffiliationResult, WorkAffiliation } from '../affiliation.js';
 import type { AiConnectionTest, AiMaterialPreview, AiStructuredRequest, AiStructuredResponse, AiStructuredResult } from '../ai.js';
 import type { CitationBudget, CitationResult, CitationDirection, CitationStatistics } from '../citations.js';
 import type { FulltextResult, LocatedTextResult, TextExtractionRequest } from '../fulltext.js';
@@ -10,18 +11,21 @@ import type { JournalMetricResult } from '../metrics.js';
 import type { AiNoteResult } from '../notes.js';
 import { notFound, notRequested, succeeded, type ProviderResult } from '../results.js';
 import type { RecommendationRequest, RecommendationResult } from '../recommendations.js';
+import type { ModuleSettings, SettingsStore } from '../settings.js';
 import { SERVICE_NAMES, type ServiceMap, type ServiceName } from '../services.js';
 import type {
+  ItemAddOutcome,
   MigrationReport,
   StorageExport,
   StoredAbstract,
   StoredCitationGraph,
   StoredNoteSet,
   StorageService,
+  TagRemovalPlan,
   WriteOutcome,
 } from '../storage.js';
 import { CONTRACTS_VERSION } from '../version.js';
-import { fixtureIdentity, fixtureProvenance } from './fixtures.js';
+import { fixtureIdentity, fixtureItemRef, fixtureProvenance } from './fixtures.js';
 
 export interface MockCall {
   service: ServiceName;
@@ -58,6 +62,21 @@ function mockExport(): StorageExport {
   return { schemaVersion: CONTRACTS_VERSION, exportedAt: fixtureProvenance().fetchedAt, records: [] };
 }
 
+/** 内存设置存储：测试与离线开发用，不写 prefs。 */
+export function createMockSettingsStore(initial: ModuleSettings[] = []): SettingsStore {
+  const store = new Map<string, ModuleSettings>(initial.map((settings) => [settings.moduleId, settings]));
+  return {
+    readModule: async (moduleId: string) => store.get(moduleId) ?? null,
+    writeModule: async (settings: ModuleSettings) => {
+      store.set(settings.moduleId, settings);
+    },
+    listModules: async () => [...store.keys()],
+    resetModule: async (moduleId: string) => {
+      store.delete(moduleId);
+    },
+  };
+}
+
 /**
  * 各模块的默认 mock 实现。
  *
@@ -89,6 +108,40 @@ function defaultImplementations(): ServiceMap {
     writeMetrics: async (_metrics, _ctx: JobContext) => succeeded(mockWriteOutcome(), provenance),
     history: async (_ref: ItemRef, _ctx: JobContext) => succeeded([], provenance),
     undo: async (_token: string, _ctx: JobContext) => succeeded(mockWriteOutcome('skipped'), provenance),
+    planTagRemoval: async (tag: string, _ctx: JobContext): Promise<ProviderResult<TagRemovalPlan>> =>
+      succeeded(
+        {
+          tag,
+          scope: 'library',
+          itemCount: 0,
+          collectionCount: 0,
+          sample: [],
+          includesUserTags: !tag.startsWith('pe/'),
+          requiresTypedConfirmation: true,
+          undoToken: 'mock-undo-token',
+        },
+        provenance,
+      ),
+    removeTag: async (_plan: TagRemovalPlan, typedConfirmation: string, _ctx: JobContext) =>
+      succeeded(
+        typedConfirmation === _plan.tag ? mockWriteOutcome() : mockWriteOutcome('skipped'),
+        provenance,
+      ),
+    addItemFromIdentity: async (
+      _identity: WorkIdentity,
+      _target: CollectionRef | null,
+      _ctx: JobContext,
+    ): Promise<ProviderResult<ItemAddOutcome>> =>
+      succeeded(
+        { status: 'created', item: fixtureItemRef({ itemKey: 'MOCK0001' }), reason: null, undoToken: 'mock-undo-token' },
+        provenance,
+      ),
+    addExistingItemToCollection: async (
+      ref: ItemRef,
+      _target: CollectionRef,
+      _ctx: JobContext,
+    ): Promise<ProviderResult<ItemAddOutcome>> =>
+      succeeded({ status: 'linked_existing', item: ref, reason: null, undoToken: 'mock-undo-token' }, provenance),
     exportJson: async (_ctx: JobContext) => succeeded(mockExport(), provenance),
     importJson: async (_payload: StorageExport, _ctx: JobContext) => succeeded(mockMigration(), provenance),
     migrate: async (_ctx: JobContext) => succeeded(mockMigration(), provenance),
@@ -101,9 +154,20 @@ function defaultImplementations(): ServiceMap {
         succeeded(fixtureIdentity().journal, provenance),
     },
     storage,
+    settings: createMockSettingsStore(),
     abstract: {
       findAbstract: async (_identity: WorkIdentity, _ctx: JobContext): Promise<AbstractResult> =>
         notFound([], 'mock 不提供摘要，请注入真实或自定义实现'),
+    },
+    affiliation: {
+      findAffiliation: async (_identity: WorkIdentity, _ctx: JobContext): Promise<AffiliationResult> =>
+        notFound([], 'mock 不提供机构数据'),
+      saveManualAffiliation: async (
+        _item: ItemRef,
+        affiliation: WorkAffiliation,
+        _ctx: JobContext,
+      ): Promise<AffiliationResult> =>
+        succeeded({ ...affiliation, manualEdited: true }, provenance),
     },
     fulltext: {
       findFulltext: async (_identity: WorkIdentity, _ctx: JobContext): Promise<FulltextResult> =>

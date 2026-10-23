@@ -47,8 +47,8 @@
 
 ## 交接记录
 
-- 公共契约版本：**1.0.0（已冻结）**
-- 实际修改范围：`src/contracts/`（含 `mocks/`、`README.md`）、`src/core/`（含 `HANDOFF.md`）、`tests/core/`、`legacy/0.1.2/`（只读快照 + `SOURCE.md`）、根 `package.json`、`tsconfig*.json`、`.gitignore`（新增 `dist-test/`）、根 `README.md`、本任务清单。
-- 已执行验证：`npm run typecheck`（exit 0）；`npm test`（45/45 通过，Node v24.22.1）；`python build.py` 复核 0.1.6 XPI SHA256 与 `startup-verification.json` 一致。
-- 未解决事项：`types/` 尚无 Zotero API 类型声明（未按规划假定 API 存在，待 02 提需求）；旧能力迁移与根入口切换分别归 03/04/11 与 12。
+- 公共契约版本：**1.1.0（已冻结）**；v1.0.0 的字段语义未改动，v1.1.0 为 16 项新增（见 `src/contracts/README.md`）
+- 实际修改范围：`src/contracts/`（含 `http.ts`、`settings.ts`、`affiliation.ts`、`mocks/`、`README.md`）、`src/core/`（含 `HANDOFF.md`）、`tests/core/`、`types/zotero.d.ts`、`legacy/0.1.2/`（只读快照 + `SOURCE.md`）、`AGENTS.md`（第 9 条）、根 `package.json`、`tsconfig*.json`、`.gitignore`、根 `README.md`、本任务清单。
+- 已执行验证：`npm run typecheck`（exit 0）；`npm test`（65/65 通过，Node v24.22.1）；`npm run build`（39 个 js）；`python build.py` 复核 0.1.6 XPI SHA256 与 `startup-verification.json` 一致；并行测试隔离 `--outDir work/tsc/probe` 实测可编译并跑通 65 项。
+- 未解决事项：`types/zotero.d.ts` 只覆盖当前用到的 API，后续模块新增调用需先核对 `omni.ja` 再补声明；旧能力迁移与根入口切换分别归 03/04/11 与 12。
 

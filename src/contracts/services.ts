@@ -1,4 +1,5 @@
 import type { AbstractResult } from './abstract.js';
+import type { AffiliationResult, WorkAffiliation } from './affiliation.js';
 import type { AiConnectionTest, AiMaterialPreview, AiStructuredRequest, AiStructuredResult } from './ai.js';
 import type { CitationBudget, CitationResult, CitationStatistics } from './citations.js';
 import type { CitationDirection } from './citations.js';
@@ -11,6 +12,7 @@ import type { JournalMetricResult } from './metrics.js';
 import type { AiNoteResult } from './notes.js';
 import type { ProviderResult } from './results.js';
 import type { RecommendationRequest, RecommendationResult } from './recommendations.js';
+import type { SettingsStore } from './settings.js';
 import type { StorageService } from './storage.js';
 
 /**
@@ -24,6 +26,16 @@ export interface IdentityService {
 
 export interface AbstractService {
   findAbstract(identity: WorkIdentity, ctx: JobContext): Promise<AbstractResult>;
+}
+
+/**
+ * 机构与国家抓取（并入 03 的原文元数据能力）。
+ * 默认来源顺序：OpenAlex → PubMed → Crossref → PDF 首页；用户可在设置里调整。
+ */
+export interface AffiliationService {
+  findAffiliation(identity: WorkIdentity, ctx: JobContext): Promise<AffiliationResult>;
+  /** 用户手动修改机构/国家；manualEdited=true 后重新抓取不得静默覆盖。 */
+  saveManualAffiliation(item: ItemRef, affiliation: WorkAffiliation, ctx: JobContext): Promise<AffiliationResult>;
 }
 
 export interface FulltextService {
@@ -79,7 +91,9 @@ export interface RecommendationsService {
 export interface ServiceMap {
   identity: IdentityService;
   storage: StorageService;
+  settings: SettingsStore;
   abstract: AbstractService;
+  affiliation: AffiliationService;
   fulltext: FulltextService;
   citations: CitationsService;
   metrics: MetricsService;
@@ -100,7 +114,9 @@ export interface ServiceContainer {
 export const SERVICE_NAMES: readonly ServiceName[] = [
   'identity',
   'storage',
+  'settings',
   'abstract',
+  'affiliation',
   'fulltext',
   'citations',
   'metrics',
