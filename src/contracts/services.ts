@@ -1,0 +1,111 @@
+import type { AbstractResult } from './abstract.js';
+import type { AiConnectionTest, AiMaterialPreview, AiStructuredRequest, AiStructuredResult } from './ai.js';
+import type { CitationBudget, CitationResult, CitationStatistics } from './citations.js';
+import type { CitationDirection } from './citations.js';
+import type { FulltextResult, LocatedTextResult, TextExtractionRequest } from './fulltext.js';
+import type { CollectionRef, ItemRef, JournalIdentity, WorkIdentity } from './identity.js';
+import type { JobContext } from './jobs.js';
+import type { KeywordIndexResult, KeywordQuery, KeywordSearchResult } from './keywords.js';
+import type { PaperMaterial } from './material.js';
+import type { JournalMetricResult } from './metrics.js';
+import type { AiNoteResult } from './notes.js';
+import type { ProviderResult } from './results.js';
+import type { RecommendationRequest, RecommendationResult } from './recommendations.js';
+import type { StorageService } from './storage.js';
+
+/**
+ * 各业务模块对外服务接口。业务模块只依赖这些接口与 src/contracts 的类型，
+ * 不得导入其他模块的内部实现。
+ */
+export interface IdentityService {
+  resolve(ref: ItemRef, ctx: JobContext): Promise<ProviderResult<WorkIdentity>>;
+  resolveJournal(ref: ItemRef, ctx: JobContext): Promise<ProviderResult<JournalIdentity>>;
+}
+
+export interface AbstractService {
+  findAbstract(identity: WorkIdentity, ctx: JobContext): Promise<AbstractResult>;
+}
+
+export interface FulltextService {
+  findFulltext(identity: WorkIdentity, ctx: JobContext): Promise<FulltextResult>;
+  extractText(request: TextExtractionRequest, ctx: JobContext): Promise<LocatedTextResult>;
+}
+
+export interface CitationsService {
+  fetchEdges(
+    identity: WorkIdentity,
+    direction: CitationDirection,
+    budget: CitationBudget,
+    ctx: JobContext,
+  ): Promise<CitationResult>;
+  statistics(identity: WorkIdentity, ctx: JobContext): Promise<ProviderResult<CitationStatistics>>;
+  /** 一跳候选，供 recommendations 使用；不自动把节点加入文库。 */
+  oneHopCandidates(
+    identity: WorkIdentity,
+    budget: CitationBudget,
+    ctx: JobContext,
+  ): Promise<ProviderResult<WorkIdentity[]>>;
+}
+
+export interface MetricsService {
+  lookupJournal(
+    journal: JournalIdentity,
+    years: number[],
+    ctx: JobContext,
+  ): Promise<JournalMetricResult>;
+}
+
+export interface AiService {
+  testConnection(config: unknown, ctx: JobContext): Promise<AiConnectionTest>;
+  previewMaterials(request: AiStructuredRequest, ctx: JobContext): Promise<AiMaterialPreview>;
+  /** 唯一发起真实 AI 请求的入口。 */
+  generateStructured<T>(request: AiStructuredRequest, ctx: JobContext): Promise<AiStructuredResult<T>>;
+}
+
+export interface NotesService {
+  buildNote(material: PaperMaterial, ctx: JobContext): Promise<AiNoteResult>;
+}
+
+export interface KeywordsService {
+  buildIndex(material: PaperMaterial, ctx: JobContext): Promise<KeywordIndexResult>;
+  search(query: KeywordQuery, collection: CollectionRef | null, ctx: JobContext): Promise<KeywordSearchResult>;
+}
+
+export interface RecommendationsService {
+  recommend(request: RecommendationRequest, ctx: JobContext): Promise<RecommendationResult>;
+}
+
+/** 服务注册表：模块通过它获取依赖，而不是导入其他模块的实现文件。 */
+export interface ServiceMap {
+  identity: IdentityService;
+  storage: StorageService;
+  abstract: AbstractService;
+  fulltext: FulltextService;
+  citations: CitationsService;
+  metrics: MetricsService;
+  ai: AiService;
+  notes: NotesService;
+  keywords: KeywordsService;
+  recommendations: RecommendationsService;
+}
+
+export type ServiceName = keyof ServiceMap;
+
+/** 只读视图，供模块按名取服务。 */
+export interface ServiceContainer {
+  get<K extends ServiceName>(name: K): ServiceMap[K];
+  has(name: ServiceName): boolean;
+}
+
+export const SERVICE_NAMES: readonly ServiceName[] = [
+  'identity',
+  'storage',
+  'abstract',
+  'fulltext',
+  'citations',
+  'metrics',
+  'ai',
+  'notes',
+  'keywords',
+  'recommendations',
+];

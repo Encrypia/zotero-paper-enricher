@@ -1,0 +1,91 @@
+import type { CitationDirection } from './citations.js';
+import type { CollectionRef, ItemRef, WorkIdentity } from './identity.js';
+import type { ProviderResult } from './results.js';
+
+/**
+ * 推荐模式。
+ *
+ * - not_in_collection：默认含义是“不在当前收藏夹”，可包含子收藏夹；
+ * - not_cited_in_draft：只有导入草稿引用清单并确认匹配覆盖后才可用，
+ *   不得用“未收录”替代“未引用”。
+ */
+export type RecommendationMode = 'not_in_collection' | 'not_cited_in_draft';
+
+export type RecommendationStatusFlag = 'in_other_collection' | 'read' | 'to_read' | 'ignored';
+
+export type RecommendationReasonKind =
+  | 'cited_by_collection_item'
+  | 'shares_references'
+  | 'co_cited'
+  | 'topic_overlap'
+  | 'method_overlap';
+
+/**
+ * 推荐理由中的事实。count 只能由图或索引计算得出，
+ * AI 只负责解释已计算事实，不得自行编造“被几篇论文引用”。
+ */
+export interface RecommendationReasonFact {
+  kind: RecommendationReasonKind;
+  /** 缺失为 null，真实 0 写 0。 */
+  count: number | null;
+  /** 产生该事实的收藏夹内条目键。 */
+  relatedItemKeys: string[];
+  direction: CitationDirection | null;
+}
+
+export interface RecommendationScorePart {
+  name: string;
+  weight: number;
+  rawValue: number | null;
+  /** 归一化后的分值；归一数据不足时为 null 并在 missingData 中说明。 */
+  normalizedValue: number | null;
+}
+
+export interface Recommendation {
+  work: WorkIdentity;
+  /** 1 起算的排序位次。 */
+  rank: number;
+  reasons: RecommendationReasonFact[];
+  scoreParts: RecommendationScorePart[];
+  totalScore: number | null;
+  algorithmVersion: string;
+  /** 缺失的归一数据，例如“无年份”“无学科指标”。 */
+  missingData: string[];
+  statusFlags: RecommendationStatusFlag[];
+  coverageNotes: string[];
+}
+
+export interface RecommendationBudget {
+  depth: number;
+  maxCandidates: number;
+}
+
+export interface RecommendationRequest {
+  mode: RecommendationMode;
+  collection: CollectionRef | null;
+  includeSubcollections: boolean;
+  /** 需要排除的已收录条目。 */
+  excludeItems: ItemRef[];
+  /** not_cited_in_draft 模式必须提供的草稿引用标识。 */
+  draftCitationKeys: string[] | null;
+  budget: RecommendationBudget;
+}
+
+export type RecommendationResult = ProviderResult<Recommendation[]>;
+
+/** not_cited_in_draft 只有在导入了草稿引用清单后才允许使用。 */
+export function canUseDraftMode(request: RecommendationRequest): boolean {
+  return request.mode !== 'not_cited_in_draft' || (request.draftCitationKeys?.length ?? 0) > 0;
+}
+
+export const DEFAULT_RECOMMENDATION_BUDGET: RecommendationBudget = { depth: 1, maxCandidates: 30 };
+
+/** 展示顺序：首选一篇，其余作为备选。 */
+export function sortRecommendations(items: readonly Recommendation[]): Recommendation[] {
+  return [...items].sort((a, b) => {
+    const scoreA = a.totalScore ?? Number.NEGATIVE_INFINITY;
+    const scoreB = b.totalScore ?? Number.NEGATIVE_INFINITY;
+    if (scoreA !== scoreB) return scoreB - scoreA;
+    return a.rank - b.rank;
+  });
+}
