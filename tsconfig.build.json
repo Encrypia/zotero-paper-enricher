@@ -3,7 +3,7 @@
   "compilerOptions": {
     "noEmit": false,
     "rootDir": "src",
-    "outDir": "dist"
+    "outDir": "work/tsc/build"
   },
   "include": ["src/**/*.ts"]
 }

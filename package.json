@@ -6,12 +6,15 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "build": "tsc -p tsconfig.build.json",
+    "build": "node scripts/build.mjs",
+    "check:imports": "node scripts/check-imports.mjs",
     "test": "tsc -p tsconfig.test.json && node --test \"dist-test/tests/**/*.test.js\"",
-    "test:core": "tsc -p tsconfig.test.json && node --test \"dist-test/tests/core/*.test.js\""
+    "test:core": "tsc -p tsconfig.test.json && node --test \"dist-test/tests/core/*.test.js\"",
+    "test:integration": "tsc -p tsconfig.test.json && node --test \"dist-test/tests/integration/*.test.js\""
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
+    "esbuild": "^0.28.2",
     "typescript": "^7.0.2"
   }
 }

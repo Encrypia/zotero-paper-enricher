@@ -1,0 +1,270 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { TaskCancelledError } from '../../src/core/index.js';
+import { SERVICE_NAMES } from '../../src/contracts/index.js';
+import { app, onMainWindowLoad, onMainWindowUnload, shutdown, startup } from '../../src/app/entry.js';
+import { createPaperEnricherApp } from '../../src/app/composition.js';
+import { MENU_CONTRIBUTIONS } from '../../src/ui/contributions.js';
+import { addMainWindow, createFakeZotero, type FakeElement, type FakeWindow } from './helpers/fake-runtime.js';
+
+const ADDON = { id: 'paper-enricher@local.research', version: '0.2.0', rootURI: 'file:///fake/addon/' };
+
+async function boot() {
+  const zotero = createFakeZotero({
+    items: [
+      {
+        key: 'ITEM1',
+        fields: { title: '示例论文一', DOI: '10.1234/abc', date: '2020-01-01', abstractNote: '' },
+        creators: [{ firstName: 'San', lastName: 'Zhang', creatorType: 'author' }],
+      },
+      {
+        key: 'ITEM2',
+        fields: { title: '示例论文二', DOI: '10.1234/def', date: '2021-01-01' },
+        creators: [{ firstName: 'Si', lastName: 'Li', creatorType: 'author' }],
+      },
+    ],
+    collections: [{ key: 'COL1', name: '我的收藏夹', itemKeys: ['ITEM1', 'ITEM2'] }],
+  });
+  const first = addMainWindow(zotero);
+  const second = addMainWindow(zotero);
+  const report = await startup(ADDON, zotero, undefined);
+  return { zotero, first, second, report };
+}
+
+function menuItem(popup: FakeElement[], id: string): FakeElement {
+  const found = popup.find((element) => element.id === id);
+  assert.ok(found, `菜单项 ${id} 未注册；实际：${popup.map((element) => element.id).join(', ')}`);
+  return found;
+}
+
+async function flush(rounds = 5): Promise<void> {
+  for (let index = 0; index < rounds; index += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+}
+
+test('bootstrap：startup 启动全部模块并注册三处菜单', async (t) => {
+  const { first, second, report } = await boot();
+  t.after(async () => {
+    await shutdown();
+  });
+
+  assert.equal(report.addonId, ADDON.id);
+  assert.equal(report.addonVersion, '0.2.0');
+  assert.equal(report.services, SERVICE_NAMES.length);
+  assert.equal(report.modules.length, 11);
+  assert.equal(report.zoteroVersionSupported, true);
+
+  for (const window of [first, second]) {
+    const itemPopup = window.popupChildren('zotero-itemmenu');
+    const collectionPopup = window.popupChildren('zotero-collectionmenu');
+    const toolsPopup = window.popupChildren('menu_ToolsPopup');
+    for (const contribution of MENU_CONTRIBUTIONS) {
+      menuItem(itemPopup, `${contribution.id}-item`);
+      menuItem(collectionPopup, `${contribution.id}-collection`);
+    }
+    menuItem(toolsPopup, 'pe-settings-menu-tools');
+    // 每处菜单前面有分组分隔符。
+    assert.ok(itemPopup.some((element) => element.id === 'pe-menu-sep-item'));
+    assert.ok(collectionPopup.some((element) => element.id === 'pe-menu-sep-collection'));
+  }
+  assert.equal(app()?.state().started.length, 11);
+});
+
+test('bootstrap：窗口加载注册菜单，卸载注销菜单', async (t) => {
+  const { zotero } = await boot();
+  t.after(async () => {
+    await shutdown();
+  });
+
+  const late = addMainWindow(zotero);
+  assert.equal(late.popupChildren('zotero-itemmenu').length, 0);
+  onMainWindowLoad(late);
+  assert.ok(late.popupChildren('zotero-itemmenu').some((element) => element.id === 'pe-scan-menu-item'));
+  onMainWindowUnload(late);
+  assert.deepEqual(late.popupChildren('zotero-itemmenu'), []);
+  assert.deepEqual(late.popupChildren('menu_ToolsPopup'), []);
+});
+
+test('bootstrap：shutdown 注销菜单、停止模块并可再次启动（不重复菜单）', async (t) => {
+  const { zotero, first } = await boot();
+  await shutdown();
+  assert.equal(app(), null);
+  assert.deepEqual(first.popupChildren('zotero-itemmenu'), []);
+  assert.deepEqual(first.popupChildren('zotero-collectionmenu'), []);
+  assert.deepEqual(first.popupChildren('menu_ToolsPopup'), []);
+
+  await startup(ADDON, zotero, undefined);
+  t.after(async () => {
+    await shutdown();
+  });
+  const ids = first.popupChildren('zotero-itemmenu').map((element) => element.id);
+  assert.equal(ids.filter((id) => id === 'pe-scan-menu-item').length, 1, '重复启动不得重复注册菜单');
+});
+
+test('bootstrap：重复调用 startup 会先干净停掉旧实例', async (t) => {
+  const { zotero, first } = await boot();
+  await startup(ADDON, zotero, undefined);
+  t.after(async () => {
+    await shutdown();
+  });
+  const ids = first.popupChildren('zotero-itemmenu').map((element) => element.id);
+  assert.equal(ids.filter((id) => id === 'pe-scan-menu-item').length, 1);
+});
+
+test('bootstrap：缺少必需 API 时启动失败（不会半初始化）', async () => {
+  const broken = createFakeZotero();
+  const backup = broken.Items;
+  broken.Items = undefined;
+  try {
+    await assert.rejects(() => startup(ADDON, broken, undefined), /缺少必需 API/);
+    assert.equal(app(), null);
+  } finally {
+    broken.Items = backup;
+  }
+});
+
+test('bootstrap：shutdown 取消在跑的任务', async (t) => {
+  await boot();
+  const current = app();
+  assert.ok(current);
+  t.after(async () => {
+    await shutdown();
+  });
+
+  let settled = '';
+  const pending = current.queue.submit({
+    idempotencyKey: 'long-task',
+    label: '长任务',
+    provider: null,
+    run: async (ctx) => {
+      try {
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(resolve, 30_000);
+          ctx.signal.addEventListener('abort', () => {
+            clearTimeout(timer);
+            reject(new TaskCancelledError());
+          });
+        });
+        settled = 'resolved';
+      } catch (error) {
+        settled = error instanceof TaskCancelledError ? 'cancelled' : 'error';
+        throw error;
+      }
+    },
+  });
+
+  await flush();
+  await shutdown();
+  await assert.rejects(() => pending, TaskCancelledError);
+  assert.equal(settled, 'cancelled');
+  assert.equal(app(), null);
+});
+
+test('菜单命令：文献右键打开补全窗口并带上范围与标题', async (t) => {
+  const { zotero, first } = await boot();
+  t.after(async () => {
+    await shutdown();
+  });
+  const item = zotero.findItem('ITEM1');
+  assert.ok(item);
+  first.setSelection([item]);
+
+  const menuElement = menuItem(first.popupChildren('zotero-itemmenu'), 'pe-scan-menu-item');
+  menuElement.dispatch('command');
+  await flush(10);
+
+  assert.equal(first.openDialogs.length, 1);
+  const dialog = first.openDialogs[0]!;
+  assert.equal(dialog.url, 'chrome://paper-enricher/content/scan.xhtml');
+  assert.equal(dialog.name, 'pe-scan-window');
+  const args = dialog.args as {
+    kind: string;
+    items: Array<{ libraryId: number; itemKey: string }>;
+    mode: string;
+    titles: Record<string, string>;
+  };
+  assert.equal(args.kind, 'scan');
+  assert.equal(args.mode, 'selected_items');
+  assert.deepEqual(args.items, [{ libraryId: 1, itemKey: 'ITEM1' }]);
+  assert.equal(args.titles['1/ITEM1'], '示例论文一');
+});
+
+test('菜单命令：收藏夹右键按收藏夹范围枚举条目', async (t) => {
+  const { zotero, first } = await boot();
+  t.after(async () => {
+    await shutdown();
+  });
+  const collection = zotero.collections[0];
+  assert.ok(collection);
+  first.setSelection([], collection);
+
+  const menuElement = menuItem(first.popupChildren('zotero-collectionmenu'), 'pe-recommend-menu-collection');
+  menuElement.dispatch('command');
+  await flush(10);
+
+  const dialog = first.openDialogs.at(-1);
+  assert.ok(dialog);
+  assert.equal(dialog.url, 'chrome://paper-enricher/content/recommend.xhtml');
+  const args = dialog.args as {
+    mode: string;
+    items: Array<{ itemKey: string }>;
+    seeds: Array<{ item: { itemKey: string } }>;
+    collection: { collectionKey: string } | null;
+  };
+  assert.equal(args.mode, 'collection');
+  assert.deepEqual(args.items.map((entry) => entry.itemKey).sort(), ['ITEM1', 'ITEM2']);
+  assert.equal(args.seeds.length, 2);
+  assert.equal(args.collection?.collectionKey, 'COL1');
+});
+
+test('菜单命令：工具菜单打开设置窗口', async (t) => {
+  const { first } = await boot();
+  t.after(async () => {
+    await shutdown();
+  });
+  menuItem(first.popupChildren('menu_ToolsPopup'), 'pe-settings-menu-tools').dispatch('command');
+  await flush(10);
+  const dialog = first.openDialogs.at(-1);
+  assert.ok(dialog);
+  assert.equal(dialog.url, 'chrome://paper-enricher/content/settings.xhtml');
+});
+
+test('菜单命令：没有选中文献时给出提示而不打开窗口', async (t) => {
+  const { first } = await boot();
+  t.after(async () => {
+    await shutdown();
+  });
+  first.setSelection([]);
+  menuItem(first.popupChildren('zotero-itemmenu'), 'pe-ai-menu-item').dispatch('command');
+  await flush(10);
+  assert.equal(first.openDialogs.length, 0);
+  assert.equal(first.alerts.length, 1);
+});
+
+test('check：createPaperEnricherApp 在内存模式下也可装配（不依赖 prefs 默认值）', async () => {
+  const zotero = createFakeZotero();
+  const memoryApp = createPaperEnricherApp({ zotero, inMemory: true, logLevel: 'error' });
+  await memoryApp.start();
+  assert.equal(memoryApp.state().started.length, 11);
+  await memoryApp.stop();
+});
+
+test('check：菜单描述符与窗口描述符一一对应', async (t) => {
+  const { first } = await boot();
+  t.after(async () => {
+    await shutdown();
+  });
+  const expected = [
+    ['pe-scan-menu-item', 'scan'],
+    ['pe-ai-menu-item', 'ai'],
+    ['pe-recommend-menu-item', 'recommend'],
+  ] as const;
+  for (const [id, kind] of expected) {
+    assert.equal(app()?.ui.windowKindFor(id.replace(/-item$/, '')), kind);
+    menuItem(first.popupChildren('zotero-itemmenu'), id);
+  }
+});
+
+// 让 FakeWindow 类型在本文件可见（仅类型用途）。
+export type { FakeWindow };

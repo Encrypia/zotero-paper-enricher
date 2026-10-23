@@ -1,0 +1,233 @@
+/**
+ * Zotero 运行时最小接口。
+ *
+ * 只声明本插件实际调用的成员，依据 `types/zotero.d.ts` 与 Zotero 10.0.6
+ * `omni.ja` 源码只读核对（见 `src/app/HANDOFF.md` 的核对清单）。
+ * 适配器全部显式接收本接口，测试用 fake 实现，Node 环境下不引用全局对象。
+ */
+
+export interface RuntimeCreator {
+  firstName?: string | null;
+  lastName?: string | null;
+  name?: string | null;
+  creatorType?: string | null;
+  fieldMode?: number | null;
+}
+
+export interface RuntimeItem {
+  id: number;
+  key: string;
+  libraryID: number;
+  itemType: string;
+  deleted: boolean;
+  parentItemID?: number | null;
+  attachmentContentType?: string | null;
+  isRegularItem(): boolean;
+  isAttachment(): boolean;
+  /** 已核对：`Zotero.Item.prototype.isPDFAttachment()`。 */
+  isPDFAttachment?(): boolean;
+  getField(field: string): string;
+  setField(field: string, value: string | null): void;
+  saveTx(options?: Record<string, unknown>): Promise<number>;
+  getAttachments(): number[];
+  fileExists(): Promise<boolean>;
+  getTags(): Array<{ tag: string }>;
+  addTag(tag: string): boolean;
+  removeTag(tag: string): void;
+  getCollections(): number[];
+  /** 已核对：`Zotero.Item.prototype.addToCollection(collectionID)`。 */
+  addToCollection?(collectionID: number): void;
+  removeFromCollection?(collectionID: number): void;
+  /** 已核对：`Zotero.Item.prototype.getCreators()`。 */
+  getCreators?(): RuntimeCreator[];
+  setCreators?(creators: RuntimeCreator[]): void;
+  getDisplayTitle?(): string;
+}
+
+export interface RuntimeCollection {
+  id: number;
+  key: string;
+  libraryID: number;
+  name: string;
+  /** 已核对：`getChildItems(asIDs, includeTrashed)`；第二参数是“含回收站”，不是子收藏夹。 */
+  getChildItems(asIDs?: boolean, includeTrashed?: boolean): Promise<number[]>;
+  /** 已核对：`getChildCollections(asIDs, includeTrashed)`。 */
+  getChildCollections?(asIDs?: boolean, includeTrashed?: boolean): number[] | RuntimeCollection[];
+}
+
+export interface RuntimeLibrary {
+  libraryID: number;
+  editable: boolean;
+  filesEditable?: boolean;
+  name?: string;
+}
+
+export interface RuntimeHttpResponse {
+  status: number;
+  responseText?: string;
+  /** `responseType: 'arraybuffer'` 时的原始字节缓冲。 */
+  response?: unknown;
+  responseURL?: string;
+  getResponseHeader?(name: string): string | null;
+}
+
+export interface RuntimePrefs {
+  get(pref: string): unknown;
+  set(pref: string, value: unknown): void;
+}
+
+export interface RuntimeItemsApi {
+  get(id: number): RuntimeItem | false;
+  getAsync(ids: number | number[]): Promise<RuntimeItem | RuntimeItem[]>;
+  getByLibraryAndKeyAsync(libraryID: number, key: string): Promise<RuntimeItem | false>;
+  /** 已核对：`Zotero.Items.prototype.getAll(libraryID, onlyTopLevel, includeDeleted, asIDs)`。 */
+  getAll?(libraryID: number, onlyTopLevel?: boolean, includeDeleted?: boolean, asIDs?: boolean): Promise<number[]>;
+  trashTx?(ids: number | number[]): Promise<unknown>;
+}
+
+export interface RuntimeCollectionsApi {
+  get(id: number): RuntimeCollection | false;
+  getByLibraryAndKeyAsync(libraryID: number, key: string): Promise<RuntimeCollection | false>;
+  /** 已核对：`Zotero.Collections.prototype.getByLibrary(libraryID, recursive, includeTrashed)`。 */
+  getByLibrary?(libraryID: number, recursive?: boolean, includeTrashed?: boolean): RuntimeCollection[];
+}
+
+export interface RuntimeSearchApi {
+  libraryID: number;
+  addCondition(condition: string, operator: string, value: string): void;
+  search(): Promise<number[]>;
+}
+
+export interface RuntimeFileApi {
+  putContentsAsync?(path: string, contents: string): Promise<void>;
+  getContentsAsync?(path: string): Promise<string>;
+  createDirectoryIfMissingAsync?(path: string): Promise<void>;
+}
+
+export interface RuntimePdfWorkerApi {
+  getFullText(
+    itemID: number,
+    maxPages?: number | null,
+    isPriority?: boolean,
+    password?: string | null,
+  ): Promise<{ text?: string; extractedPages?: number; totalPages?: number }>;
+}
+
+export interface RuntimeAttachmentsApi {
+  getFileResolvers(item: RuntimeItem, methods?: string[], automatic?: boolean): Promise<unknown[]>;
+  addFileFromURLs(
+    item: RuntimeItem,
+    urlResolvers: unknown[],
+    options?: Record<string, unknown>,
+  ): Promise<RuntimeItem | null>;
+}
+
+export interface RuntimeZoteroPane {
+  getSelectedItems?(): RuntimeItem[];
+  getSelectedCollection?(asID?: boolean): RuntimeCollection | number | false | null;
+  selectItem?(itemID: number): Promise<unknown>;
+}
+
+export interface RuntimeXulDocument {
+  getElementById(id: string): RuntimeXulElement | null;
+  createElement(tag: string): RuntimeXulElement;
+  createXULElement?(tag: string): RuntimeXulElement;
+}
+
+export interface RuntimeXulElement {
+  id?: string;
+  label?: string;
+  hidden?: boolean;
+  disabled?: boolean;
+  value?: string;
+  parentNode?: { removeChild(child: RuntimeXulElement): void } | null;
+  appendChild(child: RuntimeXulElement): RuntimeXulElement;
+  setAttribute(name: string, value: string): void;
+  getAttribute(name: string): string | null;
+  removeAttribute(name: string): void;
+  remove(): void;
+  addEventListener?(type: string, listener: (event: unknown) => void): void;
+  removeEventListener?(type: string, listener: (event: unknown) => void): void;
+  addmenuitemsep?(label: string): RuntimeXulElement;
+}
+
+export interface RuntimeMainWindow {
+  document: RuntimeXulDocument;
+  ZoteroPane?: RuntimeZoteroPane;
+  openDialog?(url: string, name: string, features: string, args?: unknown): RuntimeMainWindow | null;
+  alert?(message: string): void;
+  arguments?: unknown[];
+}
+
+export interface RuntimeZotero {
+  /** 运行中的 Zotero 版本，例如 `10.0.6`；用于版本门槛诊断。 */
+  version?: string;
+  debug?(message: string, level?: number): void;
+  logError?(error: unknown): void;
+  getMainWindows?(): RuntimeMainWindow[];
+  getMainWindow?(): RuntimeMainWindow | null;
+  initializationPromise?: Promise<void>;
+  Items?: RuntimeItemsApi;
+  /** 条目构造器：`new Zotero.Item(itemType)`。 */
+  Item?: new (itemType: string) => RuntimeItem;
+  Libraries?: {
+    userLibraryID: number;
+    get(id: number): RuntimeLibrary | false;
+    getAll(): RuntimeLibrary[];
+  };
+  Collections?: RuntimeCollectionsApi;
+  Search?: new () => RuntimeSearchApi;
+  HTTP?: {
+    request(method: string, url: string, options?: Record<string, unknown>): Promise<RuntimeHttpResponse>;
+  };
+  Prefs?: RuntimePrefs;
+  File?: RuntimeFileApi;
+  DataDirectory?: { dir: string };
+  PDFWorker?: RuntimePdfWorkerApi;
+  Attachments?: RuntimeAttachmentsApi;
+  Promise?: { delay(ms: number): Promise<void> };
+}
+
+/** 只读 Gecko 服务子集；仅用于系统凭据库探测。 */
+export interface RuntimeServices {
+  logins?: {
+    findLogins(options: Record<string, unknown>): unknown[];
+    searchLogins(options: Record<string, unknown>): unknown[];
+    addLogin(login: Record<string, unknown>): void;
+    removeLogin(login: unknown): void;
+  };
+  prefs?: { get(pref: string, defaultValue?: unknown): unknown; set(pref: string, value: unknown): void };
+  scriptloader?: { loadSubScript(url: string, scope?: unknown): void };
+}
+
+export interface RuntimeScope {
+  zotero: RuntimeZotero;
+  services?: RuntimeServices;
+}
+
+const ZOTERO_MAJOR_MINIMUM = 10;
+
+/** 启动前核对必需能力；缺失即抛出可读错误，避免半初始化崩溃。 */
+export function assertRuntimeCapabilities(zotero: RuntimeZotero): void {
+  const missing: string[] = [];
+  const required: Array<[keyof RuntimeZotero, string]> = [
+    ['Items', 'Zotero.Items'],
+    ['Libraries', 'Zotero.Libraries'],
+    ['Collections', 'Zotero.Collections'],
+    ['Prefs', 'Zotero.Prefs'],
+    ['HTTP', 'Zotero.HTTP'],
+  ];
+  for (const [key, label] of required) {
+    if (zotero[key] === undefined || zotero[key] === null) missing.push(label);
+  }
+  if (!zotero.Item) missing.push('Zotero.Item');
+  if (!zotero.getMainWindows) missing.push('Zotero.getMainWindows');
+  if (missing.length) throw new Error(`Zotero 运行时缺少必需 API：${missing.join('、')}`);
+}
+
+/** 判断 Zotero 主版本是否满足最低要求。 */
+export function isSupportedZoteroVersion(version: string | null): boolean {
+  if (!version) return false;
+  const major = Number.parseInt(version.split('.')[0] ?? '', 10);
+  return Number.isFinite(major) ? major >= ZOTERO_MAJOR_MINIMUM : false;
+}

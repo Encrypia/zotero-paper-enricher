@@ -1,51 +1,81 @@
-var chromeHandle, scope, PaperEnricher;
+/* Paper Enricher 0.2.0 bootstrap（Zotero 10 引导式插件入口）。
+ *
+ * 运行入口只有一个：content/app.js（esbuild 打包的单文件 IIFE）。
+ * src/main.js、src/core.js 与 src/content/** 是 0.1.6 的遗留入口，
+ * 仍留在仓库里以便回退，但 bootstrap 不再加载它们。
+ */
+var chromeHandle;
+var appScope;
+var PaperEnricherRuntime;
 var ADDON_ID = 'paper-enricher@local.research';
-var addonVersion;
-async function recordStartup(error) {
-  try {
-    const file = Zotero.File.pathToFile(Zotero.DataDirectory.dir);
-    file.append('paper-enricher-startup.json');
-    const windows = Zotero.getMainWindows();
-    await Zotero.File.putContentsAsync(file.path, JSON.stringify({
-      version: addonVersion, timestamp: new Date().toISOString(),
-      appReady: !!Zotero.PaperEnricher,
-      menuReady: windows.some(w => !!w.document.getElementById('paper-enricher-menu')),
-      menuLocation: windows.map(w => w.document.getElementById('paper-enricher-menu')?.parentNode?.id).filter(Boolean),
-      windowCount: windows.length, error: error ? String(error.stack || error) : null
-    }, null, 2));
-  } catch (e) { Zotero.logError(e); }
+
+function resolveRoot(data) {
+  if (data.rootURI) return data.rootURI;
+  if (data.resourceURI && data.resourceURI.spec) return data.resourceURI.spec;
+  throw new Error('无法确定插件根路径（rootURI/resourceURI 都不可用）');
+}
+
+function registerChrome(root) {
+  var aom = Components.classes['@mozilla.org/addons/addon-manager-startup;1']
+    .getService(Components.interfaces.amIAddonManagerStartup);
+  return aom.registerChrome(Services.io.newURI(root + 'manifest.json'), [
+    ['content', 'paper-enricher', root + 'content/'],
+  ]);
 }
 
 async function startup(data) {
-  addonVersion = data.version;
   await Zotero.initializationPromise;
   try {
-  const rootURI = data.rootURI || data.resourceURI.spec;
-  const aom = Components.classes['@mozilla.org/addons/addon-manager-startup;1'].getService(Components.interfaces.amIAddonManagerStartup);
-  chromeHandle = aom.registerChrome(Services.io.newURI(rootURI + 'manifest.json'), [['content', 'paper-enricher', rootURI + 'content/']]);
-  scope = {Zotero, Services};
-  // loadSubScript may expose a different globalThis from its target object.
-  scope._globalThis = scope;
-  Services.scriptloader.loadSubScript(rootURI + 'core.js', scope);
-  Services.scriptloader.loadSubScript(rootURI + 'main.js', scope);
-  PaperEnricher = scope.PaperEnricher;
-  if (!PaperEnricher || !scope.PaperEnricherCore) {
-    throw new Error('Paper Enricher scripts did not export to the shared scope');
-  }
-  await PaperEnricher.start();
-  await recordStartup();
-  } catch (e) {
-    Zotero.logError(e);
-    await recordStartup(e);
-    throw e;
+    var root = resolveRoot(data);
+    chromeHandle = registerChrome(root);
+    appScope = { Zotero: Zotero, Services: Services };
+    // loadSubScript 的 target 与真实全局不是同一个对象，显式给打包产物一个 self 引用。
+    appScope._globalThis = appScope;
+    Services.scriptloader.loadSubScript(root + 'content/app.js', appScope);
+    PaperEnricherRuntime = appScope.PaperEnricherRuntime;
+    if (!PaperEnricherRuntime || typeof PaperEnricherRuntime.startup !== 'function') {
+      throw new Error('content/app.js 没有导出 PaperEnricherRuntime.startup');
+    }
+    await PaperEnricherRuntime.startup(
+      { id: ADDON_ID, version: data.version, rootURI: root },
+      Zotero,
+      Services
+    );
+  } catch (error) {
+    Zotero.logError(error);
+    throw error;
   }
 }
-async function onMainWindowLoad({window}) { PaperEnricher?.addMenu(window); await recordStartup(); }
-function onMainWindowUnload({window}) { PaperEnricher?.removeMenu(window); }
-function shutdown(data, reason) {
-  PaperEnricher?.stop();
-  chromeHandle?.destruct();
-  PaperEnricher = scope = chromeHandle = undefined;
+
+function onMainWindowLoad({ window }) {
+  if (!PaperEnricherRuntime) return;
+  try {
+    PaperEnricherRuntime.onMainWindowLoad(window);
+  } catch (error) {
+    Zotero.logError(error);
+  }
 }
+
+function onMainWindowUnload({ window }) {
+  if (!PaperEnricherRuntime) return;
+  try {
+    PaperEnricherRuntime.onMainWindowUnload(window);
+  } catch (error) {
+    Zotero.logError(error);
+  }
+}
+
+async function shutdown() {
+  try {
+    if (PaperEnricherRuntime) await PaperEnricherRuntime.shutdown();
+  } catch (error) {
+    Zotero.logError(error);
+  } finally {
+    if (chromeHandle) chromeHandle.destruct();
+    PaperEnricherRuntime = appScope = chromeHandle = undefined;
+  }
+}
+
 function install() {}
+
 function uninstall() {}

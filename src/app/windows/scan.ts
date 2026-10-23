@@ -1,0 +1,49 @@
+import type { JobContext, JobProgress } from '../../contracts/jobs.js';
+import type { ServiceMap } from '../../contracts/services.js';
+import { createScanController } from '../../ui/scan-controller.js';
+import { mountScanWindow } from '../../ui/dom/scan-window.js';
+import { currentWindow } from '../../ui/dom/dom-types.js';
+import type { ItemRef } from '../../contracts/identity.js';
+
+interface ScanArgs {
+  services: ServiceMap;
+  items?: ItemRef[];
+  collection?: { libraryId: number; collectionKey: string } | null;
+  mode?: 'selected_items' | 'collection' | 'collection_recursive';
+  titles?: Record<string, string>;
+  createContext?: (
+    jobId: string,
+    signal: AbortSignal,
+    onProgress: (update: Partial<JobProgress>) => void,
+  ) => JobContext;
+}
+
+const args = (currentWindow()?.arguments?.[0] as ScanArgs | undefined) ?? null;
+const services = args?.services;
+
+if (!services) {
+  // 参数缺失说明窗口被单独打开；明确提示而不是静默空白。
+  const doc = currentWindow()?.document;
+  if (doc) {
+    const status = doc.getElementById('config-status');
+    if (status) status.textContent = '缺少服务参数，请从 Zotero 的文献或收藏夹右键菜单打开。';
+  }
+} else {
+  const titles = args?.titles ?? {};
+  const controller = createScanController({
+    services,
+    label: (item: ItemRef) => titles[`${item.libraryId}/${item.itemKey}`] ?? `${item.libraryId}/${item.itemKey}`,
+    initialScope: {
+      mode: args?.mode ?? (args?.collection ? 'collection' : 'selected_items'),
+      items: args?.items ?? [],
+      collection: args?.collection ?? null,
+    },
+    createContext: args?.createContext
+      ? (jobId, signal, onProgress) => args.createContext!(jobId, signal, onProgress)
+      : undefined,
+  });
+  mountScanWindow({
+    controller,
+    resolveTitle: (item) => titles[`${item.libraryId}/${item.itemKey}`] ?? null,
+  });
+}

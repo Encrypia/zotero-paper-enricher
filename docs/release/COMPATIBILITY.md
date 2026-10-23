@@ -1,0 +1,70 @@
+# 兼容性与共存检查（0.2.0）
+
+本文件是**静态检查 + 文档说明**，不是实机共存验证。按任务约束，本轮不安装全部插件、
+不访问真实文库、不修改任何已安装插件。
+
+## 1. 与本插件的接口面
+
+| 面 | 0.2.0 的做法 | 冲突风险 |
+| --- | --- | --- |
+| 条目字段 | 只写 `abstractNote`（空值才写，非空需用户确认）、`extra` 的 `remark:` / `keywords:` 行、`tags` 的 `pe/` 命名空间 | 低；见下文 Linter 一条 |
+| 条目字段（只读拒绝） | 从不写 `libraryCatalog` / `callNumber`（storage 有 `FieldOwnershipError` 守卫） | 无 |
+| 收藏夹 | 只读枚举（`getChildItems` / `getChildCollections`），写入只在用户确认“加入收藏夹”时发生 | 低 |
+| 附件 | 不创建、不删除、不重命名附件；全文只读取本地 PDF 文本层 | 无 |
+| Zotero 内部对象 | 只调用 `Zotero.Items/Libraries/Collections/Prefs/HTTP/File/DataDirectory/PDFWorker/Attachments` 的公开方法与属性；不 patch 原型、不接管 `ZoteroPane` | 低 |
+| 菜单 | 在 `#zotero-itemmenu`、`#zotero-collectionmenu`、`#menu_ToolsPopup` **追加**自己的 `<menuitem>`，卸载时按 id 精确移除 | 低 |
+| prefs | 只在 `extensions.zotero.paper-enricher.*` 下读写 | 无 |
+| 数据库 | 不建表、不写 Zotero 表；业务记录在 `<数据目录>/paper-enricher/store.json` | 无 |
+| 网络 | 只由各模块的注入 `HttpClient` 发起，`Zotero.HTTP` 统一超时/限速；默认无请求 | 无 |
+
+## 2. 与四个插件的关系（静态判断）
+
+### Ethereal Style（Style）
+- 共享的只有 `extra` 的 `remark:` 行。
+- 本项目按**行匹配**读写 `remark:`（`storage` 内 `findExtraLine()` 按 `键:` 匹配，不依赖行号）。
+- 若 Style 也写 `remark:`：本插件只在用户确认时覆盖，并且写入前重新读取比对；
+  当前值与本插件上次写入值不一致时返回 `conflict`，不覆盖。
+- 未验证：Style 是否会在自己写入时清空其它 `键: 值` 行。**需要人工确认一次**。
+
+### Linter（zotero-format-metadata）
+- Linter 会重排 / 规范化 `extra` 的顺序与空行。
+- 本插件所有 extra 读写都是按行匹配，**不按位置**，因此重排本身不会破坏 `remark:` / `keywords:`。
+- 风险点：Linter 若"整理"`remark:` 内容（例如合并多行、去掉前缀），本插件会把它当成
+  用户修改，从而在下次写入时返回 `conflict`。这是保守行为（不覆盖用户数据），但会表现为
+  "写不进去"。处理办法：在 Linter 设置里关闭对 `extra` 的重排，或接受冲突提示后人工确认。
+- 本条为已知风险，**未实机验证**。
+
+### Reference / Zotero IF
+- 两者都可能写 `extra` 或条目字段（如影响因子、分区）。
+- 本插件不写 IF/分区到条目字段：指标保存在自己的 `store.json`，UI 单独显示；
+  不使用 `libraryCatalog` / `callNumber`，因此不会与它们的"字段借用"方案冲突。
+- 若 Reference 写入 `extra` 的自定义键，本插件按行读写不会触碰这些键。
+
+## 3. 推荐开关组合（不是强制）
+
+| 场景 | 建议 |
+| --- | --- |
+| 同时使用 Linter | 关闭 Linter 对 `extra` 的重排；本插件的 `pe/` 标签可保留 |
+| 同时使用 Style | 保留 `remark:` 共享；不要在两处同时自动生成一句话概括 |
+| 同时使用 Zotero IF / Reference | 本插件不写 IF/分区字段，二者可以共存；若二者也写 `extra`，注意不要占用 `keywords:` 键 |
+| 只想要摘要补全 | 设置里只开 `abstract` 字段，关闭 fulltext/citations/metrics，减少请求 |
+
+不自动卸载或关闭其它插件；以上只是文档建议。
+
+## 4. 版本差异隔离
+
+- Zotero 最低 10.0：`manifest.json` 已声明；`assertRuntimeCapabilities()` 在启动时检查
+  `Items/Libraries/Collections/Prefs/HTTP/Item/getMainWindows`，缺失即抛出可读错误，
+  不会半初始化。
+- `getCreators()`、`addToCollection()`、`isPDFAttachment()`、`getAll()` 都做了能力探测：
+  缺失时降级（作者为空 / 不加入收藏夹 / 按非 PDF 处理 / 全库扫描不可用）而不是崩溃。
+- `Zotero.PDFWorker.getFullText` 对非 PDF 会抛错；适配器转成 `null`，由上层记为"无文本层 / 需 OCR"。
+- `Zotero.Prefs` 是 `extensions.zotero.` 前缀分支（已核对 `xpcom/zotero.js`）；
+  因此默认值写在 XPI 根目录 `prefs.js`，键名带完整 `extensions.zotero.` 前缀。
+
+## 5. 未验证清单
+
+- 真实 Zotero 10.0.6 上的安装、菜单外观、窗口打开与关闭；
+- 与 Reference / Style / Zotero IF / Linter 的实机共存；
+- `Services.logins` 是否可用（不可用时自动退化为文件凭据）；
+- 群组文库（只读 / 可写）的真实权限行为（用 fake 文库验证了 `denied` 路径）。

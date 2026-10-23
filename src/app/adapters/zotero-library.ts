@@ -1,0 +1,346 @@
+import type { CollectionRef, ItemRef } from '../../contracts/identity.js';
+import { itemRefKey } from '../../contracts/identity.js';
+import type { JobContext } from '../../contracts/jobs.js';
+import { createProvenance } from '../../contracts/provenance.js';
+import { notFound, succeeded, type ProviderResult } from '../../contracts/results.js';
+import type { IdentifierQuery } from '../../modules/storage/index.js';
+import { matchesIdentifierQuery } from '../../modules/storage/index.js';
+import type {
+  NewZoteroItem,
+  ZoteroCollection,
+  ZoteroCreator,
+  ZoteroGateway,
+  ZoteroItemRecord,
+} from '../../modules/storage/index.js';
+import type { RuntimeCollection, RuntimeItem, RuntimeZotero } from '../runtime.js';
+
+/**
+ * 读取的字段集合。
+ *
+ * 只取身份、期刊与摘要判断真正用到的字段（见 `storage/identity.ts` 与
+ * `storage/doi.ts` 的 `harvestIdentifiers`），避免整条目读取。
+ */
+export const READ_FIELDS = [
+  'title',
+  'DOI',
+  'extra',
+  'url',
+  'date',
+  'publicationTitle',
+  'journalAbbreviation',
+  'ISSN',
+  'abstractNote',
+  'shortTitle',
+  'language',
+] as const;
+
+/** 摘要写入字段由 storage 守卫控制，这里不做额外限制。 */
+
+function emptyToNull(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  const text = String(value);
+  return text.trim() ? text : null;
+}
+
+function mapCreator(creator: {
+  firstName?: string | null;
+  lastName?: string | null;
+  name?: string | null;
+  creatorType?: string | null;
+  fieldMode?: number | null;
+}): ZoteroCreator {
+  const singleField = creator.fieldMode === 1 || Boolean(creator.name);
+  return {
+    firstName: emptyToNull(creator.firstName),
+    lastName: emptyToNull(creator.lastName),
+    name: singleField ? emptyToNull(creator.name ?? creator.lastName) : null,
+    creatorType: creator.creatorType ?? 'author',
+  };
+}
+
+/**
+ * 真实 Zotero 读写绑定。
+ *
+ * 已核对 API（Zotero 10.0.6 omni.ja）：
+ * - `Zotero.Items.getByLibraryAndKeyAsync(libraryID, key)`
+ * - `Zotero.Items.getAll(libraryID, onlyTopLevel, includeDeleted, asIDs)`
+ * - `Zotero.Collections.getByLibraryAndKeyAsync(libraryID, key)` / `getByLibrary(libraryID, recursive)`
+ * - `Zotero.Item#getCreators()/addToCollection()/removeFromCollection()/saveTx()`
+ *
+ * 未提供 `getCreators()` 时作者列表为空，身份解析会降级为“仅按标识符匹配”，
+ * 不会抛错（不同 Zotero 版本差异由能力探测吸收）。
+ */
+export function createZoteroLibraryGateway(zotero: RuntimeZotero): ZoteroGateway {
+  const itemsApi = zotero.Items;
+  const collectionsApi = zotero.Collections;
+  if (!itemsApi || !collectionsApi) throw new Error('Zotero.Items / Zotero.Collections 不可用');
+
+  const itemByRef = async (ref: ItemRef): Promise<RuntimeItem | null> => {
+    const ready = await itemsApi.getByLibraryAndKeyAsync(ref.libraryId, ref.itemKey);
+    return ready || null;
+  };
+
+  const itemById = async (id: number): Promise<RuntimeItem | null> => {
+    const ready = await itemsApi.getAsync(id);
+    const list = Array.isArray(ready) ? ready : [ready];
+    return list[0] ?? null;
+  };
+
+  const collectionKey = (collectionID: number): string | null => {
+    const collection = collectionsApi.get(collectionID);
+    return collection ? collection.key : null;
+  };
+
+  const toRecord = async (item: RuntimeItem): Promise<ZoteroItemRecord> => {
+    const fields: Record<string, string | null> = {};
+    for (const field of READ_FIELDS) {
+      try {
+        fields[field] = emptyToNull(item.getField(field));
+      } catch {
+        fields[field] = null;
+      }
+    }
+    const creators = item.getCreators ? item.getCreators().map(mapCreator) : [];
+    const tags = item.getTags().map((tag) => tag.tag);
+    const collections = item
+      .getCollections()
+      .map(collectionKey)
+      .filter((key): key is string => Boolean(key));
+    return {
+      ref: { libraryId: item.libraryID, itemKey: item.key },
+      itemType: item.itemType,
+      fields,
+      creators,
+      tags,
+      collections,
+    };
+  };
+
+  const allRecords = async (libraryId: number): Promise<ZoteroItemRecord[]> => {
+    if (!itemsApi.getAll) return [];
+    const ids = await itemsApi.getAll(libraryId, true, false, true);
+    const records: ZoteroItemRecord[] = [];
+    for (const id of ids) {
+      const item = await itemById(id);
+      if (!item || item.deleted) continue;
+      if (!item.isRegularItem()) continue;
+      records.push(await toRecord(item));
+    }
+    return records;
+  };
+
+  const save = async (item: RuntimeItem, options?: Record<string, unknown>): Promise<void> => {
+    await item.saveTx(options);
+  };
+
+  return {
+    async libraryIds() {
+      const libraries = zotero.Libraries?.getAll() ?? [];
+      return libraries
+        .filter((library) => {
+          const type = (library as { libraryType?: string }).libraryType;
+          return type !== 'feed';
+        })
+        .map((library) => library.libraryID)
+        .sort((left, right) => left - right);
+    },
+
+    async isReadOnly(libraryId) {
+      const library = zotero.Libraries?.get(libraryId);
+      if (!library) return true;
+      return library.editable === false;
+    },
+
+    async getItem(ref) {
+      const item = await itemByRef(ref);
+      if (!item || item.deleted) return null;
+      return toRecord(item);
+    },
+
+    async listItemsWithTag(libraryId, tag) {
+      const records = await allRecords(libraryId);
+      return records.filter((record) => record.tags.includes(tag));
+    },
+
+    async findByIdentifiers(libraryId, query: IdentifierQuery) {
+      const records = await allRecords(libraryId);
+      return records.filter((record) => matchesIdentifierQuery(record, query));
+    },
+
+    async listCollections(libraryId) {
+      const collections = collectionsApi.getByLibrary?.(libraryId, false, false) ?? [];
+      return collections.map(
+        (collection): ZoteroCollection => ({
+          libraryId,
+          collectionKey: collection.key,
+          name: collection.name,
+        }),
+      );
+    },
+
+    async setField(ref, field, value) {
+      const item = await itemByRef(ref);
+      if (!item) throw new Error(`条目不存在：${itemRefKey(ref) ?? ''}`);
+      item.setField(field, value ?? '');
+      await save(item);
+    },
+
+    async addTags(ref, tags) {
+      const item = await itemByRef(ref);
+      if (!item) throw new Error(`条目不存在：${itemRefKey(ref) ?? ''}`);
+      let changed = false;
+      for (const tag of tags) {
+        const existing = item.getTags().some((entry) => entry.tag === tag);
+        if (!existing && item.addTag(tag)) changed = true;
+      }
+      if (changed) await save(item);
+    },
+
+    async replaceTags(ref, tags) {
+      const item = await itemByRef(ref);
+      if (!item) throw new Error(`条目不存在：${itemRefKey(ref) ?? ''}`);
+      for (const entry of item.getTags()) item.removeTag(entry.tag);
+      for (const tag of tags) item.addTag(tag);
+      await save(item);
+    },
+
+    async removeTag(ref, tag) {
+      const item = await itemByRef(ref);
+      if (!item) throw new Error(`条目不存在：${itemRefKey(ref) ?? ''}`);
+      item.removeTag(tag);
+      await save(item);
+    },
+
+    async createItem(input: NewZoteroItem) {
+      const ctor = zotero.Item;
+      if (!ctor) throw new Error('Zotero.Item 构造器不可用');
+      const item = new ctor(input.itemType);
+      item.libraryID = input.libraryId;
+      for (const [field, value] of Object.entries(input.fields)) {
+        if (value === null || value === undefined) continue;
+        item.setField(field, value);
+      }
+      if (input.creators?.length && item.setCreators) item.setCreators([...input.creators]);
+      for (const tag of input.tags ?? []) item.addTag(tag);
+      for (const key of input.collections ?? []) {
+        const collection = await collectionsApi.getByLibraryAndKeyAsync(input.libraryId, key);
+        if (collection && item.addToCollection) item.addToCollection(collection.id);
+      }
+      await save(item);
+      return { libraryId: item.libraryID, itemKey: item.key };
+    },
+
+    async addToCollection(ref, target: CollectionRef) {
+      const item = await itemByRef(ref);
+      if (!item) throw new Error(`条目不存在：${itemRefKey(ref) ?? ''}`);
+      const collection = await collectionsApi.getByLibraryAndKeyAsync(
+        target.libraryId,
+        target.collectionKey,
+      );
+      if (!collection) throw new Error(`收藏夹不存在：${target.libraryId}/${target.collectionKey}`);
+      if (item.addToCollection) item.addToCollection(collection.id);
+      await save(item);
+    },
+
+    async removeFromCollection(ref, target: CollectionRef) {
+      const item = await itemByRef(ref);
+      if (!item) throw new Error(`条目不存在：${itemRefKey(ref) ?? ''}`);
+      const collection = await collectionsApi.getByLibraryAndKeyAsync(
+        target.libraryId,
+        target.collectionKey,
+      );
+      if (!collection) return;
+      if (item.removeFromCollection) item.removeFromCollection(collection.id);
+      await save(item);
+    },
+
+    async deleteItem(ref) {
+      const item = await itemByRef(ref);
+      if (!item) return;
+      item.deleted = true;
+      await save(item);
+    },
+  };
+}
+
+export interface CollectionItemQuery {
+  listCollectionItems(
+    collection: CollectionRef,
+    options: { includeSubcollections: boolean },
+    ctx: JobContext,
+  ): Promise<ProviderResult<ItemRef[]>>;
+  memberships(item: ItemRef, ctx: JobContext): Promise<ProviderResult<CollectionRef[]>>;
+}
+
+function collectionProvenance(ctx: JobContext, note: string) {
+  return createProvenance({
+    provider: 'zotero',
+    sourceUrl: null,
+    fetchedAt: ctx.now(),
+    schemaVersion: '1.0.0',
+    method: 'zotero-collection',
+    note,
+  });
+}
+
+/** 收藏夹成员只读查询（`StorageService.collections` 的接线实现）。 */
+export function createCollectionQuery(zotero: RuntimeZotero): CollectionItemQuery {
+  const collectionsApi = zotero.Collections;
+  const itemsApi = zotero.Items;
+  if (!collectionsApi || !itemsApi) throw new Error('Zotero.Collections / Zotero.Items 不可用');
+
+  const resolve = async (ref: CollectionRef): Promise<RuntimeCollection | null> => {
+    const collection = await collectionsApi.getByLibraryAndKeyAsync(
+      ref.libraryId,
+      ref.collectionKey,
+    );
+    return collection || null;
+  };
+
+  return {
+    async listCollectionItems(collection, options, ctx) {
+      const found = await resolve(collection);
+      if (!found) return notFound<ItemRef[]>([], `收藏夹不存在：${collection.libraryId}/${collection.collectionKey}`);
+      const includeSubcollections = options.includeSubcollections;
+      const pending: RuntimeCollection[] = [found];
+      const itemIds: number[] = [];
+      const seen = new Set<number>();
+      while (pending.length) {
+        const current = pending.pop() as RuntimeCollection;
+        if (seen.has(current.id)) continue;
+        seen.add(current.id);
+        itemIds.push(...(await current.getChildItems(true, false)));
+        if (!includeSubcollections) break;
+        const children = current.getChildCollections?.(false, false) ?? [];
+        for (const child of children) {
+          if (typeof child === 'number') {
+            const resolved = collectionsApi.get(child);
+            if (resolved) pending.push(resolved);
+          } else {
+            pending.push(child);
+          }
+        }
+      }
+      const refs: ItemRef[] = [];
+      for (const id of itemIds) {
+        const ready = await itemsApi.getAsync(id);
+        const item = Array.isArray(ready) ? ready[0] : ready;
+        if (!item || item.deleted) continue;
+        if (!item.isRegularItem()) continue;
+        refs.push({ libraryId: item.libraryID, itemKey: item.key });
+      }
+      return succeeded(refs, collectionProvenance(ctx, includeSubcollections ? '含子收藏夹' : '仅当前收藏夹'));
+    },
+
+    async memberships(item, ctx) {
+      const record = await itemsApi.getByLibraryAndKeyAsync(item.libraryId, item.itemKey);
+      if (!record) return notFound<CollectionRef[]>([], '条目不在库中');
+      const result: CollectionRef[] = [];
+      for (const id of record.getCollections()) {
+        const collection = collectionsApi.get(id);
+        if (collection) result.push({ libraryId: collection.libraryID, collectionKey: collection.key });
+      }
+      return succeeded(result, collectionProvenance(ctx, '条目所属收藏夹'));
+    },
+  };
+}

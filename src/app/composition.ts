@@ -1,0 +1,502 @@
+import { SERVICE_NAMES, type ServiceMap } from '../contracts/index.js';
+import { createProvenance } from '../contracts/provenance.js';
+import type { HttpClient } from '../contracts/http.js';
+import type { JobContext } from '../contracts/jobs.js';
+import type { JobLogger, LogLevel } from '../contracts/logging.js';
+import type { RecommendationScoreName } from '../contracts/recommendations.js';
+import { notFound, succeeded } from '../contracts/results.js';
+import type { SettingsStore } from '../contracts/settings.js';
+import type { StorageService } from '../contracts/storage.js';
+import {
+  createEventBus,
+  createJobQueue,
+  createModuleRegistry,
+  createRateLimiter,
+  createServiceContainer,
+  type EventBus,
+  type JobQueue,
+  type LifecycleState,
+  type ModuleDefinition,
+  type MutableServiceContainer,
+} from '../core/index.js';
+import type { AppEvents } from '../core/events.js';
+import { createAbstractService, createAffiliationService, type PdfTextSource } from '../modules/abstract/index.js';
+import { createAiService } from '../modules/ai/index.js';
+import { createCitationsService } from '../modules/citations/index.js';
+import { createFulltextService } from '../modules/fulltext/index.js';
+import { createKeywordsService } from '../modules/keywords/index.js';
+import {
+  createCustomMetricsProvider,
+  createMetricsService,
+  createTopResolver,
+  type TopResolver,
+} from '../modules/metrics/index.js';
+import { createNotesService } from '../modules/notes/index.js';
+import {
+  createRecommendationsService,
+  type CollectionItemSource,
+  type RecommendationStatePort,
+} from '../modules/recommendations/index.js';
+import { createMemoryStorageBackend, createStorageServices, type StorageBackend } from '../modules/storage/index.js';
+import { MENU_CONTRIBUTIONS, TOOLS_MENU_CONTRIBUTIONS, type MenuContribution } from '../ui/contributions.js';
+import type { UiPreferences } from '../ui/settings-state.js';
+import { createCredentialStore, createAiCredentialProvider } from './adapters/credentials.js';
+import { createZoteroFileBackend, type FileBackendOptions } from './adapters/file-backend.js';
+import { createZoteroFileFetcher } from './adapters/file-fetcher.js';
+import { createZoteroFulltextGateway, createPdfTextSource } from './adapters/fulltext-gateway.js';
+import { createNotesExtraFieldStore } from './adapters/extra-fields.js';
+import { createZoteroHttpClient } from './adapters/http-client.js';
+import {
+  createBackendMetricsStore,
+  createPrefsRecommendationStateStore,
+  withStorageStores,
+} from './adapters/optional-stores.js';
+import { createMemoryPrefAccess, createZoteroPrefAccess, readJsonPref, type PrefAccess } from './adapters/prefs.js';
+import { createPrefsCustomSourceRegistry, createPrefsSettingsStore } from './adapters/settings-store.js';
+import { UI_PREFERENCES_KEY, createPrefsUiPreferenceStore } from './adapters/ui-prefs.js';
+import { createCollectionQuery, createZoteroLibraryGateway } from './adapters/zotero-library.js';
+import { createJobContextFactory } from './job-context.js';
+import { createAppLogger } from './logger.js';
+import { assertRuntimeCapabilities, type RuntimeMainWindow, type RuntimeScope, type RuntimeZotero } from './runtime.js';
+import { createUiBridge } from './ui.js';
+
+export interface CompositionOptions extends RuntimeScope {
+  zotero: RuntimeZotero;
+  /** 覆盖任意服务；测试注入 mock 或替换单个实现。 */
+  overrides?: Partial<ServiceMap>;
+  /** 使用内存 prefs 与内存存储后端（测试、离线排障）。 */
+  inMemory?: boolean;
+  /** 覆盖 HTTP 客户端（测试注入拒绝网络的实现）。 */
+  http?: HttpClient;
+  /** 跳过的模块 id（模块开关）。 */
+  disabledModules?: readonly string[];
+  logLevel?: LogLevel;
+  now?: () => string;
+  fileBackend?: FileBackendOptions;
+}
+
+export interface PaperEnricherApp {
+  readonly container: MutableServiceContainer;
+  readonly registry: ReturnType<typeof createModuleRegistry>;
+  readonly events: EventBus<AppEvents>;
+  readonly queue: JobQueue;
+  readonly logger: JobLogger;
+  readonly services: ServiceMap;
+  readonly ui: ReturnType<typeof createUiBridge>;
+  /** 本地 PDF 文本源（不发网络请求），供窗口脚本与测试复用。 */
+  readonly pdfText: PdfTextSource;
+  createJobContext(jobId: string, signal: AbortSignal): JobContext;
+  start(): Promise<void>;
+  stop(): Promise<void>;
+  state(): LifecycleState;
+  onMainWindowLoad(window: RuntimeMainWindow): void;
+  onMainWindowUnload(window: RuntimeMainWindow): void;
+  menuContributions(): {
+    item: readonly MenuContribution[];
+    collection: readonly MenuContribution[];
+    tools: readonly MenuContribution[];
+  };
+}
+
+/** 模块定义：服务在容器里已注册，这里只表达顺序与生命周期。 */
+function moduleDefinitions(
+  container: MutableServiceContainer,
+  logger: JobLogger,
+  events: EventBus<AppEvents>,
+  ui: { registerAllWindows(): void; unregisterAllWindows(): void },
+): ModuleDefinition[] {
+  const transition = (id: string): Pick<ModuleDefinition, 'start' | 'stop'> => ({
+    start() {
+      events.emit('module:started', { moduleId: id });
+      logger.debug(`模块已启动: ${id}`);
+    },
+    stop() {
+      events.emit('module:stopped', { moduleId: id });
+      logger.debug(`模块已停止: ${id}`);
+    },
+  });
+
+  const modules: ModuleDefinition[] = [
+    { id: 'storage', requires: [], provides: ['identity', 'storage'], ...transition('storage') },
+    { id: 'settings', requires: [], provides: ['settings'], ...transition('settings') },
+    { id: 'abstract', requires: ['settings'], provides: ['abstract', 'affiliation'], ...transition('abstract') },
+    { id: 'fulltext', requires: ['settings'], provides: ['fulltext'], ...transition('fulltext') },
+    { id: 'ai', requires: ['settings'], provides: ['ai'], ...transition('ai') },
+    { id: 'citations', requires: ['settings'], provides: ['citations'], ...transition('citations') },
+    { id: 'metrics', requires: ['settings'], provides: ['metrics'], ...transition('metrics') },
+    { id: 'notes', requires: ['ai', 'storage'], provides: ['notes'], ...transition('notes') },
+    { id: 'keywords', requires: ['ai', 'storage'], provides: ['keywords'], ...transition('keywords') },
+    {
+      id: 'recommendations',
+      requires: ['citations', 'keywords', 'metrics', 'storage'],
+      provides: ['recommendations'],
+      ...transition('recommendations'),
+    },
+    {
+      id: 'ui',
+      requires: [...SERVICE_NAMES],
+      start() {
+        ui.registerAllWindows();
+        events.emit('module:started', { moduleId: 'ui' });
+        logger.debug('界面入口已注册');
+      },
+      stop() {
+        ui.unregisterAllWindows();
+        events.emit('module:stopped', { moduleId: 'ui' });
+      },
+    },
+  ];
+
+  for (const module of modules) {
+    for (const service of module.provides ?? []) {
+      if (!container.has(service)) throw new Error(`模块 ${module.id} 声称提供 ${service}，但容器里没有该服务`);
+    }
+  }
+  return modules;
+}
+
+/**
+ * 落盘后端 + 降级：`Zotero.DataDirectory` 不可用时退回内存后端。
+ * 内存后端会丢数据，但不会让插件启动失败；日志里明确说明。
+ */
+function createBackendWithFallback(
+  zotero: RuntimeZotero,
+  logger: JobLogger,
+  options: FileBackendOptions,
+): StorageBackend {
+  try {
+    return createZoteroFileBackend(zotero, options);
+  } catch (error) {
+    logger.warn('无法使用落盘存储后端，本次会话改用内存存储（数据不会保留）', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return createMemoryStorageBackend({ id: 'memory-fallback' });
+  }
+}
+
+function appProvenance(ctx: JobContext, note: string) {
+  return createProvenance({
+    provider: 'app',
+    sourceUrl: null,
+    fetchedAt: ctx.now(),
+    schemaVersion: '1.0.0',
+    method: 'local',
+    note,
+  });
+}
+
+/** 收藏夹端口：全部经 storage.collections（只读）+ 只读身份查重。 */
+function buildCollectionItemSource(
+  storage: StorageService,
+  findByIdentifiers: ReturnType<typeof createZoteroLibraryGateway>['findByIdentifiers'],
+  defaultLibraryId: number,
+): CollectionItemSource {
+  return {
+    async listItems(collection, options, ctx) {
+      const port = storage.collections;
+      if (!port) return notFound([], '未接线 storage.collections，无法枚举收藏夹条目');
+      return port.listCollectionItems(collection, { includeSubcollections: options.includeSubcollections }, ctx);
+    },
+    async listContainingCollections(item, ctx) {
+      const port = storage.collections;
+      if (!port) return notFound([], '未接线 storage.collections，无法判断所属收藏夹');
+      return port.memberships(item, ctx);
+    },
+    async findByWorkIdentity(identity, ctx) {
+      const libraryId = identity.item?.libraryId ?? defaultLibraryId;
+      const records = await findByIdentifiers(libraryId, {
+        doi: identity.doi,
+        pmid: identity.pmid,
+        arxivId: identity.arxivId,
+        openAlexId: identity.openAlexId,
+        semanticScholarId: identity.semanticScholarId,
+      });
+      const first = records[0];
+      if (!first) return notFound([], '文库中未找到同标识条目');
+      return succeeded(first.ref, appProvenance(ctx, '本地文库标识符匹配'));
+    },
+  };
+}
+
+/** 推荐状态端口：只对已入库条目生效（外部候选没有条目键）。 */
+function buildStatePort(prefs: PrefAccess): RecommendationStatePort {
+  const store = createPrefsRecommendationStateStore(prefs);
+  return {
+    async read(work, ctx) {
+      if (!work.item) return notFound([], '候选不在文库中，没有可持久化的状态');
+      return store.readState(work.item, ctx);
+    },
+    async write(work, flags, ctx) {
+      if (!work.item) return notFound([], '候选不在文库中，状态只保留在本次结果里');
+      const outcome = await store.writeState(work.item, flags, ctx);
+      if (outcome.status === 'success' || outcome.status === 'partial') {
+        return succeeded(flags, appProvenance(ctx, '推荐状态写入 prefs'));
+      }
+      return notFound([], outcome.note ?? '推荐状态未写入');
+    },
+  };
+}
+
+/** Top 名单每次查询读 prefs，设置窗口改完立即生效。 */
+function createLiveTopResolver(prefs: PrefAccess): TopResolver {
+  const readList = (): string[] =>
+    readJsonPref<Partial<UiPreferences>>(prefs, UI_PREFERENCES_KEY, {}).topJournalList ?? [];
+  return {
+    resolve(journal) {
+      const list = readList();
+      return createTopResolver({
+        userTop: list.map((title) => ({ issn: null, issnL: null, title })),
+        userListLoaded: true,
+      }).resolve(journal);
+    },
+    describe() {
+      const list = readList();
+      return { userListLoaded: true, externalListLoaded: false, userTopCount: list.length, userRemovedCount: 0 };
+    },
+  };
+}
+
+function readAliasEntries(prefs: PrefAccess): Array<{ alias: string; canonical: string }> {
+  const stored = readJsonPref<Partial<UiPreferences>>(prefs, UI_PREFERENCES_KEY, {});
+  return (stored.journalAliases ?? []).map((entry) => ({ alias: entry.from, canonical: entry.to }));
+}
+
+function readWeights(prefs: PrefAccess): Partial<Record<RecommendationScoreName, number>> {
+  return readJsonPref<Partial<Record<RecommendationScoreName, number>>>(prefs, 'recommend.weights', {});
+}
+
+/** 组装全部服务与模块；构造阶段不联网、不写库。 */
+export function createPaperEnricherApp(options: CompositionOptions): PaperEnricherApp {
+  const zotero = options.zotero;
+  assertRuntimeCapabilities(zotero);
+
+  const events = createEventBus<AppEvents>();
+  const now = options.now ?? (() => new Date().toISOString());
+  const logger = createAppLogger({ zotero, level: options.logLevel ?? 'info', now });
+
+  const prefs: PrefAccess = options.inMemory ? createMemoryPrefAccess() : createZoteroPrefAccess(zotero);
+  const settings: SettingsStore = options.overrides?.settings ?? createPrefsSettingsStore(prefs);
+  const preferences = createPrefsUiPreferenceStore(prefs);
+  const customSources = createPrefsCustomSourceRegistry(prefs);
+  const credentials = createCredentialStore({ zotero, services: options.services });
+  const http = options.http ?? createZoteroHttpClient(zotero);
+
+  const reader = createZoteroLibraryGateway(zotero);
+  const backend: StorageBackend = options.inMemory
+    ? createMemoryStorageBackend()
+    : createBackendWithFallback(zotero, logger, options.fileBackend ?? {});
+
+  const storageServices = createStorageServices({ reader, writer: reader, backend });
+  const identity = options.overrides?.identity ?? storageServices.identity;
+  const storage = withStorageStores(options.overrides?.storage ?? storageServices.storage, {
+    collections: createCollectionQuery(zotero),
+    recommendationState: createPrefsRecommendationStateStore(prefs),
+    metrics: createBackendMetricsStore(backend),
+  });
+
+  const gateway = createZoteroFulltextGateway(zotero);
+  const pdfText: PdfTextSource = createPdfTextSource(gateway);
+  const fetcher = createZoteroFileFetcher(zotero);
+
+  const abstract =
+    options.overrides?.abstract ??
+    createAbstractService({
+      http,
+      settings,
+      storage,
+      customSources,
+      resolveCredential: (ref) => credentials.resolve(ref),
+      pdfText,
+    });
+
+  const affiliation =
+    options.overrides?.affiliation ??
+    createAffiliationService({
+      http,
+      settings,
+      customSources,
+      resolveCredential: (ref) => credentials.resolve(ref),
+      pdfText,
+    });
+
+  const fulltext =
+    options.overrides?.fulltext ??
+    createFulltextService({
+      gateway,
+      fetcher,
+      http,
+      settings,
+      config: {
+        allowNetwork: true,
+        // 附件始终由 Zotero 管理：本插件不创建附件。
+        allowZoteroAttachmentCreation: false,
+        automaticResolvers: false,
+        probeTextLayer: false,
+        useSettings: true,
+        customSources: customSources.list('fulltext'),
+        resolverMethods: ['doi', 'url', 'oa', 'custom'],
+        resolveCredentialHeaders: (source) => {
+          if (!source.credentialRef) return null;
+          const headers: Record<string, string> = {};
+          for (const [key, value] of Object.entries(source.headers ?? {})) {
+            if (value.includes('$credential')) headers[key] = value;
+          }
+          return Object.keys(headers).length ? headers : null;
+        },
+      },
+    });
+
+  const citations =
+    options.overrides?.citations ??
+    createCitationsService({
+      settings,
+      http,
+      credentials: { resolve: (ref: string) => credentials.resolve(ref) },
+      rateLimiter: createRateLimiter({ minIntervalMs: 1100, blockDurationMs: 60_000 }),
+    });
+
+  const metrics =
+    options.overrides?.metrics ??
+    createMetricsService({
+      providers: [...customSources.list('partition'), ...customSources.list('if')].map((source) =>
+        createCustomMetricsProvider({ source, client: http }),
+      ),
+      top: createLiveTopResolver(prefs),
+      aggregatorId: 'metrics',
+    });
+
+  const storedPrefs = readJsonPref<Partial<UiPreferences>>(prefs, UI_PREFERENCES_KEY, {});
+  const aiView = storedPrefs.aiConfig;
+  const ai =
+    options.overrides?.ai ??
+    createAiService({
+      http,
+      credentialProvider: createAiCredentialProvider(credentials),
+      config:
+        aiView && aiView.baseUrl.trim() && aiView.model.trim()
+          ? {
+              providerId: aiView.providerId,
+              baseUrl: aiView.baseUrl,
+              model: aiView.model,
+              timeoutMs: aiView.timeoutMs,
+              maxConcurrency: aiView.maxConcurrency,
+              contextLimitTokens: aiView.contextLimitTokens,
+              credential: aiView.credentialRef ? { credentialId: aiView.credentialRef } : null,
+            }
+          : null,
+    });
+
+  const notes =
+    options.overrides?.notes ??
+    createNotesService({
+      ai,
+      storage,
+      extra: storage.extra ? createNotesExtraFieldStore(storage.extra) : null,
+      contextLimitTokens: aiView?.contextLimitTokens ?? null,
+      maxInputCharacters: storedPrefs.usageLimitCharacters ?? null,
+    });
+
+  const keywords =
+    options.overrides?.keywords ??
+    createKeywordsService({
+      ai,
+      storage,
+      aliases: { entries: readAliasEntries(prefs) },
+      authorKeywords: async (ref) => {
+        const record = await reader.getItem(ref);
+        if (!record) return null;
+        return { extra: record.fields.extra ?? null, tags: record.tags };
+      },
+    });
+
+  const defaultLibraryId = zotero.Libraries?.userLibraryID ?? 1;
+  const recommendations =
+    options.overrides?.recommendations ??
+    createRecommendationsService({
+      citations,
+      keywords,
+      metrics,
+      storage,
+      collections: buildCollectionItemSource(storage, reader.findByIdentifiers, defaultLibraryId),
+      state: buildStatePort(prefs),
+      weights: readWeights(prefs),
+    });
+
+  const services: ServiceMap = {
+    identity,
+    storage,
+    settings,
+    abstract,
+    affiliation,
+    fulltext,
+    citations,
+    metrics,
+    ai,
+    notes,
+    keywords,
+    recommendations,
+  };
+
+  const container = createServiceContainer();
+  for (const name of SERVICE_NAMES) container.register(name, services[name]);
+  container.freeze();
+
+  const createJobContext = createJobContextFactory({ logger, events, now });
+  const queue = createJobQueue({ logger: logger.child('queue'), events, now });
+
+  const ui = createUiBridge({
+    zotero,
+    services,
+    preferences,
+    logger: logger.child('ui'),
+    pdfText,
+    createContext: (jobId: string) => createJobContext(jobId, new AbortController().signal),
+  });
+
+  const registry = createModuleRegistry();
+  const disabled = new Set(options.disabledModules ?? []);
+  for (const module of moduleDefinitions(container, logger, events, ui)) {
+    if (disabled.has(module.id)) continue;
+    registry.register(module);
+  }
+
+  let started = false;
+
+  return {
+    container,
+    registry,
+    events,
+    queue,
+    logger,
+    services,
+    ui,
+    pdfText,
+    createJobContext: (jobId, signal) => createJobContext(jobId, signal),
+    async start() {
+      if (started) return;
+      await Promise.resolve(zotero.initializationPromise);
+      await registry.startAll({ services: container, logger });
+      started = true;
+    },
+    async stop() {
+      // 先取消在跑的任务，再注销界面，最后逆序停止模块。
+      queue.cancelAll('插件正在停用');
+      ui.unregisterAllWindows();
+      await registry.stopAll({ services: container, logger });
+      events.clear();
+      started = false;
+    },
+    state: () => registry.state(),
+    onMainWindowLoad(window) {
+      ui.registerWindow(window);
+    },
+    onMainWindowUnload(window) {
+      ui.unregisterWindow(window);
+    },
+    menuContributions: () => ({
+      item: MENU_CONTRIBUTIONS.filter((entry) => entry.contexts.includes('item')),
+      collection: MENU_CONTRIBUTIONS.filter((entry) => entry.contexts.includes('collection')),
+      tools: TOOLS_MENU_CONTRIBUTIONS,
+    }),
+  };
+}

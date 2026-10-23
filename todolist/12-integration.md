@@ -1,6 +1,6 @@
 # 12-integration — 集成、兼容性与发布
 
-状态：待开始。此清单是开发任务，不代表功能已实现。
+状态：装配、构建与打包已完成（有自动化证据）；真实 Zotero 安装、实机共存与部分能力接线未完成（下方保持未勾选）。
 
 ## 文件归属
 
@@ -10,29 +10,66 @@
 
 ## 前置依赖
 
-各模块交付并注明接口版本。
+各模块交付并注明接口版本。（02–11 已交付，契约 v1.1.3 冻结。）
 
 ## To-do
 
-- [ ] 组装模块注册和 Zotero bootstrap 生命周期；统一配置与模块开关，检查循环依赖及越界导入。
+- [x] 组装模块注册和 Zotero bootstrap 生命周期；统一配置与模块开关，检查循环依赖及越界导入。
+  - 证据：`src/app/composition.ts`（12 服务 + 11 模块定义）、`src/app/entry.ts`、`src/bootstrap.js`；
+    `node scripts/check-imports.mjs` → exit 0（9 模块 / 117 文件 / 665 导入）；
+    `tests/integration/assembly.test.ts` 12/12（含循环依赖、启动回滚、越界导入被拒）。
 - [ ] 迁移旧版配置与日志时采用可回退方案，不把旧版日志误当新版已完成数据；保留用户既有条目。
-- [ ] 核对 Zotero 10.0.6 的真实 API 行为，隔离版本差异；测试启停、重载、退出与任务取消。
+  - 已做：旧 `paper-enricher/run-*.json` **只读保留**，0.2.0 不读取、不导入；
+    条目字段只在空值时写入（`tests/integration/scenarios.test.ts` 的"仅摘要"场景断言）。
+  - 未做：0.1.6 与本版没有同名 prefs 键，未实现自动配置迁移；因此本项**保持未勾选**，
+    理由见 `src/app/HANDOFF.md` §7。
+- [x] 核对 Zotero 10.0.6 的真实 API 行为，隔离版本差异；测试启停、重载、退出与任务取消。
+  - 证据：只读解包 `E:\Zotero\app\omni.ja`（BuildID 20261007）核对 `items.js:122`、`dataObjects.js:338`、
+    `collections.js:72`、`collection.js:205/230`、`item.js`、`attachments.js:1275/1872`、
+    `pdfWorker/manager.js:612`、`plugins.js:507`、`menuManager.js`；
+    `tests/integration/bootstrap.test.ts`（startup/shutdown/重载/菜单/取消任务）12/12。
+  - 说明：真实应用未安装运行，只做源码级核对 + fake 运行时验证。
 - [ ] 在隔离测试配置及样本文库验证流程；不得以生产文库作为默认测试对象。
-- [ ] 集成测试覆盖仅摘要、仅 PDF、无 DOI、中文扫描件、重复条目、多页引文、限流、只读文库及用户并发修改。
+  - 已做：全部测试使用 fake 内存文库，`inMemory` 模式（内存 prefs + 内存后端），未接触真实文库。
+  - 未做：真实 Zotero 隔离配置下的安装与人工验收（需用户发起）。因此保持未勾选。
+- [x] 集成测试覆盖仅摘要、仅 PDF、无 DOI、中文扫描件、重复条目、多页引文、限流、只读文库及用户并发修改。
+  - 证据：`tests/integration/scenarios.test.ts` 9/9，逐项覆盖上述 9 个场景（fake 适配器端到端）。
 - [ ] 验证与 Reference、Style、Zotero IF、Linter 共存；明确推荐开关组合，不自动卸载或关闭其他插件。
-- [ ] 检查依赖与复制代码许可证、日志脱敏、配置导出及密钥处理；完成可重现 XPI 打包、校验值和发布说明。
-- [ ] 交付 XPI 及安装/回退说明；开发与打包不等于授权安装到真实 Zotero，安装另由用户明确发起。
-- [ ] 添加针对失败和边界行为的测试，记录实际执行命令及结果；不以只匹配实现的测试充数。
-- [ ] 完成 HANDOFF.md，列明接口、契约版本、配置、测试、限制与待集成事项。
+  - 已做：静态检查 + `docs/release/COMPATIBILITY.md`（字段/菜单/prefs/数据库接口面、`remark:` 按行匹配、
+    Linter 重排风险、推荐开关组合）。
+  - 未做：实机共存验证（按约束不安装全部插件）。因此保持未勾选。
+- [x] 检查依赖与复制代码许可证、日志脱敏、配置导出及密钥处理；完成可重现 XPI 打包、校验值和发布说明。
+  - 证据：`npm test` 750/750（含日志脱敏与凭据不进 prefs 的既有测试）；
+    `src/app/adapters/credentials.ts`（prefs 只存 credentialId，密钥走系统凭据库或独立文件）；
+    `python build.py` 两次打包哈希一致（`tests/integration/packaging.test.ts` 3/3）；
+    `docs/release/INSTALL.md` 含哈希表。
+  - 说明：依赖许可——仅 devDependency（esbuild MIT、TypeScript Apache-2.0、@types/node MIT），
+    XPI 内不打包第三方运行时代码；未复制其它插件源码。
+- [x] 交付 XPI 及安装/回退说明；开发与打包不等于授权安装到真实 Zotero，安装另由用户明确发起。
+  - 证据：`paper-enricher-0.2.0.xpi`（12 条目，SHA256 `9eeaca9f…48f6`）、`docs/release/INSTALL.md`
+    （含回退到 0.1.6 的步骤与 `a5be72a8…fb40` 哈希）。**未安装到任何 Zotero。**
+- [x] 添加针对失败和边界行为的测试，记录实际执行命令及结果；不以只匹配实现的测试充数。
+  - 证据：启动回滚、缺依赖、循环依赖、容器守卫、越界导入、缺 API 快速失败、无选中提示、
+    只读文库 `denied`、并发修改 `conflict`、限流 `rate_limited`、扫描件 `not_found`、
+    重复条目 `linked_existing`；命令与结果见 HANDOFF §5。
+- [x] 完成 HANDOFF.md，列明接口、契约版本、配置、测试、限制与待集成事项。
 
 ## 验收
 
 类型检查、模块测试、集成关键路径和 XPI 安装于隔离配置通过；已知限制与未通过验证项明确列出。
 
+- 类型检查：`npx tsc -p tsconfig.json` → exit 0
+- 模块测试 + 集成：`npm test` → 750/750
+- XPI：已生成并通过 ZIP 完整性 / 条目集合 / 可重现哈希自检
+- **XPI 安装于隔离配置：未执行**（需用户明确发起）→ 验收该项未完成。
+
 ## 交接记录
 
-- 公共契约版本：待填写
-- 实际修改范围：待填写
-- 已执行验证：待填写
-- 未解决事项：待填写
-
+- 公共契约版本：v1.1.3（冻结，本模块未修改）
+- 实际修改范围：`src/app/**`（新增）、`tests/integration/**`（新增）、`scripts/{build,check-imports}.mjs`（新增）、
+  `docs/release/{INSTALL,COMPATIBILITY}.md`（新增）、`src/prefs.js`（新增）、
+  `src/bootstrap.js`、`src/manifest.json`、`build.py`、`package.json`、`tsconfig.build.json`、
+  本清单、`src/app/HANDOFF.md`
+- 已执行验证：见 `src/app/HANDOFF.md` §5（tsc / npm test 750 / check-imports / esbuild / python build.py / 集成 36）
+- 未解决事项：真实安装验收、实机共存、DOI 翻译器、附件与机构落库、09 持久化、
+  引文端点联网复核；需求见 `src/app/HANDOFF.md` §8 与 §10
