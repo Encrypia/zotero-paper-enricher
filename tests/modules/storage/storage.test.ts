@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { Provenance } from '../../../src/contracts/provenance.js';
 import { isValidProviderResult, type ProviderResult } from '../../../src/contracts/results.js';
-import type { StoredCitationGraph, StoredMetricSet } from '../../../src/contracts/storage.js';
+import type { StoredCitationGraph, StoredMetricSet, StoredNoteSet } from '../../../src/contracts/storage.js';
 import { FieldOwnershipError } from '../../../src/modules/storage/guards.js';
 import type { StoredAbstract } from '../../../src/contracts/storage.js';
 import { ABSTRACT_TEXT, ITEM_KEY, LIBRARY, metricFixture, metricSet, noteFixture, provenance, seedItem, setup } from './helpers.js';
@@ -178,10 +178,73 @@ describe('AI 简记', () => {
     const notes = await storage.readNotes(ITEM, ctx);
     assert.equal(notes.status, 'success');
     assert.equal(notes.value?.variants.length, 1);
+    const variant = notes.value?.variants[0];
+    assert.ok(variant && 'variant' in variant);
+    assert.equal(variant.variant, 'ai_generated');
+    assert.equal(variant.editedAt, null);
+    assert.equal(variant.note.oneLine, note.oneLine);
 
     const second = await storage.writeNote(ITEM, note, ctx);
     assert.equal(second.value?.status, 'skipped');
     assert.equal((await storage.readNotes(ITEM, ctx)).value?.variants.length, 1);
+  });
+
+  it('旧记录里的裸 AiNote 读取时包装为 ai_generated，写入后仍保留', async () => {
+    const { storage, backend, ctx } = setup();
+    const key = `${LIBRARY}/${ITEM_KEY}`;
+    await backend.putRecord({
+      kind: 'ai_note',
+      key,
+      schemaVersion: '1.0.0',
+      payload: {
+        item: ITEM,
+        variants: [noteFixture({ oneLine: '旧版裸简记' })],
+        schemaVersion: '1.0.0',
+      },
+      updatedAt: '2026-01-02T03:04:05.000Z',
+    });
+
+    const legacy = await storage.readNotes(ITEM, ctx);
+    const legacyVariant = legacy.value?.variants[0];
+    assert.ok(legacyVariant && 'variant' in legacyVariant);
+    assert.equal(legacyVariant.variant, 'ai_generated');
+    assert.equal(legacyVariant.note.oneLine, '旧版裸简记');
+
+    const written = await storage.writeNote(
+      ITEM,
+      noteFixture({ oneLine: '新版简记', materialHash: 'c'.repeat(64) }),
+      ctx,
+    );
+    assert.equal(written.value?.status, 'written');
+    const stored = await backend.getRecord('ai_note', key);
+    const payload = stored?.payload as StoredNoteSet;
+    assert.equal(payload.variants.length, 2);
+    for (const entry of payload.variants) assert.ok('variant' in entry && 'note' in entry);
+  });
+
+  it('用户编辑版不会被 AI 生成版覆盖', async () => {
+    const { storage, backend, ctx } = setup();
+    const key = `${LIBRARY}/${ITEM_KEY}`;
+    const userNote = noteFixture({ oneLine: '用户改过的简记' });
+    await backend.putRecord({
+      kind: 'ai_note',
+      key,
+      schemaVersion: '1.0.0',
+      payload: {
+        item: ITEM,
+        variants: [{ variant: 'user_edited', note: userNote, editedAt: '2026-01-02T03:04:05.000Z' }],
+        schemaVersion: '1.0.0',
+      },
+      updatedAt: '2026-01-02T03:04:05.000Z',
+    });
+
+    const written = await storage.writeNote(ITEM, noteFixture({ oneLine: 'AI 生成版' }), ctx);
+    assert.equal(written.value?.status, 'written');
+    const payload = (await backend.getRecord('ai_note', key))?.payload as StoredNoteSet;
+    const userVariant = payload.variants.find((entry) => 'variant' in entry && entry.variant === 'user_edited');
+    assert.ok(userVariant && 'note' in userVariant);
+    assert.equal(userVariant.note.oneLine, '用户改过的简记');
+    assert.equal(payload.variants.length, 2);
   });
 
   it('简记载荷含 abstractNote 时直接报错', async () => {
@@ -366,6 +429,18 @@ describe('ProviderResult 不变量', () => {
         ctx,
       ),
     ];
+    if (storage.extra) {
+      results.push(
+        await storage.extra.readExtra(ITEM, ctx),
+        await storage.extra.writeExtraLine(ITEM, 'remark', '不变量检查', 'fill', ctx),
+      );
+    }
+    if (storage.keywords) {
+      results.push(
+        await storage.keywords.readVocabulary(ctx),
+        await storage.keywords.readItemIndex(ITEM, ctx),
+      );
+    }
     for (const result of results) {
       assert.equal(isValidProviderResult(result), true, `不满足不变量: ${result.status}`);
     }

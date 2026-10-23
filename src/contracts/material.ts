@@ -20,6 +20,8 @@ export interface PaperMaterial {
   hasFulltext: boolean;
   pageCount: number | null;
   abstractOnly: boolean;
+  /** v1.1.2：作者关键词（来自 extra 的 keywords: 行或条目标签）。 */
+  authorKeywords?: string[];
 }
 
 export type MaterialCoverage = 'fulltext' | 'abstract_only' | 'none';

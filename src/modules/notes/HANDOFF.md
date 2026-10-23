@@ -4,7 +4,7 @@
 
 ## 导出接口与契约版本
 
-- 契约版本：`1.1.1`（`CONTRACTS_VERSION`，已冻结；本模块未修改 `src/contracts/**` 与 `src/core/**`）。
+- 契约版本：`1.1.2`（`CONTRACTS_VERSION`；本模块未修改 `src/contracts/**` 与 `src/core/**`）。
 - 依赖方向：只 import `src/contracts` 与 `src/core`；AI 请求走注入的 `AiService`，写入走注入的 `StorageService`；未 import 任何兄弟模块实现。
 - 入口：`src/modules/notes/index.ts`；模块定义：`createNotesModule(deps)`（`id: 'notes'`，`requires: ['ai', 'storage']`，`provides: ['notes']`）。
 
@@ -12,33 +12,37 @@
 
 | 方法 | 说明 |
 | --- | --- |
-| `buildNote(material, ctx)` | 契约方法。默认**只用摘要**；内部自动预览 + 确认后单次调用 AI。 |
-| `previewNote(request, ctx)` | 生成 `previewId`、材料清单、覆盖范围、字符/token 估算与风险提示（不做截断）。 |
+| `buildNote(material, ctx, options?)` | 契约方法（v1.1.2 签名）。`options.useFulltext` 显式选全文、`options.previewId` 复用已有预览、`options.force` 强制重生成；未传 options 时只用摘要且强制预览确认。 |
+| `previewNote(request, ctx)` | 生成 `previewId`、材料清单、覆盖范围、作者关键词、字符/token 估算与风险提示（不做截断）。 |
 | `generateNote(request, ctx)` | 必须带 `previewId`；`useFulltext` 才使用全文；`force` 跳过“材料未变”复用。 |
-| `readNoteState(item, material, ctx)` | 返回 AI 版 / 用户版 / 锁定 / stale（`aiStale`、`userStale`）/ `preferred`（用户版优先）。 |
-| `saveUserEdit(item, patch, ctx)` | 只改内容字段，溯源字段沿用 AI 版；经 `storage.writeNote` 保存用户版。 |
+| `readNoteState(item, material, ctx)` | 读取时用 `normalizeNoteVariants()` 归一化，返回 AI 版 / 用户版 / 锁定 / stale（`aiStale`、`userStale`）/ `preferred`（用户版优先）。 |
+| `saveUserEdit(item, patch, ctx)` | 只改内容字段，溯源字段沿用 AI 版；写入时用 `{ variant: 'user_edited', note, editedAt }` 包装后经 `storage.writeNote` 提交。 |
 | `setLock(item, locked, ctx)` | 锁定后 AI 版继续更新、用户版不动。 |
 | `writeRemark(request, ctx)` | 写 `extra` 的 `remark:`；**只填空、绝不覆盖**，覆盖需 `confirmOverwrite: true`。 |
-| `registry` | 变体归属与锁定状态（`snapshot()` / `restore()` 供 12 持久化）。 |
+| `registry` | 锁定状态与 `editedAt`（`snapshot()` / `restore()` 供 12 持久化）。 |
 
-辅助导出：`resolveNoteMaterial`、`evaluateNoteBudget`、`normalizeForMatch`、`numericTokens`、`findUnsupportedNumbers`、`groundingRatio`、`readRawNote`、`buildNoteFromDraft`、`ensureAbstractOnlyUnknowns`、`downgradeUngroundedFulltextFields`、`dropUngroundedClaims`、`buildRemark`、`parseRemark`、`mergeRemark`、`createMemoryNoteRegistry`、`toUserVariant`、`USER_EDIT_PROMPT_SUFFIX`、`NOTE_SYSTEM_PROMPT`、`NOTE_SCHEMA`。
+辅助导出：`resolveNoteMaterial`、`evaluateNoteBudget`、`normalizeForMatch`、`numericTokens`、`findUnsupportedNumbers`、`groundingRatio`、`readRawNote`、`buildNoteFromDraft`、`ensureAbstractOnlyUnknowns`、`downgradeUngroundedFulltextFields`、`dropUngroundedClaims`、`buildRemark`、`parseRemark`、`mergeRemark`、`createMemoryNoteRegistry`、`toNoteVariant`、`toUserVariant`、`USER_EDIT_PROMPT_SUFFIX`、`AUTHOR_KEYWORDS_EVIDENCE_ID`、`NOTE_SYSTEM_PROMPT`、`NOTE_SCHEMA`。
 
 行为要点：
 
-- 默认只用摘要；使用全文需 `useFulltext: true`，预览会提示“消耗大量 token、可能超出上下文”。
+- 默认只用摘要；使用全文需 `options.useFulltext`/`request.useFulltext`，预览会提示“消耗大量 token、可能超出上下文”。
 - 长文单次调用，不做两段式汇总；超上下文/超字符预算**直接拒绝**，绝不自动截断。
+- 上下文上限：显式 `contextLimitTokens` 优先，未配置时读 `AiService.readConfig?.().contextLimitTokens`（v1.1.2）。
+- 作者关键词：优先使用 `PaperMaterial.authorKeywords`（去空去重、最多 20 个），作为 `author_keywords` 材料送入模型并允许作为证据；该字段不存在时不额外注入任何关键词来源。
 - 校验失败（证据 id 不在输入、数值在材料中找不到对应文本、关键发现无证据）→ **整条拒绝**，不写半成品。
 - 数值比对先归一化（NFKC 全角转半角、去千分位、去百分号空格），只做字面比对，不做换算。
 - `authorClaims` 必须能在材料中定位，否则移除（不搬进 `aiInterpretation`），结果标 `partial` 并说明。
 - `abstractOnly` 时依赖全文的字段为空必须进 `unknownFields`；摘要里找不到表述的 `method`/`keyFindings`/`limitations` 被清空并记入 `unknownFields`。
 - 保存 `model`、`promptVersion`、`generatedAt`、`materialHash`、`coverage`、`schemaVersion`；材料哈希变化时 `stale=true` 且不删除旧结果。
-- 证据 id：摘要用 `abstract`，全文直接使用 04 的 `fragmentId`，不写页码、不伪造页码。
+- 证据 id：摘要用 `abstract`，关键词用 `author_keywords`，全文直接使用 04 的 `fragmentId`，不写页码、不伪造页码。
 - 简记只经 `storage.writeNote` 保存，不触碰 `abstractNote`。
+- 存储边界统一用 `NoteVariant`：读取 `readNotes()` 后先 `normalizeNoteVariants()`（兼容旧裸 `AiNote` 记录），写入前用 `{ variant, note, editedAt }` 包装（`writeNote` 只接受 `AiNote`，故调用时取 `.note`）。
 
 ## 配置与依赖
 
 - 无新增第三方依赖，未安装任何包。
-- `NotesServiceOptions`：`ai`（必填）、`storage`（必填）、`extra`（可选，`ExtraFieldStore`）、`registry`（可选，默认内存实现）、`contextLimitTokens`、`maxInputCharacters`、`maxOutputTokens`（默认 1200）。
+- `NotesServiceOptions`：`ai`（必填）、`storage`（必填）、`extra`（可选，`ExtraFieldStore`）、`registry`（可选，默认内存实现）、`contextLimitTokens`（可选；缺省读 `AiService.readConfig?.()`）、`maxInputCharacters`、`maxOutputTokens`（默认 1200）。
+- 作者关键词来自 `PaperMaterial.authorKeywords`（v1.1.2），没有该字段时不注入任何关键词来源。
 - 不记录、不接触任何密钥；日志只写字段名、条数与哈希前缀。
 
 ## 验证结果
@@ -47,9 +51,10 @@
 
 | 命令 | 结果 |
 | --- | --- |
-| `npx tsc -p tsconfig.json` | 通过（exit 0，无输出） |
-| `npx tsc -p tsconfig.test.json --outDir work/tsc/m08` | 本模块文件 0 错误 |
-| `node --test "work/tsc/m08/tests/modules/notes/*.test.js"` | `tests 50 / pass 50 / fail 0`，14 个 suite，约 0.23s |
+| `npx tsc -p tsconfig.json` | 本模块 0 错误；全项目当前有 1 处**他人模块**错误：`src/modules/recommendations/types.ts(113,12): Cannot find name 'RecommendationReasonFact'`（10-recommendations 目录，本模块不改） |
+| 仅本模块文件的隔离类型检查（同 tsconfig 全部严格选项，`--ignoreConfig` + 列出 `src/modules/notes/index.ts` 与三个测试文件） | 通过（exit 0） |
+| `npx tsc -p tsconfig.test.json --outDir work/tsc/m08` | 本模块文件 0 错误（仅剩上面的 recommendations 错误） |
+| `node --test "work/tsc/m08/tests/modules/notes/*.test.js"` | `tests 57 / pass 57 / fail 0`，15 个 suite，约 1.0s |
 
 覆盖的验收点（均在 `tests/modules/notes/`）：
 
@@ -67,32 +72,46 @@
 - 简记与 `abstractNote` 隔离：`writeAbstract` 调用 0 次，简记对象不含 `abstractNote`。
 - remark：无内容时写入；已有内容 `skipped` 且不改动；`confirmOverwrite` 才覆盖；无 remark 行时追加并原样保留其它行；多句截为第一句；无 `extra` 通道时 `denied`。
 - 取消信号已触发 → `cancelled`，不发请求；AI 失败原样传递错误码；存储拒绝写入 → `partial` + 原因。
+- v1.1.2：`buildNote` 第三参数（全文/复用 previewId/force）、`readConfig?.()` 提供上下文上限、`authorKeywords` 优先且可作为证据、`NoteVariant` 记录读取归一化并保留 `editedAt`。
 
 ## 已知限制与待集成事项
 
-1. **变体标注是约定而非契约字段**：`StorageService.writeNote` 只按 `model|promptVersion|materialHash` 去重，没有变体参数。本模块用 `promptVersion` 后缀 `+user-edit` 区分用户版（`USER_EDIT_PROMPT_SUFFIX`），既避免用户版覆盖 AI 版，也让跨会话能识别用户版。见下方接口变更请求 1。
+1. **变体写入仍只能传裸 `AiNote`**：v1.1.2 已把 `StoredNoteSet.variants` 扩为 `(AiNote | NoteVariant)[]`，但 `StorageService.writeNote(item, note: AiNote, ctx)` 仍不接收变体。本模块写入前用 `{ variant, note, editedAt }` 包装、调用时取 `.note`，并继续用 `promptVersion` 后缀 `+user-edit` 让 02 的去重键区分两版；读取侧已完全按 `normalizeNoteVariants()` 走。见接口变更请求 1。
 2. **`extra` 读写没有契约入口**：`remark:` 写入通过注入的 `ExtraFieldStore`（`readExtra` / `writeExtra({expectedCurrentValue, value})`）。12 未绑定该通道时 `writeRemark` 返回 `denied`，绝不直接访问 Zotero。见接口变更请求 2。
-3. **锁定与变体归属只在会话内存**：`createMemoryNoteRegistry()` 默认实现；12 可用 `snapshot()`/`restore()` 持久化到 prefs。跨会话至少还能靠 `+user-edit` 后缀识别用户版。
-4. **上下文上限需要注入**：`AiService` 不暴露当前配置，`contextLimitTokens` 由 12 从设置读取传入；未传时只做字符上限与 ai 模块自身预算兜底。
+3. **锁定状态只在会话内存**：`createMemoryNoteRegistry()` 默认实现；12 可用 `snapshot()`/`restore()` 持久化到 prefs。变体归属本身已由契约的 `NoteVariant` 表达，跨会话可读。
+4. **上下文上限来源**：显式 `contextLimitTokens` 优先；未配置时读 `AiService.readConfig?.()`（v1.1.2 可选方法），仍未配置则只做字符上限与 ai 模块自身预算兜底。
 5. **数值比对是字面归一化比对**：不做单位换算与四舍五入（例如材料写 `0.45`、简记写 `45%` 会被拒），这是刻意选择的严格策略。
 6. **用户版不做数值校验**：`saveUserEdit` 只校验证据 id 是原简记的子集；缺少材料正文，无法重跑数值比对。
 7. **全文按 fragment 逐段作为材料**：一篇长文可能产生较多材料段；未做按页/按章节合并，也未做两段式汇总（按决策单次调用）。
-8. 未实现导入面板、迁移脚本、`importedFrom`（实测 785 条 `remark:` 已存在、无 note-only 数据，按决策不需要）。
-9. 未做真实 AI 请求与真实 Zotero 写入联调；本机未安装/改动插件与文库。
+8. **关键词来源**：只用 `PaperMaterial.authorKeywords`；字段缺失时不额外注入，也不会自行读 tags 或 `extra` 的 `keywords:`。
+9. 未实现导入面板、迁移脚本、`importedFrom`（实测 785 条 `remark:` 已存在、无 note-only 数据，按决策不需要）。
+10. 未做真实 AI 请求与真实 Zotero 写入联调；本机未安装/改动插件与文库。
 
 ## 接口变更请求
 
-1. `StorageService.writeNote(item, note, ctx)` → 建议增加变体参数，例如 `writeNote(item, variant: NoteVariant, ctx)`，并让 `StoredNoteSet.variants: NoteVariant[]`。当前用 `promptVersion` 后缀规避，语义上不够干净。
+### 已由契约 v1.1.2 采纳
+
+| 原请求 | 采纳形式 | 本模块用法 |
+| --- | --- | --- |
+| 变体类型 | `StoredNoteSet.variants: (AiNote \| NoteVariant)[]` + `normalizeNoteVariants()` | 读取先归一化；写入用 `toNoteVariant()` 包装 |
+| `buildNote` 参数 | `buildNote(material, ctx, options?: NoteBuildOptions)` | 映射到 `previewNote`/`generateNote`，默认仍只用摘要且强制预览确认 |
+| AI 配置只读 | `AiService.readConfig?()` | 未显式配置上下文上限时读取 `contextLimitTokens` |
+| 作者关键词 | `PaperMaterial.authorKeywords?` | 优先使用，作为 `author_keywords` 材料与可引用证据 |
+
+### 仍待 01 / 12 处理
+
+1. `StorageService.writeNote` 仍只接受 `AiNote`：建议增加 `writeNote(item, variant: NoteVariant, ctx)`（或 `writeNote(item, note, { variant, editedAt }, ctx)`），这样 02 可直接按变体去重与标记，本模块可去掉 `+user-edit` 后缀约定。
 2. `StorageService` 增加 `extra` 读写：`readExtra(item, ctx)` 与 `writeExtra({ item, expectedCurrentValue, value }, ctx)`（或 `writeExtraRemark(item, remark, { confirmOverwrite }, ctx)`）。当前由 12 通过模块内 `ExtraFieldStore` 注入，未接入时降级。
-3. `NotesService.buildNote(material, ctx)` 无法表达“是否使用全文”和“预览确认”。建议改为 `buildNote(request: NoteBuildRequest, ctx)`（含 `useFulltext`、`previewId`、`force`），或把 `previewNote` / `generateNote` 提升为契约方法。当前 `buildNote` 固定只用摘要并自动完成预览确认。
-4. 建议 `AiNote` 增加 `variant`（或 `noteId`）字段，让存储层直接区分 AI 版与用户版，替代第 1 条的约定。
-5. 建议 `AiService` 暴露只读的当前配置（至少 `contextLimitTokens` 与 `model`），避免业务模块各自配置上下文上限。
+3. 12 需要把 `registry.snapshot()/restore()` 接到 prefs，否则锁定状态在重启后丢失（变体内容本身不受影响）。
+4. `AiNote` 增加 `variant`/`noteId` 的请求：v1.1.2 已用外层 `NoteVariant` 表达，暂不重复请求；若 02 仍只按 `AiNote` 去重，则第 1 条更关键。
 
 ## 集成清单（12）
 
 - `createNotesModule({ ai, storage, extra?, registry?, contextLimitTokens, maxInputCharacters, maxOutputTokens, container })`；容器已注册 `ai`/`storage` 后即可启动。
 - 若要让 `remark:` 真正落库：绑定 `ExtraFieldStore` 到 storage 的 extra 读写（等接口变更请求 2）。
 - 若要让锁定跨重启：用 `service.registry.snapshot()` 存 prefs，启动时 `restore()`。
+- 上下文上限可不传：模块会读 `AiService.readConfig?.().contextLimitTokens`；显式传入时以传入值为准。
+- 传给 `buildNote` 的 `options.useFulltext` 必须来自用户的显式勾选，界面需同时提示 token 风险。
 - UI 需要提供：全文勾选 + token 风险提示、预览确认、锁定开关、手动重生成、用户编辑保存、remark 覆盖的手动确认。
 
 

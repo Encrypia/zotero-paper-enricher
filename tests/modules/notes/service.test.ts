@@ -11,6 +11,7 @@ import {
   ITEM,
   abstractOnlyMaterial,
   createHarness,
+  createVariantNotesStorage,
   fulltextMaterial,
   previewAndGenerate,
   rawNote,
@@ -504,6 +505,126 @@ describe('任务取消与失败传递', () => {
     assert.equal(harness.ai.generated[0]?.materials.length, 1);
     assert.equal(harness.ai.generated[0]?.materials[0]?.kind, 'abstract');
     assert.ok(harness.ai.generated[0]?.confirmation?.previewId);
+  });
+});
+
+describe('契约 v1.1.2 适配', () => {
+  it('buildNote 的 options 可显式选择全文', async () => {
+    const harness = createHarness();
+    harness.ai.enqueue({
+      kind: 'value',
+      raw: rawNote({
+        keyFindings: ['准确率提升 45.2%', '纳入 1200 名受试者'],
+        limitations: ['样本集中在单一中心，外部效度有限。'],
+        unknownFields: [],
+        evidenceRefs: ['frag-1', 'frag-2', 'frag-3'],
+      }),
+    });
+
+    const result = await harness.service.buildNote(fulltextMaterial(), harness.ctx, { useFulltext: true });
+
+    assert.equal(result.status, 'success');
+    assert.equal(result.value?.coverage, 'fulltext');
+    assert.equal(harness.ai.generated[0]?.materials.length, 3);
+    assert.ok(harness.ai.generated[0]?.materials.every((item) => item.kind === 'fulltext'));
+  });
+
+  it('buildNote 复用传入的 previewId，不再重复预览', async () => {
+    const harness = createHarness();
+    harness.ai.enqueue({ kind: 'value', raw: rawNote() });
+    const preview = await harness.service.previewNote({ material: abstractOnlyMaterial() }, harness.ctx);
+
+    const result = await harness.service.buildNote(abstractOnlyMaterial(), harness.ctx, {
+      previewId: preview.value?.previewId,
+    });
+
+    assert.equal(result.status, 'success');
+    assert.equal(harness.ai.previews.length, 1);
+    assert.equal(harness.ai.generated.length, 1);
+  });
+
+  it('buildNote 未传 previewId 时仍强制预览确认', async () => {
+    const harness = createHarness();
+    harness.ai.enqueue({ kind: 'value', raw: rawNote() });
+
+    const result = await harness.service.buildNote(abstractOnlyMaterial(), harness.ctx, { force: true });
+
+    assert.equal(result.status, 'success');
+    assert.equal(harness.ai.previews.length, 1);
+    assert.equal(harness.ai.generated[0]?.confirmation?.previewId, 'ai-preview-1');
+  });
+
+  it('未显式配置上下文上限时使用 AiService.readConfig?.()', async () => {
+    const harness = createHarness();
+    harness.ai.config = {
+      providerId: 'fake-provider',
+      baseUrl: 'https://api.example.invalid/v1',
+      model: 'fake-model',
+      timeoutMs: 60_000,
+      maxConcurrency: 1,
+      contextLimitTokens: 500,
+      credential: null,
+    };
+
+    const preview = await harness.service.previewNote(
+      { material: fulltextMaterial(), useFulltext: true },
+      harness.ctx,
+    );
+
+    assert.equal(preview.status, 'failed');
+    assert.match(preview.error?.message ?? '', /不会自动截断/);
+    assert.equal(harness.ai.previews.length, 0);
+  });
+
+  it('作者关键词优先取 PaperMaterial.authorKeywords 并可作为证据', async () => {
+    const harness = createHarness();
+    harness.ai.enqueue({
+      kind: 'value',
+      raw: rawNote({ evidenceRefs: ['abstract', 'author_keywords'] }),
+    });
+    const material = abstractOnlyMaterial({ authorKeywords: ['稀疏注意力', '基准评测', '稀疏注意力'] });
+
+    const { preview, result } = await previewAndGenerate(harness, { material });
+
+    assert.deepEqual(preview.value?.authorKeywords, ['稀疏注意力', '基准评测']);
+    assert.equal(preview.value?.materials[0]?.materialId, 'author_keywords');
+    assert.equal(preview.value?.materials[0]?.text, '作者关键词：稀疏注意力；基准评测');
+    assert.equal(result.status, 'success');
+    assert.ok(result.value?.evidenceRefs.includes('author_keywords'));
+  });
+
+  it('没有 authorKeywords 时不额外注入材料', async () => {
+    const harness = createHarness();
+    const preview = await harness.service.previewNote({ material: abstractOnlyMaterial() }, harness.ctx);
+
+    assert.equal(preview.value?.materials.length, 1);
+    assert.equal(preview.value?.materials[0]?.materialId, 'abstract');
+    assert.deepEqual(preview.value?.authorKeywords, []);
+  });
+
+  it('读取 v1.1.2 的 NoteVariant 记录时按变体分类并保留 editedAt', async () => {
+    const seed = createHarness();
+    seed.ai.enqueue({ kind: 'value', raw: rawNote() });
+    await previewAndGenerate(seed, { material: abstractOnlyMaterial() });
+    const aiNote = seed.storage.notes[0];
+    assert.ok(aiNote);
+    const userNote = {
+      ...aiNote,
+      oneLine: '用户改写的概括。',
+      promptVersion: `${aiNote.promptVersion}${USER_EDIT_PROMPT_SUFFIX}`,
+    };
+    const variantStorage = createVariantNotesStorage([
+      { variant: 'ai_generated', note: aiNote, editedAt: null },
+      { variant: 'user_edited', note: userNote, editedAt: '2026-02-03T04:05:06.000Z' },
+    ]);
+    const harness = createHarness({ storage: variantStorage });
+
+    const state = await harness.service.readNoteState(ITEM, abstractOnlyMaterial(), harness.ctx);
+
+    assert.equal(state.value?.user?.note.oneLine, '用户改写的概括。');
+    assert.equal(state.value?.user?.editedAt, '2026-02-03T04:05:06.000Z');
+    assert.equal(state.value?.ai?.oneLine, aiNote.oneLine);
+    assert.equal(state.value?.preferred?.variant, 'user_edited');
   });
 });
 

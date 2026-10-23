@@ -2,8 +2,9 @@ import type { CitationCoverage, CitationDirection, CitationEdge, CitationSourceC
 import type { WorkAffiliation } from './affiliation.js';
 import type { CollectionRef, ItemRef, WorkIdentity } from './identity.js';
 import type { JobContext } from './jobs.js';
+import type { KeywordIndex } from './keywords.js';
 import type { JournalMetric } from './metrics.js';
-import type { AiNote } from './notes.js';
+import type { AiNote, NoteVariant } from './notes.js';
 import type { Provenance } from './provenance.js';
 import type { ProviderResult } from './results.js';
 
@@ -120,8 +121,21 @@ export interface StoredMetricSet {
 
 export interface StoredNoteSet {
   item: ItemRef;
-  variants: AiNote[];
+  /**
+   * v1.1.2：统一为 `NoteVariant`（区分 AI 生成版与用户编辑版）。
+   * 兼容旧记录：早期写入的是裸 `AiNote`，读取方必须先调用 `normalizeNoteVariants()`。
+   */
+  variants: (AiNote | NoteVariant)[];
   schemaVersion: string;
+}
+
+/** 把旧记录里的裸 AiNote 包装成 NoteVariant；已是 NoteVariant 的原样返回。 */
+export function normalizeNoteVariants(variants: readonly (AiNote | NoteVariant)[]): NoteVariant[] {
+  return variants.map((entry) =>
+    'variant' in entry && 'note' in entry
+      ? (entry as NoteVariant)
+      : { variant: 'ai_generated', note: entry as AiNote, editedAt: null },
+  );
 }
 
 export interface StorageExport {
@@ -184,6 +198,32 @@ export interface AffiliationStore {
 }
 
 /**
+ * `extra` 字段读写（v1.1.2）。
+ *
+ * 用于与 Ethereal Style 共享的 `remark:` 通道，以及 `keywords:` 行。
+ * 必须按行匹配，不能按固定行号（Linter 等插件会重排 extra）。
+ */
+export interface ExtraFieldStore {
+  readExtra(ref: ItemRef, ctx: JobContext): Promise<ProviderResult<string>>;
+  /** 只替换/追加指定的键行；`mode='fill'` 时已有值不动。 */
+  writeExtraLine(
+    ref: ItemRef,
+    key: string,
+    value: string,
+    mode: 'fill' | 'overwrite',
+    ctx: JobContext,
+  ): Promise<ProviderResult<WriteOutcome>>;
+}
+
+/** 关键词词库与索引的持久化能力（v1.1.2）。 */
+export interface KeywordStore {
+  readVocabulary(ctx: JobContext): Promise<ProviderResult<KeywordIndex | null>>;
+  writeVocabulary(index: KeywordIndex, ctx: JobContext): Promise<ProviderResult<WriteOutcome>>;
+  readItemIndex(item: ItemRef, ctx: JobContext): Promise<ProviderResult<KeywordIndex | null>>;
+  writeItemIndex(item: ItemRef, index: KeywordIndex, ctx: JobContext): Promise<ProviderResult<WriteOutcome>>;
+}
+
+/**
  * 唯一允许写入 Zotero 的服务。
  *
  * 约束：
@@ -229,4 +269,8 @@ export interface StorageService {
   attachments?: AttachmentStore;
   /** v1.1.1 可选能力：机构与国家持久化。未提供时手动编辑只保留在内存。 */
   affiliations?: AffiliationStore;
+  /** v1.1.2 可选能力：`extra` 读写（remark / keywords 行）。未提供时 08/09 必须降级。 */
+  extra?: ExtraFieldStore;
+  /** v1.1.2 可选能力：关键词词库与索引持久化。未提供时 09 只在内存保存。 */
+  keywords?: KeywordStore;
 }

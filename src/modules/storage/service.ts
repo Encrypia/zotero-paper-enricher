@@ -30,15 +30,19 @@ import {
   type WorkIdentity,
 } from '../../contracts/identity.js';
 import type { JobContext } from '../../contracts/jobs.js';
-import type { AiNote } from '../../contracts/notes.js';
+import type { KeywordIndex } from '../../contracts/keywords.js';
+import type { NoteVariant } from '../../contracts/notes.js';
 import { createProvenance, type Provenance } from '../../contracts/provenance.js';
 import { cancelled, failed, notFound, partial, succeeded, type ProviderResult } from '../../contracts/results.js';
 import type { IdentityService } from '../../contracts/services.js';
 import {
   FIELD_OWNERSHIP,
   STORAGE_RECORD_KINDS,
+  normalizeNoteVariants,
+  type ExtraFieldStore,
   type HistoryEntry,
   type ItemAddOutcome,
+  type KeywordStore,
   type MigrationReport,
   type StorageExport,
   type StorageExportRecord,
@@ -199,6 +203,34 @@ function sameTagList(left: readonly string[], right: readonly string[]): boolean
 function fieldsMatchSnapshot(record: ZoteroItemRecord, snapshot: Record<string, string | null> | null): boolean {
   if (!snapshot) return true;
   return Object.entries(snapshot).every(([field, value]) => sameText(record.fields[field] ?? null, value));
+}
+
+const EXTRA_LINE_PATTERN = /^\s*([A-Za-z][A-Za-z0-9 _-]*?)\s*[:：]\s*(.*)$/;
+const EXTRA_KEY_PATTERN = /^[A-Za-z][A-Za-z0-9 _-]*$/;
+const KEYWORD_VOCABULARY_KEY = 'vocabulary';
+
+function splitExtraLines(text: string | null): string[] {
+  if (!text) return [];
+  return text.replace(/\r\n/g, '\n').split('\n');
+}
+
+function extraLineKey(line: string): string | null {
+  const match = EXTRA_LINE_PATTERN.exec(line);
+  if (!match) return null;
+  const key = (match[1] ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return key || null;
+}
+
+function extraLineValue(line: string): string | null {
+  const match = EXTRA_LINE_PATTERN.exec(line);
+  if (!match) return null;
+  return (match[2] ?? '').trim();
+}
+
+/** 按行查找 `键: 值`，不依赖行号（Linter 等插件会重排 extra）。 */
+function findExtraLineIndex(lines: readonly string[], key: string): number {
+  const target = key.trim().toLowerCase().replace(/\s+/g, ' ');
+  return lines.findIndex((line) => extraLineKey(line) === target);
 }
 
 function graphRecordKey(identity: WorkIdentity, direction: StoredCitationGraph['direction']): string | null {
@@ -545,15 +577,20 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
         if (!key) return failed<WriteOutcome>(createProviderError({ message: '缺少条目键', provider: 'storage' }));
         const existingRecord = await backend.getRecord('ai_note', key);
         const existing = existingRecord?.payload as StoredNoteSet | null;
-        const variants = existing?.variants ? [...existing.variants] : [];
-        const identityOf = (value: AiNote): string => `${value.model}|${value.promptVersion}|${value.materialHash}`;
-        const index = variants.findIndex((variant) => identityOf(variant) === identityOf(note));
-        if (index >= 0 && deepEqual(variants[index], note)) {
+        const variants: NoteVariant[] = existing?.variants ? normalizeNoteVariants(existing.variants) : [];
+        const incoming: NoteVariant = { variant: 'ai_generated', note, editedAt: null };
+        const identityOf = (value: NoteVariant): string =>
+          `${value.note.model}|${value.note.promptVersion}|${value.note.materialHash}`;
+        // 只覆盖同材料的 AI 生成版；用户编辑版保持不动。
+        const index = variants.findIndex(
+          (variant) => variant.variant === 'ai_generated' && identityOf(variant) === identityOf(incoming),
+        );
+        if (index >= 0 && deepEqual(variants[index]?.note, note)) {
           return succeeded(skippedOutcome('相同简记已存在，未重复写入'), localProvenance(ctx, 'write-note'));
         }
-        const previousValue = index >= 0 ? (variants[index]?.oneLine ?? null) : null;
-        if (index >= 0) variants[index] = note;
-        else variants.push(note);
+        const previousValue = index >= 0 ? (variants[index]?.note.oneLine ?? null) : null;
+        if (index >= 0) variants[index] = incoming;
+        else variants.push(incoming);
 
         const identity = auditFor(ctx);
         const undoToken = await persistRecord({
@@ -584,7 +621,7 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
         if (!stored) return notFound<StoredNoteSet>([], '尚无 AI 简记');
         const payload = stored.payload as StoredNoteSet;
         return succeeded<StoredNoteSet>(
-          { item, variants: payload.variants, schemaVersion: stored.schemaVersion },
+          { item, variants: normalizeNoteVariants(payload.variants), schemaVersion: stored.schemaVersion },
           localProvenance(ctx, 'plugin-storage'),
         );
       });
@@ -1223,6 +1260,148 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
       });
     },
   };
+
+  const extraStore: ExtraFieldStore = {
+    async readExtra(ref, ctx) {
+      return run('storage', ctx, async () => {
+        const record = await reader.getItem(ref);
+        if (!record) return notFound<string>([], '条目不在库中');
+        return succeeded(record.fields.extra ?? '', localProvenance(ctx, 'read-extra'));
+      });
+    },
+
+    async writeExtraLine(ref, key, value, mode, ctx) {
+      return run('storage', ctx, async () => {
+        const provenance = localProvenance(ctx, 'write-extra');
+        const lineKey = key.trim();
+        const lineValue = value.trim();
+        if (!EXTRA_KEY_PATTERN.test(lineKey)) {
+          return failed<WriteOutcome>(
+            createProviderError({ message: `extra 键名不合法：${lineKey}`, provider: 'storage' }),
+          );
+        }
+        if (!lineValue) {
+          return failed<WriteOutcome>(
+            createProviderError({ message: 'extra 行内容不能为空', provider: 'storage' }),
+          );
+        }
+        if (/[\r\n]/.test(value)) {
+          return failed<WriteOutcome>(
+            createProviderError({ message: 'extra 行内容不能包含换行', provider: 'storage' }),
+          );
+        }
+        const record = await reader.getItem(ref);
+        if (!record) return notFound<WriteOutcome>([], '条目不在库中');
+        if (await reader.isReadOnly(ref.libraryId)) {
+          return succeeded(deniedOutcome(`文库 ${ref.libraryId} 为只读，未写入 extra`), provenance);
+        }
+
+        const currentText = record.fields.extra ?? null;
+        const lines = splitExtraLines(currentText);
+        const index = findExtraLineIndex(lines, lineKey);
+        const nextLine = `${lineKey}: ${lineValue}`;
+        let nextLines: string[];
+        if (index >= 0) {
+          const existingLine = lines[index] ?? '';
+          if (mode === 'fill' && (extraLineValue(existingLine) ?? '')) {
+            return succeeded(skippedOutcome(`extra 已有 ${lineKey}，fill 模式保留原值`), provenance);
+          }
+          if (existingLine.trim() === nextLine) {
+            return succeeded(skippedOutcome('extra 行内容相同，无需写入'), provenance);
+          }
+          nextLines = [...lines];
+          nextLines[index] = nextLine;
+        } else {
+          nextLines = [...lines];
+          let insertAt = nextLines.length;
+          while (insertAt > 0 && (nextLines[insertAt - 1] ?? '').trim() === '') insertAt -= 1;
+          nextLines.splice(insertAt, 0, nextLine);
+        }
+
+        const nextText = nextLines.join('\n');
+        const identity = auditFor(ctx);
+        const undoToken = newUndoToken();
+        await writer.setField(ref, 'extra', nextText);
+        const undoRecord = baseUndo(undoToken, 'field', identity, ctx.now());
+        undoRecord.item = { ...ref };
+        undoRecord.field = 'extra';
+        undoRecord.previousValue = currentText;
+        undoRecord.nextValue = nextText;
+        await backend.putUndo(undoRecord);
+        await backend.appendHistory(
+          itemScope(ref),
+          historyEntry(ctx, identity, 'write_extra', 'extra', currentText, nextText, undoToken),
+        );
+        return succeeded(writtenOutcome(['extra'], undoToken), provenance);
+      });
+    },
+  };
+
+  const keywordStore: KeywordStore = {
+    async readVocabulary(ctx) {
+      return run('storage', ctx, async () => {
+        const stored = await backend.getRecord('keyword_index', KEYWORD_VOCABULARY_KEY);
+        if (!stored) return notFound<KeywordIndex | null>([], '尚无关键词词库');
+        return succeeded<KeywordIndex | null>(stored.payload as KeywordIndex, localProvenance(ctx, 'read-keyword-vocabulary'));
+      });
+    },
+
+    async writeVocabulary(index, ctx) {
+      return run('storage', ctx, async () => {
+        assertNoForbiddenFields(index, '关键词词库', [FIELD_OWNERSHIP.abstract]);
+        assertProvenance(index.provenance, '关键词词库');
+        const identity = auditFor(ctx);
+        const undoToken = await persistRecord({
+          kind: 'keyword_index',
+          key: KEYWORD_VOCABULARY_KEY,
+          payload: index,
+          ctx,
+          identity,
+          action: 'write_keyword_vocabulary',
+        });
+        return succeeded(writtenOutcome([], undoToken), localProvenance(ctx, 'write-keyword-vocabulary'));
+      });
+    },
+
+    async readItemIndex(item, ctx) {
+      return run('storage', ctx, async () => {
+        const record = await reader.getItem(item);
+        if (!record) return notFound<KeywordIndex | null>([], '条目不在库中');
+        const key = itemRefKey(item);
+        const stored = key ? await backend.getRecord('keyword_index', key) : null;
+        if (!stored) return notFound<KeywordIndex | null>([], '尚无该条目的关键词索引');
+        return succeeded<KeywordIndex | null>(stored.payload as KeywordIndex, localProvenance(ctx, 'read-keyword-index'));
+      });
+    },
+
+    async writeItemIndex(item, index, ctx) {
+      return run('storage', ctx, async () => {
+        const record = await reader.getItem(item);
+        if (!record) return notFound<WriteOutcome>([], '条目不在库中');
+        assertNoForbiddenFields(index, '关键词索引', [FIELD_OWNERSHIP.abstract]);
+        assertProvenance(index.provenance, '关键词索引');
+        const key = itemRefKey(item);
+        if (!key) return failed<WriteOutcome>(createProviderError({ message: '缺少条目键', provider: 'storage' }));
+        const identity = auditFor(ctx);
+        const undoToken = await persistRecord({
+          kind: 'keyword_index',
+          key,
+          payload: index,
+          ctx,
+          identity,
+          action: 'write_keyword_index',
+        });
+        await backend.appendHistory(
+          itemScope(item),
+          historyEntry(ctx, identity, 'write_keyword_index', 'keyword_index', null, index.materialHash, undoToken),
+        );
+        return succeeded(writtenOutcome([], undoToken), localProvenance(ctx, 'write-keyword-index'));
+      });
+    },
+  };
+
+  service.extra = extraStore;
+  service.keywords = keywordStore;
 
   return service;
 }

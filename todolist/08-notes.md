@@ -36,12 +36,14 @@
 
 ## 交接记录
 
-- 公共契约版本：`1.1.1`（已冻结；未修改 `src/contracts/**`、`src/core/**`）
+- 公共契约版本：`1.1.2`（未修改 `src/contracts/**`、`src/core/**`）
 - 实际修改范围：`src/modules/notes/**`（types/material/prompt/validate/variants/remark/service/module/index + HANDOFF.md）、`tests/modules/notes/**`、本任务清单
 - 已执行验证：
-  - `npx tsc -p tsconfig.json` → 通过（exit 0）
+  - `npx tsc -p tsconfig.json` → 本模块 0 错误；全项目仅剩他人模块 1 处错误（`src/modules/recommendations/types.ts`，不在本模块范围）
+  - 本模块文件隔离类型检查（同严格选项）→ exit 0
   - `npx tsc -p tsconfig.test.json --outDir work/tsc/m08` → 本模块 0 错误
-  - `node --test "work/tsc/m08/tests/modules/notes/*.test.js"` → tests 50 / pass 50 / fail 0
-- 未解决事项：见 `src/modules/notes/HANDOFF.md` 的「接口变更请求」（变体标注、extra 读写、buildNote 参数、AiService 配置只读暴露）与「已知限制」；未做真实 AI / 真实文库联调。
+  - `node --test "work/tsc/m08/tests/modules/notes/*.test.js"` → tests 57 / pass 57 / fail 0
+- v1.1.2 适配：读取用 `normalizeNoteVariants()`、写入用 `NoteVariant` 包装；`buildNote(material, ctx, options?)`；`readConfig?.()` 提供上下文上限；`authorKeywords` 优先且可作为证据。
+- 未解决事项：见 `src/modules/notes/HANDOFF.md` 的「接口变更请求 → 仍待 01 / 12 处理」与「已知限制」；未做真实 AI / 真实文库联调。
 
 

@@ -1,6 +1,6 @@
 # 02-storage — 身份匹配、持久化与统一写入
 
-状态：已实现离线部分（身份解析、版本化存储、统一写入、撤销、标签计划、入库/入夹、导入导出与迁移）；真实 Zotero 绑定、落盘后端与附件写入待 12 / 契约补充。
+状态：已实现离线部分（身份解析、版本化存储、统一写入、撤销、标签计划、入库/入夹、导入导出与迁移；契约 v1.1.2 的简记变体、extra 行读写、关键词存储已适配）；真实 Zotero 绑定、落盘后端与附件/机构能力待 12 / 契约补充。
 
 ## 文件归属
 
@@ -31,14 +31,14 @@
 - [x] 实现安全撤销：仅撤销本插件的变更，且当前值仍等于插件写入值；不能覆盖用户后续编辑。
       证据：`undo` 分支（字段/记录/标签/新建条目/收藏夹）；`undo-history.test.ts` 覆盖恢复、用户编辑后 conflict、重复撤销 skipped、只读 denied。
 - [x] 添加针对失败和边界行为的测试，记录实际执行命令及结果；不以只匹配实现的测试充数。
-      证据：86 个用例覆盖身份冲突、重复幂等键、并发编辑、只读、迁移、撤销冲突、缺失不写 0、越界字段；命令与真实输出见 HANDOFF。
+      证据：103 个用例覆盖身份冲突、重复幂等键、并发编辑、只读、迁移、撤销冲突、缺失不写 0、越界字段；命令与真实输出见 HANDOFF。
 - [x] 完成 HANDOFF.md，列明接口、契约版本、配置、测试、限制与待集成事项。
 
 ## 验收
 
 覆盖身份冲突、重复任务、用户并发编辑、只读文库、迁移与撤销场景；缺失不被写为 0；不污染原字段。
 
-实际覆盖（`tests/modules/storage/`，86 个用例全部通过）：
+实际覆盖（`tests/modules/storage/`，103 个用例全部通过）：
 
 - 身份冲突：`identity.test.ts`（partial + note、DOI 冲突 0 分）；`storage.test.ts`（来源 DOI 与条目不一致 → `failed(identity_mismatch)`）。
 - 重复任务/幂等键：`migration-jobs.test.ts`（accepted → duplicate → conflict → replay）。
@@ -51,15 +51,17 @@
 
 ## 交接记录
 
-- 公共契约版本：`src/contracts` v1.1.0（未修改）。
-- 实际修改范围：`src/modules/storage/**`（backend/doi/guards/identity/index/issn/jobs/migrations/service/text/zotero/HANDOFF）、`tests/modules/storage/**`（helpers + 5 个测试文件 + 模块内 tsconfig.json）、本任务清单。
+- 公共契约版本：`src/contracts` v1.1.2（未修改）。
+- 实际修改范围：`src/modules/storage/**`（backend/doi/guards/identity/index/issn/jobs/migrations/service/text/zotero/HANDOFF）、`tests/modules/storage/**`（helpers + 6 个测试文件 + 模块内 tsconfig.json）、本任务清单。
 - 已执行验证：
   - `npx tsc -p tsconfig.json` → exit 0
   - `npx tsc -p tsconfig.test.json --outDir work/tsc/m02` → exit 0
-  - `node --test "work/tsc/m02/tests/modules/storage/*.test.js"` → tests 86 / pass 86 / fail 0 / suites 23
-  - `node --test "work/tsc/m02/tests/core/*.test.js"` → tests 65 / pass 65 / fail 0（回归）
+  - `node --test "work/tsc/m02/tests/modules/storage/*.test.js"` → tests 103 / pass 103 / fail 0 / suites 25
+  - `node --test "work/tsc/m02/tests/core/*.test.js"` → tests 76 / pass 75 / fail 1（失败为 01 的 `contracts-v111` 仍断言版本 1.1.1，与本模块无关）
+- v1.1.2 适配：`StoredNoteSet.variants` 读取先 `normalizeNoteVariants()`、写入包成 `NoteVariant`；实现可选能力 `extra`（按行匹配，不整段覆盖）与 `keywords`（词库 + 条目索引）；`attachments` / `affiliations` 未提供。
+- 说明：并行开发期间兄弟模块（08-notes 测试 helper、10-recommendations 类型）曾出现与本模块无关的编译错误；本模块用 `npx tsc -p tests/modules/storage/tsconfig.json` 独立验证 exit 0，项目级 `tsc`/`tsconfig.test.json` 在本模块最后一次完整验证时也是 exit 0。
 - 未解决事项：
-  - 附件写入无契约方法，未实现（保留未勾选）。
+  - 附件/机构能力（v1.1.1 AttachmentStore / AffiliationStore）未实现（附件条目保留未勾选）。
   - 真实 Zotero reader/writer 与落盘 backend 由 12 提供。
   - 任务幂等台账尚未接入 `src/core/queue.ts`。
   - `writeMetrics` 无读取接口、`TagRemovalPlan` 多文库范围、逐次审计字段等 6 项接口请求见 `src/modules/storage/HANDOFF.md`。

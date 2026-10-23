@@ -15,6 +15,12 @@ export const NOTE_SCHEMA_VERSION = '1.0.0';
 /** 摘要材料的证据 id；全文材料的证据 id 直接使用 04 提供的 fragmentId。 */
 export const ABSTRACT_EVIDENCE_ID = 'abstract';
 
+/**
+ * 作者关键词材料的证据 id（v1.1.2：优先使用 PaperMaterial.authorKeywords，
+ * 不再由调用方额外注入）。关键词来自条目本身，因此可作为证据引用。
+ */
+export const AUTHOR_KEYWORDS_EVIDENCE_ID = 'author_keywords';
+
 /** 本模块的提示词版本；材料或结构变化时必须同步递增。 */
 export const NOTE_PROMPT_VERSION = '2026-10-23.1';
 
@@ -59,6 +65,8 @@ export interface NoteGenerationPreview {
   useFulltext: boolean;
   materials: AiMaterialInput[];
   evidenceIds: string[];
+  /** v1.1.2：本次使用的作者关键词（来自 PaperMaterial.authorKeywords）。 */
+  authorKeywords: string[];
   totalCharacters: number;
   estimatedInputTokens: number;
   /** 始终为 false：本模块不自动截断材料。 */

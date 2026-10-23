@@ -1,6 +1,6 @@
 import type { AiMaterialInput } from '../../contracts/ai.js';
 import type { MaterialCoverage, PaperMaterial } from '../../contracts/material.js';
-import { ABSTRACT_EVIDENCE_ID, NOTE_PROMPT_OVERHEAD_TOKENS } from './types.js';
+import { ABSTRACT_EVIDENCE_ID, AUTHOR_KEYWORDS_EVIDENCE_ID, NOTE_PROMPT_OVERHEAD_TOKENS } from './types.js';
 
 export interface ResolvedNoteMaterial {
   materials: AiMaterialInput[];
@@ -14,6 +14,8 @@ export interface ResolvedNoteMaterial {
   totalCharacters: number;
   estimatedInputTokens: number;
   materialHash: string;
+  /** 供界面显示本次使用的作者关键词。 */
+  authorKeywords: string[];
   /** 供数值比对与作者论述定位使用的归一化正文。 */
   corpus: string;
   warnings: string[];
@@ -57,6 +59,7 @@ function nonEmptyText(value: string | null | undefined): string | null {
  * 规则：
  * - 默认只用摘要；全文必须由调用方显式要求（用户勾选）；
  * - 材料不足时返回 null，由调用方给出 not_found，而不是发送空材料；
+ * - 作者关键词优先取 `PaperMaterial.authorKeywords`（v1.1.2），没有就不额外注入；
  * - 不做任何截断：超上下文由调用方拒绝。
  */
 export function resolveNoteMaterial(material: PaperMaterial, useFulltext: boolean): ResolvedNoteMaterial | null {
@@ -65,22 +68,36 @@ export function resolveNoteMaterial(material: PaperMaterial, useFulltext: boolea
   const usableFragments = fragments.filter((fragment) => nonEmptyText(fragment.text) !== null && fragment.fragmentId.trim());
   const warnings: string[] = [];
   const hasFulltext = material.hasFulltext && usableFragments.length > 0;
+  const authorKeywords = normalizeAuthorKeywords(material.authorKeywords);
+  const keywordMaterial: AiMaterialInput | null = authorKeywords.length
+    ? {
+      materialId: AUTHOR_KEYWORDS_EVIDENCE_ID,
+      kind: 'abstract',
+      text: `作者关键词：${authorKeywords.join('；')}`,
+    }
+    : null;
+
+  const withKeywords = (materials: AiMaterialInput[]): AiMaterialInput[] =>
+    keywordMaterial ? [keywordMaterial, ...materials] : materials;
 
   if (useFulltext && hasFulltext) {
-    const materials: AiMaterialInput[] = usableFragments.map((fragment) => ({
-      materialId: fragment.fragmentId,
-      kind: 'fulltext',
-      text: fragment.text.trim(),
-    }));
-    const evidenceIds = [...new Set(usableFragments.map((fragment) => fragment.fragmentId))];
+    const materials = withKeywords(
+      usableFragments.map((fragment) => ({
+        materialId: fragment.fragmentId,
+        kind: 'fulltext',
+        text: fragment.text.trim(),
+      })),
+    );
+    const evidenceIds = [...new Set(materials.map((item) => item.materialId))];
     const corpus = materials.map((item) => item.text).join('\n');
     return {
       materials,
       evidenceIds,
-      abstractOnlyEvidenceIds: [],
+      abstractOnlyEvidenceIds: keywordMaterial ? [AUTHOR_KEYWORDS_EVIDENCE_ID] : [],
       coverage: 'fulltext',
       abstractOnly: false,
       usedFulltext: true,
+      authorKeywords,
       totalCharacters: materials.reduce((sum, item) => sum + item.text.length, 0),
       estimatedInputTokens: estimateInputTokens(materials),
       materialHash: resolveMaterialHash(material, corpus),
@@ -97,20 +114,36 @@ export function resolveNoteMaterial(material: PaperMaterial, useFulltext: boolea
 
   if (abstractText === null) return null;
 
-  const materials: AiMaterialInput[] = [{ materialId: ABSTRACT_EVIDENCE_ID, kind: 'abstract', text: abstractText }];
+  const materials = withKeywords([{ materialId: ABSTRACT_EVIDENCE_ID, kind: 'abstract', text: abstractText }]);
+  const evidenceIds = [ABSTRACT_EVIDENCE_ID, ...(keywordMaterial ? [AUTHOR_KEYWORDS_EVIDENCE_ID] : [])];
+  const corpus = materials.map((item) => item.text).join('\n');
   return {
     materials,
-    evidenceIds: [ABSTRACT_EVIDENCE_ID],
-    abstractOnlyEvidenceIds: [ABSTRACT_EVIDENCE_ID],
+    evidenceIds,
+    abstractOnlyEvidenceIds: evidenceIds,
     coverage: 'abstract_only',
     abstractOnly: true,
     usedFulltext: false,
-    totalCharacters: abstractText.length,
+    authorKeywords,
+    totalCharacters: materials.reduce((sum, item) => sum + item.text.length, 0),
     estimatedInputTokens: estimateInputTokens(materials),
-    materialHash: resolveMaterialHash(material, abstractText),
-    corpus: abstractText,
+    materialHash: resolveMaterialHash(material, corpus),
+    corpus,
     warnings,
   };
+}
+
+/** 作者关键词去空、去重、限量；缺失时返回空数组（不额外注入）。 */
+function normalizeAuthorKeywords(value: readonly string[] | undefined): string[] {
+  if (!Array.isArray(value)) return [];
+  const result: string[] = [];
+  for (const entry of value) {
+    const text = typeof entry === 'string' ? entry.replace(/[\s\u3000]+/g, ' ').trim() : '';
+    if (!text || result.includes(text)) continue;
+    result.push(text);
+    if (result.length >= 20) break;
+  }
+  return result;
 }
 
 function resolveMaterialHash(material: PaperMaterial, usedText: string): string {

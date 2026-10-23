@@ -6,6 +6,15 @@ export function itemStateKey(item: ItemRef): string {
   return `${item.libraryId}:${item.itemKey}`;
 }
 
+/** 存储边界统一用契约的 NoteVariant 包装，写入与读取都走同一形状。 */
+export function toNoteVariant(
+  note: AiNote,
+  variant: NoteVariant['variant'],
+  editedAt: string | null,
+): NoteVariant {
+  return { variant, note, editedAt };
+}
+
 export function emptyVariantEntry(now: string): NoteVariantEntry {
   return {
     ai: null,

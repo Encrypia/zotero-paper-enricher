@@ -2,6 +2,7 @@
  * 字段归属白名单。
  *
  * - 摘要只能写 `abstractNote`；AI 简记、指标、引文图只写插件存储；
+ * - `extra` 只允许经 `ExtraFieldStore` 按行写入（v1.1.2），不得整段覆盖；
  * - 指标 / 引文 / 简记载荷里出现 `libraryCatalog`、`callNumber`、`abstractNote`
  *   视为越界写入，直接抛错（不是可降级的业务失败）；
  * - 标签只写 `tags`。
@@ -20,7 +21,11 @@ export class FieldOwnershipError extends Error {
 }
 
 /** Zotero 条目上唯一允许本插件写的字段。 */
-export const ZOTERO_WRITABLE_FIELDS: readonly string[] = [FIELD_OWNERSHIP.abstract, FIELD_OWNERSHIP.tags];
+export const ZOTERO_WRITABLE_FIELDS: readonly string[] = [
+  FIELD_OWNERSHIP.abstract,
+  FIELD_OWNERSHIP.tags,
+  'extra',
+];
 
 /** 指标与引文图绝不能占用的条目字段。 */
 export const FORBIDDEN_ITEM_FIELDS: readonly string[] = ['libraryCatalog', 'callNumber'];

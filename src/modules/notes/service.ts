@@ -4,7 +4,7 @@ import { redactSecrets } from '../../contracts/errors.js';
 import type { ItemRef } from '../../contracts/identity.js';
 import type { JobContext } from '../../contracts/jobs.js';
 import type { PaperMaterial } from '../../contracts/material.js';
-import type { AiNote, AiNoteResult } from '../../contracts/notes.js';
+import type { AiNote, AiNoteResult, NoteVariant } from '../../contracts/notes.js';
 import { validateNote } from '../../contracts/notes.js';
 import { createProvenance } from '../../contracts/provenance.js';
 import {
@@ -16,8 +16,10 @@ import {
   type ProviderAttempt,
   type ProviderResult,
 } from '../../contracts/results.js';
-import type { NotesService } from '../../contracts/services.js';
-import type { WriteOutcome, WriteStatus } from '../../contracts/storage.js';import { isAborted } from '../../core/cancellation.js';
+import type { NoteBuildOptions, NotesService } from '../../contracts/services.js';
+import type { WriteOutcome, WriteStatus } from '../../contracts/storage.js';
+import { normalizeNoteVariants } from '../../contracts/storage.js';
+import { isAborted } from '../../core/cancellation.js';
 import {
   evaluateNoteBudget,
   resolveNoteMaterial,
@@ -48,6 +50,7 @@ import {
   isUserEditedNote,
   preferredVariant,
   sameNote,
+  toNoteVariant,
   toUserVariant,
 } from './variants.js';
 import {
@@ -71,7 +74,7 @@ export interface NotesServiceMethods extends NotesService {
   saveUserEdit(item: ItemRef, patch: NoteContentPatch, ctx: JobContext): Promise<ProviderResult<WriteOutcome>>;
   setLock(item: ItemRef, locked: boolean, ctx: JobContext): ProviderResult<NoteStateSummary>;
   writeRemark(request: RemarkWriteRequest, ctx: JobContext): Promise<RemarkWriteResult>;
-  /** 供 12 持久化变体归属（契约未提供变体标注能力）。 */
+  /** 供 12 持久化变体归属（锁定状态与 editedAt）。 */
   readonly registry: NonNullable<NotesServiceOptions['registry']>;
 }
 
@@ -122,8 +125,14 @@ function materialFingerprint(resolved: ResolvedNoteMaterial, useFulltext: boolea
 export function createNotesService(options: NotesServiceOptions): NotesServiceMethods {
   const registry = options.registry ?? createMemoryNoteRegistry();
   const maxOutputTokens = options.maxOutputTokens ?? DEFAULT_NOTE_MAX_OUTPUT_TOKENS;
-  const contextLimitTokens = options.contextLimitTokens ?? null;
+  const explicitContextLimit = options.contextLimitTokens ?? null;
   const maxInputCharacters = options.maxInputCharacters ?? null;
+  /** 显式配置优先；未配置时用 AiService.readConfig?.() 的只读配置（v1.1.2）。 */
+  const readContextLimit = (): number | null => {
+    if (explicitContextLimit !== null) return explicitContextLimit;
+    const config = options.ai.readConfig?.() ?? null;
+    return config?.contextLimitTokens ?? null;
+  };
   const previews = new Map<string, PreviewEntry>();
   let previewCounter = 0;
 
@@ -183,7 +192,7 @@ export function createNotesService(options: NotesServiceOptions): NotesServiceMe
 
     const budget = evaluateNoteBudget({
       materials: resolved.materials,
-      contextLimitTokens,
+      contextLimitTokens: readContextLimit(),
       maxInputCharacters,
       maxOutputTokens,
     });
@@ -234,6 +243,7 @@ export function createNotesService(options: NotesServiceOptions): NotesServiceMe
       useFulltext: resolved.usedFulltext,
       materials: resolved.materials.map((material) => ({ ...material })),
       evidenceIds: [...resolved.evidenceIds],
+      authorKeywords: [...resolved.authorKeywords],
       totalCharacters: resolved.totalCharacters,
       estimatedInputTokens: resolved.estimatedInputTokens,
       truncated: false,
@@ -257,7 +267,7 @@ export function createNotesService(options: NotesServiceOptions): NotesServiceMe
 
     const budget = evaluateNoteBudget({
       materials: resolved.materials,
-      contextLimitTokens,
+      contextLimitTokens: readContextLimit(),
       maxInputCharacters,
       maxOutputTokens,
     });
@@ -371,10 +381,11 @@ export function createNotesService(options: NotesServiceOptions): NotesServiceMe
 
     let saved = false;
     let saveReason: string | null = null;
+    const aiVariant = toNoteVariant(note, 'ai_generated', null);
     if (!item) {
       saveReason = '条目不在库中，简记未保存';
     } else {
-      const written = await options.storage.writeNote(item, note, ctx);
+      const written = await options.storage.writeNote(item, aiVariant.note, ctx);
       const outcome = written.value;
       saved =
         (written.status === 'success' || written.status === 'partial') && outcome?.status === 'written';
@@ -401,8 +412,22 @@ export function createNotesService(options: NotesServiceOptions): NotesServiceMe
     return succeeded(note, provenance, result.attempts);
   };
 
-  const buildNote = async (material: PaperMaterial, ctx: JobContext): Promise<AiNoteResult> => {
-    const preview = await previewNote({ material, useFulltext: false }, ctx);
+  /**
+   * 契约方法（v1.1.2）：`options` 可显式选择全文、复用预览确认或强制重生成。
+   * 未提供 options 时沿用默认策略：只用摘要，并且必须经过预览确认。
+   */
+  const buildNote = async (
+    material: PaperMaterial,
+    ctx: JobContext,
+    buildOptions?: NoteBuildOptions,
+  ): Promise<AiNoteResult> => {
+    const useFulltext = buildOptions?.useFulltext === true;
+    const force = buildOptions?.force === true;
+    const providedPreviewId = buildOptions?.previewId?.trim();
+    if (providedPreviewId) {
+      return generateNote({ material, useFulltext, previewId: providedPreviewId, force }, ctx);
+    }
+    const preview = await previewNote({ material, useFulltext }, ctx);
     if ((preview.status !== 'success' && preview.status !== 'partial') || !preview.value) {
       return {
         status: preview.status,
@@ -413,7 +438,7 @@ export function createNotesService(options: NotesServiceOptions): NotesServiceMe
         note: preview.note,
       };
     }
-    return generateNote({ material, useFulltext: false, previewId: preview.value.previewId }, ctx);
+    return generateNote({ material, useFulltext, previewId: preview.value.previewId, force }, ctx);
   };
 
   const readNoteState = async (
@@ -423,19 +448,24 @@ export function createNotesService(options: NotesServiceOptions): NotesServiceMe
   ): Promise<NoteStateResult> => {
     const entry = registry.read(item) ?? emptyVariantEntry(ctx.now());
     const stored = await options.storage.readNotes(item, ctx);
-    const variants: AiNote[] =
+    // v1.1.2：存储里可能是裸 AiNote（旧记录）或 NoteVariant，统一归一化后再分类。
+    const storedVariants: NoteVariant[] =
       (stored.status === 'success' || stored.status === 'partial') && stored.value
-        ? stored.value.variants
+        ? normalizeNoteVariants(stored.value.variants)
         : [];
 
-    const userVariants = variants.filter(isUserEditedNote);
-    const aiVariants = variants.filter((variant) => !isUserEditedNote(variant));
-    const user =
-      entry.user ?? (userVariants.length > 0 ? userVariants[userVariants.length - 1] ?? null : null);
-    const userEditedAt = entry.userEditedAt;
-    const matchedAi = entry.ai ? aiVariants.find((variant) => sameNote(variant, entry.ai as AiNote)) : undefined;
-    const latestAi = aiVariants.length > 0 ? aiVariants[aiVariants.length - 1] ?? null : null;
-    const ai = matchedAi ?? latestAi ?? entry.ai;
+    const isUserVariant = (variant: NoteVariant): boolean =>
+      variant.variant === 'user_edited' || isUserEditedNote(variant.note);
+    const userVariants = storedVariants.filter(isUserVariant);
+    const aiVariants = storedVariants.filter((variant) => !isUserVariant(variant));
+    const latestUser = userVariants.length > 0 ? userVariants[userVariants.length - 1] ?? null : null;
+    const user = entry.user ?? latestUser?.note ?? null;
+    const userEditedAt = entry.userEditedAt ?? latestUser?.editedAt ?? null;
+    const matchedAi = entry.ai
+      ? aiVariants.find((variant) => sameNote(variant.note, entry.ai as AiNote))
+      : undefined;
+    const latestAi = aiVariants.length > 0 ? aiVariants[aiVariants.length - 1]?.note ?? null : null;
+    const ai = matchedAi?.note ?? latestAi ?? entry.ai;
 
     const next: NoteVariantEntry = {
       ai: ai ?? null,
@@ -461,11 +491,12 @@ export function createNotesService(options: NotesServiceOptions): NotesServiceMe
     let base = entry?.ai ?? null;
     if (!base) {
       const stored = await options.storage.readNotes(item, ctx);
-      const variants =
+      const variants: NoteVariant[] =
         (stored.status === 'success' || stored.status === 'partial') && stored.value
-          ? stored.value.variants
+          ? normalizeNoteVariants(stored.value.variants)
           : [];
-      base = variants.length > 0 ? variants[variants.length - 1] ?? null : null;
+      const latest = variants.length > 0 ? variants[variants.length - 1] : undefined;
+      base = latest?.note ?? null;
     }
     if (!base) {
       return failed<WriteOutcome>(
@@ -482,8 +513,8 @@ export function createNotesService(options: NotesServiceOptions): NotesServiceMe
       }
     }
 
-    const userNote = toUserVariant(base, patch);
-    const written = await options.storage.writeNote(item, userNote, ctx);
+    const userVariant = toNoteVariant(toUserVariant(base, patch), 'user_edited', ctx.now());
+    const written = await options.storage.writeNote(item, userVariant.note, ctx);
     if (written.status === 'failed' || written.status === 'cancelled' || !written.value) {
       return written;
     }
@@ -491,8 +522,8 @@ export function createNotesService(options: NotesServiceOptions): NotesServiceMe
       const current = registry.read(item) ?? emptyVariantEntry(ctx.now());
       registry.write(item, {
         ...current,
-        user: userNote,
-        userEditedAt: ctx.now(),
+        user: userVariant.note,
+        userEditedAt: userVariant.editedAt,
         updatedAt: ctx.now(),
       });
     }

@@ -4,7 +4,7 @@
 
 ## 导出接口与契约版本
 
-- 契约版本：`src/contracts` v1.1.0（已冻结，本模块未修改任何公共文件）。
+- 契约版本：`src/contracts` v1.1.2（已冻结，本模块未修改任何公共文件）。
 - 本模块入口：`src/modules/storage/index.ts`。
 
 | 导出 | 说明 |
@@ -12,6 +12,7 @@
 | `createStorageService(options)` | `StorageService` 实现（唯一 Zotero 写入入口） |
 | `createIdentityService(options)` | `IdentityService` 实现（纯本地解析，不联网） |
 | `createStorageServices(options)` | 同时创建 `{ storage, identity }`，共享 reader 与期刊别名表 |
+| `StorageService.extra` / `StorageService.keywords` | v1.1.2 可选能力：`extra` 按行读写；关键词词库与条目索引持久化 |
 | `createFakeZotero(options)` | 内存 Zotero 网关（`ZoteroLibraryReader` + `ZoteroWriter`），支持只读文库、写入记录、模拟用户编辑 |
 | `createMemoryStorageBackend(options)` | 内存 `StorageBackend`；可注入 `schemaVersion` 与初始记录 |
 | `createJobLedger(backend)` | 任务幂等台账（`accepted` / `duplicate` / `replay` / `conflict`） |
@@ -46,7 +47,9 @@ const { storage, identity } = createStorageServices({
 | `resolveIdentity` | 本地解析 DOI/PMID/arXiv/OpenAlex/S2、期刊（ISSN→ISSN-L→刊名）与题名/作者/年份；标识冲突返回 `partial` + note，不联网 |
 | `readAbstract` | 以 Zotero 当前 `abstractNote` 为准；空值/缺失一律 `null`（不写空串或 0）；插件记录只提供来源与版本 |
 | `writeAbstract` | 只写 `abstractNote`；写前重查 `expectedCurrentValue`；不一致 → `conflict` + 冲突预览；已有内容且未确认 → `skipped`；确认后可覆盖；<40 字符不写；来源 DOI 与条目不一致 → `failed(identity_mismatch)`；只读文库 → `denied` |
-| `writeNote` / `readNotes` | AI 简记只进插件存储（`ai_note`），绝不写 `abstractNote`；相同 `model\|promptVersion\|materialHash` 的相同简记幂等 `skipped` |
+| `writeNote` / `readNotes` | AI 简记只进插件存储（`ai_note`），绝不写 `abstractNote`；写入统一包成 `{ variant: 'ai_generated', note, editedAt: null }`，读取先 `normalizeNoteVariants()`；同材料 AI 版幂等 `skipped`，用户编辑版不被覆盖 |
+| `extra.readExtra` / `extra.writeExtraLine` | v1.1.2：按 `键: 值` 行匹配（不依赖行号），只替换/追加目标行并保留其他行与顺序；`fill` 不覆盖已有值，`overwrite` 只改该行；可撤销 |
+| `keywords.readVocabulary` / `writeVocabulary` / `readItemIndex` / `writeItemIndex` | v1.1.2：词库键 `vocabulary`、条目索引键 `libraryId/itemKey`，存 `keyword_index` 记录；只读文库也可写（插件存储）；可撤销 |
 | `writeTags` | 只写 `tags`；默认要求 `pe/` 命名空间（可配置关闭）；已存在则 `skipped` |
 | `readCitationGraph` / `writeCitationGraph` | 键为 `强标识\|方向`；保留方向、每来源计数、分页覆盖；不同来源计数原样保存、不相加；缺强标识时 `skipped` |
 | `writeMetrics` | 键为 `journalKey`；`value: null` 与 `0` 分别保存；载荷含 `libraryCatalog`/`callNumber`/`abstractNote` 直接抛 `FieldOwnershipError` |
@@ -58,6 +61,12 @@ const { storage, identity } = createStorageServices({
 | `addExistingItemToCollection` | 已在该收藏夹 → `already_present`；否则加入并返回 `linked_existing`；跨文库 → `denied`；收藏夹不存在 → `failed` |
 | `exportJson` / `importJson` | 导出全部记录 + append-only 历史；导入跳过历史（审计不导入），按 `schemaVersion` 升级载荷；格式无效 → `failed` |
 | `migrate` | 从 `0.9.0` 升级到 `1.0.0`（旧摘要字符串 → `StoredAbstract`）；已最新 → `skipped: ['已是最新版本']` |
+
+### AI 简记变体与向后兼容（v1.1.2）
+
+- `StoredNoteSet.variants` 现为 `(AiNote | NoteVariant)[]`。读取一律先 `normalizeNoteVariants()`：裸 `AiNote` 包装成 `{ variant: 'ai_generated', note, editedAt: null }`。
+- 写入只新增/替换 `variant === 'ai_generated'` 且 `model|promptVersion|materialHash` 相同的条目；`user_edited` 变体永不覆盖。
+- 旧记录（v1.1.0/1.1.1 写入的裸数组）无需迁移即可读取；再次写入后该记录变为全 `NoteVariant` 数组。
 
 ### 身份与置信度
 
@@ -91,27 +100,29 @@ const { storage, identity } = createStorageServices({
 （exit 0，无输出）
 
 > node --test "work/tsc/m02/tests/modules/storage/*.test.js"
-tests 86
-suites 23
-pass 86
+tests 103
+suites 25
+pass 103
 fail 0
 cancelled 0
 skipped 0
-duration_ms ≈ 513
+duration_ms ≈ 520
 
 > node --test "work/tsc/m02/tests/core/*.test.js"
-tests 65
-pass 65
-fail 0
-（回归：未修改 contracts/core，核心测试仍全绿）
+tests 76
+pass 75
+fail 1
+（唯一失败为 `tests/core/contracts-v111.test.ts`「版本号已提升」仍断言 1.1.1，与已升级的 1.1.2 不符；属基础任务 01 的测试，本模块未修改）
 ```
 
-并行开发期间兄弟模块未编译通过时，曾用模块内配置单独验证（同样 exit 0）：
+并行开发期间兄弟模块可能暂时编译失败（本次遇到过 08-notes 测试 helper 未使用导入、10-recommendations 缺失类型），项目级 `tsc` 会因此报错；本模块内容用模块内配置独立验证（exit 0）：
 
 ```text
 > npx tsc -p tests/modules/storage/tsconfig.json
 （exit 0）
 ```
+
+本模块最后一次完整验证时，`npx tsc -p tsconfig.json` 与 `npx tsc -p tsconfig.test.json --outDir work/tsc/m02` 均为 exit 0。
 
 ### 验收覆盖（测试文件）
 
@@ -127,13 +138,16 @@ fail 0
 | 越界字段被拒 | `storage.test.ts`「摘要字段被配置成其他字段」「指标含 libraryCatalog」「引文图含 callNumber」「简记含 abstractNote」 |
 | 标签移除计划 | `tags-items.test.ts`「生成计划」「确认文本不符拒绝」「整体撤销」「计划后已被移除」 |
 | 身份入库/入夹 | `tags-items.test.ts` 全部 `addItemFromIdentity` / `addExistingItemToCollection` 用例 |
-| 契约不变量 | `storage.test.ts`「成功与失败结果都满足契约不变量」 |
+| 简记变体兼容（v1.1.2） | `storage.test.ts`「旧记录里的裸 AiNote 读取时包装为 ai_generated」「用户编辑版不会被 AI 生成版覆盖」 |
+| extra 行读写（v1.1.2） | `extra-keywords.test.ts`「追加保留原行」「fill 不覆盖」「overwrite 只替换匹配行」「大小写与空值行」「只读拒绝」「非法键/换行拒绝」「撤销与冲突」 |
+| 关键词存储（v1.1.2） | `extra-keywords.test.ts`「词库读写与撤销」「条目索引（只读文库可写）」「未保存 notFound」「越界字段」「无效抓取时间」 |
+| 契约不变量 | `storage.test.ts`「成功与失败结果都满足契约不变量」（含 extra/keywords） |
 
 ## 已知限制与待集成事项
 
 1. **真实 Zotero 绑定**：`ZoteroLibraryReader` / `ZoteroWriter` 只有 `createFakeZotero` 实现；真实权限（文库只读、群组库）、`itemKey` 生成、标签/收藏夹 API 由 12 实现。写前重查依赖 reader 返回最新字段。
 2. **落盘后端**：当前只有 `createMemoryStorageBackend`；12 需要实现同一 `StorageBackend` 的持久化版本，并保证 `putUndo` / `appendHistory` 的 append-only 语义。
-3. **附件写入未实现**：`StorageService` 契约没有附件写入方法，04 只返回候选。本模块未写附件，任务清单该条保留未完成。
+3. **附件与机构能力未提供**：契约 v1.1.1 定义了 `AttachmentStore` / `AffiliationStore`，本模块**未实现** `attachments` / `affiliations` 可选能力（04/03 需按“未提供”降级；附件仍由 Zotero 管理，任务清单该条保留未完成）。
 4. **任务台账未接入队列**：`createJobLedger` 提供幂等语义与记录，但尚未挂到 `src/core/queue.ts`；12 决定由谁在入队前调用。
 5. **多文库标签移除**：任一文库只读时整体 `denied`（全有或全无），不做部分移除。
 6. **撤销令牌生命周期**：令牌与撤销记录同生命周期（内存后端即进程内）；落盘后端需要定义过期/清理策略（当前实现不删除历史，只标记已消费）。
@@ -148,7 +162,7 @@ fail 0
 > 仅记录，未修改 `src/contracts`。以下均不阻塞当前离线实现。
 
 1. `StorageService` 增加 `readMetrics(journalKey, ctx)`（或按 `JournalIdentity` 读取）与 `readMetricsByItem`：当前只能写入，UI/06 无法通过公共服务读取已保存指标。
-2. `StorageService` 增加附件写入能力（例如 `attachFulltext(item, candidate, ctx)` 或明确“附件由 04 直接调用 Zotero”）：任务清单要求 storage 写附件，但契约没有对应方法。
+2. **能力归属确认**：`AttachmentStore` / `AffiliationStore`（v1.1.1）已入契约但本模块未提供；请确认由 storage 还是 04/03 直接实现，避免两边各写一套暂存与权限检查。
 3. `AbstractWriteRequest` 增加可选 `operationId` / `clientId` / `actor`：审计目前只能从服务级配置与 `ctx.jobId` 推断，无法逐次声明。
 4. `TagRemovalPlan` 增加 `libraryIds: number[]`（或 `scope` 细化为 `library`/`group_library`）：多文库环境下“全库”范围不明确，当前实现用服务配置的 `libraryIds`。
 5. `WriteOutcome` 增加 `not_found` 状态，或在契约中明确“条目缺失用 `ProviderResult.not_found` 表达”：当前条目缺失统一走 `ProviderResult.not_found`。

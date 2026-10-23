@@ -1,4 +1,4 @@
-import type { AiStructuredRequest, AiStructuredResponse, AiStructuredResult } from '../../../src/contracts/ai.js';
+import type { AiProviderConfig, AiStructuredRequest, AiStructuredResponse, AiStructuredResult } from '../../../src/contracts/ai.js';
 import type { ErrorCode } from '../../../src/contracts/errors.js';
 import { pageLocator } from '../../../src/contracts/evidence.js';
 import type { ItemRef } from '../../../src/contracts/identity.js';
@@ -6,7 +6,7 @@ import type { JobContext } from '../../../src/contracts/jobs.js';
 import { createMockJobContext, FIXTURE_TIME, fixtureMaterial, fixtureProvenance, type MockJobContext } from '../../../src/contracts/mocks/index.js';
 import { createMockServices } from '../../../src/contracts/mocks/index.js';
 import type { PaperMaterial } from '../../../src/contracts/material.js';
-import type { AiNote } from '../../../src/contracts/notes.js';
+import type { AiNote, NoteVariant } from '../../../src/contracts/notes.js';
 import { cancelled, failed, notFound, notRequested, succeeded } from '../../../src/contracts/results.js';
 import type { AiService } from '../../../src/contracts/services.js';
 import type { StorageService, StoredNoteSet, WriteOutcome } from '../../../src/contracts/storage.js';
@@ -62,6 +62,8 @@ export interface FakeAi {
   previews: AiStructuredRequest[];
   /** generateStructured 收到的请求。 */
   generated: AiStructuredRequest[];
+  /** v1.1.2：readConfig?.() 返回值；null 表示未配置。 */
+  config: AiProviderConfig | null;
   enqueue(reply: AiReply): void;
   setDefault(reply: AiReply): void;
 }
@@ -72,8 +74,20 @@ export function createFakeAi(): FakeAi {
   const queue: AiReply[] = [];
   let fallback: AiReply | null = null;
   let counter = 0;
+  const fake: FakeAi = {
+    service: {} as AiService,
+    previews,
+    generated,
+    config: null,
+    enqueue(reply) {
+      queue.push(reply);
+    },
+    setDefault(reply) {
+      fallback = reply;
+    },
+  };
 
-  const service: AiService = {
+  fake.service = {
     testConnection: async () => ({
       ok: true,
       capabilities: { structuredOutput: true, streaming: false, maxContextTokens: null },
@@ -81,6 +95,7 @@ export function createFakeAi(): FakeAi {
       latencyMs: null,
       error: null,
     }),
+    readConfig: () => (fake.config ? { ...fake.config } : null),
     previewMaterials: async (request) => {
       previews.push(request);
       counter += 1;
@@ -127,17 +142,7 @@ export function createFakeAi(): FakeAi {
     },
   };
 
-  return {
-    service,
-    previews,
-    generated,
-    enqueue(reply) {
-      queue.push(reply);
-    },
-    setDefault(reply) {
-      fallback = reply;
-    },
-  };
+  return fake;
 }
 
 export interface FakeStorage {
@@ -205,12 +210,30 @@ export function createFakeStorage(): FakeStorage {
   return fake;
 }
 
+/** 读取返回 v1.1.2 的 NoteVariant 记录，用于验证 normalizeNoteVariants 路径。 */
+export function createVariantNotesStorage(variants: readonly NoteVariant[]): StorageService {
+  const base = createMockServices().services.storage;
+  return {
+    ...base,
+    readNotes: async (item) =>
+      variants.length === 0
+        ? notFound<StoredNoteSet>([], '尚无 AI 简记')
+        : succeeded<StoredNoteSet>(
+          {
+            item,
+            variants: variants.map((variant) => ({ ...variant, note: { ...variant.note } })),
+            schemaVersion: CONTRACTS_VERSION,
+          },
+          fixtureProvenance(),
+        ),
+  };
+}
+
 export interface FakeExtra {
   store: ExtraFieldStore;
   writes: string[];
   value: string | null;
 }
-
 export function createFakeExtra(initial: string | null = null): FakeExtra {
   const fake: FakeExtra = {
     writes: [],

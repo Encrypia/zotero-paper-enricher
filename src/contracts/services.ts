@@ -1,6 +1,6 @@
 import type { AbstractResult } from './abstract.js';
 import type { AffiliationResult, WorkAffiliation } from './affiliation.js';
-import type { AiConnectionTest, AiMaterialPreview, AiStructuredRequest, AiStructuredResult } from './ai.js';
+import type { AiConnectionTest, AiMaterialPreview, AiProviderConfig, AiStructuredRequest, AiStructuredResult } from './ai.js';
 import type { CitationBudget, CitationResult, CitationStatistics } from './citations.js';
 import type { CitationDirection } from './citations.js';
 import type { FulltextResult, LocatedTextResult, TextExtractionRequest } from './fulltext.js';
@@ -72,10 +72,25 @@ export interface AiService {
   previewMaterials(request: AiStructuredRequest, ctx: JobContext): Promise<AiMaterialPreview>;
   /** 唯一发起真实 AI 请求的入口。 */
   generateStructured<T>(request: AiStructuredRequest, ctx: JobContext): Promise<AiStructuredResult<T>>;
+  /** v1.1.2 可选：只读当前配置（不含密钥），供界面显示模型与上下文上限。 */
+  readConfig?(): Readonly<AiProviderConfig> | null;
 }
 
 export interface NotesService {
-  buildNote(material: PaperMaterial, ctx: JobContext): Promise<AiNoteResult>;
+  /**
+   * v1.1.2：options 允许调用方显式选择材料与确认。
+   * 未提供 options 时默认只用摘要，且必须走预览确认。
+   */
+  buildNote(material: PaperMaterial, ctx: JobContext, options?: NoteBuildOptions): Promise<AiNoteResult>;
+}
+
+export interface NoteBuildOptions {
+  /** 显式允许使用全文；默认 false，只用摘要。 */
+  useFulltext?: boolean;
+  /** 预览签发的 id；缺省时实现必须自行预览并要求确认。 */
+  previewId?: string | null;
+  /** 强制重新生成（忽略已有简记）。 */
+  force?: boolean;
 }
 
 export interface KeywordsService {

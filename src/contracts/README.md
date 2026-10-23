@@ -1,6 +1,6 @@
 # 公共契约 v1.1（已冻结）
 
-版本：`1.1.1`，见 [version.ts](version.ts) 的 `CONTRACTS_VERSION`。
+版本：`1.1.2`，见 [version.ts](version.ts) 的 `CONTRACTS_VERSION`。
 冻结后公共接口变更只能由基础任务集中处理；业务模块的诉求写入本模块 HANDOFF 的“接口变更请求”。
 
 ## 通用约定
@@ -73,6 +73,20 @@
 
 说明：第 4 条做成**可选能力**，实现方未提供时调用方必须降级（04 不落库、手动机构仅内存），
 这样既补上契约又不破坏已交付的模块实现。
+
+## 契约 v1.1.2 增补（批次 2 验收后）
+
+| # | 增补 | 解决的问题 |
+|---|---|---|
+| 1 | `StoredNoteSet.variants: (AiNote \| NoteVariant)[]` + `normalizeNoteVariants()` | 契约自相矛盾（同文件定义了 `NoteVariant` 却用 `AiNote[]`）；联合类型保证旧记录可读，新写入必须用变体包装 |
+| 2 | `StorageService.extra?: ExtraFieldStore` | `remark:` / `keywords:` 行有归属；按行匹配，禁止整段覆盖 |
+| 3 | `StorageService.keywords?: KeywordStore` | 09 的词库与条目索引可持久化（`keyword_index`） |
+| 4 | `NotesService.buildNote(material, ctx, options?)` + `NoteBuildOptions` | `useFulltext` / `previewId` / `force` 有正式位置，默认仍只用摘要 |
+| 5 | `AiService.readConfig?()` | 界面显示模型与上下文上限，不含密钥 |
+| 6 | `PaperMaterial.authorKeywords?` | 作者关键词随材料传递，不必单独注入 |
+
+落地情况：02 已实现 `extra`（按行替换/追加、`fill` 不覆盖、可撤销）与 `keywords`（词库 + 条目索引）；
+`attachments` / `affiliations` 仍未实现，调用方须降级。
 
 ## 错误分类
 

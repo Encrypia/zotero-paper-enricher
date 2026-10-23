@@ -10,6 +10,7 @@ export { createNotesModule, type NotesModuleDeps } from './module.js';
 
 export {
   ABSTRACT_EVIDENCE_ID,
+  AUTHOR_KEYWORDS_EVIDENCE_ID,
   CLAIM_GROUNDING_THRESHOLD,
   DEFAULT_NOTE_MAX_OUTPUT_TOKENS,
   FULLTEXT_ONLY_FIELDS,
@@ -61,6 +62,7 @@ export {
   itemStateKey,
   preferredVariant,
   sameNote,
+  toNoteVariant,
   toUserVariant,
   USER_EDIT_PROMPT_SUFFIX,
 } from './variants.js';

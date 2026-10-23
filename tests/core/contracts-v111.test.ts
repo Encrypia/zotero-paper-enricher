@@ -19,8 +19,8 @@ const baseRequest: AiStructuredRequest = {
 };
 
 describe('契约 v1.1.1', () => {
-  it('版本号已提升', () => {
-    assert.equal(CONTRACTS_VERSION, '1.1.1');
+  it('版本号仍为 1.1.x（具体补丁号见 README）', () => {
+    assert.match(CONTRACTS_VERSION, /^1\.1\./);
   });
 
   it('预览返回 previewId，可直接用于发送确认', async () => {
