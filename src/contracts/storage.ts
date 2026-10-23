@@ -1,4 +1,5 @@
 import type { CitationCoverage, CitationDirection, CitationEdge, CitationSourceCount } from './citations.js';
+import type { WorkAffiliation } from './affiliation.js';
 import type { CollectionRef, ItemRef, WorkIdentity } from './identity.js';
 import type { JobContext } from './jobs.js';
 import type { JournalMetric } from './metrics.js';
@@ -143,6 +144,46 @@ export interface MigrationReport {
 }
 
 /**
+ * 附件写入能力（v1.1.1）。
+ *
+ * 附件始终由 Zotero 管理；本接口只描述"暂存 → 提交 / 丢弃"的受控流程，
+ * 由 storage 实现并在 12 绑定真实 Zotero API。下载失败必须丢弃暂存文件。
+ */
+export interface AttachmentWriteRequest {
+  item: ItemRef;
+  fileName: string;
+  contentType: string;
+  bytes: Uint8Array;
+  /** 校验和（sha256 十六进制），用于跨运行去重。 */
+  checksum: string;
+}
+
+export interface AttachmentStore {
+  /** 写入暂存位置；成功后返回暂存附件引用。 */
+  stageAttachment(request: AttachmentWriteRequest, ctx: JobContext): Promise<ProviderResult<ItemRef>>;
+  /** 把暂存附件挂到条目上；失败时必须保留暂存以便重试或丢弃。 */
+  commitAttachment(staged: ItemRef, ctx: JobContext): Promise<ProviderResult<WriteOutcome>>;
+  /** 丢弃暂存文件（取消或校验失败时调用）。 */
+  discardAttachment(staged: ItemRef, ctx: JobContext): Promise<ProviderResult<WriteOutcome>>;
+  /** 按校验和查找已有附件，避免重复下载。 */
+  findAttachmentByChecksum(
+    item: ItemRef,
+    checksum: string,
+    ctx: JobContext,
+  ): Promise<ProviderResult<ItemRef | null>>;
+}
+
+/** 机构与国家的持久化能力（v1.1.1），供手动编辑与跨会话复用。 */
+export interface AffiliationStore {
+  readAffiliation(ref: ItemRef, ctx: JobContext): Promise<ProviderResult<WorkAffiliation | null>>;
+  writeAffiliation(
+    ref: ItemRef,
+    affiliation: WorkAffiliation,
+    ctx: JobContext,
+  ): Promise<ProviderResult<WriteOutcome>>;
+}
+
+/**
  * 唯一允许写入 Zotero 的服务。
  *
  * 约束：
@@ -184,4 +225,8 @@ export interface StorageService {
   exportJson(ctx: JobContext): Promise<ProviderResult<StorageExport>>;
   importJson(payload: StorageExport, ctx: JobContext): Promise<ProviderResult<MigrationReport>>;
   migrate(ctx: JobContext): Promise<ProviderResult<MigrationReport>>;
+  /** v1.1.1 可选能力：附件暂存/提交/去重。未提供时 04 必须降级为"不落库"。 */
+  attachments?: AttachmentStore;
+  /** v1.1.1 可选能力：机构与国家持久化。未提供时手动编辑只保留在内存。 */
+  affiliations?: AffiliationStore;
 }

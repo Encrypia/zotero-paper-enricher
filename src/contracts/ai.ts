@@ -108,6 +108,8 @@ export type AiStructuredResult<T> = ProviderResult<AiStructuredResponse<T>>;
 
 /** 发送前给用户看的材料与用量预览。 */
 export interface AiMaterialPreview {
+  /** v1.1.1：用于换取发送确认；generateStructured 只接受由预览签发的 id。 */
+  previewId: string;
   materials: AiMaterialInput[];
   totalCharacters: number;
   estimatedInputTokens: number | null;

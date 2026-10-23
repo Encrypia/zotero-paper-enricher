@@ -35,6 +35,8 @@ export interface WorkAffiliation {
   evidence: Evidence[];
   /** 用户手动修改过则为 true，重新抓取不得静默覆盖。 */
   manualEdited: boolean;
+  /** v1.1.1：本次结果的来源；手动编辑时为手动编辑来源。 */
+  provenance?: Provenance | null;
 }
 
 export type AffiliationResult = ProviderResult<WorkAffiliation>;

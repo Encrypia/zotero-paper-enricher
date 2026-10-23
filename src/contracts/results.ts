@@ -10,6 +10,10 @@ export interface ProviderAttempt {
   status: OutcomeStatus;
   error: ProviderError | null;
   durationMs: number | null;
+  /** v1.1.1：补充说明，例如"该来源在本批次被限流跳过"。 */
+  note?: string | null;
+  /** v1.1.1：true 表示因限流/权限等原因未真正发起请求。 */
+  skipped?: boolean;
 }
 
 /**

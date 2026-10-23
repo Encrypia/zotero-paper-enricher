@@ -1,6 +1,6 @@
 # 公共契约 v1.1（已冻结）
 
-版本：`1.1.0`，见 [version.ts](version.ts) 的 `CONTRACTS_VERSION`。
+版本：`1.1.1`，见 [version.ts](version.ts) 的 `CONTRACTS_VERSION`。
 冻结后公共接口变更只能由基础任务集中处理；业务模块的诉求写入本模块 HANDOFF 的“接口变更请求”。
 
 ## 通用约定
@@ -61,6 +61,18 @@
 | 16 | `settings` 服务进入 `ServiceMap` | 各模块读取自身设置 |
 
 `SERVICE_NAMES` 现为 12 个：`identity`、`storage`、`settings`、`abstract`、`affiliation`、`fulltext`、`citations`、`metrics`、`ai`、`notes`、`keywords`、`recommendations`。
+
+## 契约 v1.1.1 增补（批次 1 验收后补齐的 4 条缺口）
+
+| # | 增补 | 解决的模块请求 |
+|---|---|---|
+| 1 | `AiMaterialPreview.previewId` | 07：预览与发送确认需要可传递的 id，避免模块自造 `AiMaterialPreviewWithId` |
+| 2 | `ProviderAttempt.note?` / `ProviderAttempt.skipped?` | 04、06：限流跳过与补充说明无法表达 |
+| 3 | `WorkAffiliation.provenance?` | 03：机构结果缺少来源信息 |
+| 4 | `StorageService.attachments?: AttachmentStore` / `affiliations?: AffiliationStore` | 02、04：附件暂存/提交/丢弃/按校验和去重；机构手动编辑的持久化 |
+
+说明：第 4 条做成**可选能力**，实现方未提供时调用方必须降级（04 不落库、手动机构仅内存），
+这样既补上契约又不破坏已交付的模块实现。
 
 ## 错误分类
 

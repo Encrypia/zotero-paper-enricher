@@ -221,6 +221,7 @@ function defaultImplementations(): ServiceMap {
         error: null,
       }),
       previewMaterials: async (request: AiStructuredRequest, _ctx: JobContext): Promise<AiMaterialPreview> => ({
+        previewId: 'mock-preview',
         materials: request.materials,
         totalCharacters: request.materials.reduce((sum, item) => sum + item.text.length, 0),
         estimatedInputTokens: null,
