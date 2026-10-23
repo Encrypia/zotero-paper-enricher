@@ -1,6 +1,6 @@
 # 08-notes — AI 简记与证据定位
 
-状态：待开始。此清单是开发任务，不代表功能已实现。
+状态：已完成（离线 + mock 验证；未做真实 AI / 真实文库联调）。此清单是开发任务，不代表真实集成已验收。
 
 ## 文件归属
 
@@ -14,14 +14,21 @@
 
 ## To-do
 
-- [ ] 定义简记卡：一句话概括、问题、方法、关键发现、局限、阅读价值；默认短篇幅，区分作者论述与 AI 解读。
-- [ ] 优先全文；只有摘要时显著记录 abstract_only，缺少证据的字段返回未知，不能补写猜测的实验细节。
-- [ ] 全文分段提取后汇总，所有关键结果指向输入证据片段；页码缺失时使用章节/片段定位，不伪造页码。
-- [ ] 校验证据 ID 必须来自输入，数值结论有对应文本；不能仅以模型自报置信度判定事实成立。
-- [ ] 保存模型、promptVersion、生成时间、材料哈希、覆盖范围和 schemaVersion；材料变化时标记旧结果。
-- [ ] 支持手动修改、锁定和重新生成预览；用户编辑版与 AI 生成版分别保存，通过 storage 提交。
-- [ ] 添加针对失败和边界行为的测试，记录实际执行命令及结果；不以只匹配实现的测试充数。
-- [ ] 完成 HANDOFF.md，列明接口、契约版本、配置、测试、限制与待集成事项。
+- [x] 定义简记卡：一句话概括、问题、方法、关键发现、局限、阅读价值；默认短篇幅，区分作者论述与 AI 解读。
+  - `AiNote` 七字段 + `authorClaims` / `aiInterpretation` 分离；`readRawNote` 收紧篇幅（关键发现 ≤4、局限 ≤3）。
+- [x] 优先全文；只有摘要时显著记录 abstract_only，缺少证据的字段返回未知，不能补写猜测的实验细节。
+  - 按已确认决策改为**默认只用摘要、全文需显式勾选**；`abstractOnly` / `coverage='abstract_only'` 显式记录，依赖全文的空字段进 `unknownFields`，摘要中找不到表述的细节被清空并记入 `unknownFields`。
+- [x] 全文分段提取后汇总，所有关键结果指向输入证据片段；页码缺失时使用章节/片段定位，不伪造页码。
+  - 按已确认决策**单次调用、不做两段式汇总**；证据 id 直接使用 04 的 `fragmentId`，摘要用 `abstract`，模块不生成页码。
+- [x] 校验证据 ID 必须来自输入，数值结论有对应文本；不能仅以模型自报置信度判定事实成立。
+  - `validateNote` + `findUnsupportedNumbers`（NFKC/千分位/百分号归一化）+ 关键发现必须有证据；失败整条拒绝且不写库。
+- [x] 保存模型、promptVersion、生成时间、材料哈希、覆盖范围和 schemaVersion；材料变化时标记旧结果。
+  - 全部写入 `AiNote`；`readNoteState` 在材料哈希变化时给出 `stale`/`aiStale`/`userStale`，旧结果保留不删除。
+- [x] 支持手动修改、锁定和重新生成预览；用户编辑版与 AI 生成版分别保存，通过 storage 提交。
+  - `previewNote` / `generateNote`（必须带 previewId）/ `saveUserEdit` / `setLock`；两版分别经 `storage.writeNote` 保存。
+- [x] 添加针对失败和边界行为的测试，记录实际执行命令及结果；不以只匹配实现的测试充数。
+  - `tests/modules/notes/`：50 个测试全部通过（14 个 suite），覆盖验收项与边界。
+- [x] 完成 HANDOFF.md，列明接口、契约版本、配置、测试、限制与待集成事项。
 
 ## 验收
 
@@ -29,8 +36,12 @@
 
 ## 交接记录
 
-- 公共契约版本：待填写
-- 实际修改范围：待填写
-- 已执行验证：待填写
-- 未解决事项：待填写
+- 公共契约版本：`1.1.1`（已冻结；未修改 `src/contracts/**`、`src/core/**`）
+- 实际修改范围：`src/modules/notes/**`（types/material/prompt/validate/variants/remark/service/module/index + HANDOFF.md）、`tests/modules/notes/**`、本任务清单
+- 已执行验证：
+  - `npx tsc -p tsconfig.json` → 通过（exit 0）
+  - `npx tsc -p tsconfig.test.json --outDir work/tsc/m08` → 本模块 0 错误
+  - `node --test "work/tsc/m08/tests/modules/notes/*.test.js"` → tests 50 / pass 50 / fail 0
+- 未解决事项：见 `src/modules/notes/HANDOFF.md` 的「接口变更请求」（变体标注、extra 读写、buildNote 参数、AiService 配置只读暴露）与「已知限制」；未做真实 AI / 真实文库联调。
+
 
