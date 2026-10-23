@@ -6,7 +6,7 @@ import type { CitationDirection } from './citations.js';
 import type { FulltextResult, LocatedTextResult, TextExtractionRequest } from './fulltext.js';
 import type { CollectionRef, ItemRef, JournalIdentity, WorkIdentity } from './identity.js';
 import type { JobContext } from './jobs.js';
-import type { KeywordIndexResult, KeywordQuery, KeywordSearchResult } from './keywords.js';
+import type { KeywordIndexResult, KeywordQuery, KeywordSearchResult, KeywordTerm } from './keywords.js';
 import type { PaperMaterial } from './material.js';
 import type { JournalMetricResult } from './metrics.js';
 import type { AiNoteResult } from './notes.js';
@@ -96,6 +96,11 @@ export interface NoteBuildOptions {
 export interface KeywordsService {
   buildIndex(material: PaperMaterial, ctx: JobContext): Promise<KeywordIndexResult>;
   search(query: KeywordQuery, collection: CollectionRef | null, ctx: JobContext): Promise<KeywordSearchResult>;
+  /**
+   * v1.1.3 可选：把任意文本（例如外部候选的题名+摘要）匹配到已有词库术语。
+   * 供 10 做关键词相关度，不需要候选已入库。
+   */
+  matchTerms?(text: string, ctx: JobContext): Promise<ProviderResult<KeywordTerm[]>>;
 }
 
 export interface RecommendationsService {

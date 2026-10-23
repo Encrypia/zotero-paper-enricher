@@ -32,7 +32,7 @@
 - [x] 完成 contracts v1 并在 README 标记冻结版本；随后公共接口变更由本任务集中处理，不由业务模块直接修改。
   - 证据：`CONTRACTS_VERSION = '1.0.0'`；`src/contracts/README.md` 与根 `README.md` 均已标注冻结版本。
 - [x] 添加针对失败和边界行为的测试，记录实际执行命令及结果；不以只匹配实现的测试充数。
-  - 证据：`npm run typecheck` 通过；`npm test` → 708 tests / 708 pass / 0 fail（Node v24.22.1，含全部已交付模块）。
+  - 证据：`npm run typecheck` 通过；`npm test` → 714 tests / 714 pass / 0 fail（Node v24.22.1，含全部已交付模块）。
 - [x] 完成 HANDOFF.md，列明接口、契约版本、配置、测试、限制与待集成事项。
   - 证据：`src/core/HANDOFF.md`。
 
@@ -47,7 +47,7 @@
 
 ## 交接记录
 
-- 公共契约版本：**1.1.2（已冻结）**；v1.0.0 字段语义未改动，v1.1.0 新增 16 项、v1.1.1 新增 4 项、v1.1.2 新增 6 项（见 `src/contracts/README.md`）
+- 公共契约版本：**1.1.3（已冻结）**；v1.0.0 字段语义未改动，v1.1.0 新增 16 项、v1.1.1 新增 4 项、v1.1.2 新增 6 项、v1.1.3 新增 9 项（见 `src/contracts/README.md`）
 - 实际修改范围：`src/contracts/`（含 `http.ts`、`settings.ts`、`affiliation.ts`、`mocks/`、`README.md`）、`src/core/`（含 `HANDOFF.md`）、`tests/core/`、`types/zotero.d.ts`、`legacy/0.1.2/`（只读快照 + `SOURCE.md`）、`AGENTS.md`（第 9 条）、根 `package.json`、`tsconfig*.json`、`.gitignore`、根 `README.md`、本任务清单。
 - 已执行验证：`npm run typecheck`（exit 0）；`npm test`（65/65 通过，Node v24.22.1）；`npm run build`（39 个 js）；`python build.py` 复核 0.1.6 XPI SHA256 与 `startup-verification.json` 一致；并行测试隔离 `--outDir work/tsc/probe` 实测可编译并跑通 65 项。
 - 未解决事项：`types/zotero.d.ts` 只覆盖当前用到的 API，后续模块新增调用需先核对 `omni.ja` 再补声明；旧能力迁移与根入口切换分别归 03/04/11 与 12。

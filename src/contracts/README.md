@@ -1,6 +1,6 @@
 # 公共契约 v1.1（已冻结）
 
-版本：`1.1.2`，见 [version.ts](version.ts) 的 `CONTRACTS_VERSION`。
+版本：`1.1.3`，见 [version.ts](version.ts) 的 `CONTRACTS_VERSION`。
 冻结后公共接口变更只能由基础任务集中处理；业务模块的诉求写入本模块 HANDOFF 的“接口变更请求”。
 
 ## 通用约定
@@ -87,6 +87,22 @@
 
 落地情况：02 已实现 `extra`（按行替换/追加、`fill` 不覆盖、可撤销）与 `keywords`（词库 + 条目索引）；
 `attachments` / `affiliations` 仍未实现，调用方须降级。
+
+## 契约 v1.1.3 增补（批次 3 验收后，为 12 接线补齐）
+
+| # | 增补 | 解决的问题 |
+|---|---|---|
+| 1 | `Recommendation.provenance?` | 10/11 无法逐条显示来源时间，只能塞进 `coverageNotes` 文本 |
+| 2 | `StorageService.collections?: CollectionQueryStore` | 10 的收藏夹模式与 `in_other_collection` 标注、11 的状态标注缺只读查询 |
+| 3 | `StorageService.recommendationState?: RecommendationStateStore` | 推荐状态（不感兴趣/已读/稍后读/已忽略）没有持久化归属 |
+| 4 | `StorageService.metrics?: MetricsStore` | 指标只写不读，UI 与 06 无法复用已保存结果 |
+| 5 | `AbstractWriteRequest.operationId?/clientId?/actor?` + `HistoryActor` 具名类型 | 审计只能从 `ctx.jobId` 推断，无法逐次声明 |
+| 6 | `TagRemovalPlan.libraryIds?` | 多文库环境下"全库"范围不明确 |
+| 7 | `RecommendationRequest.weights?` | 权重只能改构造参数，设置页无法按次覆盖 |
+| 8 | `KeywordsService.matchTerms?()` | 10 无法为未入库的外部候选做关键词相关度 |
+| 9 | `writeTags` 注释明确 `pe/` 前缀由 storage 统一拼接 | 避免 09/11 各自拼前缀 |
+
+全部为可选字段或可选能力：未提供时调用方必须降级，因此不破坏已交付的 02/09/10/11。
 
 ## 错误分类
 

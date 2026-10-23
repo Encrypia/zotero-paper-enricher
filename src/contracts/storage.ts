@@ -6,6 +6,7 @@ import type { KeywordIndex } from './keywords.js';
 import type { JournalMetric } from './metrics.js';
 import type { AiNote, NoteVariant } from './notes.js';
 import type { Provenance } from './provenance.js';
+import type { RecommendationStatusFlag } from './recommendations.js';
 import type { ProviderResult } from './results.js';
 
 /**
@@ -47,6 +48,10 @@ export interface AbstractWriteRequest {
   provenance: Provenance;
   /** 用户确认过的预览（手动粘贴或人工复核结果）为 true。 */
   userConfirmed: boolean;
+  /** v1.1.3：逐次审计字段；缺省时由实现从 JobContext 与配置推断。 */
+  operationId?: string | null;
+  clientId?: string | null;
+  actor?: HistoryActor | null;
 }
 
 export type WriteStatus = 'written' | 'skipped' | 'conflict' | 'denied' | 'failed';
@@ -62,6 +67,9 @@ export interface WriteOutcome {
   undoToken: string | null;
 }
 
+/** 变更发起方（v1.1.3 提取为具名类型，供多处复用）。 */
+export type HistoryActor = 'user' | 'agent' | 'plugin' | 'external' | 'unknown';
+
 export interface HistoryEntry {
   at: string;
   action: string;
@@ -70,7 +78,7 @@ export interface HistoryEntry {
   newValue: string | null;
   undoToken: string | null;
   /** v1.1.0：谁发起的变更。 */
-  actor: 'user' | 'agent' | 'plugin' | 'external' | 'unknown';
+  actor: HistoryActor;
   clientId: string | null;
   requestId: string | null;
   operationId: string | null;
@@ -85,6 +93,8 @@ export interface HistoryEntry {
 export interface TagRemovalPlan {
   tag: string;
   scope: 'library';
+  /** v1.1.3：受影响的文库；省略时实现按服务配置推断。 */
+  libraryIds?: number[];
   itemCount: number;
   collectionCount: number;
   /** 前若干个受影响条目，供预览。 */
@@ -224,6 +234,37 @@ export interface KeywordStore {
 }
 
 /**
+ * 收藏夹成员与归属查询（v1.1.3，只读）。
+ *
+ * 10 需要它判断候选是否已在收藏夹，11 需要它做状态标注。
+ * 只读，不得通过本接口修改收藏夹。
+ */
+export interface CollectionQueryStore {
+  listCollectionItems(
+    collection: CollectionRef,
+    options: { includeSubcollections: boolean },
+    ctx: JobContext,
+  ): Promise<ProviderResult<ItemRef[]>>;
+  /** 条目所属的全部收藏夹；不在任何收藏夹时返回空数组。 */
+  memberships(item: ItemRef, ctx: JobContext): Promise<ProviderResult<CollectionRef[]>>;
+}
+
+/** 推荐状态（不感兴趣/已读/稍后读/已忽略）的持久化（v1.1.3）。 */
+export interface RecommendationStateStore {
+  readState(item: ItemRef, ctx: JobContext): Promise<ProviderResult<RecommendationStatusFlag[]>>;
+  writeState(
+    item: ItemRef,
+    flags: RecommendationStatusFlag[],
+    ctx: JobContext,
+  ): Promise<ProviderResult<WriteOutcome>>;
+}
+
+/** 已保存指标的读取能力（v1.1.3），供 UI 与 06 复用。 */
+export interface MetricsStore {
+  readMetrics(journalKey: string, ctx: JobContext): Promise<ProviderResult<JournalMetric[]>>;
+}
+
+/**
  * 唯一允许写入 Zotero 的服务。
  *
  * 约束：
@@ -238,6 +279,10 @@ export interface StorageService {
   writeNote(item: ItemRef, note: AiNote, ctx: JobContext): Promise<ProviderResult<WriteOutcome>>;
   readNotes(item: ItemRef, ctx: JobContext): Promise<ProviderResult<StoredNoteSet>>;
   writeTags(item: ItemRef, tags: string[], ctx: JobContext): Promise<ProviderResult<WriteOutcome>>;
+  /**
+   * 写标签约定：插件写入的标签必须带 `pe/` 前缀（见 `namespacedTag()`），
+   * 由 storage 统一拼接；调用方不得自行拼接前缀，也不得删除用户已有标签。
+   */
   readCitationGraph(
     identity: WorkIdentity,
     direction: CitationDirection,
@@ -273,4 +318,10 @@ export interface StorageService {
   extra?: ExtraFieldStore;
   /** v1.1.2 可选能力：关键词词库与索引持久化。未提供时 09 只在内存保存。 */
   keywords?: KeywordStore;
+  /** v1.1.3 可选能力：收藏夹成员与归属只读查询。未提供时 10/11 必须降级标注。 */
+  collections?: CollectionQueryStore;
+  /** v1.1.3 可选能力：推荐状态持久化。未提供时状态只在内存。 */
+  recommendationState?: RecommendationStateStore;
+  /** v1.1.3 可选能力：已保存指标读取。未提供时 UI 只能显示本次抓取结果。 */
+  metrics?: MetricsStore;
 }

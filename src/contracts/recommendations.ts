@@ -1,5 +1,6 @@
 import type { CitationDirection } from './citations.js';
 import type { CollectionRef, ItemRef, WorkIdentity } from './identity.js';
+import type { Provenance } from './provenance.js';
 import type { ProviderResult } from './results.js';
 
 /**
@@ -53,6 +54,8 @@ export interface Recommendation {
   missingData: string[];
   statusFlags: RecommendationStatusFlag[];
   coverageNotes: string[];
+  /** v1.1.3：本条推荐的来源时间与来源；缺失时由结果级 provenance 兜底。 */
+  provenance?: Provenance | null;
 }
 
 export interface RecommendationBudget {
@@ -74,6 +77,8 @@ export interface RecommendationRequest {
   /** not_cited_in_draft 模式必须提供的草稿引用标识。 */
   draftCitationKeys: string[] | null;
   budget: RecommendationBudget;
+  /** v1.1.3：本次请求覆盖默认权重（五项之和须为 1）；缺省用 DEFAULT_RECOMMENDATION_WEIGHTS。 */
+  weights?: Partial<Record<RecommendationScoreName, number>> | null;
 }
 
 export type RecommendationResult = ProviderResult<Recommendation[]>;
