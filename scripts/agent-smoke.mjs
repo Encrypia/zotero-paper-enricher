@@ -35,11 +35,22 @@ function readDiscovery() {
 function resolveToken() {
   const fileArg = process.argv.find((arg) => arg.startsWith('--token-file='))?.slice('--token-file='.length);
   const positional = process.argv[2];
-  if (fileArg) return readFileSync(join(root, fileArg), 'utf8').trim();
-  if (positional && !positional.startsWith('--')) return positional.trim();
-  const local = join(root, 'work', 'agent-token.txt');
-  if (existsSync(local)) return readFileSync(local, 'utf8').trim();
-  return null;
+  let raw = null;
+  if (fileArg) raw = readFileSync(join(root, fileArg), 'utf8');
+  else if (positional && !positional.startsWith('--')) raw = positional;
+  else {
+    const local = join(root, 'work', 'agent-token.txt');
+    if (existsSync(local)) raw = readFileSync(local, 'utf8');
+  }
+  if (!raw) return null;
+
+  // 用户常把整段「凭据：xxx」贴进来，也可能带缩进或换行。
+  // 凭据形如 peagent1.<clientId>.<secret>，直接按格式提取，避免手工清理出错。
+  const match = /peagent1\.[A-Za-z0-9._-]+/.exec(raw);
+  if (match) return match[0];
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('peagent1.') && !/\s/.test(trimmed)) return trimmed;
+  throw new Error('凭据格式不对：应形如 peagent1.client-xxx.secret，请重新复制「凭据」那一行');
 }
 
 function mask(text) {

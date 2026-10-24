@@ -21,6 +21,9 @@ const el = (id: string): DomElement | null => doc?.getElementById(id) ?? null;
 
 const READ_TIMEOUT_MS = 5000;
 
+/** 最近一次读到的快照：复制配置时要用到端点地址。 */
+let lastSnapshot: AgentPanelSnapshot | null = null;
+
 /** 脚本加载成功的可见证据：卡住时能区分"脚本没跑"和"数据没来"。 */
 if (doc) setText('agent-state', '正在读取状态…');
 
@@ -124,6 +127,7 @@ async function refresh(): Promise<void> {
       return;
     }
     renderState(snapshot);
+    lastSnapshot = snapshot;
   } catch (error) {
     setText('agent-state', `读取状态失败：${error instanceof Error ? error.message : String(error)}`);
   }
@@ -185,13 +189,59 @@ function bind(): void {
 
   el('btn-copy-token')?.addEventListener('click', () => {
     run('复制凭据', async () => {
-      const node = el('agent-pairing-token');
-      const token = node?.textContent?.trim() ?? '';
-      if (!token || token === '—') throw new Error('还没有生成凭据，请先点「生成配对码」');
-      copyToClipboard(token);
+      copyToClipboard(requireToken());
       report('凭据已复制到剪贴板');
     });
   });
+
+  el('btn-copy-config')?.addEventListener('click', () => {
+    run('复制接入配置', async () => {
+      const url = lastSnapshot?.url;
+      if (!url) throw new Error('端点未开启，先点「开启接入」');
+      copyToClipboard(buildConfigText(url, requireToken()));
+      report('接入配置已复制：可直接粘贴给 Agent 客户端');
+    });
+  });
+}
+
+function requireToken(): string {
+  const token = el('agent-pairing-token')?.textContent?.trim() ?? '';
+  if (!token || token === '—') throw new Error('还没有生成凭据，请先点「生成配对码」');
+  return token;
+}
+
+/**
+ * 生成可直接粘贴的接入配置。
+ * 同时给出 JSON 片段与要点说明：不同客户端配置格式不同，但都需要 url + 认证头。
+ */
+function buildConfigText(url: string, token: string): string {
+  const snippet = JSON.stringify(
+    {
+      mcpServers: {
+        'zotero-paper-enricher': {
+          type: 'http',
+          url,
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      },
+    },
+    null,
+    2,
+  );
+  return [
+    '# Zotero Paper Enricher — MCP 接入配置（Streamable HTTP）',
+    `# 端点：${url}`,
+    '# 端口是随机的，重启 Zotero 后可能变化，以本窗口显示为准。',
+    '# 凭据只签发一次；粘贴到客户端配置后请勿再转发或提交到仓库。',
+    '',
+    snippet,
+    '',
+    '# 客户端需要有 Streamable HTTP 类型的 MCP 支持；仅支持 stdio 的客户端接不了。',
+    '# 可用工具（tools/list）：',
+    '#   get_capabilities, get_selection, search_items, get_items, start_enrichment,',
+    '#   get_job, cancel_job, retry_failed, query_activity, get_changes',
+    '# 未实现（会标为不可用）：get_abstract, get_text_chunks, revert_operation',
+  ].join('\n');
 }
 
 /**
