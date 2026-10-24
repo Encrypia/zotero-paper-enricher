@@ -371,6 +371,58 @@ test('响应写入：有 nsIConverterOutputStream 时走转换流', () => {
   }
 });
 
+test('连接读取：isAlive 为 false 时不提前判定关闭（曾导致约 45% 请求被断开）', async () => {
+  const transport = {
+    isAlive: () => false,
+    openInputStream: () => ({ available: () => 0, read: () => '', close: () => undefined }),
+    openOutputStream: () => ({ write: () => undefined, close: () => undefined }),
+    close: () => undefined,
+  };
+  let available = 0;
+  const chunks: string[] = [];
+  const input = {
+    available: () => available,
+    read: (count: number) => {
+      const text = 'x'.repeat(count);
+      chunks.push(text);
+      return text;
+    },
+    close: () => undefined,
+  };
+  const connection = createGeckoConnectionForTest(transport, input, {
+    write: () => undefined,
+    close: () => undefined,
+  });
+
+  // 第一次读：没有数据、传输层报告 not alive —— 必须返回空串让上层继续等，而不是 null。
+  assert.equal(await connection.read(), '');
+
+  // 数据到达后正常读出。
+  available = 3;
+  assert.equal(await connection.read(), 'xxx');
+});
+
+test('连接读取：读流抛错时才视为连接结束', async () => {
+  const transport = {
+    isAlive: () => true,
+    openInputStream: () => ({ available: () => 1, read: () => '', close: () => undefined }),
+    openOutputStream: () => ({ write: () => undefined, close: () => undefined }),
+    close: () => undefined,
+  };
+  const connection = createGeckoConnectionForTest(
+    transport,
+    {
+      available: () => 1,
+      read: () => {
+        throw new Error('stream closed');
+      },
+      close: () => undefined,
+    },
+    { write: () => undefined, close: () => undefined },
+  );
+  assert.equal(await connection.read(), null);
+});
+
 test('normalizeLocalPath：只改写 Windows 路径，类 Unix 路径保持原样', () => {
   assert.equal(normalizeLocalPath('E:\\Zotero/paper-enricher/x.json'), 'E:\\Zotero\\paper-enricher\\x.json');
   assert.equal(normalizeLocalPath('C:/Users/a/b.json'), 'C:\\Users\\a\\b.json');

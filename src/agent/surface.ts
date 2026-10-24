@@ -95,6 +95,8 @@ const TOOL_REQUIRED_PERMISSIONS: Readonly<Record<string, AgentPermission[]>> = {
   get_selection: ['read'],
   search_items: ['read'],
   get_items: ['read'],
+  get_note: ['read'],
+  get_keywords: ['read'],
   start_enrichment: ['read', 'fill_missing'],
   get_job: ['read'],
   cancel_job: ['read'],

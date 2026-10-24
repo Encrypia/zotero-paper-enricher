@@ -145,26 +145,106 @@ async function main() {
   const token = resolveToken();
   console.log(token ? '凭据: 已从本地读取（不打印）\n' : '凭据: 未提供（预期被拒 401）\n');
 
-  const steps = [
-    ['initialize', { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'pe-smoke', version: '0.0.1' } } }],
-    ['tools/list', { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }],
-    ['tools/call get_capabilities', { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_capabilities', arguments: {} } }],
-  ];
-
   let sessionId;
-  for (const [label, body] of steps) {
+  const call = async (label, body) => {
     log('>>>', `${label} ${JSON.stringify(body)}`);
     const res = await post(info.url, body, token, sessionId);
     if (res.status) sessionId = res.headers['mcp-session-id'] ?? sessionId;
     log('<<<', `HTTP ${res.status} ${res.headers['content-type'] ?? ''} ${res.raw}`);
     if (res.problem) log('!!!', res.problem);
-    // 未授权时后续步骤没有意义，提前停下并如实记录。
-    if (res.status === 401) {
-      log('===', '服务按预期拒绝未授权请求；携带配对凭据后可继续握手');
-      break;
-    }
+    return res;
+  };
+
+  const init = await call('initialize', {
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'initialize',
+    params: {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'pe-smoke', version: '0.0.1' },
+    },
+  });
+  if (init.status === 401) {
+    log('===', '服务按预期拒绝未授权请求；携带配对凭据后可继续握手');
+    return finish();
   }
 
+  const list = await call('tools/list', { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
+  const tools = parseToolResult(list)?.result?.tools ?? [];
+  console.log(`\n工具数量: ${tools.length}`);
+  for (const tool of tools) console.log(`  - ${tool.name}`);
+
+  // 找两个真实条目来测只读工具。
+  const search = await call('tools/call search_items', {
+    jsonrpc: '2.0',
+    id: 3,
+    method: 'tools/call',
+    params: { name: 'search_items', arguments: { text: null, limit: 2 } },
+  });
+  const refs = extractItems(search);
+  console.log(`\n取到条目: ${refs.length} 个${refs.length ? `（${refs.map((r) => r.itemKey).join(', ')}）` : ''}`);
+
+  if (refs.length) {
+    await call('tools/call get_note', {
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'tools/call',
+      params: { name: 'get_note', arguments: { items: refs } },
+    });
+    await call('tools/call get_keywords', {
+      jsonrpc: '2.0',
+      id: 5,
+      method: 'tools/call',
+      params: { name: 'get_keywords', arguments: { items: refs } },
+    });
+  }
+
+  await call('tools/call get_capabilities', {
+    jsonrpc: '2.0',
+    id: 6,
+    method: 'tools/call',
+    params: { name: 'get_capabilities', arguments: {} },
+  });
+  finish();
+}
+
+/** tools/list 的原始响应里取出 result。 */
+function parseToolResult(res) {
+  const idx = res.raw.indexOf('{"jsonrpc"');
+  if (idx < 0) return null;
+  try {
+    return JSON.parse(res.raw.slice(idx));
+  } catch {
+    return null;
+  }
+}
+
+/** tools/call 返回的 envelope：structuredContent 或 content[0].text 里的 JSON。 */
+function parseEnvelope(res) {
+  const body = parseToolResult(res);
+  const result = body?.result;
+  if (!result) return null;
+  if (result.structuredContent) return result.structuredContent;
+  const text = result.content?.[0]?.text;
+  if (typeof text !== 'string') return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+function extractItems(res) {
+  const envelope = parseEnvelope(res);
+  const items = envelope?.value?.items ?? envelope?.value ?? [];
+  if (!Array.isArray(items)) return [];
+  return items
+    .filter((entry) => entry && typeof entry.itemKey === 'string')
+    .map((entry) => ({ libraryId: entry.libraryId, itemKey: entry.itemKey }));
+}
+
+function finish() {
   mkdirSync(join(root, 'work'), { recursive: true });
   writeFileSync(logPath, lines.join('\n') + '\n', 'utf8');
   console.log(`\n日志已写入: ${logPath}`);

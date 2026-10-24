@@ -1,4 +1,4 @@
-# 安装与回退（0.3.2）
+# 安装与回退（0.3.3）
 
 本文件只描述构建与安装步骤。**安装必须由用户明确发起**；构建、打包与测试都不等于授权安装到真实 Zotero。
 
@@ -6,7 +6,7 @@
 
 | 项 | 值 |
 | --- | --- |
-| 包名 | `paper-enricher-0.3.2.xpi`（仓库根目录） |
+| 包名 | `paper-enricher-0.3.3.xpi`（仓库根目录） |
 | 插件 ID | `paper-enricher@local.research`（与 0.1.6 相同，可原地升级） |
 | 支持版本 | `strict_min_version=10.0`、`strict_max_version=10.*`（Zotero 10.0.6 / BuildID 20261007 核对） |
 | XPI 条目 | 12 个：`manifest.json`、`bootstrap.js`、`prefs.js`、`content/app.js`、四个 `content/*-window.js`、四个 `content/*.xhtml` |
@@ -37,11 +37,11 @@ python build.py            # 先 build 再打包，并自检 ZIP；也可 --skip
 
 | 版本 | 文件 | SHA256 |
 | --- | --- | --- |
-| 0.3.2 | `paper-enricher-0.3.2.xpi` | `4268edbdc53bacad62d6668ea5a8661becf7167d8b1f319a84f6a6ac79ba51ad` |
+| 0.3.3 | `paper-enricher-0.3.3.xpi` | `8c18695e11b6b64e15a86ec859876a4b9c964a34e4f14c541e4204e2dc5a6379` |
 | 0.1.6（回退用） | `paper-enricher-0.1.6.xpi` | `a5be72a8a3512fe8bda8a5a9fa273adf418f4312c4e14151b1437d0d8d6efb40` |
 
 哈希随源码变化；重新构建后请以 `python build.py` 的输出为准，并更新本表。
-校验方式：`Get-FileHash paper-enricher-0.3.2.xpi -Algorithm SHA256`。
+校验方式：`Get-FileHash paper-enricher-0.3.3.xpi -Algorithm SHA256`。
 
 ## 4. 安装（由用户执行）
 
@@ -49,7 +49,7 @@ Zotero 10 的手动安装路径：
 
 1. Zotero → 工具 → 插件；
 2. 右上角齿轮 → “Install Add-on From File…”；
-3. 选择 `paper-enricher-0.3.2.xpi`；
+3. 选择 `paper-enricher-0.3.3.xpi`；
 4. 重启 Zotero；
 5. 打开 工具 → 论文补全设置…，确认配置窗口能打开。
 
@@ -60,7 +60,7 @@ Zotero 10 的手动安装路径：
 - **AI 接入默认关闭**：端点不监听端口、不写发现文件，必须在该窗口里手动开启；
 - 收藏夹右键应出现同样三项；
 - 工具菜单应出现“论文补全设置…”；
-- 帮助 → 调试输出日志（Debug Output）里应出现 `[paper-enricher] 已启动 0.3.2（模块 11 个）`。
+- 帮助 → 调试输出日志（Debug Output）里应出现 `[paper-enricher] 已启动 0.3.3（模块 11 个）`。
 
 ## 5. 数据位置与迁移
 
@@ -73,7 +73,7 @@ Zotero 10 的手动安装路径：
 | 插件业务记录（摘要记录、指标、引文图、AI 简记、Agent 任务与审计、撤销/历史） | `<Zotero 数据目录>/paper-enricher/store.json` | 与 Zotero 数据库分离，不随 Zotero 同步；写入前保留 `store.json.bak` |
 | AI 凭据与 Agent 凭据 | 系统凭据库（`Services.logins`，可用时）；否则 `<Zotero 数据目录>/paper-enricher/credentials.json` | prefs 只保存引用；导出功能不读该文件 |
 | Agent 端点发现文件 | `<Zotero 数据目录>/paper-enricher/agent-endpoint.json` | 服务标识 + 随机端口 + 协议版本；**不是授权**，停止时删除 |
-| 0.1.6 运行日志 | `<Zotero 数据目录>/paper-enricher/run-*.json` | **只读保留**，0.3.2 不读取、不导入为新版历史 |
+| 0.1.6 运行日志 | `<Zotero 数据目录>/paper-enricher/run-*.json` | **只读保留**，0.3.3 不读取、不导入为新版历史 |
 
 ### 5.1 Agent 接入（本机 HTTP / MCP）的启停
 
@@ -106,15 +106,15 @@ Zotero 10 的手动安装路径：
   已配对客户端数与审计策略。
 
 > 说明：13 的协议草案里配对码由 Agent 端提交，但当前 `src/agent` **没有暴露 HTTP 配对路由**
-> （只有 `auth.createPairingCode()/pair()`）。因此 0.3.2 采用“界面内配对 + 一次性凭据”的流程，
+> （只有 `auth.createPairingCode()/pair()`）。因此 0.3.3 采用“界面内配对 + 一次性凭据”的流程，
 > 详见 `src/app/HANDOFF.md` 的接口变更请求。
 
-0.1.6 的条目字段（如已写入的 `abstractNote`）保持原样：0.3.2 只在字段为空时写入，
+0.1.6 的条目字段（如已写入的 `abstractNote`）保持原样：0.3.3 只在字段为空时写入，
 已有内容需用户在窗口里显式确认才会覆盖。
 
 ## 6. 回退到 0.1.6
 
-1. 工具 → 插件 → 选中“论文摘要与全文补全” → 移除（0.3.2）；
+1. 工具 → 插件 → 选中“论文摘要与全文补全” → 移除（0.3.3）；
 2. 重启 Zotero；
 3. “Install Add-on From File…” 选择仓库里的 `paper-enricher-0.1.6.xpi`；
 4. 重启 Zotero。
@@ -123,12 +123,12 @@ Zotero 10 的手动安装路径：
 
 - 插件 ID 相同，Zotero 会视为同一插件的降级安装；若界面按钮置灰，先移除再安装。
 - 0.1.6 不认识 `paper-enricher/store.json` 与 `credentials.json`，**不要删除它们**：
-  再次升级到 0.3.2 时仍会复用；如需彻底清理，请先备份再删除。
+  再次升级到 0.3.3 时仍会复用；如需彻底清理，请先备份再删除。
 - 0.1.6 不认识 `extensions.zotero.paper-enricher.*` 这些 prefs；它们会被忽略，
   再次升级后仍然生效。
 - 0.1.6 的入口是 `bootstrap.js + core.js + main.js + content/ui.xhtml`；这些文件仍保留在
-  `src/` 中，但 0.3.2 的 `bootstrap.js` **不再加载它们**。要回到旧入口，必须安装 0.1.6 的 XPI，
-  而不是替换 0.3.2 包里的文件。
+  `src/` 中，但 0.3.3 的 `bootstrap.js` **不再加载它们**。要回到旧入口，必须安装 0.1.6 的 XPI，
+  而不是替换 0.3.3 包里的文件。
 
 ## 7. 已知限制（详见 `docs/release/COMPATIBILITY.md` 与 `src/app/HANDOFF.md`）
 

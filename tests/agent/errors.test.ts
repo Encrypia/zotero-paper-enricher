@@ -10,12 +10,25 @@ import {
   AgentAuditWriteError,
   AgentRequestError,
   agentError,
+  describeThrown,
   providerErrorToAgentError,
   toAgentError,
 } from '../../src/agent/errors.js';
 import { createFakeEnrichment, createFakeLibrary, createHarness } from './fakes.js';
 
 describe('错误实例与版本', () => {
+  it('非 Error 形状的抛出物也能提取出可读消息（Gecko 常见）', () => {
+    // Gecko 抛出的多为 nsIException 或跨 compartment 对象，instanceof Error 为 false。
+    assert.equal(describeThrown({ message: 'Zotero.Items.getAll 不存在' }), 'Zotero.Items.getAll 不存在');
+    assert.equal(describeThrown({ name: 'NS_ERROR_FAILURE' }), 'NS_ERROR_FAILURE');
+    assert.equal(describeThrown('纯字符串错误'), '纯字符串错误');
+    assert.equal(describeThrown({}), '未知错误');
+    assert.equal(describeThrown(null), '未知错误');
+
+    const mapped = toAgentError({ message: '读取条目失败：权限不足' });
+    assert.equal(mapped.code, 'internal');
+    assert.match(mapped.message, /权限不足/);
+  });
   it('AgentRequestError 保留结构化错误码与非重试语义', () => {
     const error = new AgentRequestError(agentError('conflict', '内容冲突'));
     assert.equal(error.name, 'AgentRequestError');

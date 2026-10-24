@@ -98,13 +98,33 @@ export class AgentAuditWriteError extends Error {
 }
 
 /** 把任意异常归一成 AgentError；已是 AgentRequestError 时保留原始结构与错误码。 */
+/**
+ * 归一化任意抛出物为可展示的错误消息。
+ *
+ * Gecko 的 API 抛出的常是 `nsIException`/跨 compartment 对象，`instanceof Error` 为 false，
+ * 直接取 message 会退化成"未知错误"，导致无法定位。这里按多种形状提取。
+ */
+export function describeThrown(error: unknown): string {
+  if (error instanceof Error && error.message.trim()) return error.message.trim();
+  if (typeof error === 'string' && error.trim()) return error.trim();
+  if (error && typeof error === 'object') {
+    const record = error as { message?: unknown; name?: unknown; result?: unknown; toString?: () => string };
+    if (typeof record.message === 'string' && record.message.trim()) return record.message.trim();
+    if (typeof record.name === 'string' && record.name.trim()) return record.name.trim();
+    if (typeof record.toString === 'function') {
+      const text = record.toString();
+      if (text && text !== '[object Object]') return text;
+    }
+  }
+  return '未知错误';
+}
+
 export function toAgentError(error: unknown): AgentError {
   if (error instanceof AgentRequestError) return error.agentError;
   if (error instanceof AgentAuditWriteError) {
     return agentError('internal', error.message, { details: { audit: 'unavailable' } });
   }
-  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '未知错误';
-  return agentError('internal', message);
+  return agentError('internal', describeThrown(error));
 }
 
 /** 权限检查结果断言：无错误时放行，有错误时抛出。 */

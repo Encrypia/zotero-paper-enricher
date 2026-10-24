@@ -63,8 +63,7 @@ function reader(overrides: Partial<AgentContentReader> = {}): AgentContentReader
   };
 }
 
-describe('只读工具：简记与关键词', () => {
-  it('get_note 返回已生成的简记与 remark，未生成时 hasNote=false', async () => {
+describe('只读工具：简记与关键词', () => {  it('get_note 返回已生成的简记与 remark，未生成时 hasNote=false', async () => {
     const harness = await createHarness({ content: reader() });
     const { client } = await harness.pair();
 

@@ -113,9 +113,16 @@ class GeckoConnection implements AgentConnection {  private readonly converter: 
   }
 
   async read(): Promise<string | null> {
-    const available = this.input.available();
-    if (available > 0) return this.input.read(available);
-    if (this.transport.isAlive && !this.transport.isAlive()) return null;
+    try {
+      const available = this.input.available();
+      if (available > 0) return this.input.read(available);
+    } catch {
+      // 流已关闭或不可读：交给上层按"连接结束"处理。
+      return null;
+    }
+    // 不再用 transport.isAlive() 提前判定关闭：在刚被接受的连接上它可能瞬时为 false，
+    // 会把正常请求误判成"连接已关闭"，客户端表现为无响应地断开（实测约 45% 请求）。
+    // 对端真正关闭时这里会一直读不到数据，由 readRequest 的读取超时收尾。
     return '';
   }
 
@@ -123,6 +130,8 @@ class GeckoConnection implements AgentConnection {  private readonly converter: 
     if (this.converter) {
       this.converter.writeString(text);
       this.converter.flush?.();
+      // 转换流只保证自身缓冲已写出；底层 socket 流仍需单独 flush，否则 close 时可能丢尾部。
+      this.output.flush?.();
       return;
     }
     // 退化路径：按 UTF-8 字节数写，避免再次出现长度不一致。
@@ -131,6 +140,11 @@ class GeckoConnection implements AgentConnection {  private readonly converter: 
   }
 
   close(): void {
+    try {
+      this.output.flush?.();
+    } catch {
+      // 已关闭时忽略。
+    }
     try {
       this.output.close();
     } catch {
