@@ -48,7 +48,11 @@ export interface DomElement extends DomNode {
 export interface DomDocument {
   getElementById(id: string): DomElement | null;
   createElement(tag: string): DomElement;
+  /** 在 XHTML 命名空间建元素（Zotero 首选项文档的默认命名空间是 XUL）。 */
+  createElementNS?(namespaceURI: string, qualifiedName: string): DomElement;
 }
+
+export const XHTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
 
 export interface DomWindow {
   document: DomDocument;

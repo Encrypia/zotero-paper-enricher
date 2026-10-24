@@ -18,14 +18,42 @@ function sectionDescription(moduleId: string): string {
   return SETTINGS_SECTIONS.find((section) => section.moduleId === moduleId)?.description ?? '';
 }
 
-function labelled(doc: DomDocument, text: string, control: DomElement, hint?: string): DomElement {
-  const wrapper = doc.createElement('div');
-  wrapper.className = 'control';
-  const label = createElement(doc, 'label', { text });
-  label.append(control);
-  wrapper.append(label);
-  if (hint) wrapper.append(createElement(doc, 'small', { text: hint, className: 'cell-hint' }));
-  return wrapper;
+interface RowOptions {
+  /** 行首标签；省略时只渲染控件。 */
+  label?: string;
+  /** 控件（input/textarea/select）。 */
+  control?: DomElement;
+  /** 复选框控件：与 `label` 内联成一行。 */
+  toggle?: DomElement;
+  hint?: string;
+  /** 行右侧的按钮，同一行右对齐。 */
+  actions?: DomElement[];
+  /** 控件多行（textarea）时顶部对齐。 */
+  tall?: boolean;
+}
+
+/** 一行一个设置项：标签在左，控件占中间，按钮靠右。 */
+function row(doc: DomDocument, options: RowOptions): DomElement {
+  const element = createElement(doc, 'div', { className: options.tall ? 'row row-tall' : 'row' });
+
+  const body = createElement(doc, 'div', { className: 'row-body' });
+  if (options.toggle) {
+    const label = createElement(doc, 'label', { text: options.label ?? '' });
+    label.append(options.toggle);
+    body.append(label);
+  } else if (options.label) {
+    body.append(createElement(doc, 'label', { text: options.label, className: 'row-label' }));
+  }
+  if (options.control) body.append(options.control);
+  if (options.hint) body.append(createElement(doc, 'small', { text: options.hint, className: 'cell-hint' }));
+  element.append(body);
+
+  if (options.actions?.length) {
+    const actions = createElement(doc, 'div', { className: 'row-actions' });
+    actions.append(...options.actions);
+    element.append(actions);
+  }
+  return element;
 }
 
 function checkbox(
@@ -79,24 +107,24 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
     root.replaceChildren();
 
     for (const module of model.modules) {
-      const section = doc.createElement('section');
-      section.className = 'section';
+      const section = createElement(doc, 'section', { className: 'section' });
       section.append(createElement(doc, 'h2', { text: module.title }));
       section.append(createElement(doc, 'p', { text: sectionDescription(module.moduleId), className: 'muted' }));
       for (const field of module.fields) {
-        const fieldBox = doc.createElement('div');
-        fieldBox.className = 'field';
+        const fieldBox = createElement(doc, 'div', { className: 'field' });
         fieldBox.append(
-          checkbox(doc, field.label, field.enabled, (next) => {
-            void controller.setFieldEnabled(module.moduleId, field.field as FieldId, next);
+          row(doc, {
+            label: field.label,
+            toggle: checkbox(doc, '', field.enabled, (next) => {
+              void controller.setFieldEnabled(module.moduleId, field.field as FieldId, next);
+            }),
+            hint: field.hint,
           }),
         );
-        fieldBox.append(createElement(doc, 'small', { text: field.hint, className: 'cell-hint' }));
 
-        const list = doc.createElement('ol');
-        list.className = 'provider-list';
+        const list = createElement(doc, 'ol', { className: 'provider-list' });
         for (const provider of field.providers) {
-          const item = doc.createElement('li');
+          const item = createElement(doc, 'li');
           item.append(
             checkbox(doc, provider.label, provider.enabled, (next) => {
               void controller.setProviderEnabled(module.moduleId, field.field as FieldId, provider.id, next);
@@ -113,7 +141,9 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
             void controller.moveProvider(module.moduleId, field.field as FieldId, provider.id, 1);
           });
           down.setAttribute('aria-label', `下移 ${provider.label}`);
-          item.append(up, down);
+          const order = createElement(doc, 'span', { className: 'row-actions' });
+          order.append(up, down);
+          item.append(order);
           list.append(item);
         }
         fieldBox.append(list);
@@ -121,11 +151,18 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
         if (field.template !== null) {
           const templateInput = input(doc, field.template, 'text');
           templateInput.setAttribute('aria-label', `${field.label}模板`);
-          const save = button(doc, '保存模板', () => {
-            void controller.setTemplate(module.moduleId, field.field as FieldId, templateInput.value);
-          });
-          fieldBox.append(labelled(doc, '分区模板', templateInput, field.hint));
-          fieldBox.append(save);
+          fieldBox.append(
+            row(doc, {
+              label: '分区模板',
+              control: templateInput,
+              hint: field.hint,
+              actions: [
+                button(doc, '保存模板', () => {
+                  void controller.setTemplate(module.moduleId, field.field as FieldId, templateInput.value);
+                }),
+              ],
+            }),
+          );
           if (field.templateIssues.length) {
             fieldBox.append(
               createElement(doc, 'p', { text: `模板问题：${field.templateIssues.join('；')}`, className: 'message message-error' }),
@@ -139,48 +176,74 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
       root.append(section);
     }
 
-    const preferences = doc.createElement('section');
-    preferences.className = 'section';
+    const preferences = createElement(doc, 'section', { className: 'section' });
     preferences.append(createElement(doc, 'h2', { text: '推荐、容器与 AI' }));
 
     const batch = input(doc, String(model.preferences.batchSize), 'number');
     preferences.append(
-      labelled(doc, '每批推荐数量', batch, '“开始推荐”一次显示的条数。'),
-      button(doc, '保存批次', () => {
-        void controller.updatePreferences({ batchSize: Number.parseInt(batch.value, 10) });
+      row(doc, {
+        label: '每批推荐数量',
+        control: batch,
+        hint: '“开始推荐”一次显示的条数。',
+        actions: [
+          button(doc, '保存批次', () => {
+            void controller.updatePreferences({ batchSize: Number.parseInt(batch.value, 10) });
+          }),
+        ],
       }),
     );
 
     const capacity = input(doc, String(model.preferences.newTermCapacity), 'number');
     preferences.append(
-      labelled(doc, '新词容器容量', capacity, '达到容量即暂停 AI 批次。'),
-      button(doc, '保存容量', () => {
-        void controller.updatePreferences({ newTermCapacity: Number.parseInt(capacity.value, 10) });
+      row(doc, {
+        label: '新词容器容量',
+        control: capacity,
+        hint: '达到容量即暂停 AI 批次。',
+        actions: [
+          button(doc, '保存容量', () => {
+            void controller.updatePreferences({ newTermCapacity: Number.parseInt(capacity.value, 10) });
+          }),
+        ],
       }),
     );
 
     const usage = input(doc, model.preferences.usageLimitCharacters === null ? '' : String(model.preferences.usageLimitCharacters), 'number');
     preferences.append(
-      labelled(doc, '单批材料字符上限', usage, '留空表示不限制。'),
-      button(doc, '保存上限', () => {
-        const raw = usage.value.trim();
-        void controller.updatePreferences({ usageLimitCharacters: raw === '' ? null : Number.parseInt(raw, 10) });
+      row(doc, {
+        label: '单批材料字符上限',
+        control: usage,
+        hint: '留空表示不限制。',
+        actions: [
+          button(doc, '保存上限', () => {
+            const raw = usage.value.trim();
+            void controller.updatePreferences({ usageLimitCharacters: raw === '' ? null : Number.parseInt(raw, 10) });
+          }),
+        ],
       }),
     );
 
     preferences.append(
-      checkbox(doc, '写入 Zotero 标签（pe/ 命名空间）', model.preferences.writeZoteroTags, (next) => {
-        void controller.updatePreferences({ writeZoteroTags: next });
+      row(doc, {
+        label: '写入 Zotero 标签（pe/ 命名空间）',
+        toggle: checkbox(doc, '', model.preferences.writeZoteroTags, (next) => {
+          void controller.updatePreferences({ writeZoteroTags: next });
+        }),
       }),
     );
 
     const topList = textarea(doc, model.preferences.topJournalList.join('\n'), 4);
     preferences.append(
-      labelled(doc, 'Top 期刊名单（每行一条）', topList),
-      button(doc, '保存 Top 名单', () => {
-        void controller.updatePreferences({
-          topJournalList: topList.value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean),
-        });
+      row(doc, {
+        label: 'Top 期刊名单（每行一条）',
+        control: topList,
+        tall: true,
+        actions: [
+          button(doc, '保存 Top 名单', () => {
+            void controller.updatePreferences({
+              topJournalList: topList.value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean),
+            });
+          }),
+        ],
       }),
     );
 
@@ -190,23 +253,28 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
       4,
     );
     preferences.append(
-      labelled(doc, '期刊别名表（每行“别名 => 规范名”）', aliases),
-      button(doc, '保存别名表', () => {
-        const journalAliases = aliases.value
-          .split(/\r?\n/)
-          .map((line) => line.trim())
-          .filter(Boolean)
-          .map((line) => {
-            const [from = '', to = ''] = line.split('=>').map((part) => part.trim());
-            return { from, to };
-          });
-        void controller.updatePreferences({ journalAliases });
+      row(doc, {
+        label: '期刊别名表（每行“别名 => 规范名”）',
+        control: aliases,
+        tall: true,
+        actions: [
+          button(doc, '保存别名表', () => {
+            const journalAliases = aliases.value
+              .split(/\r?\n/)
+              .map((line) => line.trim())
+              .filter(Boolean)
+              .map((line) => {
+                const [from = '', to = ''] = line.split('=>').map((part) => part.trim());
+                return { from, to };
+              });
+            void controller.updatePreferences({ journalAliases });
+          }),
+        ],
       }),
     );
 
     const ai = model.preferences.ai;
-    const aiSection = doc.createElement('section');
-    aiSection.className = 'section';
+    const aiSection = createElement(doc, 'section', { className: 'section' });
     aiSection.append(createElement(doc, 'h2', { text: 'AI 供应商（AI总结 与 关键词标签共用）' }));
     aiSection.append(
       createElement(doc, 'p', {
@@ -226,31 +294,33 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
     const timeout = input(doc, String(ai.timeoutMs), 'number');
 
     aiSection.append(
-      labelled(doc, '接口地址', baseUrl, '仅 https。'),
-      labelled(doc, '模型', modelInput, '填该服务支持的具体模型名。'),
-      labelled(doc, '凭据引用', credential, `当前：${ai.credentialLabel}；密钥本体不会写入配置。`),
-      labelled(doc, '超时（毫秒）', timeout, '默认 60000。'),
+      row(doc, { label: '接口地址', control: baseUrl, hint: '仅 https。' }),
+      row(doc, { label: '模型', control: modelInput, hint: '填该服务支持的具体模型名。' }),
+      row(doc, { label: '凭据引用', control: credential, hint: `当前：${ai.credentialLabel}；密钥本体不会写入配置。` }),
+      row(doc, { label: '超时（毫秒）', control: timeout, hint: '默认 60000。' }),
     );
 
-    const aiActions = doc.createElement('div');
-    aiActions.append(
-      button(doc, '保存 AI 配置', () => {
-        void controller.setAiConfig({
-          baseUrl: baseUrl.value.trim(),
-          model: modelInput.value.trim(),
-          timeoutMs: Number.parseInt(timeout.value, 10),
-          credentialRef: credential.value.trim()
-            ? credential.value.trim()
-            : ai.credentialLabel === '未配置'
-              ? null
-              : undefined,
-        });
-      }),
-      button(doc, '测试连接', () => {
-        void controller.testConnection();
+    aiSection.append(
+      row(doc, {
+        actions: [
+          button(doc, '保存 AI 配置', () => {
+            void controller.setAiConfig({
+              baseUrl: baseUrl.value.trim(),
+              model: modelInput.value.trim(),
+              timeoutMs: Number.parseInt(timeout.value, 10),
+              credentialRef: credential.value.trim()
+                ? credential.value.trim()
+                : ai.credentialLabel === '未配置'
+                  ? null
+                  : undefined,
+            });
+          }),
+          button(doc, '测试连接', () => {
+            void controller.testConnection();
+          }),
+        ],
       }),
     );
-    aiSection.append(aiActions);
     root.append(aiSection);
 
     root.append(preferences);

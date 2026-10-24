@@ -1,19 +1,24 @@
 import type { CellView } from '../display.js';
 import { isRenderable, truncate } from '../display.js';
 import type { UiMessage } from '../messages.js';
-import type { DomDocument, DomElement } from './dom-types.js';
+import { XHTML_NAMESPACE, type DomDocument, type DomElement } from './dom-types.js';
 
 /**
  * DOM 辅助：只做渲染，不含业务逻辑。
  * 键盘可达依赖原生控件（button/input/select/textarea）与 XHTML 里的
  * tabindex、aria-live；此处不拦截 Tab，也不自造焦点陷阱。
+ *
+ * 元素一律用 XHTML 命名空间创建：Zotero 首选项文档是 XUL 文档，
+ * `createElement('label')` 会落到 XUL 命名空间，原生控件的渲染与布局都不可靠。
  */
 export function createElement(
   doc: DomDocument,
   tag: string,
   options: { text?: string; className?: string; title?: string; ariaLabel?: string } = {},
 ): DomElement {
-  const element = doc.createElement(tag);
+  const element = doc.createElementNS
+    ? doc.createElementNS(XHTML_NAMESPACE, tag)
+    : doc.createElement(tag);
   if (options.text !== undefined) element.textContent = options.text;
   if (options.className) element.className = options.className;
   if (options.title) element.title = options.title;

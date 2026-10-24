@@ -4,32 +4,41 @@
       id="paper-enricher-pane-root">
   <html:div id="paper-enricher-pane-style">
     <html:style>
-      .pe-pane{font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif;color:inherit;padding:4px 2px 24px}
-      .pe-pane h1{font-size:19px;margin:0 0 6px}
-      .pe-pane h2{font-size:15px;margin:0 0 8px}
-      .pe-pane .section{border:1px solid rgba(127,127,127,.35);border-radius:8px;padding:12px 14px;margin:12px 0}
-      .pe-pane .field{padding-top:8px;margin-top:8px;border-top:1px dashed rgba(127,127,127,.3)}
-      .pe-pane .field:first-of-type{border-top:0;margin-top:0;padding-top:0}
-      .pe-pane .provider-list{margin:6px 0 0;padding-left:18px}
-      .pe-pane .provider-list li{margin:3px 0}
-      .pe-pane button{font:inherit;padding:4px 10px;margin-right:6px;border-radius:5px;border:1px solid #176c4f;background:transparent;color:inherit;cursor:pointer}
+      .pe-pane{font:inherit;line-height:1.45;color:inherit;padding:0 0 8px}
+      .pe-pane h2{font:inherit;font-weight:600;margin:2px 0 3px}
+      .pe-pane p{margin:0 0 3px}
+      .pe-pane section{border-top:1px solid rgba(127,127,127,.28);padding:8px 0 4px}
+      .pe-pane section:first-of-type{border-top:0;padding-top:0}
+      .pe-pane .muted{opacity:.72;font-size:.92em}
+      .pe-pane .pe-top{display:flex;align-items:center;gap:8px;margin:0 0 4px}
+      .pe-pane .pe-top .row-actions{margin-left:auto}
+      .pe-pane .field{padding-top:2px}
+      .pe-pane .row{display:flex;align-items:center;gap:8px;padding:1px 0}
+      .pe-pane .row-tall{align-items:flex-start}
+      .pe-pane .row-body{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;flex:1 1 auto;min-width:0}
+      .pe-pane .row-body>label{font-weight:400;margin:0;white-space:nowrap}
+      .pe-pane .row-body>label input[type=checkbox]{margin:0 4px 0 0}
+      .pe-pane .row-actions{display:flex;flex:0 0 auto;gap:4px}
+      .pe-pane input[type=text],.pe-pane input[type=password],.pe-pane input[type=number]{flex:1 1 120px;min-width:80px;width:auto;margin:0;padding:2px 4px;font:inherit}
+      .pe-pane textarea{flex:1 1 100%;min-width:0;width:auto;min-height:52px;margin:0;padding:2px 4px;font:inherit}
+      .pe-pane button{font:inherit;margin:0;padding:1px 8px;border-radius:4px;border:1px solid rgba(127,127,127,.5);background:transparent;color:inherit;cursor:pointer}
       .pe-pane button:disabled{opacity:.45;cursor:default}
-      .pe-pane input,.pe-pane textarea,.pe-pane select{font:inherit;width:100%;box-sizing:border-box;padding:4px 6px;margin-top:3px}
-      .pe-pane textarea{min-height:64px}
-      .pe-pane .muted,.pe-pane .cell-hint{opacity:.75;font-size:12px;display:block;margin-top:2px}
-      .pe-pane .status-line{font-weight:600}
-      .pe-pane .messages{max-height:110px;overflow:auto;margin:6px 0}
-      .pe-pane .message{margin:2px 0;padding:4px 8px;border-radius:4px}
+      .pe-pane .provider-list{margin:0 0 2px;padding-left:18px;font-size:.9em}
+      .pe-pane .provider-list li{display:flex;align-items:center;gap:6px;margin:0;padding:0}
+      .pe-pane .provider-list li .row-actions{margin-left:auto}
+      .pe-pane .cell-hint{flex:1 1 100%;opacity:.7;font-size:.9em;margin:0}
+      .pe-pane .message{margin:2px 0;padding:2px 6px;border-radius:4px}
       .pe-pane .message-error{border:1px solid #a33;color:#a33}
       .pe-pane .message-success{border:1px solid #176c4f}
       .pe-pane .message-warning{border:1px solid #a8791f}
-      .pe-pane label{display:block;font-weight:600;margin-top:4px}
+      .pe-pane .messages{max-height:110px;overflow:auto;margin:4px 0}
     </html:style>
     <html:div class="pe-pane">
-      <html:h1>论文补全</html:h1>
-      <html:p class="status-line" id="config-status" role="status" aria-live="polite">正在加载设置…</html:p>
-      <html:div>
-        <html:button id="btn-reset" type="button">恢复默认</html:button>
+      <html:div class="pe-top">
+        <html:p class="status-line" id="config-status" role="status" aria-live="polite">正在加载设置…</html:p>
+        <html:div class="row-actions">
+          <html:button id="btn-reset" type="button">恢复默认</html:button>
+        </html:div>
       </html:div>
       <html:div class="messages" id="messages" role="log" aria-live="polite"></html:div>
       <html:div id="sections"></html:div>
