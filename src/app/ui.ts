@@ -173,6 +173,17 @@ export function createUiBridge(options: UiBridgeOptions) {
     win.openDialog(url, descriptor.id, features, args);
   };
 
+  /** 热更新后旧实例可能留下同名节点：先删再建，避免"菜单还在但点了没反应"。 */
+  const removeStaleNode = (doc: RuntimeXulDocument, id: string): void => {
+    const existing = doc.getElementById(id);
+    if (!existing) return;
+    try {
+      existing.remove();
+    } catch {
+      existing.parentNode?.removeChild(existing);
+    }
+  };
+
   const registerForMenu = (
     doc: RuntimeXulDocument,
     popupId: string,
@@ -187,13 +198,14 @@ export function createUiBridge(options: UiBridgeOptions) {
       return;
     }
     if (!contributions.length) return;
+    removeStaleNode(doc, `pe-menu-sep-${context}`);
     const separator = createSeparator(doc, `pe-menu-sep-${context}`);
     popup.appendChild(separator);
     binding.nodes.push(separator);
 
     for (const contribution of contributions) {
       const id = `${contribution.id}-${context}`;
-      if (doc.getElementById(id)) continue;
+      removeStaleNode(doc, id);
       const menuitem = createMenuitem(doc, id, contribution.label, contribution.id);
       const handler = (): void => {
         void openWindow(contribution, win, context).catch((error: unknown) => {
@@ -221,7 +233,7 @@ export function createUiBridge(options: UiBridgeOptions) {
       const popup = doc.getElementById(TOOLS_MENU_ID);
       if (!popup) continue;
       const id = `${contribution.id}-tools`;
-      if (doc.getElementById(id)) continue;
+      removeStaleNode(doc, id);
       const menuitem = createMenuitem(doc, id, contribution.label, contribution.id);
       const handler = (): void => {
         void openWindow(contribution, win, 'item', contribution.window !== 'settings').catch((error: unknown) => {
@@ -239,11 +251,15 @@ export function createUiBridge(options: UiBridgeOptions) {
     // 「AI 接入」直接放在工具菜单一级，不再套二级子菜单。
     const extras = options.extraTools?.() ?? [];
     if (extras.length) {
+      // 清掉旧版本可能留在「开发者」子菜单里的节点，避免升级后仍显示在错误位置。
+      removeStaleNode(doc, 'paper-enricher-agent-menu');
+      removeStaleNode(doc, 'paper-enricher-agent-menu-popup');
+      removeStaleNode(doc, 'pe-agent-menu-sep');
       const popup = doc.getElementById(TOOLS_MENU_ID);
       if (popup) {
         for (const extra of extras) {
           const id = `${extra.id}-tools`;
-          if (doc.getElementById(id)) continue;
+          removeStaleNode(doc, id);
           const menuitem = createMenuitem(doc, id, extra.label, extra.contributionId);
           const handler = (): void => {
             try {

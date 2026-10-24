@@ -99,12 +99,22 @@ function changesOperationId(entries: readonly { action: string; operationId: str
   return entries.find((entry) => entry.action === 'agent:operation')?.operationId ?? null;
 }
 
-test('Agent 菜单：放在工具菜单一级，不再套二级子菜单', async (t) => {
+test('Agent 菜单：放在工具菜单一级，且会清掉旧版本留下的二级子菜单', async (t) => {
   const { app, zotero } = buildAgentApp();
   t.after(async () => {
     await app.stop();
   });
   const win = addMainWindow(zotero);
+
+  // 模拟热更新后旧实例残留的节点：开发者子菜单 + 旧的三项。
+  const developerPopup = win.document.getElementById('developer-menu')?.firstElementChild;
+  const staleSubmenu = win.document.createElement('menu');
+  staleSubmenu.setAttribute('id', 'paper-enricher-agent-menu');
+  const stalePopup = win.document.createElement('menupopup');
+  stalePopup.setAttribute('id', 'paper-enricher-agent-menu-popup');
+  staleSubmenu.appendChild(stalePopup);
+  developerPopup?.appendChild(staleSubmenu);
+
   await app.start();
   app.onMainWindowLoad?.(win);
 
@@ -113,15 +123,13 @@ test('Agent 菜单：放在工具菜单一级，不再套二级子菜单', async
     .flatMap((child) => [child.id, ...child.descendantElements().map((element) => element.id)]);
   assert.ok(toolsIds.includes('agent.panel-tools'), '「AI 接入」应直接出现在工具菜单里');
 
-  // 不应再产生「开发者」下的二级子菜单。
   assert.equal(
-    win.document.getElementById('paper-enricher-agent-menu-popup'),
+    win.document.getElementById('paper-enricher-agent-menu'),
     null,
-    '不应再创建二级子菜单',
+    '旧版本残留的二级子菜单应被清掉',
   );
-  const developerPopup = win.document.getElementById('developer-menu')?.firstElementChild;
-  const developerIds = developerPopup?.descendantElements().map((element) => element.id) ?? [];
-  assert.deepEqual(developerIds.filter((id) => id.startsWith('agent.')), []);
+  const remaining = developerPopup?.descendantElements().map((element) => element.id) ?? [];
+  assert.deepEqual(remaining.filter((id) => id.startsWith('agent.')), []);
 });
 
 test('Agent 菜单：点击「AI 接入」打开窗口，而不是弹对话框', async (t) => {
