@@ -161,19 +161,9 @@ export function mountAiWindow(options: AiWindowOptions): () => void {
         textCell(doc, keywords.length ? keywords.slice(0, 4).join('、') : '无', keywords.length ? 'value' : 'empty'),
       );
 
-      // 详情行：整行宽度显示完整标题、摘要全文、简记全文与全部标签。
+      // 详情行：只把标题、简记、标签展开成完整内容；摘要/全文等保持原样（摘要始终显示字数）。
       const detail = detailRow(doc, 5, [
         { label: '完整标题', text: title },
-        { label: '说明', text: entry.notes.length ? entry.notes.join('；') : null },
-        { label: '原文摘要', text: material?.abstractText ?? null },
-        {
-          label: '全文',
-          text: material?.hasFulltext
-            ? pages === null
-              ? '本地已有可读全文（未取到页数）'
-              : `本地 PDF 共 ${pages} 页`
-            : null,
-        },
         { label: 'AI 简记', text: entry.noteFull ?? entry.noteSnippet ?? null },
         { label: '标签', text: keywords.length ? keywords.join('、') : null },
       ]);

@@ -192,19 +192,8 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
         tr.append(cellFromView(doc, view));
       }
 
-      // 详情行：整行宽度显示完整内容（摘要全文等不再被窄列挤住）。
-      const detail = detailRow(doc, 10, [
-        { label: '完整标题', text: title },
-        { label: '原文摘要', text: row.existingAbstract },
-        { label: '全文', text: fulltextView.hint },
-        { label: '被引', text: citing === null ? null : citingView.hint },
-        { label: '参考文献', text: referenced === null ? null : referencedView.hint },
-        { label: 'Top', text: topView.hint },
-        { label: '国家', text: countryView.hint },
-        { label: '机构', text: institutionView.hint },
-        { label: '期刊分区', text: quartileView.hint },
-        { label: 'IF', text: ifView.hint },
-      ]);
+      // 详情行：只展开完整标题（摘要等列保持原样，摘要始终显示字数）。
+      const detail = detailRow(doc, 10, [{ label: '完整标题', text: title }]);
       attachRowExpand(tr, () => detail.setOpen(tr.getAttribute('data-expanded') !== 'true'));
 
       rows.append(tr, detail.row);
