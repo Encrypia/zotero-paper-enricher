@@ -133,8 +133,7 @@ function iconButton(doc: DomDocument, symbol: string, label: string, onClick: ()
 }
 
 /** 回车即保存（数字类输入不再单独放按钮）。 */
-function onEnter(element: DomElement, action: () => void): void {
-  element.addEventListener('keydown', (event) => {
+function onEnter(element: DomElement, action: () => void): void {  element.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter') return;
     event.preventDefault();
     action();
@@ -322,9 +321,9 @@ function createPersistentSections(
   usage.addEventListener('change', saveUsage);
 
   preferences.append(
-    row(doc, { label: '每批推荐数量', control: batch, hint: '回车保存。“开始推荐”一次显示的条数。' }),
-    row(doc, { label: '新词容器容量', control: capacity, hint: '回车保存。达到容量即暂停 AI 批次。' }),
-    row(doc, { label: '单批材料字符上限', control: usage, hint: '回车保存。留空表示不限制。' }),
+    row(doc, { label: '每批推荐数量', control: batch, hint: '“开始推荐”一次显示的条数。' }),
+    row(doc, { label: '新词容器容量', control: capacity, hint: '达到容量即暂停 AI 批次。' }),
+    row(doc, { label: '单批材料字符上限', control: usage, hint: '留空表示不限制。' }),
     row(doc, { label: '写入 Zotero 标签（pe/ 命名空间）', toggle: writeTags }),
     row(doc, {
       label: 'Top 期刊名单',
@@ -512,7 +511,7 @@ function createPersistentSections(
 
   ai.append(
     row(doc, { label: '服务商', control: providerSelect, hints: [providerHint] }),
-    row(doc, { label: '接口地址', control: baseUrl, hint: '仅 https，以 /v1 结尾。回车保存。' }),
+    row(doc, { label: '接口地址', control: baseUrl, hint: '仅 https，以 /v1 结尾。' }),
     row(doc, { label: 'API Key', control: apiKey, hints: [keyHint] }),
     row(doc, {
       label: '模型',
@@ -524,7 +523,7 @@ function createPersistentSections(
         }),
       ],
     }),
-    row(doc, { label: '超时（毫秒）', control: timeout, hint: '默认 60000。回车保存。' }),
+    row(doc, { label: '超时（毫秒）', control: timeout, hint: '默认 60000。' }),
     row(doc, {
       actions: [
         button(doc, '测试连接', () => {
