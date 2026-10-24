@@ -29,6 +29,11 @@ export const AGENT_INSTANCE_KEY = 'agent.instanceId';
 export interface AgentSettings {
   /** 只控制外部 Agent 接入，不影响插件自身的 AI 调用。 */
   enabled: boolean;
+  /**
+   * 用户是否在界面上明确做过选择。
+   * 旧版本默认开启，留下的 `enabled:true` 不算用户选择；没有这个标记时按新默认（关闭）处理。
+   */
+  decidedByUser: boolean;
   /** 审计写入失败时是否允许继续（默认阻止）。 */
   allowAuditSkip: boolean;
   auditRetentionDays: number;
@@ -41,6 +46,7 @@ export interface AgentSettings {
 export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
   /** 默认关闭：外部 Agent 接入必须由用户显式开启。 */
   enabled: false,
+  decidedByUser: false,
   allowAuditSkip: false,
   auditRetentionDays: 90,
   maxItemsPerRequest: 200,
@@ -55,8 +61,14 @@ function clamp(value: number, min: number, max: number): number {
 
 export function readAgentSettings(prefs: PrefAccess): AgentSettings {
   const stored = readJsonPref<Partial<AgentSettings>>(prefs, AGENT_SETTINGS_KEY, {});
+  // 只有用户在界面上明确选择过，才认可已保存的开关值；
+  // 否则沿用新默认（关闭），避免旧版本留下的 enabled:true 让接入被动开启。
+  const decidedByUser = stored.decidedByUser === true;
+  const enabled =
+    decidedByUser && typeof stored.enabled === 'boolean' ? stored.enabled : DEFAULT_AGENT_SETTINGS.enabled;
   return {
-    enabled: typeof stored.enabled === 'boolean' ? stored.enabled : DEFAULT_AGENT_SETTINGS.enabled,
+    enabled,
+    decidedByUser,
     allowAuditSkip:
       typeof stored.allowAuditSkip === 'boolean' ? stored.allowAuditSkip : DEFAULT_AGENT_SETTINGS.allowAuditSkip,
     auditRetentionDays: clamp(
@@ -301,7 +313,7 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
         throw new Error('无法确定插件数据目录，不能开启接入');
       }
       // 先写 prefs：重启后仍保持用户选择。
-      const stored = writeAgentSettings(prefs, { enabled });
+      const stored = writeAgentSettings(prefs, { enabled, decidedByUser: true });
       endpointSettings.enabled = stored.enabled && Boolean(discoveryDirectory);
       if (endpointSettings.enabled) {
         await endpoint.start();
@@ -384,7 +396,7 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
       return endpoint.handle(request);
     },
     updateSettings(patch) {
-      return writeAgentSettings(prefs, patch);
+      return writeAgentSettings(prefs, patch.enabled === undefined ? patch : { ...patch, decidedByUser: true });
     },
     pairClient,
     async revokeClient(clientId) {

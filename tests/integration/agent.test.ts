@@ -7,6 +7,8 @@ import type { JobContext } from '../../src/contracts/jobs.js';
 import { createNullLogger } from '../../src/contracts/logging.js';
 import { createPaperEnricherApp, type PaperEnricherApp } from '../../src/app/composition.js';
 import { parseHttpResponse } from '../../src/app/agent/http-server.js';
+import { readAgentSettings, writeAgentSettings, AGENT_SETTINGS_KEY } from '../../src/app/agent/integration.js';
+import { writeJsonPref, type PrefAccess } from '../../src/app/adapters/prefs.js';
 import { createZoteroDiscoveryWriter, normalizeLocalPath } from '../../src/app/adapters/agent-socket.js';
 import { createFakeZotero, addMainWindow, type FakeHttpHandler, type FakeItemInit, type FakeZotero } from './helpers/fake-runtime.js';
 import {
@@ -65,7 +67,7 @@ function buildAgentApp(options: {
       discoveryWriter: discovery,
       discoveryDirectory: DISCOVERY_DIR,
       instanceId: options.instanceId ?? 'pe-test-instance',
-      settings: options.settings ?? { enabled: true },
+      settings: options.settings ?? { enabled: true, decidedByUser: true },
     },
   });
   return { app, zotero, socketFactory, discovery };
@@ -158,6 +160,36 @@ test('Agent 接入默认关闭，必须由用户手动开启', async (t) => {
   const enabled = await panel.setEnabled(true);
   assert.equal(enabled.enabled, true);
   assert.equal(enabled.running, true);
+});
+
+test('旧版本留下的 enabled:true 不算用户选择，升级后仍按默认关闭处理', () => {
+  const store = new Map<string, unknown>();
+  const prefs: PrefAccess = {
+    get: (key) => store.get(key),
+    set: (key, value) => {
+      store.set(key, value);
+    },
+  };
+  // 模拟 0.2.2 时代写下的设置：有 enabled:true，但没有 decidedByUser 标记。
+  writeJsonPref(prefs, AGENT_SETTINGS_KEY, {
+    enabled: true,
+    allowAuditSkip: false,
+    auditRetentionDays: 90,
+    maxItemsPerRequest: 200,
+    selectionSnapshotTtlMinutes: 10,
+    allowedOrigins: [],
+  });
+
+  assert.equal(readAgentSettings(prefs).enabled, false, '未标记用户选择时按默认关闭');
+  assert.equal(readAgentSettings(prefs).decidedByUser, false);
+
+  // 用户在界面上开启后，明确的选择才会被记住。
+  writeAgentSettings(prefs, { enabled: true, decidedByUser: true });
+  assert.equal(readAgentSettings(prefs).enabled, true);
+
+  // 再显式关闭，也应当被记住。
+  writeAgentSettings(prefs, { enabled: false, decidedByUser: true });
+  assert.equal(readAgentSettings(prefs).enabled, false);
 });
 
 test('Agent 菜单：点击「AI 接入」打开窗口，而不是弹对话框', async (t) => {
