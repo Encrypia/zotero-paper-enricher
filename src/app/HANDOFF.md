@@ -14,7 +14,7 @@
 | --- | --- |
 | `src/bootstrap.js` | Zotero 引导入口。`registerChrome` + `loadSubScript('content/app.js')`，再调 `PaperEnricherRuntime.startup()`；处理主窗口加载/卸载；`shutdown` 先取消任务再停模块。 |
 | `src/prefs.js` | 默认 prefs（`extensions.zotero.paper-enricher.*`，只有布尔/字符串/数字）。 |
-| `src/manifest.json` | 版本 0.2.0，ID 与 0.1.6 相同（可原地升级 / 回退）。 |
+| `src/manifest.json` | 版本 0.2.1，ID 与 0.1.6 相同（可原地升级 / 回退）。 |
 | `src/app/entry.ts` | 打包产物 `content/app.js` 的入口：`startup / shutdown / onMainWindowLoad / onMainWindowUnload / app`。 |
 | `src/app/windows/{scan,ai,recommend,settings}.ts` | 四个窗口脚本，自挂载 `src/ui/dom/*`。 |
 | `src/app/index.ts` | `src/app` 的公共导出（装配、适配器、凭据、偏好）。 |
@@ -207,14 +207,14 @@ node --test "dist-test/tests/integration/*.test.js" → tests 44 / pass 44 / fai
     未在真实环境验证。
 11. **`getChildItems(asIDs, includeTrashed)` 的第二参数是"含回收站"**，不是"含子收藏夹"；
     子收藏夹由 `getChildCollections()` 递归处理（已按 omni.ja 源码修正）。
-12. **旧 `run-*.json` 只读保留**：0.2.0 不读取、不导入为新版历史。
+12. **旧 `run-*.json` 只读保留**：0.2.1 不读取、不导入为新版历史。
 13. **菜单不用 `Zotero.MenuManager`**：它只支持 `l10nID`（需要把 FTL 注册进主窗口的
     DOMLocalization，未验证），因此改为按 `MENU_CONTRIBUTIONS[].label` 直接装配 `<menuitem>`。
     代价是菜单没有本地化，文案固定为描述符里的中文。
 14. **Agent 端点未在真实 Zotero 上开过端口**：`nsIServerSocket` 绑定、`nsIScriptableInputStream`
     读取循环、发现文件写删只在 fake 层验证；真实环境的阻塞读/超时行为需实机确认。
 15. **13 没有 HTTP 配对路由**：`src/agent` 只导出 `auth.createPairingCode()/pair()`，没有 `/pair`
-    端点。0.2.0 因此采用"菜单内生成配对码并立即配对 + 弹窗显示一次性凭据"的流程，
+    端点。0.2.1 因此采用"菜单内生成配对码并立即配对 + 弹窗显示一次性凭据"的流程，
     与 `docs/agent/protocol.md` 描述的"Agent 端输入配对码"不完全一致；配对码与凭据都不落盘。
 16. **02 忽略 `AbstractWriteRequest.actor/clientId/requestId`**：因此 storage 自己那条
     `write_abstract` 历史记录 actor 仍是 `plugin`。Agent 归属由审计端口写入**同一份 history**
@@ -246,11 +246,11 @@ node --test "dist-test/tests/integration/*.test.js" → tests 44 / pass 44 / fai
 
 ## 9. 回退步骤（摘要，详见 `docs/release/INSTALL.md`）
 
-1. 工具 → 插件 → 移除 0.2.0 → 重启；
+1. 工具 → 插件 → 移除 0.2.1 → 重启；
 2. 安装 `paper-enricher-0.1.6.xpi`（SHA256 `a5be72a8…fb40`）→ 重启；
 3. 不删除 `paper-enricher/store.json`、`credentials.json` 与 `run-*.json`；
    0.1.6 会忽略它们，再次升级时仍可复用；
-4. `src/main.js`、`src/core.js`、`src/content/**` 保留在仓库中，但**不进入 0.2.0 的 XPI**，
+4. `src/main.js`、`src/core.js`、`src/content/**` 保留在仓库中，但**不进入 0.2.1 的 XPI**，
    也不能通过替换包内文件来"回到旧入口"。
 
 ## 10. 接口变更请求（交 01，公共文件未修改）
@@ -305,7 +305,7 @@ src/prefs.js
 
 ```text
 src/bootstrap.js          0.1.6 双脚本入口 → 单文件 bundle 入口
-src/manifest.json         0.1.6 → 0.2.0（ID 不变）
+src/manifest.json         0.1.6 → 0.2.1（ID 不变）
 build.py                  从 src/ 打包 → 先 esbuild 再从 dist/ 打包 + 可重现哈希自检 + Agent 标记校验
 package.json              新增 esbuild、build/check:imports/test:integration 脚本
 tsconfig.build.json       outDir 由 dist 改为 work/tsc/build（dist 只放 esbuild 产物）
