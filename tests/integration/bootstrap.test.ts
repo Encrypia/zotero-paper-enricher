@@ -266,8 +266,30 @@ test('check：createPaperEnricherApp 在内存模式下也可装配（不依赖 
   await memoryApp.stop();
 });
 
-test('check：菜单描述符与窗口描述符一一对应', async (t) => {
-  const { first } = await boot();
+test('首选项面板：services 句柄挂在共享 Zotero 单例与主窗口上，停用后清除', async () => {
+  const zotero = createFakeZotero();
+  const window = addMainWindow(zotero);
+  const memoryApp = createPaperEnricherApp({ zotero, inMemory: true, logLevel: 'error' });
+
+  const shared = (zotero as unknown as Record<string, unknown>).paperEnricherApp as
+    | { services?: unknown }
+    | undefined;
+  assert.ok(shared, '共享 Zotero 单例上应暴露 paperEnricherApp');
+  assert.equal(typeof shared.services, 'object');
+
+  memoryApp.onMainWindowLoad(window as never);
+  const onWindow = (window as unknown as Record<string, unknown>).PaperEnricherApp as
+    | { services?: unknown }
+    | undefined;
+  assert.ok(onWindow, '主窗口上应暴露 PaperEnricherApp');
+  assert.equal(onWindow.services, shared.services);
+
+  await memoryApp.start();
+  await memoryApp.stop();
+  assert.equal((zotero as unknown as Record<string, unknown>).paperEnricherApp, undefined);
+});
+
+test('check：菜单描述符与窗口描述符一一对应', async (t) => {  const { first } = await boot();
   t.after(async () => {
     await shutdown();
   });

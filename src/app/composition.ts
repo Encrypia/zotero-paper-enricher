@@ -487,6 +487,14 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   for (const name of SERVICE_NAMES) container.register(name, services[name]);
   container.freeze();
 
+  // 首选项面板是 Zotero 加载的 XHTML 片段，脚本跑在 `Cu.Sandbox(window, …)` 里，
+  // 拿不到插件的模块作用域，也不能保证能拿到主窗口对象。`Zotero` 单例在所有
+  // chrome 窗口之间是同一个对象，所以在它上面挂一个内存句柄，面板脚本从任何
+  // 作用域都能取到 services（不落盘、停止时删除）。
+  const paneHandle = { services, preferenceStore: preferences };
+  const sharedZotero = zotero as unknown as Record<string, unknown>;
+  sharedZotero.paperEnricherApp = paneHandle;
+
   const createJobContext = createJobContextFactory({ logger, events, now });
   const queue = createJobQueue({ logger: logger.child('queue'), events, now });
 
@@ -502,7 +510,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
         prefs,
         backend,
         credentialStore: credentials,
-        pluginVersion: options.pluginVersion ?? '0.3.7',
+        pluginVersion: options.pluginVersion ?? '0.3.8',
         contractsVersion: CONTRACTS_VERSION,
         now,
         socketFactory: options.agent?.socketFactory,
@@ -573,17 +581,14 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       ui.unregisterAllWindows();
       await registry.stopAll({ services: container, logger });
       events.clear();
+      delete sharedZotero.paperEnricherApp;
       started = false;
     },
     state: () => registry.state(),
     onMainWindowLoad(window) {
       ui.registerWindow(window);
-      // 首选项面板是 XHTML 片段，拿不到 openDialog 的参数；把应用暴露到主窗口，
-      // 让面板脚本能取到 services（只在本机 chrome 上下文可见，不落盘、不对外）。
-      (window as unknown as Record<string, unknown>).PaperEnricherApp = {
-        services,
-        preferenceStore: preferences,
-      };
+      // 主窗口上的副本：面板脚本在 sandbox 里可能先探到主窗口再探共享单例。
+      (window as unknown as Record<string, unknown>).PaperEnricherApp = paneHandle;
     },
     onMainWindowUnload(window) {
       ui.unregisterWindow(window);

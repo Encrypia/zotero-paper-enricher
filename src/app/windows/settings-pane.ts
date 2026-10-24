@@ -11,7 +11,9 @@ import type { UiPreferenceStore } from '../../ui/settings-state.js';
  * 1. 面板以 XHTML **片段**方式加载，注入的脚本可能先于片段插入 DOM：此时
  *    `getElementById` 全为 null，直接挂载会抛错，界面永远停在"正在加载设置…"。
  *    所以先等容器出现，再挂载。
- * 2. 片段拿不到 `openDialog` 的 arguments，服务从主窗口的 `PaperEnricherApp` 取。
+ * 2. 片段拿不到 `openDialog` 的 arguments，服务从插件挂出来的句柄取：优先共享
+ *    `Zotero` 单例（`Zotero.paperEnricherApp`），其次主窗口的 `PaperEnricherApp`，
+ *    再退到 `Services.wm`。取不到时把看到的环境写进状态行与 `pane-debug.log`。
  */
 
 interface PaneApp {
@@ -21,14 +23,118 @@ interface PaneApp {
 
 const MOUNT_FLAG = '__paperEnricherPaneMounted';
 
-function resolveApp(): PaneApp | null {
-  const zotero = (globalThis as { Zotero?: { getMainWindow?(): { PaperEnricherApp?: PaneApp } | null } }).Zotero;
-  return zotero?.getMainWindow?.()?.PaperEnricherApp ?? null;
+type Scope = Record<string, unknown>;
+
+/** 面板脚本可能在 sandbox 里：`globalThis` 与 `document.defaultView` 都试一遍。 */
+function scopesOf(doc: DomDocument | null): Scope[] {
+  const list: Scope[] = [globalThis as unknown as Scope];
+  const view = (doc as unknown as { defaultView?: Scope } | null)?.defaultView;
+  if (view && view !== (globalThis as unknown as Scope)) list.push(view);
+  return list;
+}
+
+function looksLikeApp(value: unknown): value is PaneApp {
+  return Boolean(value && typeof value === 'object' && (value as PaneApp).services);
+}
+
+/**
+ * 取插件实例。四条通道依次尝试，因为面板脚本的运行环境不由我们控制：
+ * 1. 共享 `Zotero` 单例上的句柄（最可靠，与窗口生命周期无关）；
+ * 2. 主窗口上的 `PaperEnricherApp`；
+ * 3. 通过 `Services.wm` 直接找主窗口；
+ * 4. 通过 `document.defaultView.opener` → 主窗口。
+ */
+function appFromScope(scope: Scope | null | undefined): PaneApp | null {
+  if (!scope) return null;
+  const zotero = scope.Zotero as
+    | { paperEnricherApp?: unknown; getMainWindow?(): unknown }
+    | undefined;
+  if (looksLikeApp(zotero?.paperEnricherApp)) return zotero.paperEnricherApp;
+  const mainWindow = safeCall(() => zotero?.getMainWindow?.()) as Scope | null | undefined;
+  if (looksLikeApp(mainWindow?.PaperEnricherApp)) return mainWindow.PaperEnricherApp;
+
+  const services = scope.Services as
+    | { wm?: { getMostRecentWindow?(type: string): unknown } }
+    | undefined;
+  const viaServices = safeCall(() => services?.wm?.getMostRecentWindow?.('navigator:browser')) as
+    | Scope
+    | null
+    | undefined;
+  if (looksLikeApp(viaServices?.PaperEnricherApp)) return viaServices.PaperEnricherApp;
+
+  const opener = (scope.opener ?? (scope.window as Scope | undefined)?.opener) as Scope | undefined;
+  if (looksLikeApp(opener?.PaperEnricherApp)) return opener.PaperEnricherApp;
+  return null;
+}
+
+function safeCall(fn: () => unknown): unknown {
+  try {
+    return fn();
+  } catch {
+    return null;
+  }
+}
+
+function resolveApp(doc: DomDocument | null): PaneApp | null {
+  for (const scope of scopesOf(doc)) {
+    const app = safeCall(() => appFromScope(scope)) as PaneApp | null;
+    if (looksLikeApp(app)) return app;
+  }
+  return null;
+}
+
+/** 取不到实例时把"看到了什么"报出来，便于下一次一眼定位（不上报任何数据）。 */
+function describeEnvironment(doc: DomDocument | null): string {
+  const parts: string[] = [];
+  for (const scope of scopesOf(doc)) {
+    const zotero = scope.Zotero as { paperEnricherApp?: unknown; getMainWindow?(): unknown } | undefined;
+    const hasZotero = typeof zotero === 'object' && zotero !== null;
+    const shared = hasZotero && zotero?.paperEnricherApp ? '有' : '无';
+    const main = hasZotero && safeCall(() => zotero?.getMainWindow?.()) ? '有' : '无';
+    parts.push(
+      `${scope === (globalThis as unknown as Scope) ? 'globalThis' : 'document.defaultView'}: ` +
+        `Zotero=${hasZotero ? 'object' : String(zotero)} 共享句柄=${shared} 主窗口=${main}`,
+    );
+  }
+  return parts.join('；');
+}
+
+/** 插件可能还在初始化；先把实例等出来，再决定报错。 */
+async function waitForApp(doc: DomDocument | null, timeoutMs = 3000): Promise<PaneApp | null> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const app = resolveApp(doc);
+    if (app) return app;
+    if (Date.now() >= deadline) return null;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
 }
 
 function setStatus(doc: DomDocument | null, text: string): void {
   const node = doc?.getElementById('config-status');
   if (node) node.textContent = text;
+}
+
+/** 排障落盘：面板状态行可能看不全，同时把诊断写进数据目录（不含任何文库内容）。 */
+function logDiagnostic(doc: DomDocument | null, text: string): void {
+  for (const scope of scopesOf(doc)) {
+    const zotero = scope.Zotero as
+      | {
+          DataDirectory?: { dir?: string };
+          File?: { putContentsAsync?(path: string, data: string): Promise<unknown> };
+        }
+      | undefined;
+    const dir = zotero?.DataDirectory?.dir;
+    if (!zotero?.File?.putContentsAsync || !dir) continue;
+    const separator = dir.includes('\\') ? '\\' : '/';
+    const path = `${dir}${separator}paper-enricher${separator}pane-debug.log`;
+    try {
+      void zotero.File.putContentsAsync(path, `${new Date().toISOString()} ${text}\n`).catch(() => {});
+    } catch {
+      // 写不了就只留状态行
+    }
+    return;
+  }
 }
 
 /** 轮询等待片段插入完成。 */
@@ -68,9 +174,14 @@ async function main(): Promise<void> {
   const withFlag = doc as unknown as Record<string, unknown>;
   if (withFlag[MOUNT_FLAG]) return;
 
-  const app = resolveApp();
-  if (!app?.services) {
-    setStatus(doc, '插件尚未就绪：请等 Zotero 主窗口加载完成后再打开本页，或重新启用插件。');
+  const app = await waitForApp(doc);
+  if (!app) {
+    const diagnostic = describeEnvironment(doc);
+    setStatus(
+      doc,
+      `插件尚未就绪：请关闭本窗口后重新打开设置，或重新启用插件。（${diagnostic}）`,
+    );
+    logDiagnostic(doc, `未就绪：${diagnostic}`);
     return;
   }
 
