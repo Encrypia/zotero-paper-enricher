@@ -1,5 +1,7 @@
 import type { CollectionRef, ItemRef } from './identity.js';
 import type { JobProgress } from './jobs.js';
+import type { KeywordIndex } from './keywords.js';
+import type { NoteVariant } from './notes.js';
 import type { ProviderError } from './errors.js';
 import { isIsoDateTime } from './provenance.js';
 import type { ProviderResult } from './results.js';
@@ -23,7 +25,7 @@ import type { HistoryActor } from './storage.js';
  */
 
 /** 协议版本，与契约版本独立演进。 */
-export const AGENT_PROTOCOL_VERSION = '1.0.0';
+export const AGENT_PROTOCOL_VERSION = '1.1.0';
 
 /** 首版启用的工具。 */
 export const AGENT_TOOL_NAMES = [
@@ -31,6 +33,8 @@ export const AGENT_TOOL_NAMES = [
   'get_selection',
   'search_items',
   'get_items',
+  'get_note',
+  'get_keywords',
   'start_enrichment',
   'get_job',
   'cancel_job',
@@ -49,6 +53,37 @@ export const AGENT_FUTURE_TOOL_NAMES = [
 ] as const;
 
 export type AgentFutureToolName = (typeof AGENT_FUTURE_TOOL_NAMES)[number];
+
+/**
+ * 只读：简记与关键词（v1.3.0）。
+ *
+ * 外部 Agent 只能**读**插件已生成的内容，不触发任何模型调用：
+ * 生成走插件自己的 AI Key（AI 供应商配置），与 MCP 接入无关。
+ */
+export interface AgentNoteView {
+  item: ItemRef;
+  /** AI 生成版与用户编辑版分别返回；尚未生成时为空数组。 */
+  variants: NoteVariant[];
+  /** `extra` 里的一句话概括（与 Ethereal Style 共用同一字段）。 */
+  remark: string | null;
+  /** 是否有任一版本；false 时表示从未生成。 */
+  hasNote: boolean;
+}
+
+export interface AgentKeywordView {
+  item: ItemRef;
+  /** 结构化关键词索引；尚未生成时为 null。 */
+  index: KeywordIndex | null;
+}
+
+/** 由 12 注入的读取端口；实现只读，不得写入。 */
+export interface AgentContentReader {
+  readNote(
+    item: ItemRef,
+    ctx: import('./jobs.js').JobContext,
+  ): Promise<{ variants: NoteVariant[]; remark: string | null } | null>;
+  readKeywords(item: ItemRef, ctx: import('./jobs.js').JobContext): Promise<KeywordIndex | null>;
+}
 
 /**
  * 权限相互独立：获得补缺权限不等于可以覆盖、删除或发起付费 AI 批处理。
@@ -408,6 +443,18 @@ export interface AgentSurface {
     refs: ItemRef[],
     ctx: import('./jobs.js').JobContext,
   ): Promise<ProviderResult<AgentPage<{ item: ItemRef; title: string; doi: string | null }>>>;
+  /** 只读：读取已生成的简记（含用户编辑版与 remark），不触发生成。 */
+  getNote(
+    client: AgentClientIdentity,
+    refs: ItemRef[],
+    ctx: import('./jobs.js').JobContext,
+  ): Promise<ProviderResult<AgentPage<AgentNoteView>>>;
+  /** 只读：读取已生成的关键词索引，不触发生成。 */
+  getKeywords(
+    client: AgentClientIdentity,
+    refs: ItemRef[],
+    ctx: import('./jobs.js').JobContext,
+  ): Promise<ProviderResult<AgentPage<AgentKeywordView>>>;
   startEnrichment(
     client: AgentClientIdentity,
     request: AgentEnrichmentRequest,

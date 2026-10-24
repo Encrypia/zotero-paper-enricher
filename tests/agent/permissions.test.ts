@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { DEFAULT_AGENT_PERMISSIONS, validatePairingPermissions } from '../../src/contracts/agent.js';
+import { CONTRACTS_VERSION } from '../../src/contracts/version.js';
 import { AgentRequestError } from '../../src/agent/errors.js';
 import { CREDENTIAL_TOKEN_PREFIX, parseCredentialToken } from '../../src/agent/pairing.js';
 import { createAgentRuntime } from '../../src/agent/surface.js';
@@ -141,7 +142,7 @@ describe('权限与撤销', () => {
     const runtime = createAgentRuntime({
       instanceId: 'instance-test-1',
       pluginVersion: '0.2.0-dev',
-      contractsVersion: '1.2.0',
+      contractsVersion: CONTRACTS_VERSION,
       jobs: {
         async save() {
           /* 不落盘 */

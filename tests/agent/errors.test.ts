@@ -85,10 +85,10 @@ describe('错误实例与版本', () => {
   });
 
   it('协议版本只比较主版本，契约版本可从能力发现读取', async () => {
-    assert.equal(AGENT_PROTOCOL_VERSION, '1.0.0');
+    assert.match(AGENT_PROTOCOL_VERSION, /^\d+\.\d+\.\d+$/);
     assert.equal(isProtocolCompatible('1.9.3'), true);
     assert.equal(isProtocolCompatible('2.0.0'), false);
-    assert.equal(CONTRACTS_VERSION, '1.2.0');
+    assert.match(CONTRACTS_VERSION, /^\d+\.\d+\.\d+$/);
     assert.deepEqual(validatePairingPermissions(['read', 'fill_missing']), []);
 
     const harness = await createHarness({

@@ -5,6 +5,7 @@ import {
   AGENT_TOOL_NAMES,
   AGENT_PROTOCOL_VERSION,
 } from '../../src/contracts/agent.js';
+import { CONTRACTS_VERSION } from '../../src/contracts/version.js';
 import { AGENT_SERVICE_ID } from '../../src/agent/discovery.js';
 import { IMPLEMENTED_TOOL_DEFINITIONS } from '../../src/agent/tools.js';
 import { MCP_PROTOCOL_VERSION } from '../../src/agent/rpc.js';
@@ -44,7 +45,7 @@ describe('协议一致性（JSON-RPC / MCP）', () => {
     assert.equal(body.result.capabilities.tools.listChanged, false);
     assert.equal(body.result.serverInfo.name, AGENT_SERVICE_ID);
     assert.equal(body.result.agent.protocolVersion, AGENT_PROTOCOL_VERSION);
-    assert.equal(body.result.agent.contractsVersion, '1.2.0');
+    assert.equal(body.result.agent.contractsVersion, CONTRACTS_VERSION);
     assert.equal(body.result.agent.instanceId, 'instance-test-1');
   });
 
@@ -194,9 +195,9 @@ describe('协议一致性（JSON-RPC / MCP）', () => {
     assert.equal(body.result.structuredContent.error.code, 'unknown');
   });
 
-  it('协议的 JSON-RPC 版本与契约为 1.0.0，工具名稳定', async () => {
-    assert.equal(AGENT_PROTOCOL_VERSION, '1.0.0');
-    assert.equal(AGENT_TOOL_NAMES.length, 10);
+  it('协议版本符合 semver，工具名稳定', async () => {
+    assert.match(AGENT_PROTOCOL_VERSION, /^\d+\.\d+\.\d+$/);
+    assert.equal(AGENT_TOOL_NAMES.length, 12);
     const harness = await createHarness();
     assert.equal(harness.runtime.config.protocolVersion, AGENT_PROTOCOL_VERSION);
   });

@@ -32,6 +32,7 @@ import type {
   AgentRuntime,
   AgentSelectionResult,
 } from '../../src/agent/types.js';
+import { CONTRACTS_VERSION } from '../../src/contracts/version.js';
 
 /**
  * 13-agent 离线测试夹具。
@@ -442,6 +443,8 @@ export function createFakeEnrichment(options: {
 export interface HarnessOptions {
   library?: AgentLibraryPort;
   enrichment?: AgentEnrichmentPort;
+  /** 只读：简记与关键词（v1.3.0）。 */
+  content?: import('../../src/contracts/agent.js').AgentContentReader;
   activity?: AgentActivityStore;
   jobs?: AgentJobStore;
   clients?: AgentClientStore;
@@ -476,9 +479,10 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
   const runtime = createAgentRuntime({
     instanceId: options.instanceId ?? 'instance-test-1',
     pluginVersion: options.pluginVersion ?? '0.2.0-dev',
-    contractsVersion: options.contractsVersion ?? '1.2.0',
+    contractsVersion: options.contractsVersion ?? CONTRACTS_VERSION,
     library: options.library,
     enrichment: options.enrichment,
+    content: options.content,
     jobs,
     activity,
     clients,

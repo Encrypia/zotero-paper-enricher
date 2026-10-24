@@ -4,6 +4,7 @@ import {
   AGENT_FUTURE_TOOL_NAMES,
   AGENT_TOOL_NAMES,
 } from '../../src/contracts/agent.js';
+import { CONTRACTS_VERSION } from '../../src/contracts/version.js';
 import { createFakeEnrichment, createFakeLibrary, createHarness, libraryEntry } from './fakes.js';
 
 describe('能力发现', () => {
@@ -21,7 +22,7 @@ describe('能力发现', () => {
     }
   });
 
-  it('就绪后列出 10 个可用工具与 3 个未来工具', async () => {
+  it('就绪后列出 12 个可用工具与 3 个未来工具', async () => {
     const harness = await createHarness({
       library: createFakeLibrary({ entries: [libraryEntry()] }),
       enrichment: createFakeEnrichment(),
@@ -31,8 +32,8 @@ describe('能力发现', () => {
 
     assert.equal(capabilities.ready, true);
     assert.equal(capabilities.notReadyReason, null);
-    assert.equal(capabilities.protocolVersion, '1.0.0');
-    assert.equal(capabilities.contractsVersion, '1.2.0');
+    assert.match(capabilities.protocolVersion, /^\d+\.\d+\.\d+$/);
+    assert.equal(capabilities.contractsVersion, CONTRACTS_VERSION);
     assert.equal(capabilities.instanceId, 'instance-test-1');
     assert.deepEqual(capabilities.permissions, ['read', 'fill_missing']);
 

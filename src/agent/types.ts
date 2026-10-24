@@ -237,6 +237,8 @@ export interface AgentSurfaceOptions {
   activity: AgentActivityStore;
   clients: AgentClientStore;
   credentials: AgentCredentialVault;
+  /** 只读：简记与关键词（v1.3.0）。缺省时两个读取工具返回 not_found。 */
+  content?: import('../contracts/agent.js').AgentContentReader;
   logger: JobLogger;
   now?: () => string;
   /** 复用 core 的队列（取消/限速/幂等）；缺省时本模块自建一个串行队列。 */

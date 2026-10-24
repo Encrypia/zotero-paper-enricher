@@ -119,6 +119,8 @@ JSON-RPC `error.data` 是结构化 `AgentError`：
 | `get_selection` | `read` | `snapshotId?` | `SelectionSnapshot`（含 `ignoredCount`） |
 | `search_items` | `read` | `text?`、`collection?`、`missingField?`、`limit?`、`cursor?` | `AgentPage<ItemRef>` |
 | `get_items` | `read` | `items: ItemRef[]`（≤100） | `AgentPage<{item,title,doi}>` |
+| `get_note` | `read` | `items: ItemRef[]`（≤100） | `AgentPage<AgentNoteView>`（`variants`、`remark`、`hasNote`） |
+| `get_keywords` | `read` | `items: ItemRef[]`（≤100） | `AgentPage<AgentKeywordView>`（`index` 可为 `null`） |
 | `start_enrichment` | `read` + `fill_missing` | `requestId`、`snapshotId`/`items`、`fields`、`dryRun?` | `AgentEnrichmentAccepted` |
 | `get_job` | `read` | `jobId` | `AgentJobView` |
 | `cancel_job` | `read` | `jobId` | `AgentJobView` |
@@ -127,6 +129,10 @@ JSON-RPC `error.data` 是结构化 `AgentError`：
 | `get_changes` | `read` | 同上（无 `kinds` 意义） | `AgentPage<OperationRecord>` |
 
 未来工具：`get_abstract`、`get_text_chunks`、`revert_operation`（`available:false`，调用返回 `not_ready`）。
+
+`get_note` 与 `get_keywords` 是**只读**的：它们读取插件已经生成的内容，
+不会触发任何模型调用。生成走插件自己的 AI Key（设置 → 论文补全 → AI 供应商），
+与 MCP 接入相互独立——关闭 AI 接入不影响插件生成，外部客户端也不能消耗你的额度。
 
 每个工具名也可以直接作为 JSON-RPC 方法调用（`method: "get_job"`），返回与 `tools/call` 的 `structuredContent` 相同的内容。
 

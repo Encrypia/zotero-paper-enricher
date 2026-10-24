@@ -126,9 +126,22 @@
 | 12 | `Job.interruption?` + `interruptedByRestart()` | 进程重启导致的中断标 `cancelled`（原因 `process_restart`），不标 failed、不自动续跑 |
 | 13 | `isIsoDateTime()`（从 provenance 导出） | 统一拒绝 `2026` 这类只有年份的时间值 |
 
-首版工具：`get_capabilities`、`get_selection`、`search_items`、`get_items`、`start_enrichment`、
-`get_job`、`cancel_job`、`retry_failed`、`query_activity`、`get_changes`。
+首版工具：`get_capabilities`、`get_selection`、`search_items`、`get_items`、`get_note`、`get_keywords`、
+`start_enrichment`、`get_job`、`cancel_job`、`retry_failed`、`query_activity`、`get_changes`。
 `get_abstract`、`get_text_chunks`、`revert_operation` 列为未来工具，`get_capabilities` 必须标为不可用。
+
+## 契约 v1.3.0 增补（只读内容工具）
+
+| # | 增补 | 用途 |
+|---|---|---|
+| 1 | `AGENT_TOOL_NAMES` 增加 `get_note` / `get_keywords` | 外部 Agent 可**读取**插件已生成的简记与关键词 |
+| 2 | `AgentNoteView` / `AgentKeywordView` | 复用 `NoteVariant` 与 `KeywordIndex`，不新造结构 |
+| 3 | `AgentContentReader` | 由 12 注入的只读端口（`readNote` / `readKeywords`） |
+| 4 | `AgentSurface.getNote()` / `getKeywords()` | 能力面方法，权限要求 `read` |
+| 5 | `AGENT_PROTOCOL_VERSION` 1.0.0 → 1.1.0 | 新增方法属于向后兼容的加法 |
+
+这两个工具**不会触发模型调用**：AI 生成使用插件自己的 AI Key（设置 → 论文补全 → AI 供应商），
+与 MCP 接入相互独立。外部客户端既不能消耗额度，也无法通过 MCP 拿到密钥。
 
 ## 错误分类
 

@@ -5,6 +5,8 @@ import type {
   AgentEnrichmentRequest,
   AgentJobItemResult,
   AgentJobView,
+  AgentKeywordView,
+  AgentNoteView,
   AgentPage,
   AgentPermission,
   AgentSurface,
@@ -719,6 +721,88 @@ export function createAgentRuntime(options: AgentSurfaceOptions): AgentRuntime {
         );
       }
       return succeeded(page, provenance(), result.attempts);
+    },
+
+    /**
+     * 只读：已生成的简记与 remark。
+     * 不触发模型调用——生成走插件自己的 AI Key，与 MCP 接入无关。
+     */
+    async getNote(client, refs, ctx): Promise<ProviderResult<AgentPage<AgentNoteView>>> {
+      assertAgentAllowed(checkPermission(client, 'read'));
+      if (!Array.isArray(refs) || refs.length === 0) throw invalidRequest('refs 不能为空');
+      if (refs.length > limits.maxItemsPerLookup) {
+        throw invalidRequest(`refs 最多 ${limits.maxItemsPerLookup} 项`);
+      }
+      const content = options.content;
+      if (!content) {
+        return notFound([], '插件尚未提供简记读取通道');
+      }
+      await auditSafely(client, {
+        kind: 'request_accepted',
+        summary: '工具调用：get_note',
+        details: { tool: 'get_note', requested: refs.length },
+      });
+
+      const rows: AgentNoteView[] = [];
+      let failed = 0;
+      for (const ref of refs) {
+        try {
+          const found = await content.readNote(ref, ctx);
+          if (!found) {
+            rows.push({ item: ref, variants: [], remark: null, hasNote: false });
+            continue;
+          }
+          rows.push({
+            item: ref,
+            variants: found.variants,
+            remark: found.remark,
+            hasNote: found.variants.length > 0 || Boolean(found.remark),
+          });
+        } catch {
+          failed += 1;
+        }
+      }
+      const page: AgentPage<AgentNoteView> = { items: rows, nextCursor: null };
+      if (!rows.length && failed > 0) {
+        return notFound([], `${failed} 个条目读取简记失败`);
+      }
+      if (failed > 0) return partial(page, provenance(), `${failed} 个条目读取简记失败，已跳过`);
+      return succeeded(page, provenance());
+    },
+
+    /** 只读：已生成的关键词索引。 */
+    async getKeywords(client, refs, ctx): Promise<ProviderResult<AgentPage<AgentKeywordView>>> {
+      assertAgentAllowed(checkPermission(client, 'read'));
+      if (!Array.isArray(refs) || refs.length === 0) throw invalidRequest('refs 不能为空');
+      if (refs.length > limits.maxItemsPerLookup) {
+        throw invalidRequest(`refs 最多 ${limits.maxItemsPerLookup} 项`);
+      }
+      const content = options.content;
+      if (!content) {
+        return notFound([], '插件尚未提供关键词读取通道');
+      }
+      await auditSafely(client, {
+        kind: 'request_accepted',
+        summary: '工具调用：get_keywords',
+        details: { tool: 'get_keywords', requested: refs.length },
+      });
+
+      const rows: AgentKeywordView[] = [];
+      let failed = 0;
+      for (const ref of refs) {
+        try {
+          const index = await content.readKeywords(ref, ctx);
+          rows.push({ item: ref, index });
+        } catch {
+          failed += 1;
+        }
+      }
+      const page: AgentPage<AgentKeywordView> = { items: rows, nextCursor: null };
+      if (!rows.length && failed > 0) {
+        return notFound([], `${failed} 个条目读取关键词失败`);
+      }
+      if (failed > 0) return partial(page, provenance(), `${failed} 个条目读取关键词失败，已跳过`);
+      return succeeded(page, provenance());
     },
 
     async startEnrichment(client, request, ctx): Promise<ProviderResult<AgentEnrichmentAccepted>> {

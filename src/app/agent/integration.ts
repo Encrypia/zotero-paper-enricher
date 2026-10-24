@@ -22,6 +22,9 @@ import { createGeckoPromptService, type PromptService } from '../adapters/prompt
 import { normalizeLocalPath } from '../adapters/agent-socket.js';
 import { joinLocalPath } from '../adapters/local-path.js';
 import type { AgentPanelActivity, AgentPanelApi, AgentPanelSnapshot } from './panel.js';
+import type { AgentContentReader } from '../../contracts/agent.js';
+import { normalizeNoteVariants } from '../../contracts/storage.js';
+import { readRemarkLine } from '../adapters/remark.js';
 
 export const AGENT_SETTINGS_KEY = 'agent.settings';
 export const AGENT_INSTANCE_KEY = 'agent.instanceId';
@@ -174,12 +177,44 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
   const library = createAgentLibraryPort({ zotero, defaultLibraryId: zotero.Libraries?.userLibraryID ?? 1 });
   const enrichment = createAgentEnrichmentPort({ services, logger, now });
 
+  /**
+   * 只读内容通道：简记与关键词。
+   * 只走插件自己的存储（storage），不触发任何模型调用。
+   */
+  const content: AgentContentReader = {
+    async readNote(item, ctx) {
+      const notes = await options.services.storage.readNotes(item, ctx);
+      if (notes.status !== 'success' || !notes.value) return null;
+
+      let remark: string | null = null;
+      const extraStore = options.services.storage.extra;
+      if (extraStore) {
+        try {
+          const extra = await extraStore.readExtra(item, ctx);
+          if (extra.status === 'success' && extra.value) {
+            remark = readRemarkLine(extra.value);
+          }
+        } catch {
+          // remark 读不到不影响简记本身。
+        }
+      }
+      return { variants: normalizeNoteVariants(notes.value.variants), remark };
+    },
+    async readKeywords(item, ctx) {
+      const store = options.services.storage.keywords;
+      if (!store) return null;
+      const result = await store.readItemIndex(item, ctx);
+      return result.status === 'success' ? (result.value ?? null) : null;
+    },
+  };
+
   const runtime = createAgentRuntime({
     instanceId,
     pluginVersion: options.pluginVersion,
     contractsVersion: options.contractsVersion,
     library,
     enrichment,
+    content,
     jobs,
     activity,
     clients,
@@ -222,8 +257,7 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
     settings: endpointSettings,
   });
 
-  const pairClient: AgentIntegration['pairClient'] = async (displayName) => {
-    const code = runtime.auth.createPairingCode();
+  const pairClient: AgentIntegration['pairClient'] = async (displayName) => {    const code = runtime.auth.createPairingCode();
     const result = await runtime.auth.pair({ code: code.code, displayName });
     return {
       ok: result.ok && Boolean(result.token),
