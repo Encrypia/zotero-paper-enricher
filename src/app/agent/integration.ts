@@ -231,8 +231,6 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
     auditOnFailure: settings.allowAuditSkip ? 'report_and_continue' : 'block',
   });
 
-  const socketFactory =
-    options.socketFactory === undefined ? createGeckoAgentSocketFactory() : options.socketFactory;
   const discoveryWriter = options.discoveryWriter ?? createZoteroDiscoveryWriter(zotero);
   const discoveryDirectory =
     options.discoveryDirectory ??
@@ -240,6 +238,27 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
   if (!discoveryDirectory) {
     logger.warn('无法确定插件数据目录，Agent 发现文件不会写入');
   }
+
+  /**
+   * 连接级诊断：socket 建立失败时写进 `<数据目录>/paper-enricher/agent-debug.log`。
+   * 插件内部异常在客户端看来只是"连接被断开"，没有这份日志就无法定位。
+   */
+  const diagLines: string[] = [];
+  const diag = (message: string): void => {
+    logger.warn(`[agent-socket] ${message}`);
+    diagLines.push(`${now()} ${message}`);
+    if (diagLines.length > 200) diagLines.shift();
+    if (!discoveryDirectory) return;
+    const path = joinLocalPath(discoveryDirectory, 'agent-debug.log');
+    try {
+      void zotero.File?.putContentsAsync?.(path, `${diagLines.join('\n')}\n`);
+    } catch {
+      // 诊断失败不影响服务。
+    }
+  };
+
+  const socketFactory =
+    options.socketFactory === undefined ? createGeckoAgentSocketFactory({ diag }) : options.socketFactory;
 
   const endpointSettings = {
     enabled: settings.enabled && Boolean(discoveryDirectory),

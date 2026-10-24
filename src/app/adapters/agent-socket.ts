@@ -171,12 +171,37 @@ class GeckoConnection implements AgentConnection {  private readonly converter: 
  * - 连接读取基于 `nsIScriptableInputStream`；无数据时返回空串，由上层按超时处理；
  * - **未在真实 Zotero 中验证**（本项目不允许真实开端口），见 HANDOFF 未验证项。
  */
-export function createGeckoAgentSocketFactory(): AgentSocketFactory | null {
+export interface GeckoAgentSocketOptions {
+  /** 连接建立失败等诊断信息；由 12 写入插件数据目录，便于排查。 */
+  diag?: (message: string) => void;
+}
+
+/** 延时执行：插件沙箱里可能没有 setTimeout，退化为 Services.tm。 */
+function defer(task: () => void, ms: number): void {
+  const scope = globalThis as {
+    setTimeout?: (fn: () => void, delay?: number) => unknown;
+    Services?: { tm?: { dispatchToMainThread(fn: () => void, delay?: number): void } };
+  };
+  if (typeof scope.setTimeout === 'function') {
+    scope.setTimeout(task, ms);
+    return;
+  }
+  const tm = scope.Services?.tm;
+  if (tm?.dispatchToMainThread) {
+    tm.dispatchToMainThread(task, ms);
+    return;
+  }
+  task();
+}
+
+export function createGeckoAgentSocketFactory(options: GeckoAgentSocketOptions = {}): AgentSocketFactory | null {
   const components = geckoComponents();
   if (!components) return null;
   const serverSocketClass = components.classes['@mozilla.org/network/server-socket;1'];
   const scriptableInputClass = components.classes['@mozilla.org/scriptableinputstream;1'];
   if (!serverSocketClass || !scriptableInputClass) return null;
+
+  const diag = options.diag ?? (() => undefined);
 
   return {
     bind({ port, loopbackOnly, backlog = 5 }) {
@@ -192,14 +217,36 @@ export function createGeckoAgentSocketFactory(): AgentSocketFactory | null {
           socket.asyncListen({
             onSocketAccepted(_socket: unknown, transport: unknown) {
               const typed = transport as GeckoTransportLike;
-              const rawInput = typed.openInputStream(0, 0, 0);
-              const wrapper = scriptableInputClass.createInstance(
-                components.interfaces.nsIScriptableInputStream,
-              ) as { init(stream: unknown): void } & GeckoInputLike;
-              wrapper.init(rawInput);
-              const output = typed.openOutputStream(0, 0, 0);
               const remote = (typed as { host?: string }).host ?? null;
-              handler.onConnection(new GeckoConnection(typed, wrapper, output), remote);
+
+              // 不在 accepted 回调里直接开流：此时传输可能尚未就绪，
+              // openInputStream/openOutputStream 会抛 NS_ERROR_NOT_CONNECTED，
+              // 异常一旦冒出就被 asyncListen 吞掉，客户端表现为"无响应断开"（实测约 50%）。
+              const tryOpen = (attempt: number): void => {
+                try {
+                  const rawInput = typed.openInputStream(0, 0, 0);
+                  const wrapper = scriptableInputClass.createInstance(
+                    components.interfaces.nsIScriptableInputStream,
+                  ) as { init(stream: unknown): void } & GeckoInputLike;
+                  wrapper.init(rawInput);
+                  const output = typed.openOutputStream(0, 0, 0);
+                  handler.onConnection(new GeckoConnection(typed, wrapper, output), remote);
+                } catch (error) {
+                  const message = error instanceof Error ? error.message : String(error);
+                  if (attempt < 8) {
+                    defer(() => tryOpen(attempt + 1), 10);
+                    return;
+                  }
+                  diag(`连接建立失败（重试 ${attempt} 次后放弃）：${message}`);
+                  try {
+                    typed.close(0);
+                  } catch {
+                    // 已关闭。
+                  }
+                }
+              };
+
+              defer(() => tryOpen(0), 0);
             },
             onStopListening() {
               // 服务停止由 12 的 stop() 负责，这里不需要额外动作。
