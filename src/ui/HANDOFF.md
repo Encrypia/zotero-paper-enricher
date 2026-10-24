@@ -2,6 +2,20 @@
 
 状态：逻辑与状态机已实现并有自动化测试；DOM/XHTML 交互仅实现，尚未人工验收（见“未自动化”）。
 
+## 2026-10-24 追加（0.3.10）
+
+- 补全窗口新增 7 个展示列：`Top`、`国家`、`机构`、`期刊分区`、`IF`、`简记`、`标签`。
+  数据来自 `ScannedItem.stored`（扫描阶段只读 `storage.affiliations` / `readNotes` /
+  `keywords.readItemIndex` / `storage.metrics`），任一读取失败都降级为空，不影响补全。
+  Top/分区/IF 优先用本次抓取的指标，未抓取时退回已保存的指标记录。
+  新增纯函数 `renderCountryCell()`、`renderInstitutionCell()`、`renderQuartileCell()`、
+  `renderNoteCell()`、`renderKeywordsCell()`，并有 `tests/ui/scan-columns.test.ts` 覆盖。
+- 范围文案改为显示收藏夹**名称**：`ScopeSelection` 增加可选的 `collectionLabel`
+  （唯一起作用的字段，缺省退回 `collectionKey`），由 `app/ui.ts` 用
+  `ZoteroPane.getSelectedCollection().name` 注入，`describeScope()` 优先使用它。
+- 各窗口（scan/ai/recommend/agent/settings）字体改为 `font:message-box`，标题与提示字号
+  改为 `em`，与 Zotero 内置界面一致，不再写死 `14px system-ui`。
+
 ## 导出接口与契约版本
 
 公共契约版本：`1.1.0`（`src/contracts/version.ts`），未修改任何契约、core、app、modules 文件。

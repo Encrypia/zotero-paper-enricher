@@ -1,4 +1,5 @@
 import type { AbstractCandidate } from '../contracts/abstract.js';
+import type { WorkAffiliation } from '../contracts/affiliation.js';
 import type { CitationStatistics } from '../contracts/citations.js';
 import type { ProviderError } from '../contracts/errors.js';
 import type { FulltextCandidate } from '../contracts/fulltext.js';
@@ -21,6 +22,8 @@ export interface ScopeSelection {
   mode: ScopeMode;
   items: ItemRef[];
   collection: CollectionRef | null;
+  /** 收藏夹显示名；缺省时退回 collectionKey（只影响文案）。 */
+  collectionLabel?: string | null;
 }
 
 export function dedupeItemRefs(items: readonly ItemRef[]): ItemRef[] {
@@ -40,6 +43,7 @@ export function createScopeSelection(patch: Partial<ScopeSelection> = {}): Scope
     mode: patch.mode ?? 'selected_items',
     items: dedupeItemRefs(patch.items ?? []),
     collection: patch.collection ?? null,
+    collectionLabel: patch.collectionLabel ?? null,
   };
 }
 
@@ -72,7 +76,8 @@ export function validateScope(scope: ScopeSelection): string[] {
 export function describeScope(scope: ScopeSelection): string {
   if (scope.mode === 'selected_items') return `所选条目（${scope.items.length} 篇）`;
   const suffix = scope.mode === 'collection_recursive' ? '含子收藏夹' : '仅当前收藏夹';
-  return `收藏夹 ${scope.collection?.collectionKey ?? '未选择'}（${suffix}，${scope.items.length} 篇）`;
+  const name = scope.collectionLabel?.trim() || scope.collection?.collectionKey || '未选择';
+  return `收藏夹 ${name}（${suffix}，${scope.items.length} 篇）`;
 }
 
 /** 补全窗口可选的字段。缺省全开，关闭后不查询、不渲染。 */
@@ -142,6 +147,25 @@ export interface CitationScanValue {
   cachedReferenced: boolean;
 }
 
+/**
+ * 库里已有的只读事实，供列表列展示。
+ *
+ * 扫描阶段顺带读取（机构/国家、简记、标签、已保存指标），只读不写；
+ * 任何一项读不到都降级为空，不影响补全流程。
+ */
+export interface StoredFacts {
+  affiliation: WorkAffiliation | null;
+  noteCount: number;
+  /** 简记一行的开头，便于在列表里认出是哪条。 */
+  noteSnippet: string | null;
+  keywords: string[];
+  metrics: JournalMetric[];
+}
+
+export function emptyStoredFacts(): StoredFacts {
+  return { affiliation: null, noteCount: 0, noteSnippet: null, keywords: [], metrics: [] };
+}
+
 export interface ScannedItem {
   item: ItemRef;
   label: string;
@@ -154,6 +178,7 @@ export interface ScannedItem {
   fulltext: FieldState<FulltextCandidate>;
   citations: FieldState<CitationScanValue>;
   metrics: FieldState<JournalMetric[]>;
+  stored: StoredFacts;
 }
 
 export function itemKeyOf(item: ItemRef): string {

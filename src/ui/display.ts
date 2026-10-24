@@ -1,5 +1,5 @@
 import type { AffiliationRecord } from '../contracts/affiliation.js';
-import { formatInstitutionLabel } from '../contracts/affiliation.js';
+import { formatCountryLabel, formatInstitutionLabel } from '../contracts/affiliation.js';
 import type { AbstractCandidate } from '../contracts/abstract.js';
 import type { CitationStatistics } from '../contracts/citations.js';
 import type { FulltextCandidate } from '../contracts/fulltext.js';
@@ -333,6 +333,61 @@ export function previewMetricTemplate(template: string): TemplatePreview {
 
 export function renderAffiliationLines(records: readonly AffiliationRecord[]): string[] {
   return records.map((record) => formatInstitutionLabel(record));
+}
+
+/** 国家列：机构记录里出现的国家，去重后按出现顺序显示。 */
+export function renderCountryCell(records: readonly AffiliationRecord[]): CellView {
+  if (!records.length) return { tone: 'empty', text: '—', hint: '库里没有机构记录' };
+  const countries = new Set<string>();
+  for (const record of records) {
+    const label = formatCountryLabel(record.countryCode, record.countryName);
+    if (label && label !== '未知') countries.add(label);
+  }
+  if (!countries.size) return { tone: 'empty', text: '未知', hint: '机构记录里没有国家' };
+  return { tone: 'value', text: [...countries].join('、'), hint: null };
+}
+
+/** 机构列：第一所机构 + 其余数量，完整列表放 hint。 */
+export function renderInstitutionCell(records: readonly AffiliationRecord[]): CellView {
+  if (!records.length) return { tone: 'empty', text: '—', hint: '库里没有机构记录' };
+  const lines = renderAffiliationLines(records);
+  const text = lines.length > 1 ? `${lines[0] ?? ''} 等 ${lines.length} 所` : (lines[0] ?? '—');
+  return { tone: 'value', text, hint: lines.join('\n') };
+}
+
+/** 分区列：优先中科院大类，其次 JCR 分区。 */
+export function renderQuartileCell(metrics: readonly JournalMetric[] | null, state: StatusLike): CellView {
+  if (state.status === 'not_requested') return unqueried();
+  if (state.status === 'running') return running();
+  if (state.status === 'failed' || state.status === 'cancelled') return failure(state);
+  const list = metrics ?? [];
+  const picked =
+    latestMetric(list, 'cas_major') ??
+    latestMetric(list, 'cas_minor') ??
+    latestMetric(list, 'jcr_quartile') ??
+    null;
+  if (!picked || !picked.quartile) {
+    return { tone: 'empty', text: '—', hint: state.note ?? UI_TEXT.emptyMetrics };
+  }
+  return {
+    tone: picked.uncertain ? 'partial' : 'value',
+    text: picked.quartile,
+    hint: `${formatMetricLabel(picked)}${picked.uncertain ? '（匹配不确定）' : ''}`,
+  };
+}
+
+/** 简记列：没有简记时显示"无"，有则显示条数与开头。 */
+export function renderNoteCell(count: number, snippet: string | null): CellView {
+  if (count <= 0) return { tone: 'empty', text: '无', hint: '还没有 AI 简记' };
+  return { tone: 'value', text: count > 1 ? `有（${count} 版）` : '有', hint: snippet };
+}
+
+/** 标签列：显示前若干个标签，完整列表放 hint。 */
+export function renderKeywordsCell(keywords: readonly string[]): CellView {
+  if (!keywords.length) return { tone: 'empty', text: '无', hint: '还没有关键词标签' };
+  const head = keywords.slice(0, 3).join('、');
+  const text = keywords.length > 3 ? `${head} 等 ${keywords.length} 个` : head;
+  return { tone: 'value', text, hint: keywords.join('、') };
 }
 
 export const COVERAGE_TEXT: Readonly<Record<MaterialCoverage, string>> = {

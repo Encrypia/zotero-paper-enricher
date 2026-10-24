@@ -3,12 +3,20 @@ import {
   formatYear,
   renderAbstractCell,
   renderCitationsCell,
+  renderCountryCell,
   renderFulltextCell,
+  renderImpactFactorCell,
+  renderInstitutionCell,
+  renderKeywordsCell,
   renderMetricsCell,
+  renderNoteCell,
+  renderQuartileCell,
+  renderTopFromMetrics,
 } from '../display.js';
+import type { StatusLike } from '../display.js';
 import type { ScanController } from '../scan-controller.js';
 import { canCancel, canRetry, canRun, canScan, planForState, statusLine } from '../scan-state.js';
-import { SCAN_FIELDS, itemKeyOf, type ScanField, type ScopeMode } from '../types.js';
+import { SCAN_FIELDS, itemKeyOf, type ScanField, type ScopeMode, type ScannedItem } from '../types.js';
 import { describePlanForItem } from '../write-plan.js';
 import type { DomDocument, DomWindow } from './dom-types.js';
 import { currentDocument, currentWindow, requireElement } from './dom-types.js';
@@ -31,6 +39,8 @@ import {
 export interface ScanWindowArguments {
   items?: ItemRef[];
   collection?: CollectionRef | null;
+  /** 收藏夹显示名；缺省时范围文案退回 collectionKey。 */
+  collectionName?: string | null;
   mode?: ScopeMode;
 }
 
@@ -47,17 +57,24 @@ export function readScanArguments(win: DomWindow | null): ScanWindowArguments {
   return args ?? {};
 }
 
-export function mountScanWindow(options: ScanWindowOptions): () => void {
-  const doc = options.doc ?? currentDocument();
+/** 本次没抓到指标时用已保存的指标，状态按"有数据即可展示"处理。 */
+function metricStateFor(row: ScannedItem): StatusLike {
+  if (row.metrics.status !== 'not_requested') return row.metrics;
+  if (row.stored.metrics.length) return { status: 'success', error: null, note: '来自已保存的指标记录' };
+  return row.metrics;
+}
+
+export function mountScanWindow(options: ScanWindowOptions): () => void {  const doc = options.doc ?? currentDocument();
   if (!doc) return () => undefined;
   const win = options.win ?? currentWindow();
   const controller = options.controller;
   const args = readScanArguments(win);
-  if (args.items?.length) {
+  if (args.items?.length || args.collection) {
     controller.setScope({
       mode: args.mode ?? (args.collection ? 'collection' : 'selected_items'),
-      items: args.items,
+      items: args.items ?? [],
       collection: args.collection ?? null,
+      collectionLabel: args.collectionName ?? null,
     });
   }
 
@@ -91,7 +108,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
     const plan = planForState(state);
     rows.replaceChildren();
     if (!state.rows.length) {
-      const columns = SCAN_FIELDS.length + 3;
+      const columns = SCAN_FIELDS.length + 10;
       rows.append(emptyRow(doc, columns, state.phase === 'idle' ? '尚未扫描。选择范围后点击“扫描缺口”。' : '没有可显示的条目。'));
       return;
     }
@@ -107,6 +124,20 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
         renderMetricsCell(row.metrics.value, row.metrics, { template: options.metricTemplate ?? null }),
       ];
       for (const cell of cells) tr.append(cellFromView(doc, cell));
+
+      // Top / 分区 / IF 用本次抓到的指标，没抓到时退回库里已保存的指标。
+      const metricState = metricStateFor(row);
+      const metrics = row.metrics.value ?? row.stored.metrics;
+      const extra = [
+        renderTopFromMetrics(metrics, metricState),
+        renderCountryCell(row.stored.affiliation?.institutions ?? []),
+        renderInstitutionCell(row.stored.affiliation?.institutions ?? []),
+        renderQuartileCell(metrics, metricState),
+        renderImpactFactorCell(metrics, metricState),
+        renderNoteCell(row.stored.noteCount, row.stored.noteSnippet),
+        renderKeywordsCell(row.stored.keywords),
+      ];
+      for (const cell of extra) tr.append(cellFromView(doc, cell));
       const planCell = doc.createElement('td');
       planCell.className = 'cell cell-plan';
       planCell.textContent = describePlanForItem(plan, itemKeyOf(row.item));
@@ -131,7 +162,12 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
   scopeSelect.addEventListener('change', () => {
     const mode = scopeSelect.value as ScopeMode;
     const state = controller.state;
-    controller.setScope({ mode, items: state.scope.items, collection: state.scope.collection });
+    controller.setScope({
+      mode,
+      items: state.scope.items,
+      collection: state.scope.collection,
+      collectionLabel: state.scope.collectionLabel ?? null,
+    });
   });
   for (const { field, input } of fieldInputs) {
     input.addEventListener('change', () => controller.toggleField(field as ScanField, input.checked));

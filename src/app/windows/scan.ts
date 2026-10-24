@@ -9,6 +9,7 @@ interface ScanArgs {
   services: ServiceMap;
   items?: ItemRef[];
   collection?: { libraryId: number; collectionKey: string } | null;
+  collectionName?: string | null;
   mode?: 'selected_items' | 'collection' | 'collection_recursive';
   titles?: Record<string, string>;
   createContext?: (
@@ -37,6 +38,7 @@ if (!services) {
       mode: args?.mode ?? (args?.collection ? 'collection' : 'selected_items'),
       items: args?.items ?? [],
       collection: args?.collection ?? null,
+      collectionLabel: args?.collectionName ?? null,
     },
     createContext: args?.createContext
       ? (jobId, signal, onProgress) => args.createContext!(jobId, signal, onProgress)

@@ -1,5 +1,6 @@
 import type { AbstractCandidate } from '../contracts/abstract.js';
-import type { CitationScanValue, FieldSelection, ScannedItem } from './types.js';
+import type { WorkAffiliation } from '../contracts/affiliation.js';
+import type { CitationScanValue, FieldSelection, ScannedItem, StoredFacts } from './types.js';
 import type { FulltextCandidate } from '../contracts/fulltext.js';
 import type { ItemRef, WorkIdentity } from '../contracts/identity.js';
 import type { JournalMetric } from '../contracts/metrics.js';
@@ -7,7 +8,8 @@ import type { JobContext } from '../contracts/jobs.js';
 import type { ProviderError } from '../contracts/errors.js';
 import { toProviderError } from '../contracts/errors.js';
 import type { ServiceMap } from '../contracts/services.js';
-import { fromResult, itemLabel, notQueried } from './types.js';
+import { normalizeNoteVariants } from '../contracts/storage.js';
+import { emptyStoredFacts, fromResult, itemKeyOf, itemLabel, notQueried } from './types.js';
 
 /**
  * 缺口扫描：只读，不写库。
@@ -45,6 +47,7 @@ function blankItem(item: ItemRef, label: string): ScannedItem {
     fulltext: { ...notQueried<FulltextCandidate>() },
     citations: { ...notQueried<CitationScanValue>() },
     metrics: { ...notQueried<JournalMetric[]>() },
+    stored: emptyStoredFacts(),
   };
 }
 
@@ -93,6 +96,61 @@ async function scanMetrics(
   return fromResult(await services.metrics.lookupJournal(journal.value, years, ctx));
 }
 
+/** 与写入侧保持同一 key，才能读到已保存的指标。 */
+function journalKeyOf(journal: WorkIdentity['journal'] | null | undefined, item: ItemRef): string {
+  return journal?.issn ?? journal?.issnL ?? journal?.title ?? itemKeyOf(item);
+}
+
+/**
+ * 读取库里已有的只读事实（机构/国家、简记、标签、已保存指标）。
+ * 任一项失败都降级为空：这些列只是参考，不能让扫描整体失败。
+ */
+async function readStoredFacts(
+  item: ItemRef,
+  journal: WorkIdentity['journal'] | null | undefined,
+  ctx: JobContext,
+  services: ServiceMap,
+): Promise<StoredFacts> {
+  const facts = emptyStoredFacts();
+
+  const affiliationStore = services.storage.affiliations;
+  if (affiliationStore) {
+    const result = await affiliationStore.readAffiliation(item, ctx);
+    if ((result.status === 'success' || result.status === 'partial') && result.value) {
+      facts.affiliation = result.value as WorkAffiliation;
+    }
+  }
+
+  const notes = await services.storage.readNotes(item, ctx);
+  if ((notes.status === 'success' || notes.status === 'partial') && notes.value) {
+    const variants = normalizeNoteVariants(notes.value.variants);
+    facts.noteCount = variants.length;
+    const latest = variants[variants.length - 1];
+    facts.noteSnippet = latest?.note?.oneLine ?? latest?.note?.problem ?? null;
+  }
+
+  const keywordStore = services.storage.keywords;
+  if (keywordStore) {
+    const result = await keywordStore.readItemIndex(item, ctx);
+    const index = result.status === 'success' ? result.value : null;
+    if (index) {
+      const terms = new Set<string>();
+      for (const group of [index.topics, index.methods, index.tasks, index.objects, index.datasets, index.metrics, index.conclusions]) {
+        for (const term of group ?? []) terms.add(term.term);
+      }
+      facts.keywords = [...terms];
+    }
+  }
+
+  const metricsStore = services.storage.metrics;
+  if (metricsStore) {
+    const result = await metricsStore.readMetrics(journalKeyOf(journal, item), ctx);
+    if (result.status === 'success' && result.value) facts.metrics = [...result.value];
+  }
+
+  return facts;
+}
+
 async function scanOne(
   item: ItemRef,
   fields: FieldSelection,
@@ -117,6 +175,7 @@ async function scanOne(
     journalTitle: identity?.journal.title ?? null,
     identity: fromResult(identityResult),
     existingAbstract,
+    stored: await readStoredFacts(item, identity?.journal ?? null, ctx, services),
   };
 
   if (!identity) {

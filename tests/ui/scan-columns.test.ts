@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import type { AffiliationRecord } from '../../src/contracts/affiliation.js';
+import { fixtureProvenance } from '../../src/contracts/mocks/fixtures.js';
+import {
+  renderCountryCell,
+  renderInstitutionCell,
+  renderKeywordsCell,
+  renderNoteCell,
+  renderQuartileCell,
+} from '../../src/ui/display.js';
+import { metric } from './helpers.js';
+
+const ok = { status: 'success' as const, error: null, note: null };
+const notRequested = { status: 'not_requested' as const, error: null, note: null };
+
+function record(institutionName: string, countryCode: string | null, countryName: string | null = null): AffiliationRecord {
+  return {
+    institutionName,
+    rorId: null,
+    countryCode,
+    countryName,
+    rawText: null,
+    isCorresponding: null,
+    provenance: fixtureProvenance({ provider: 'openalex' }),
+  };
+}
+
+describe('补全窗口新增列', () => {
+  it('国家列去重并按出现顺序显示', () => {
+    const cell = renderCountryCell([
+      record('清华大学', 'CN', 'China'),
+      record('Tsinghua', 'CN', 'China'),
+      record('MIT', 'US', 'United States'),
+    ]);
+    assert.equal(cell.tone, 'value');
+    assert.equal(cell.text, '中国（CN）、美国（US）');
+  });
+
+  it('没有机构记录时国家与机构列显示占位而不是空白', () => {
+    assert.equal(renderCountryCell([]).text, '—');
+    assert.equal(renderInstitutionCell([]).text, '—');
+  });
+
+  it('机构列首项 + 数量，完整列表进 hint', () => {
+    const cell = renderInstitutionCell([record('清华大学', 'CN'), record('MIT', 'US')]);
+    assert.equal(cell.text, '清华大学（中国（CN）） 等 2 所');
+    assert.match(cell.hint ?? '', /MIT/);
+  });
+
+  it('分区列优先中科院大类，未查询时不渲染', () => {
+    const metrics = [
+      metric('jcr_quartile', 'Q1'),
+      metric('cas_major', '1区'),
+    ];
+    assert.equal(renderQuartileCell(metrics, ok).text, '1区');
+    assert.equal(renderQuartileCell(metrics, notRequested).tone, 'unqueried');
+    assert.equal(renderQuartileCell([], ok).text, '—');
+  });
+
+  it('简记列区分有无，多版本给出条数', () => {
+    assert.equal(renderNoteCell(0, null).text, '无');
+    assert.equal(renderNoteCell(1, '一句话总结').text, '有');
+    assert.equal(renderNoteCell(1, '一句话总结').hint, '一句话总结');
+    assert.equal(renderNoteCell(2, null).text, '有（2 版）');
+  });
+
+  it('标签列截断显示并在 hint 里给出全部', () => {
+    assert.equal(renderKeywordsCell([]).text, '无');
+    const cell = renderKeywordsCell(['甲', '乙', '丙', '丁']);
+    assert.equal(cell.text, '甲、乙、丙 等 4 个');
+    assert.equal(cell.hint, '甲、乙、丙、丁');
+  });
+});

@@ -3,6 +3,7 @@ import { createWorkIdentity, type ItemRef } from '../../src/contracts/identity.j
 import type { JournalMetric, MetricSystem } from '../../src/contracts/metrics.js';
 import { fixtureItemRef, fixtureProvenance } from '../../src/contracts/mocks/fixtures.js';
 import type { FieldState, ScannedItem } from '../../src/ui/types.js';
+import { emptyStoredFacts } from '../../src/ui/types.js';
 
 /** 构造扫描行的测试夹具；只含界面需要的字段，不访问服务。 */
 export function scanned(
@@ -31,6 +32,7 @@ export function scanned(
     fulltext: { status: 'not_requested', value: null, error: null, note: null },
     citations: { status: 'not_requested', value: null, error: null, note: null },
     metrics: { status: 'not_requested', value: null, error: null, note: null },
+    stored: emptyStoredFacts(),
     ...rest,
   };
 }

@@ -103,6 +103,13 @@ export function createUiBridge(options: UiBridgeOptions) {
     return { libraryId: raw.libraryID, collectionKey: raw.key };
   };
 
+  /** 收藏夹显示名（界面文案用；取不到时退回 collectionKey）。 */
+  const selectedCollectionName = (win: RuntimeMainWindow): string | null => {
+    const raw = win.ZoteroPane?.getSelectedCollection?.(false) as { name?: string } | null | undefined;
+    const name = raw?.name?.trim();
+    return name ? name : null;
+  };
+
   const collectionItems = async (
     collection: CollectionRef,
     includeSubcollections: boolean,
@@ -157,6 +164,7 @@ export function createUiBridge(options: UiBridgeOptions) {
       // 扫描窗口读 items/collection/mode；推荐窗口读 seeds/collection/batchSize。
       items,
       collection,
+      collectionName: collection ? selectedCollectionName(win) : null,
       mode: context === 'collection' ? 'collection' : 'selected_items',
       includeSubcollections: false,
       batchSize: preferences.batchSize,
