@@ -45,6 +45,10 @@ function buildAgentApp(options: {
   http?: FakeHttpHandler;
   instanceId?: string;
   started?: boolean;
+  promptService?: {
+    alert(parent: unknown, title: string, message: string): void;
+    promptText(parent: unknown, title: string, message: string, initialValue?: string): string | null;
+  };
 } = {}): AgentHarness {
   const zotero = createFakeZotero({
     items: options.items ?? [],
@@ -63,7 +67,8 @@ function buildAgentApp(options: {
       discoveryWriter: discovery,
       discoveryDirectory: DISCOVERY_DIR,
       instanceId: options.instanceId ?? 'pe-test-instance',
-    },
+        promptService: options.promptService,
+      },
   });
   return { app, zotero, socketFactory, discovery };
 }
@@ -119,6 +124,47 @@ test('Agent 菜单：挂在「工具 → 开发者 → AI 接入」下，不占�
     [],
     'Agent 菜单项不应出现在工具菜单顶层',
   );
+});
+
+test('Agent 菜单命令：三个入口都会真的弹出对话框（不是静默无操作）', async (t) => {
+  const alerts: string[] = [];
+  const promptsAsked: string[] = [];
+  const promptService = {
+    alert(_parent: unknown, title: string, message: string) {
+      alerts.push(`${title}\n${message}`);
+    },
+    promptText(_parent: unknown, title: string, message: string, initialValue = '') {
+      promptsAsked.push(`${title}\n${message}`);
+      return initialValue || 'local-agent';
+    },
+  };
+
+  const { app } = buildAgentApp({ promptService });
+  t.after(async () => {
+    await app.stop();
+  });
+  await app.start();
+
+  const agent = app.agent;
+  assert.ok(agent);
+  const win = { document: {} } as never;
+
+  for (const item of agent.menuItems) {
+    await item.onCommand(win);
+    // onCommand 内部是 void 异步；给它一个宏任务窗口完成 await 链。
+    await flush();
+  }
+
+  // 三个命令都产生了对话框：配对问名称、状态给文本、撤销问 clientId。
+  assert.ok(promptsAsked.some((entry) => entry.includes('配对')), '配对应询问客户端名称');
+  assert.ok(alerts.some((entry) => entry.includes('配对成功')), '配对成功应显示凭据提示');
+  assert.ok(alerts.some((entry) => entry.includes('状态')), '状态应显示状态文本');
+  assert.ok(promptsAsked.some((entry) => entry.includes('撤销')), '撤销应询问 clientId');
+  assert.ok(
+    alerts.some((entry) => entry.includes('已撤销') || entry.includes('没有已配对')),
+    '撤销应给出结果提示',
+  );
+  assert.equal(alerts.length >= 3, true, `应至少弹出 3 次对话框，实际 ${alerts.length}`);
 });
 
 test('Agent 发现文件：路径被归一化为本机分隔符后才触盘', async () => {

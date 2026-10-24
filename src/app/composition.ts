@@ -63,6 +63,7 @@ import {
   type AgentIntegration,
   type AgentSettings,
 } from './agent/integration.js';
+import type { PromptService } from './adapters/prompt-service.js';
 import { createJobContextFactory } from './job-context.js';
 import { createAppLogger } from './logger.js';
 import { assertRuntimeCapabilities, type RuntimeMainWindow, type RuntimeScope, type RuntimeZotero } from './runtime.js';
@@ -91,6 +92,7 @@ export interface CompositionOptions extends RuntimeScope {
     discoveryDirectory?: string;
     instanceId?: string;
     settings?: Partial<AgentSettings>;
+    promptService?: PromptService;
   };
 }
 
@@ -507,6 +509,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
         discoveryWriter: options.agent?.discoveryWriter,
         discoveryDirectory: options.agent?.discoveryDirectory,
         instanceId: options.agent?.instanceId,
+        promptService: options.agent?.promptService,
       });
 
   const ui = createUiBridge({

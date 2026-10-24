@@ -18,6 +18,7 @@ import type { RuntimeMainWindow, RuntimeZotero } from '../runtime.js';
 import type { ExtraToolMenuItem } from '../ui.js';
 import { createAgentEnrichmentPort } from './enrichment.js';
 import { createAgentEndpoint, type AgentEndpoint, type AgentEndpointStatus } from './http-server.js';
+import { createGeckoPromptService, type PromptService } from '../adapters/prompt-service.js';
 
 export const AGENT_SETTINGS_KEY = 'agent.settings';
 export const AGENT_INSTANCE_KEY = 'agent.instanceId';
@@ -101,6 +102,8 @@ export interface AgentIntegrationOptions {
   discoveryDirectory?: string;
   /** 测试注入固定实例标识，避免写 prefs。 */
   instanceId?: string;
+  /** 对话框服务；缺省用 `Services.prompt`（Zotero 主窗口没有 window.alert）。 */
+  promptService?: PromptService;
 }
 
 export interface AgentIntegration {
@@ -138,6 +141,7 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
   const now = options.now ?? (() => new Date().toISOString());
   const logger = options.logger.child('agent');
   const settings = readAgentSettings(prefs);
+  const prompts: PromptService = options.promptService ?? createGeckoPromptService();
 
   const instanceId = options.instanceId ?? readJsonPref<string | null>(prefs, AGENT_INSTANCE_KEY, null) ?? (() => {
     const generated = randomInstanceId();
@@ -225,25 +229,55 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
     ].join('\n');
   };
 
+  /** 最近调用记录：让「状态」也能看到审计历史，不必另开窗口。 */
+  const describeRecentActivity = async (limit = 10): Promise<string> => {
+    try {
+      const page = await runtime.activity.queryEvents(
+        {
+          clientId: null,
+          jobId: null,
+          operationId: null,
+          item: null,
+          since: null,
+          until: null,
+          kinds: [],
+          cursor: null,
+          limit,
+        },
+        runtime.createContext('agent-menu'),
+      );
+      if (!page.items.length) return '（暂无记录）';
+      return page.items.map((event) => `${event.at}  ${event.kind}  ${event.summary}`).join('\n');
+    } catch (error) {
+      return `（读取失败：${error instanceof Error ? error.message : String(error)}）`;
+    }
+  };
+
   const runMenuCommand = async (id: string, window: RuntimeMainWindow): Promise<void> => {
     if (id === 'agent.pairing-code') {
       if (!settings.enabled) {
-        window.alert?.('Agent 接入已在设置里关闭，先在设置窗口启用后再配对。');
+        prompts.alert(window, 'AI 接入', 'Agent 接入已在设置里关闭，先在设置窗口启用后再配对。');
         return;
       }
-      const displayName = window.prompt?.('客户端名称（仅用于显示，不能作为认证依据）', 'local-agent') ?? null;
+      const displayName = prompts.promptText(
+        window,
+        'AI 接入 · 配对',
+        '客户端名称（仅用于显示，不能作为认证依据）',
+        'local-agent',
+      );
       if (displayName === null) {
-        window.alert?.('已取消配对。');
+        prompts.alert(window, 'AI 接入', '已取消配对。');
         return;
       }
       const result = await pairClient(displayName.trim() || null);
       if (!result.ok || !result.token) {
-        window.alert?.(`配对失败：${result.error ?? '未知错误'}`);
+        prompts.alert(window, 'AI 接入', `配对失败：${result.error ?? '未知错误'}`);
         return;
       }
-      window.alert?.(
+      prompts.alert(
+        window,
+        'AI 接入 · 配对成功',
         [
-          '配对成功。',
           `客户端 ID：${result.clientId ?? '—'}`,
           '',
           '凭据（只显示这一次，请立即保存到 Agent 配置）：',
@@ -257,28 +291,35 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
     }
 
     if (id === 'agent.status') {
-      window.alert?.(await describeStatus());
+      const status = await describeStatus();
+      const recent = await describeRecentActivity();
+      prompts.alert(window, 'AI 接入 · 状态', `${status}\n\n最近调用：\n${recent}`);
       return;
     }
 
     if (id === 'agent.revoke') {
       const paired = await runtime.auth.listClients();
       if (!paired.length) {
-        window.alert?.('当前没有已配对的 Agent 客户端。');
+        prompts.alert(window, 'AI 接入', '当前没有已配对的 Agent 客户端。');
         return;
       }
-      const answer =
-        window.prompt?.(
-          `要撤销哪个客户端？输入 clientId：\n${paired.map((entry) => `${entry.clientId} — ${entry.displayName}`).join('\n')}`,
-          paired[0]?.clientId ?? '',
-        ) ?? null;
+      const answer = prompts.promptText(
+        window,
+        'AI 接入 · 撤销',
+        `要撤销哪个客户端？输入 clientId：\n${paired.map((entry) => `${entry.clientId} — ${entry.displayName}`).join('\n')}`,
+        paired[0]?.clientId ?? '',
+      );
       if (!answer) return;
       const revoked = await runtime.auth.revoke(answer.trim());
-      window.alert?.(revoked ? `已撤销客户端 ${revoked.clientId}` : '未找到该客户端，未做修改。');
+      prompts.alert(
+        window,
+        'AI 接入',
+        revoked ? `已撤销客户端 ${revoked.clientId}` : '未找到该客户端，未做修改。',
+      );
       return;
     }
 
-    window.alert?.(`未知的 Agent 菜单命令：${id}`);
+    prompts.alert(window, 'AI 接入', `未知的 Agent 菜单命令：${id}`);
   };
 
   const menuItems: ExtraToolMenuItem[] = runtime.contribution.menuItems
