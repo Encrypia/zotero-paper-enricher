@@ -186,6 +186,17 @@ function createModelPicker(
   return { element: button };
 }
 
+/**
+ * 取某处要显示的提示：只保留最新一条。
+ *
+ * 设置面板会被反复操作（保存、获取模型、恢复默认…），如果每条都留着，
+ * 区块会越堆越长；历史上限对用户没有价值。`scope` 传 null 表示"没有归属的全局消息"。
+ */
+export function latestMessage(messages: readonly UiMessage[], scope: MessageScope | null): UiMessage | null {
+  const matching = messages.filter((message) => (scope ? message.scope === scope : !message.scope));
+  return matching.length ? (matching[matching.length - 1] ?? null) : null;
+}
+
 export function mountSettingsWindow(options: SettingsWindowOptions): () => void {
   const doc = options.doc ?? currentDocument();
   if (!doc) return () => undefined;
@@ -203,8 +214,9 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
 
   const render = (model: SettingsFormModel): void => {
     if (status) setStatusLine(status, `${model.statusLine}${model.isDefault ? ' · 全部为默认配置' : ''}`);
-    // 带归属的消息就地显示在对应区块，顶部只留全局消息（加载失败、恢复默认等）。
-    if (messages) renderMessages(doc, messages, model.messages.filter((message) => !message.scope));
+    // 带归属的消息就地显示在对应区块，顶部只留全局消息（加载失败、恢复默认等）；只留最新一条。
+    const global = latestMessage(model.messages, null);
+    if (messages && global) renderMessages(doc, messages, [global]);
     renderModules(doc, modulesHost, controller, model);
     persistent.onModel(model);
   };
@@ -234,13 +246,13 @@ function renderModules(
   model: SettingsFormModel,
 ): void {
   host.replaceChildren();
-  // 模块级提示（例如模板不合法）就地显示在模块区块最上面，不回到页面顶部。
-  const moduleMessages = model.messages.filter((message) => message.scope === 'modules').slice(-3);
-  if (moduleMessages.length) {
+  // 模块级提示（例如模板不合法）就地显示在模块区块最上面，不回到页面顶部；只留最新一条。
+  const moduleMessage = latestMessage(model.messages, 'modules');
+  if (moduleMessage) {
     const feedback = createElement(doc, 'div', { className: 'section-feedback' });
-    for (const message of moduleMessages) {
-      feedback.append(createElement(doc, 'p', { text: message.text, className: `message message-${message.tone}` }));
-    }
+    feedback.append(
+      createElement(doc, 'p', { text: moduleMessage.text, className: `message message-${moduleMessage.tone}` }),
+    );
     host.append(feedback);
   }
   for (const module of model.modules) {
@@ -416,16 +428,16 @@ function createPersistentSections(
   aiFeedback.hidden = true;
   ai.append(aiFeedback);
 
-  /** 把某个区块的消息渲染到它自己的位置上（最多 3 条，避免撑高）。 */
+  /** 把某个区块的消息渲染到它自己的位置上（只留最新一条，避免越点越长）。 */
   const renderScoped = (container: DomElement, messages: readonly UiMessage[], scope: MessageScope): void => {
-    const list = messages.filter((message) => message.scope === scope).slice(-3);
+    const message = latestMessage(messages, scope);
     container.replaceChildren();
-    for (const message of list) {
+    if (message) {
       container.append(
         createElement(doc, 'p', { text: message.text, className: `message message-${message.tone}` }),
       );
     }
-    container.hidden = list.length === 0;
+    container.hidden = !message;
   };
 
   const providerSelect = createElement(doc, 'select', { className: 'provider-select' });

@@ -12,6 +12,8 @@ import {
   validateAiConfigPatch,
   validatePreferencesPatch,
 } from '../../src/ui/settings-state.js';
+import { latestMessage } from '../../src/ui/dom/settings-window.js';
+import type { UiMessage } from '../../src/ui/messages.js';
 
 const now = (): string => '2026-01-02T03:04:05.000Z';
 
@@ -222,5 +224,37 @@ describe('设置窗口：偏好与恢复默认', () => {
     const metrics = model.modules.find((module) => module.moduleId === 'metrics');
     assert.ok(metrics);
     assert.equal(await store.readModule('abstract') !== null, true, '其他模块保持不变');
+  });
+});
+
+describe('设置里的提示只保留最新一条', () => {
+  const messages: UiMessage[] = [
+    { tone: 'info', text: '全局旧消息' },
+    { tone: 'info', text: 'AI 旧消息', scope: 'ai' },
+    { tone: 'info', text: '模块旧消息', scope: 'modules' },
+    { tone: 'success', text: '全局新消息' },
+    { tone: 'success', text: 'AI 新消息', scope: 'ai' },
+  ];
+
+  it('按归属取最后一条', () => {
+    assert.equal(latestMessage(messages, 'ai')?.text, 'AI 新消息');
+    assert.equal(latestMessage(messages, 'modules')?.text, '模块旧消息');
+    assert.equal(latestMessage(messages, null)?.text, '全局新消息');
+  });
+
+  it('该归属没有消息时返回 null', () => {
+    assert.equal(latestMessage(messages, 'preferences'), null);
+    assert.equal(latestMessage([], 'ai'), null);
+    assert.equal(latestMessage([], null), null);
+  });
+
+  it('连续多次操作后仍然只有一条', () => {
+    const stacked: UiMessage[] = [
+      { tone: 'info', text: '第 1 条', scope: 'ai' },
+      { tone: 'info', text: '第 2 条', scope: 'ai' },
+      { tone: 'success', text: '第 3 条', scope: 'ai' },
+    ];
+    const latest = latestMessage(stacked, 'ai');
+    assert.equal(latest?.text, '第 3 条');
   });
 });
