@@ -23,6 +23,8 @@ button:focus-visible{outline:3px solid #2f8f6b;outline-offset:2px}
 .clients li{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:6px 0;border-top:1px dashed #dbe4dd}
 .clients li:first-child{border-top:0}
 .muted{color:#5b6f64}
+.feedback{margin:6px 0 0;min-height:1.2em;font-size:13px;color:#176c4f}
+.feedback-error{color:#8a1f1f;font-weight:600}
 .warn{background:#fdf4e3;border:1px solid #e8d5a8;border-radius:6px;padding:8px 10px;margin:8px 0}
 code{font-family:ui-monospace,Consolas,monospace;background:#eef2ef;padding:1px 5px;border-radius:3px;overflow-wrap:anywhere}
 </style>
@@ -36,6 +38,7 @@ code{font-family:ui-monospace,Consolas,monospace;background:#eef2ef;padding:1px 
 <button id="btn-pair" type="button">生成配对码</button>
 <button id="btn-refresh" type="button">刷新</button>
 </div>
+<p class="feedback" id="agent-feedback" role="status" aria-live="polite"></p>
 </div>
 
 <div class="section">

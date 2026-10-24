@@ -140,36 +140,76 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
 }
 
 function bind(): void {
+  // 绑定成功本身就是可观测证据：按钮没反应时能区分"没绑上"和"执行失败"。
+  const buttons = ['btn-toggle', 'btn-pair', 'btn-refresh'].filter((id) => el(id) !== null);
+  debugLog(`[paper-enricher] AI 接入窗口已绑定按钮: ${buttons.join(', ') || '（无）'}`);
+  if (buttons.length !== 3) {
+    report(`界面元素缺失，只找到 ${buttons.length}/3 个按钮；请重新安装插件`, true);
+  }
+
   el('btn-refresh')?.addEventListener('click', () => {
-    void refresh();
+    run('刷新', async () => {
+      await refresh();
+      report(`已刷新 ${new Date().toLocaleTimeString()}`);
+    });
   });
 
   el('btn-toggle')?.addEventListener('click', () => {
-    void (async () => {
+    run('切换接入', async () => {
       if (!panel) return;
       const next = !(await panel.isEnabled());
       await panel.setEnabled(next);
       await refresh();
-    })();
+      report(next ? '已开启接入' : '已关闭接入');
+    });
   });
 
   el('btn-pair')?.addEventListener('click', () => {
-    void (async () => {
+    run('生成配对码', async () => {
       if (!panel) return;
+      report('正在生成配对码…');
       const result = await panel.pair('AI 接入客户端');
       const box = el('agent-pairing');
       if (!result.ok) {
-        setText('agent-state', `配对失败：${result.error ?? '未知错误'}`);
         if (box) box.hidden = true;
-        return;
+        throw new Error(result.error ?? '未知错误');
       }
       if (box) box.hidden = false;
       setText('agent-pairing-client', result.clientId ?? '—');
       setText('agent-pairing-token', result.token ?? '—');
       setText('agent-pairing-expiry', result.expiresAt ?? '—');
       await refresh();
-    })();
+      report('配对成功，凭据只显示这一次');
+    });
   });
+}
+
+/**
+ * 按钮回调统一入口：任何异常都显示出来并写进 Zotero 调试输出。
+ * 之前没有这层，异步失败会静默消失，界面看起来就是"点了没反应"。
+ */
+function run(label: string, task: () => Promise<void>): void {
+  void task().catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error);
+    report(`${label}失败：${message}`, true);
+    debugLog(`[paper-enricher] ${label}失败: ${message}`);
+  });
+}
+
+function report(message: string, isError = false): void {
+  const node = el('agent-feedback');
+  if (!node) return;
+  node.textContent = message;
+  node.className = isError ? 'feedback feedback-error' : 'feedback';
+}
+
+function debugLog(message: string): void {
+  const zotero = (globalThis as { Zotero?: { debug?(value: string): void; logError?(value: unknown): void } }).Zotero;
+  try {
+    zotero?.debug?.(message);
+  } catch {
+    // 调试输出不可用不影响界面。
+  }
 }
 
 bind();
