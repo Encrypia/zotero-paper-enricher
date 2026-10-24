@@ -4,6 +4,7 @@ import { AI_PROVIDER_PRESETS, aiProviderPreset, guessProviderId } from '../ai-pr
 import type { SettingsController, SettingsFormModel } from '../settings-state.js';
 import type { DomDocument, DomElement } from './dom-types.js';
 import { currentDocument, requireElement } from './dom-types.js';
+import type { MessageScope, UiMessage } from '../messages.js';
 import { createElement, renderMessages, setStatusLine } from './shared.js';
 
 /**
@@ -156,7 +157,8 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
 
   const render = (model: SettingsFormModel): void => {
     setStatusLine(status, `${model.statusLine}${model.isDefault ? ' · 全部为默认配置' : ''}`);
-    renderMessages(doc, messages, model.messages);
+    // 带归属的消息就地显示在对应区块，顶部只留全局消息（加载失败、恢复默认等）。
+    renderMessages(doc, messages, model.messages.filter((message) => !message.scope));
     renderModules(doc, modulesHost, controller, model);
     persistent.onModel(model);
   };
@@ -283,6 +285,9 @@ function createPersistentSections(
 ): PersistentSections {
   const preferences = createElement(doc, 'section', { className: 'section' });
   preferences.append(createElement(doc, 'h2', { text: '推荐、容器与期刊' }));
+  const prefsFeedback = createElement(doc, 'div', { className: 'section-feedback' });
+  prefsFeedback.hidden = true;
+  preferences.append(prefsFeedback);
 
   const batch = input(doc, '', 'number');
   batch.setAttribute('min', '1');
@@ -352,6 +357,21 @@ function createPersistentSections(
       className: 'muted',
     }),
   );
+  const aiFeedback = createElement(doc, 'div', { className: 'section-feedback' });
+  aiFeedback.hidden = true;
+  ai.append(aiFeedback);
+
+  /** 把某个区块的消息渲染到它自己的位置上（最多 3 条，避免撑高）。 */
+  const renderScoped = (container: DomElement, messages: readonly UiMessage[], scope: MessageScope): void => {
+    const list = messages.filter((message) => message.scope === scope).slice(-3);
+    container.replaceChildren();
+    for (const message of list) {
+      container.append(
+        createElement(doc, 'p', { text: message.text, className: `message message-${message.tone}` }),
+      );
+    }
+    container.hidden = list.length === 0;
+  };
 
   const providerSelect = createElement(doc, 'select', { className: 'provider-select' });
   for (const preset of AI_PROVIDER_PRESETS) {
@@ -521,6 +541,8 @@ function createPersistentSections(
     preferences,
     ai,
     onModel(model) {
+      renderScoped(prefsFeedback, model.messages, 'preferences');
+      renderScoped(aiFeedback, model.messages, 'ai');
       // 只在没有本地编辑时跟随模型（避免覆盖用户正在输入的内容）。
       if (!baseUrl.value.trim()) baseUrl.value = model.preferences.ai.baseUrl;
       if (!modelInput.value.trim()) modelInput.value = model.preferences.ai.model;

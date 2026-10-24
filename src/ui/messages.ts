@@ -13,7 +13,14 @@ export type MessageTone = 'info' | 'success' | 'warning' | 'error';
 export interface UiMessage {
   tone: MessageTone;
   text: string;
+  /**
+   * 归属区块。带区块的消息在设置窗口里显示在对应区块内，不再堆到页面顶部；
+   * 省略表示全局消息（加载失败、恢复默认等）。
+   */
+  scope?: MessageScope;
 }
+
+export type MessageScope = 'ai' | 'preferences';
 
 const STATUS_TEXT: Readonly<Record<OutcomeStatus, string>> = {
   not_requested: '未查询',
@@ -81,6 +88,11 @@ export function warningMessage(text: string): UiMessage {
 
 export function errorMessage(text: string): UiMessage {
   return { tone: 'error', text: sanitizeForUser(text) };
+}
+
+/** 把消息归到某个区块（设置窗口据此就地显示）。 */
+export function scopedMessage(message: UiMessage, scope: MessageScope): UiMessage {
+  return { ...message, scope };
 }
 
 export function failureMessage(error: ProviderError | null, prefix = ''): UiMessage {

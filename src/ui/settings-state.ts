@@ -15,7 +15,7 @@ import {
   type ProviderSetting,
   type SettingsStore,
 } from '../contracts/settings.js';
-import { errorMessage, successMessage, warningMessage, describeError, type UiMessage } from './messages.js';
+import { errorMessage, successMessage, warningMessage, describeError, scopedMessage, type UiMessage } from './messages.js';
 import { guessProviderId } from './ai-providers.js';
 import { previewMetricTemplate } from './display.js';
 
@@ -646,30 +646,30 @@ export function createSettingsController(options: SettingsControllerOptions): Se
     async updatePreferences(patch) {
       const issues = validatePreferencesPatch(patch);
       if (issues.length) {
-        pushMessage(errorMessage(issues.join('；')));
+        pushMessage(scopedMessage(errorMessage(issues.join('；')), 'preferences'));
         return notify();
       }
       preferences = mergePreferences({ ...preferences, ...patch });
       preferencesDefault = false;
       await options.preferences?.write(preferences);
-      pushMessage(successMessage('偏好设置已保存'));
+      pushMessage(scopedMessage(successMessage('偏好设置已保存'), 'preferences'));
       return notify();
     },
     async setAiConfig(patch) {
       const issues = validateAiConfigPatch(patch);
       if (issues.length) {
-        pushMessage(errorMessage(issues.join('；')));
+        pushMessage(scopedMessage(errorMessage(issues.join('；')), 'ai'));
         return notify();
       }
       preferences = { ...preferences, aiConfig: { ...preferences.aiConfig, ...patch } };
       preferencesDefault = false;
       await options.preferences?.write(preferences);
-      pushMessage(successMessage('AI 配置已保存（密钥只保存引用）'));
+      // 逐项保存太频繁，这里不刷"已保存"，只保留校验错误；结果由 AI 区块就地显示。
       return notify();
     },
     async testConnection() {
       if (!options.ai) {
-        const message = warningMessage('未接入 AI 服务，无法测试连接。');
+        const message = scopedMessage(warningMessage('未接入 AI 服务，无法测试连接。'), 'ai');
         pushMessage(message);
         notify();
         return message;
@@ -698,14 +698,17 @@ export function createSettingsController(options: SettingsControllerOptions): Se
       try {
         result = await options.ai.testConnection(config, ctx);
       } catch (error) {
-        const message = errorMessage(`连接测试失败：${String(error)}`);
+        const message = scopedMessage(errorMessage(`连接测试失败：${String(error)}`), 'ai');
         pushMessage(message);
         notify();
         return message;
       }
-      const message = result.ok
-        ? successMessage(`连接成功：${result.model}${result.latencyMs === null ? '' : `（${result.latencyMs} ms）`}`)
-        : errorMessage(`连接失败：${describeError(result.error?.error ?? null, '接口未返回可用能力')}`);
+      const message = scopedMessage(
+        result.ok
+          ? successMessage(`连接成功：${result.model}${result.latencyMs === null ? '' : `（${result.latencyMs} ms）`}`)
+          : errorMessage(`连接失败：${describeError(result.error?.error ?? null, '接口未返回可用能力')}`),
+        'ai',
+      );
       pushMessage(message);
       notify();
       return message;

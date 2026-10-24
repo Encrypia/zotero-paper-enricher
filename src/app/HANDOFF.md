@@ -299,6 +299,11 @@ python build.py                  → exit 0（16 条目，0.3.7 SHA256 c8b4e1d9�
   **回车即保存**。Top 期刊名单也改为一个按钮 + 独立窗口（`top-journals.xhtml`，
   `parseTopJournalList()` 忽略空行与 `#` 注释、按大小写去重，Ctrl/Cmd+S 或「保存名单」写入）。
 
+- **0.3.24**：设置提示按区块就地显示——`UiMessage` 增加可选 `scope`（`'ai'` / `'preferences'`），
+  `setAiConfig` 不再推「AI 配置已保存」，`testConnection` 与偏好校验消息带 `scope`；
+  设置窗口顶部只渲染**无归属的全局消息**，AI 的保存/连接结果渲染在 AI 区块内、
+  偏好校验渲染在「推荐、容器与期刊」区块内（各最多 3 条，`renderScoped()`）。
+
 ## 6. mock 与真实验证的明确区分
 
 **真实执行（本地、离线）**
