@@ -9,6 +9,8 @@ interface TopJournalsArgs {
   services: ServiceMap;
   preferences?: UiPreferences;
   preferenceStore?: UiPreferenceStore;
+  /** 随插件打包的内置 Top 名单。 */
+  topLists?: readonly { scheme: string; label: string; edition: string | null; journals: readonly string[] }[];
 }
 
 const args = (currentWindow()?.arguments?.[0] as TopJournalsArgs | undefined) ?? null;
@@ -26,6 +28,7 @@ if (!args?.services || !doc) {
 
   const view = mountTopJournalsWindow({
     doc,
+    builtinLists: args.topLists ?? [],
     onSave: (list) => {
       void (async () => {
         await controller.updatePreferences({ topJournalList: list });

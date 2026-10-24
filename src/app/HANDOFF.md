@@ -323,6 +323,15 @@ python build.py                  → exit 0（16 条目，0.3.7 SHA256 c8b4e1d9�
   并修掉日志队列变量在声明前使用导致的 TDZ 异常。新增集成测试断言启动后确实写出
   `column-picker.log`。
 
+- **0.3.27**：① 修 AI「当前环境不支持自动获取模型」——`paneHandle` 里键名是 `listAiModels`，
+  而面板脚本读 `app.listModels`，改成同名即可；② 内置 Top 名单：把仓库根目录的
+  `top-journals-*.json` 裁剪为 `src/ui/top-lists/<scheme>.json`（只留期刊名数组）+
+  `index.json`，随插件打包；`src/app/top-lists.ts` 用 `Zotero.File.getContentsFromURL`
+  同步读取（缺文件跳过、不抛错），「Top 期刊名单」窗口新增「内置名单」下拉 +
+  「一键加入名单」（按大小写去重并入并立即保存）。`mergeTopJournals()` 与读取逻辑有
+  `tests/integration/top-lists.test.ts`（4 项）覆盖。当前内置：CCF A（37）、FT50（50）、
+  Nature Index（177）、UTD24（24）、中科院 2025 TOP（1789）。
+
 ## 6. mock 与真实验证的明确区分
 
 **真实执行（本地、离线）**

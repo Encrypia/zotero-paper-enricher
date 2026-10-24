@@ -12,7 +12,8 @@ h1{font-size:1.45em;margin:0 0 6px}
 button{font:inherit;padding:6px 12px;border:1px solid #176c4f;background:#fff;color:#176c4f;border-radius:5px;cursor:pointer}
 button.primary{background:#176c4f;color:#fff}
 button:disabled{opacity:.45;cursor:default}
-textarea{font:inherit;width:100%;box-sizing:border-box;min-height:320px;padding:6px;border:1px solid #c9d6ce;border-radius:4px}
+select{font:inherit;padding:4px 6px;border:1px solid #c9d6ce;border-radius:4px;background:#fff;color:inherit}
+textarea{font:inherit;width:100%;box-sizing:border-box;min-height:280px;padding:6px;border:1px solid #c9d6ce;border-radius:4px}
 .messages{max-height:110px;overflow:auto;margin:8px 0}
 .message{margin:2px 0;padding:4px 8px;border-radius:4px;overflow-wrap:anywhere}
 .message-info{background:#eef4f0}.message-success{background:#e6f4ec}.message-warning{background:#fdf4e3}.message-error{background:#fbeaea;color:#8a1f1f}
@@ -26,6 +27,13 @@ textarea{font:inherit;width:100%;box-sizing:border-box;min-height:320px;padding:
 <button id="btn-save" type="button" class="primary">保存名单</button>
 <button id="btn-reload" type="button">重新载入</button>
 <span class="muted" id="count">0 条</span>
+</div>
+<div class="toolbar">
+<label>内置名单
+<select id="builtin" aria-label="内置 Top 名单"></select>
+</label>
+<button id="btn-add-builtin" type="button">一键加入名单</button>
+<span class="muted" id="builtin-hint"></span>
 </div>
 <div class="messages" id="messages" role="log" aria-live="polite"></div>
 <p class="muted">每行一个期刊名（与 Zotero 里的期刊名或别名一致即算命中）。与外部 Top 标记取并集后再扣除你移除的期刊。</p>

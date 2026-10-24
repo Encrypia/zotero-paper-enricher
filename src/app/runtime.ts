@@ -101,6 +101,8 @@ export interface RuntimeSearchApi {
 export interface RuntimeFileApi {
   putContentsAsync?(path: string, contents: string): Promise<void>;
   getContentsAsync?(path: string): Promise<string>;
+  /** 同步读取（`chrome://` 资源）；内置 Top 名单用它读。 */
+  getContentsFromURL?(url: string): string;
   createDirectoryIfMissingAsync?(path: string): Promise<void>;
   /** 已核对：`Zotero.File.pathToFile()`（返回 nsIFile）。 */
   pathToFile?(path: string): unknown;

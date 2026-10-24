@@ -85,6 +85,13 @@ async function copyStatic() {
     if (!entry.endsWith('.png')) continue;
     await cp(path.join(icons, entry), path.join(dist, 'content', 'icons', entry));
   }
+  // 内置 Top 期刊名单（政务数据，随插件打包）。
+  const topLists = path.join(root, 'src', 'ui', 'top-lists');
+  const topListFiles = await readdir(topLists);
+  for (const entry of topListFiles) {
+    if (!entry.endsWith('.json')) continue;
+    await cp(path.join(topLists, entry), path.join(dist, 'content', 'top-lists', entry));
+  }
 }
 
 async function assertNoForbiddenFiles(directory) {
