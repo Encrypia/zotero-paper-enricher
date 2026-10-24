@@ -26,6 +26,15 @@ interface PlaceholderTagSource {
 
 const PLACEHOLDER_TAG = 'pe/placeholder';
 
+/** 与 13 的 `NON_BIBLIOGRAPHIC_ITEM_TYPES` 对齐：这些类型不进检索结果。 */
+const NON_BIBLIOGRAPHIC_ITEM_TYPES: readonly string[] = [
+  'note',
+  'attachment',
+  'annotation',
+  'webpage',
+  'snapshot',
+];
+
 function provenance(ctx: JobContext, note: string | null) {
   return createProvenance({
     provider: 'zotero',
@@ -71,6 +80,10 @@ export function createAgentLibraryPort(options: AgentLibraryPortOptions): AgentL
     if (typeof probe.isAttachment === 'function' && probe.isAttachment()) return false;
     return true;
   };
+
+  /** 检索结果只保留 13 后续不会丢弃的条目，避免整页被过滤成空。 */
+  const isSearchableItem = (item: RuntimeItem): boolean =>
+    isBibliographicItem(item) && !NON_BIBLIOGRAPHIC_ITEM_TYPES.includes(item.itemType);
 
   /**
    * 附件/笔记条目调用 `getAttachments()` 会抛 `getAttachments() cannot be called on
@@ -201,6 +214,9 @@ export function createAgentLibraryPort(options: AgentLibraryPortOptions): AgentL
       const text = query.text ?? '';
       const filtered: AgentLibraryEntry[] = [];
       for (const item of items) {
+        // 检索页只包含文献条目：13 会在拿到结果后再过滤，若把非文献条目算进分页，
+        // 整页被过滤掉时就表现为"库里有条目但检索结果为空"。
+        if (!isSearchableItem(item)) continue;
         if (!matchesText(item, text)) continue;
         const entry = await toEntry(item);
         if (!matchesMissing(entry, query.missingField)) continue;

@@ -146,6 +146,24 @@ describe('文库适配器全库扫描', () => {
     assert.equal(result.value?.[0]?.missing.fulltext, true);
   });
 
+  it('检索页不含笔记/网页，避免整页被 13 过滤成空', async () => {
+    const note = createFakeItem({ id: 30, key: 'NOTE0001', itemType: 'note', title: '' });
+    const webpage = createFakeItem({ id: 31, key: 'WEB00001', itemType: 'webpage', title: 'A page' });
+    const paper = createFakeItem({ id: 32, key: 'BIB00003', title: 'Zeta paper' });
+    const { zotero } = createRuntime([note, webpage, paper], [30, 31, 32]);
+    const port = createAgentLibraryPort({ zotero, defaultLibraryId: 1 });
+
+    const result = await port.search(
+      { text: null, collection: null, missingField: null, offset: 0, limit: 2 },
+      createCtx(),
+    );
+
+    assert.deepEqual(
+      result.value?.map((entry) => entry.item.itemKey),
+      ['BIB00003'],
+    );
+  });
+
   it('文献缺少本地 PDF 时标记 fulltext 缺失', async () => {
     const paper = createFakeItem({ id: 2, key: 'BIB00002', title: '论文二' });
     const { zotero } = createRuntime([paper], [2]);
