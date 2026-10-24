@@ -30,10 +30,12 @@
 
 | id | 文案 | 窗口 | 上下文 |
 | --- | --- | --- | --- |
-| `pe-scan-menu` | 补全摘要、全文、引用与期刊指标… | `scan` | `item`、`collection` |
-| `pe-ai-menu` | 生成 AI 简记与关键词… | `ai` | `item`、`collection` |
-| `pe-recommend-menu` | 推荐相关文献… | `recommend` | `item`、`collection` |
-| `pe-settings-menu` | 论文补全设置…（工具菜单） | `settings` | — |
+| `pe-scan-menu` | 条目信息补全 | `scan` | `item`、`collection` |
+| `pe-ai-menu` | AI总结 | `ai` | `item`、`collection` |
+| `pe-recommend-menu` | 推荐相关文献 | `recommend` | `item`、`collection` |
+| `pe-settings-menu` | 论文补全设置（工具菜单） | `settings` | — |
+
+- 三个主入口名称由用户指定（条目信息补全 / AI总结 / 推荐相关文献），`tests/ui/labels.test.ts` 钉住，不得随意改动；窗口标题与之保持一致，菜单项不带省略号。
 
 - `menuItemsFor('item' | 'collection')` 返回排序后的菜单项。
 - `WINDOW_DESCRIPTORS`：`scan`/`ai`/`recommend`/`settings` 的 id、标题、建议内容路径（`content/*.xhtml`）、建议脚本路径、尺寸。

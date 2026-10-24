@@ -26,7 +26,7 @@ export interface MenuContribution {
 export const MENU_CONTRIBUTIONS: readonly MenuContribution[] = [
   {
     id: 'pe-scan-menu',
-    label: '补全摘要、全文、引用与期刊指标…',
+    label: '条目信息补全',
     window: 'scan',
     contexts: ['item', 'collection'],
     order: 10,
@@ -36,7 +36,7 @@ export const MENU_CONTRIBUTIONS: readonly MenuContribution[] = [
   },
   {
     id: 'pe-ai-menu',
-    label: '生成 AI 简记与关键词…',
+    label: 'AI总结',
     window: 'ai',
     contexts: ['item', 'collection'],
     order: 20,
@@ -45,7 +45,7 @@ export const MENU_CONTRIBUTIONS: readonly MenuContribution[] = [
   },
   {
     id: 'pe-recommend-menu',
-    label: '推荐相关文献…',
+    label: '推荐相关文献',
     window: 'recommend',
     contexts: ['item', 'collection'],
     order: 30,
@@ -63,7 +63,7 @@ export function menuItemsFor(context: MenuContext): MenuContribution[] {
 export const TOOLS_MENU_CONTRIBUTIONS: readonly MenuContribution[] = [
   {
     id: 'pe-settings-menu',
-    label: '论文补全设置…',
+    label: '论文补全设置',
     window: 'settings',
     contexts: [],
     order: 100,
@@ -88,7 +88,7 @@ export const WINDOW_DESCRIPTORS: Readonly<Record<UiWindowKind, WindowDescriptor>
   scan: {
     kind: 'scan',
     id: 'pe-scan-window',
-    title: '论文补全：扫描与预览',
+    title: '条目信息补全',
     contentPath: 'content/scan.xhtml',
     scriptPath: 'content/scan-window.js',
     width: 980,
@@ -98,7 +98,7 @@ export const WINDOW_DESCRIPTORS: Readonly<Record<UiWindowKind, WindowDescriptor>
   ai: {
     kind: 'ai',
     id: 'pe-ai-window',
-    title: 'AI 简记与关键词',
+    title: 'AI总结',
     contentPath: 'content/ai.xhtml',
     scriptPath: 'content/ai-window.js',
     width: 920,
@@ -108,7 +108,7 @@ export const WINDOW_DESCRIPTORS: Readonly<Record<UiWindowKind, WindowDescriptor>
   recommend: {
     kind: 'recommend',
     id: 'pe-recommend-window',
-    title: '推荐文献',
+    title: '推荐相关文献',
     contentPath: 'content/recommend.xhtml',
     scriptPath: 'content/recommend-window.js',
     width: 940,
