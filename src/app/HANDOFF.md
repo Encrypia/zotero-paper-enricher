@@ -284,6 +284,12 @@ python build.py                  → exit 0（16 条目，0.3.7 SHA256 c8b4e1d9�
   （逐期刊重新查询并写回，可停止）与「刷新列表」。已用 `tests/integration/journal-catalog.test.ts`
   （4 项）覆盖聚合、新鲜度与列表。
 
+- **0.3.22**：菜单图标修正——新版 XUL 不再从 `image` 属性取图标（Zotero 自身也改用
+  `list-style-image`，见 `.zotero-menuitem-relate-items`），所以菜单项与列子菜单都同时
+  设置 `class="menuitem-iconic"` / `menu-iconic` 与内联
+  `style="list-style-image:url(...)"`。另外 `icon.png` 四周是不透明近白底，直接缩到 16px
+  在浅色菜单上几乎看不见：改为按背景色抠出透明底、裁到内容框后重出 16/24/32/48 四档。
+
 ## 6. mock 与真实验证的明确区分
 
 **真实执行（本地、离线）**

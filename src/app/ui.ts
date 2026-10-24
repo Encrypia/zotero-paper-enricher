@@ -72,6 +72,13 @@ interface WindowBinding {
 export function createUiBridge(options: UiBridgeOptions) {
   const bindings = new Map<RuntimeMainWindow, WindowBinding>();
 
+  /**
+   * 菜单项 + 图标。
+   *
+   * 新版 XUL 不再从 `image` 属性取图标（Zotero 自己也改用 `list-style-image`，
+   * 例如 `.zotero-menuitem-relate-items`），所以这里同时给 class 与内联样式，
+   * 只依赖 CSS 一条路径就能显示。
+   */
   const createMenuitem = (doc: RuntimeXulDocument, id: string, label: string, contributionId: string): RuntimeXulElement => {
     const element = doc.createXULElement
       ? doc.createXULElement('menuitem')
@@ -79,9 +86,9 @@ export function createUiBridge(options: UiBridgeOptions) {
     element.setAttribute('id', id);
     element.setAttribute('label', label);
     element.setAttribute('data-paper-enricher', contributionId);
-    // 菜单项前的小图标（与设置面板、列菜单同一个图）。
     element.setAttribute('class', 'menuitem-iconic');
     element.setAttribute('image', `${WINDOW_BASE}content/icons/pe-16.png`);
+    element.setAttribute('style', `list-style-image:url("${WINDOW_BASE}content/icons/pe-16.png")`);
     return element;
   };
 

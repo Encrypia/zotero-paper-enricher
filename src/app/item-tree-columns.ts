@@ -449,7 +449,9 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
         menu.setAttribute('label', PICKER_SUBMENU_LABEL);
         menu.setAttribute('anonid', 'pe-column-picker-menu');
         menu.setAttribute('class', 'menu-iconic');
-        menu.setAttribute('image', `${options.iconBase ?? 'chrome://paper-enricher/'}content/icons/pe-16.png`);
+        const iconUrl = `${options.iconBase ?? 'chrome://paper-enricher/'}content/icons/pe-16.png`;
+        menu.setAttribute('image', iconUrl);
+        menu.setAttribute('style', `list-style-image:url("${iconUrl}")`);
         const submenu = doc.createXULElement('menupopup');
         submenu.setAttribute('anonid', 'pe-column-picker-menu-popup');
         menu.appendChild(submenu);

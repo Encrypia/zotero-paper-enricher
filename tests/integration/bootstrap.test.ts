@@ -289,6 +289,21 @@ test('首选项面板：services 句柄挂在共享 Zotero 单例与主窗口上
   assert.equal((zotero as unknown as Record<string, unknown>).paperEnricherApp, undefined);
 });
 
+test('菜单项带图标（list-style-image，新版 XUL 不再读 image 属性）', async (t) => {
+  const { first } = await boot();
+  t.after(async () => {
+    await shutdown();
+  });
+  const item = menuItem(first.popupChildren('zotero-itemmenu'), 'pe-scan-menu-item');
+  assert.equal(item.getAttribute('class'), 'menuitem-iconic');
+  const style = item.getAttribute('style') ?? '';
+  assert.match(
+    style,
+    /list-style-image:url\("chrome:\/\/paper-enricher\/content\/icons\/pe-16\.png"\)/,
+    `应通过 list-style-image 指定图标，实际：${style}`,
+  );
+});
+
 test('check：菜单描述符与窗口描述符一一对应', async (t) => {  const { first } = await boot();
   t.after(async () => {
     await shutdown();
