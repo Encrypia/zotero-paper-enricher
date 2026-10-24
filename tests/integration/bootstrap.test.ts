@@ -304,6 +304,21 @@ test('菜单项带图标（list-style-image，新版 XUL 不再读 image 属性�
   );
 });
 
+test('启动时给已打开的主窗口补挂列选择器分组', async () => {
+  const zotero = createFakeZotero({ dataDirectory: 'E:\\Zotero' });
+  addMainWindow(zotero);
+  const memoryApp = createPaperEnricherApp({ zotero, inMemory: true, logLevel: 'error' });
+
+  await memoryApp.start();
+  // 等日志写入落定。
+  for (let index = 0; index < 5; index += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+
+  const logPath = [...zotero.files.keys()].find((path) => path.endsWith('column-picker.log'));
+  assert.ok(logPath, `应在数据目录写诊断日志，实际写入：${[...zotero.files.keys()].join(', ')}`);
+  assert.match(String(zotero.files.get(logPath)), /开始挂载列选择器监听/);
+  await memoryApp.stop();
+});
+
 test('check：菜单描述符与窗口描述符一一对应', async (t) => {  const { first } = await boot();
   t.after(async () => {
     await shutdown();

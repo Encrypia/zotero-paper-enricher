@@ -315,6 +315,14 @@ python build.py                  → exit 0（16 条目，0.3.7 SHA256 c8b4e1d9�
   - 挂载与每次装饰都会写 `<数据目录>/paper-enricher/column-picker.log`；
   - `tests/integration/column-picker.test.ts`（2 项）用最小 XUL 假 DOM 钉住分组与去重。
 
+- **0.3.26**：列菜单分组的真正根因——Zotero 的 `plugins.js` 只在**新窗口打开**时回调
+  `onMainWindowLoad`，启动时已存在的主窗口不会收到回调，所以 `attachWindow()` 从未执行
+  （菜单能用是因为 `ui` 模块启动时调了 `registerAllWindows()`）。修法：`start()` 里对
+  `zotero.getMainWindows()` 逐个补挂（`bindColumnPicker`，去重），`onMainWindowLoad` 继续负责
+  后续新窗口。另外：诊断日志改为**串行队列**写入（并发读-改-写会互相覆盖只剩最后一行），
+  并修掉日志队列变量在声明前使用导致的 TDZ 异常。新增集成测试断言启动后确实写出
+  `column-picker.log`。
+
 ## 6. mock 与真实验证的明确区分
 
 **真实执行（本地、离线）**

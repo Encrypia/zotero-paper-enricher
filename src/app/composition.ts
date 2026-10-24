@@ -609,7 +609,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
         prefs,
         backend,
         credentialStore: credentials,
-        pluginVersion: options.pluginVersion ?? '0.3.25',
+        pluginVersion: options.pluginVersion ?? '0.3.26',
         contractsVersion: CONTRACTS_VERSION,
         now,
         socketFactory: options.agent?.socketFactory,
@@ -663,6 +663,23 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   /** 每个主窗口的列选择器解绑函数。 */
   const columnPickerBindings = new Map<RuntimeMainWindow, () => void>();
 
+  /**
+   * 给窗口挂列选择器分组。
+   *
+   * 注意：Zotero 的 `plugins.js` 只在**新窗口打开**时回调 `onMainWindowLoad`，
+   * 启动时已经存在的窗口不会收到回调，所以 `start()` 里还要对现有窗口补挂一次。
+   */
+  const bindColumnPicker = (window: RuntimeMainWindow): void => {
+    if (columnPickerBindings.has(window)) return;
+    try {
+      columnPickerBindings.set(window, itemColumns.attachWindow(window));
+    } catch (error) {
+      logger.warn('列选择器分组挂载失败', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  };
+
   return {
     container,
     registry,
@@ -680,6 +697,8 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       await Promise.resolve(zotero.initializationPromise);
       await registry.startAll({ services: container, logger });
       itemColumns.register();
+      // 启动时已经打开的主窗口不会收到 onMainWindowLoad，这里补挂。
+      for (const window of zotero.getMainWindows?.() ?? []) bindColumnPicker(window);
       started = true;
     },
     async stop() {
@@ -697,7 +716,8 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     state: () => registry.state(),
     onMainWindowLoad(window) {
       ui.registerWindow(window);
-      columnPickerBindings.set(window, itemColumns.attachWindow(window));
+      // 列选择器分组是额外增强：失败不能影响窗口装载（否则 PaperEnricherApp 也不会挂上）。
+      bindColumnPicker(window);
       // 主窗口上的副本：面板脚本在 sandbox 里可能先探到主窗口再探共享单例。
       (window as unknown as Record<string, unknown>).PaperEnricherApp = paneHandle;
     },

@@ -338,6 +338,8 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
       const observers: Array<{ disconnect(): void }> = [];
       const timers: unknown[] = [];
       let disposed = false;
+      /** 诊断日志的串行队列（必须在任何 logDiagnostic 调用之前初始化）。 */
+      let logChain: Promise<void> = Promise.resolve();
 
       const iconUrl = `${options.iconBase ?? 'chrome://paper-enricher/'}content/icons/pe-16.png`;
 
@@ -380,27 +382,22 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
         if (disposed) return;
         if (findChild(popup, 'menu', 'pe-column-picker-menu')) return;
         const moreMenu = findChild(popup, 'menu', '-more-menu');
-        if (!moreMenu) return;
 
         const indexes = ourColumnIndexes();
-        const searchRoots = [moreMenu.querySelector?.('menupopup'), popup].filter(
-          (root): root is RuntimeXulElement => Boolean(root),
-        );
+        // 在整个弹层里找本插件的菜单项（不限定「更多列」：Zotero 版本差异时也能分组）。
         const moving: RuntimeXulElement[] = [];
-        for (const root of searchRoots) {
-          for (const item of root.querySelectorAll?.('menuitem') ?? []) {
-            const raw = item.getAttribute?.('colindex');
-            if (!raw) continue;
-            const index = Number.parseInt(raw, 10);
-            if (!Number.isFinite(index) || !indexes.has(index)) continue;
-            if (!moving.includes(item)) moving.push(item);
-          }
+        for (const item of popup.querySelectorAll?.('menuitem') ?? []) {
+          const raw = item.getAttribute?.('colindex');
+          if (!raw) continue;
+          const index = Number.parseInt(raw, 10);
+          if (!Number.isFinite(index) || !indexes.has(index)) continue;
+          moving.push(item);
         }
         // 拿不到下标时的兜底：按列名唯一匹配（同名列出现多次就不动，避免搬走别人的列）。
         if (!moving.length) {
           const labels = new Set(COLUMN_DEFINITIONS.map((column) => column.label));
-          const candidates = searchRoots.flatMap((root) =>
-            (root.querySelectorAll?.('menuitem') ?? []).filter((item) => labels.has(item.getAttribute?.('label') ?? '')),
+          const candidates = (popup.querySelectorAll?.('menuitem') ?? []).filter((item) =>
+            labels.has(item.getAttribute?.('label') ?? ''),
           );
           const counts = new Map<string, number>();
           for (const item of candidates) {
@@ -412,6 +409,9 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
             if ((counts.get(label) ?? 0) === 1) moving.push(item);
           }
         }
+        logDiagnostic(
+          `装饰：列下标 ${indexes.size} 个，命中菜单项 ${moving.length} 个，更多列=${moreMenu ? '有' : '无'}`,
+        );
         if (!moving.length || !doc.createXULElement) return;
 
         const menu = doc.createXULElement('menu');
@@ -425,36 +425,55 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
         menu.appendChild(submenu);
         for (const item of moving) submenu.appendChild(item);
 
-        const parent = moreMenu.parentNode;
-        if (parent?.insertBefore) parent.insertBefore(menu, moreMenu);
-        else (parent as unknown as { appendChild?(child: RuntimeXulElement): void } | null)?.appendChild?.(menu);
+        if (moreMenu?.parentNode?.insertBefore) {
+          moreMenu.parentNode.insertBefore(menu, moreMenu);
+        } else {
+          (popup as unknown as { appendChild?(child: RuntimeXulElement): void }).appendChild?.(menu);
+        }
         logDiagnostic(`已把 ${moving.length} 个列移到「${PICKER_SUBMENU_LABEL}」`);
       }
 
       /** 给每个列选择器弹层挂一次 MutationObserver：Zotero 重建后立即补上子菜单。 */
       const watch = (): boolean => {
         const popups = pickerPopups();
-        let attached = false;
-        for (const popup of popups) {
-          decorate(popup);
-          if (observers.length >= popups.length) continue;
-          const Observer = win.MutationObserver;
-          if (!Observer) continue;
-          const observer = new Observer(() => decorate(popup));
+        for (const popup of popups) decorate(popup);
+        if (!popups.length) return false;
+        const Observer = win.MutationObserver;
+        if (!Observer) return true;
+        if (observers.length >= popups.length) return true;
+        for (const popup of popups.slice(observers.length)) {
+          const observer = new Observer(() => {
+            try {
+              decorate(popup);
+            } catch (error) {
+              logDiagnostic(`重建后装饰失败：${error instanceof Error ? error.message : String(error)}`);
+            }
+          });
           observer.observe(popup, { childList: true, subtree: false });
           observers.push(observer);
-          attached = true;
         }
-        return attached || popups.length > 0;
+        return true;
       };
 
       // 菜单栏可能在窗口加载后才建好：先试一次，失败就退避重试几次。
       logDiagnostic('开始挂载列选择器监听');
-      if (!watch()) {
+      let found = false;
+      try {
+        found = watch();
+      } catch (error) {
+        logDiagnostic(`首次挂载失败：${error instanceof Error ? error.message : String(error)}`);
+      }
+      if (!found) {
+        logDiagnostic('暂未找到列选择器，稍后重试');
         for (const delay of [300, 1200, 3000]) {
           timers.push(
             win.setTimeout?.(() => {
-              if (!disposed && watch()) logDiagnostic('列选择器已挂上监听');
+              if (disposed) return;
+              try {
+                if (watch()) logDiagnostic('列选择器已挂上监听');
+              } catch (error) {
+                logDiagnostic(`重试挂载失败：${error instanceof Error ? error.message : String(error)}`);
+              }
             }, delay),
           );
         }
@@ -478,16 +497,21 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
         const separator = dir.includes('\\') ? '\\' : '/';
         const path = `${dir}${separator}paper-enricher${separator}column-picker.log`;
         const line = `${new Date().toISOString()} ${message}\n`;
-        try {
-          void Promise.resolve(zotero.File.getContentsAsync?.(path))
-            .then((previous) => {
-              const lines = `${typeof previous === 'string' ? previous : ''}${line}`.split('\n').filter(Boolean).slice(-40);
-              return zotero.File?.putContentsAsync?.(path, `${lines.join('\n')}\n`);
-            })
-            .catch(() => undefined);
-        } catch {
-          // 写不了日志不影响功能
-        }
+        // 串行写入：并发读-改-写会互相覆盖，导致日志只剩最后一行。
+        logChain = logChain.then(async () => {
+          let previous = '';
+          try {
+            previous = (await zotero.File?.getContentsAsync?.(path)) ?? '';
+          } catch {
+            previous = '';
+          }
+          const lines = `${previous}${line}`.split('\n').filter(Boolean).slice(-60);
+          try {
+            await zotero.File?.putContentsAsync?.(path, `${lines.join('\n')}\n`);
+          } catch {
+            // 写不了日志不影响功能
+          }
+        });
       }
 
       return () => {
