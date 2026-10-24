@@ -17,7 +17,7 @@
  * 约束：不打包 node_modules（依赖全部内联进 bundle，XPI 里没有任何 script 依赖）。
  */
 import { build } from 'esbuild';
-import { cp, mkdir, readdir, rm, stat } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -53,6 +53,12 @@ const STATIC_FILES = [
   ['src/bootstrap.js', 'bootstrap.js'],
   ['src/prefs.js', 'prefs.js'],
 ];
+
+/**
+ * 13（Agent 接入面）通过 `src/app` 引用，必须一起进入 `content/app.js`。
+ * 这里用构建期标记防止"接线代码写了但没打包"的静默退化。
+ */
+const AGENT_BUNDLE_MARKERS = ['zotero-paper-enricher-agent', 'recoverInterruptedJobs', 'agent-endpoint.json'];
 
 const SKIP_EXTENSIONS = new Set(['.md', '.map']);
 
@@ -119,6 +125,12 @@ export async function buildDist() {
   if (missing.length) throw new Error(`缺少构建产物：${missing.join('、')}`);
 
   await assertNoForbiddenFiles(dist);
+
+  const appBundle = await readFile(path.join(dist, 'content', 'app.js'), 'utf8');
+  const missingMarkers = AGENT_BUNDLE_MARKERS.filter((marker) => !appBundle.includes(marker));
+  if (missingMarkers.length) {
+    throw new Error(`content/app.js 缺少 Agent 接入面代码（标记：${missingMarkers.join(', ')}）`);
+  }
 
   let total = 0;
   for (const [entry, outfile] of ENTRIES) {

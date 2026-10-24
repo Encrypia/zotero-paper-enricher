@@ -34,7 +34,7 @@ export async function startup(
     await shutdown();
   }
   await Promise.resolve(zotero.initializationPromise);
-  const app = createPaperEnricherApp({ zotero, services, logLevel: 'info' });
+  const app = createPaperEnricherApp({ zotero, services, logLevel: 'info', pluginVersion: info.version });
   await app.start();
   current = app;
   const state = app.state();

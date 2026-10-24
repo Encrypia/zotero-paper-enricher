@@ -102,6 +102,8 @@ export interface RuntimeFileApi {
   putContentsAsync?(path: string, contents: string): Promise<void>;
   getContentsAsync?(path: string): Promise<string>;
   createDirectoryIfMissingAsync?(path: string): Promise<void>;
+  /** 已核对：`Zotero.File.pathToFile()`（返回 nsIFile）。 */
+  pathToFile?(path: string): unknown;
 }
 
 export interface RuntimePdfWorkerApi {
@@ -156,6 +158,8 @@ export interface RuntimeMainWindow {
   ZoteroPane?: RuntimeZoteroPane;
   openDialog?(url: string, name: string, features: string, args?: unknown): RuntimeMainWindow | null;
   alert?(message: string): void;
+  /** XUL 窗口的 prompt 对话框；用于生成配对码/选择客户端等一次性输入。 */
+  prompt?(message: string, initial?: string): string | null;
   arguments?: unknown[];
 }
 

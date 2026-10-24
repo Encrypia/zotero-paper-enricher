@@ -16,6 +16,7 @@
 | prefs | 只在 `extensions.zotero.paper-enricher.*` 下读写 | 无 |
 | 数据库 | 不建表、不写 Zotero 表；业务记录在 `<数据目录>/paper-enricher/store.json` | 无 |
 | 网络 | 只由各模块的注入 `HttpClient` 发起，`Zotero.HTTP` 统一超时/限速；默认无请求 | 无 |
+| 本机端口 | Agent 接入只绑定 `127.0.0.1` 的**随机端口**（`port: 0`），端口写进 `agent-endpoint.json`；不占用 23119，也不用 8080 | 见 §2.5 |
 
 ## 2. 与四个插件的关系（静态判断）
 
@@ -39,6 +40,22 @@
 - 本插件不写 IF/分区到条目字段：指标保存在自己的 `store.json`，UI 单独显示；
   不使用 `libraryCatalog` / `callNumber`，因此不会与它们的"字段借用"方案冲突。
 - 若 Reference 写入 `extra` 的自定义键，本插件按行读写不会触碰这些键。
+
+## 2.5 本机端口与 cookjohn/zotero-mcp 等多插件的共存
+
+Agent 接入面（13）在 0.2.0 里由 12 接线，只监听回环与随机端口：
+
+| 关注点 | 本插件的行为 | 与其它实现的区别 |
+| --- | --- | --- |
+| 端口选择 | `nsIServerSocket.init(0, loopbackOnly=true)`，由内核分配随机端口 | 不写死 8080，也不占用 Zotero 自身的 23119（Zotero 本地 API） |
+| 端口发现 | 每次启动写 `<数据目录>/paper-enricher/agent-endpoint.json`，含 `service: "zotero-paper-enricher-agent"`、`port`、`url`、协议版本 | cookjohn/zotero-mcp 等固定端口方案不会写这个文件；客户端必须按 `service` 判别，不能只看端口 |
+| 冲突处理 | 端口由内核分配，不会与其它插件冲突；发现文件在停止时删除 | 多个 MCP 桥接可同时运行，各自读自己的发现文件 |
+| 安全边界 | 只回环；`Origin` 白名单默认空（拒绝一切浏览器来源）；必须配对凭据；Host 端口校验 | "来自 localhost" 不是授权，任何请求都要 Bearer 凭据 |
+| 与 Zotero 23119 | 完全不使用该端口，也不调用 Zotero 本地 API | 23119 属于 Zotero 自身，本插件不占用也不修改 |
+| 与 cookjohn/zotero-mcp 的 8080 | 不使用 8080；其它工具占用 8080 不影响本插件 | 客户端配置里两个服务可以并存，各有自己的 URL 与凭据 |
+
+建议的客户端配置方式：读 `agent-endpoint.json` → 取 `url` 与 `service` → 用配对得到的凭据
+放进 `Authorization` 头。**不要把端口写死**，Zotero 重启后端口会变。
 
 ## 3. 推荐开关组合（不是强制）
 
@@ -67,4 +84,8 @@
 - 真实 Zotero 10.0.6 上的安装、菜单外观、窗口打开与关闭；
 - 与 Reference / Style / Zotero IF / Linter 的实机共存；
 - `Services.logins` 是否可用（不可用时自动退化为文件凭据）；
-- 群组文库（只读 / 可写）的真实权限行为（用 fake 文库验证了 `denied` 路径）。
+- 群组文库（只读 / 可写）的真实权限行为（用 fake 文库验证了 `denied` 路径）；
+- **Agent 端点的真实 socket 行为**：`nsIServerSocket` 绑定、`nsIScriptableInputStream`
+  读取循环、发现文件写入/删除只在 fake 层验证，未在真实 Zotero 上开过端口；
+- 与 cookjohn/zotero-mcp 或其它占用 8080 的桥接程序**同时运行**未实测（端口不冲突是设计保证，
+  但未实机验证）。

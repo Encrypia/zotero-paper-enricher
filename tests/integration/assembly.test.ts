@@ -79,8 +79,11 @@ test('模块顺序：provides/requires 拓扑排序，ui 最后启动', async ()
   assert.ok(indexOf('ai') < indexOf('notes'), 'ai 必须先于 notes');
   assert.ok(indexOf('citations') < indexOf('recommendations'), 'citations 必须先于 recommendations');
   assert.ok(indexOf('keywords') < indexOf('recommendations'), 'keywords 必须先于 recommendations');
+  assert.ok(indexOf('agent') > indexOf('abstract'), 'agent 依赖摘要服务，必须后启动');
+  assert.ok(indexOf('agent') > indexOf('fulltext'), 'agent 依赖全文服务，必须后启动');
+  assert.ok(indexOf('agent') < indexOf('ui'), 'agent 的菜单项必须在 ui 装配前就绪');
   assert.equal(order.at(-1), 'ui', 'ui 应最后启动');
-  assert.equal(order.length, 11);
+  assert.equal(order.length, 12);
 });
 
 test('模块生命周期：start/stop 均广播事件且逆序停止', async () => {
@@ -91,9 +94,9 @@ test('模块生命周期：start/stop 均广播事件且逆序停止', async () 
   app.events.on('module:stopped', ({ moduleId }) => stopped.push(moduleId));
 
   await app.start();
-  assert.equal(started.length, 11);
+  assert.equal(started.length, 12);
   await app.stop();
-  assert.equal(stopped.length, 11);
+  assert.equal(stopped.length, 12);
   assert.deepEqual(stopped, [...started].reverse(), '停止顺序应为启动的逆序');
   assert.deepEqual(app.state().started, []);
 });
@@ -122,7 +125,7 @@ test('循环依赖：order() 抛 ModuleLifecycleError', () => {
 test('循环依赖：真实模块集合可以排定顺序（无环）', () => {
   const { app } = buildApp();
   const order = app.registry.order();
-  assert.equal(order.length, 11);
+  assert.equal(order.length, 12);
   assert.ok(order.includes('recommendations'));
 });
 

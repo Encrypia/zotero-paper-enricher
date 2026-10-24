@@ -37,7 +37,7 @@ python build.py            # 先 build 再打包，并自检 ZIP；也可 --skip
 
 | 版本 | 文件 | SHA256 |
 | --- | --- | --- |
-| 0.2.0 | `paper-enricher-0.2.0.xpi` | `9eeaca9fb9046c7ce5fb75a1d8294953754a03cc5c42fa1f507297e4219748f6` |
+| 0.2.0 | `paper-enricher-0.2.0.xpi` | `f18b37deda45b13f06b856b45d53bcca0767bb2aebf878c34d2ff603d872f2dc` |
 | 0.1.6（回退用） | `paper-enricher-0.1.6.xpi` | `a5be72a8a3512fe8bda8a5a9fa273adf418f4312c4e14151b1437d0d8d6efb40` |
 
 哈希随源码变化；重新构建后请以 `python build.py` 的输出为准，并更新本表。
@@ -65,9 +65,47 @@ Zotero 10 的手动安装路径：
 | 数据 | 位置 | 说明 |
 | --- | --- | --- |
 | 模块设置、界面偏好、推荐状态 | prefs `extensions.zotero.paper-enricher.*` | 默认值在 XPI 的 `prefs.js`；密钥不在这里 |
-| 插件业务记录（摘要记录、指标、引文图、AI 简记、撤销/历史） | `<Zotero 数据目录>/paper-enricher/store.json` | 与 Zotero 数据库分离，不随 Zotero 同步；写入前保留 `store.json.bak` |
-| AI 凭据 | 系统凭据库（`Services.logins`，可用时）；否则 `<Zotero 数据目录>/paper-enricher/credentials.json` | prefs 只保存 `credentialId` 引用；导出功能不读该文件 |
+| Agent 设置（开关/审计跳过/上限/TTL） | prefs `extensions.zotero.paper-enricher.agent.settings` | 修改后需重启 Zotero 生效（运行时在启动时快照） |
+| Agent 已配对客户端（不含密钥） | prefs `extensions.zotero.paper-enricher.agent.clients` | 只有 clientId / 显示名 / 权限 / 时间 |
+| Agent 实例标识 | prefs `extensions.zotero.paper-enricher.agent.instanceId` | 首次启动生成；跨实例不得混用任务与快照 |
+| 插件业务记录（摘要记录、指标、引文图、AI 简记、Agent 任务与审计、撤销/历史） | `<Zotero 数据目录>/paper-enricher/store.json` | 与 Zotero 数据库分离，不随 Zotero 同步；写入前保留 `store.json.bak` |
+| AI 凭据与 Agent 凭据 | 系统凭据库（`Services.logins`，可用时）；否则 `<Zotero 数据目录>/paper-enricher/credentials.json` | prefs 只保存引用；导出功能不读该文件 |
+| Agent 端点发现文件 | `<Zotero 数据目录>/paper-enricher/agent-endpoint.json` | 服务标识 + 随机端口 + 协议版本；**不是授权**，停止时删除 |
 | 0.1.6 运行日志 | `<Zotero 数据目录>/paper-enricher/run-*.json` | **只读保留**，0.2.0 不读取、不导入为新版历史 |
+
+### 5.1 Agent 接入（本机 HTTP / MCP）的启停
+
+- **启动**：插件启动时（`agent` 模块）先 `recoverInterruptedJobs()`，把上次未结束的任务标为
+  `cancelled` + `interruption.reason = 'process_restart'`（不自动续跑）；随后绑定
+  `127.0.0.1` 的**随机端口**并写 `agent-endpoint.json`。端口在 `prefs` 与发现文件里，不要写死。
+- **设置开关**：工具 → 论文补全设置… → “Agent 接入（本机 HTTP / MCP）”→ `enabled`。
+  关闭后不再监听（修改后重启生效）。
+- **停止**：插件停用/卸载时关闭监听、清理连接、**删除发现文件**；已配对凭据保留，
+  需要用户显式“撤销 Agent 配对”。
+- **发现文件样例**（端口随机）：
+
+```json
+{
+  "service": "zotero-paper-enricher-agent",
+  "kind": "mcp-streamable-http",
+  "url": "http://127.0.0.1:54321/mcp",
+  "path": "/mcp",
+  "port": 54321,
+  "protocolVersion": "1.0.0",
+  "mcpProtocolVersion": "2025-06-18",
+  "note": "…不是 Zotero 的 23119 端口，也与 cookjohn/zotero-mcp 的 8080 无关…"
+}
+```
+
+- **配对**：工具菜单 → “生成 Agent 配对码”。插件生成本地配对码并立即完成配对，
+  弹窗里显示 `clientId` 与**只显示一次**的凭据；把凭据放进 MCP 客户端的 `Authorization` 头。
+  配对码不持久化（保存于内存，随插件停用失效）。
+- **诊断**：工具菜单 → “Agent 接入状态” 显示端点 URL、发现文件路径、实例标识、协议版本、
+  已配对客户端数与审计策略。
+
+> 说明：13 的协议草案里配对码由 Agent 端提交，但当前 `src/agent` **没有暴露 HTTP 配对路由**
+> （只有 `auth.createPairingCode()/pair()`）。因此 0.2.0 采用“界面内配对 + 一次性凭据”的流程，
+> 详见 `src/app/HANDOFF.md` 的接口变更请求。
 
 0.1.6 的条目字段（如已写入的 `abstractNote`）保持原样：0.2.0 只在字段为空时写入，
 已有内容需用户在窗口里显式确认才会覆盖。
@@ -95,4 +133,6 @@ Zotero 10 的手动安装路径：
 - 未在真实 Zotero 中安装验证（本轮只做静态核对 + fake 运行时测试）；
 - 与其它插件（Reference、Style、Zotero IF、Linter）只做静态检查，未实机共存；
 - 引文来源端点注释中的路径需在联网窗口复核后才能放行真实请求；
-- DOI 翻译器、附件写入、关键词词库持久化尚未接线，相关能力按契约降级。
+- DOI 翻译器、附件写入、关键词词库持久化尚未接线，相关能力按契约降级；
+- **Agent 端点未在真实 Zotero 上开过端口**：`nsIServerSocket` 绑定、连接读写与发现文件写入
+  只有 fake 层验证；首次启用请在隔离 profile 里确认发现文件与 `/health` 能访问。

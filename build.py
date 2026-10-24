@@ -38,6 +38,13 @@ REQUIRED_ENTRIES = {
     'content/settings-window.js',
 }
 
+# 13（Agent 接入面）随 content/app.js 一起发布；缺这些标记说明打包漏了接线代码。
+AGENT_BUNDLE_MARKERS = (
+    'zotero-paper-enricher-agent',
+    'recoverInterruptedJobs',
+    'agent-endpoint.json',
+)
+
 
 def run_build():
     npm = 'npm.cmd' if os.name == 'nt' else 'npm'
@@ -107,6 +114,11 @@ def main():
     output = root / f'paper-enricher-{manifest["version"]}.xpi'
     files = list(packaged_files())
     expected_names = [relative for _path, relative in files]
+
+    # 13 的运行时代码必须在主 bundle 里（不单独出包）。
+    app_bundle = (dist / 'content' / 'app.js').read_text(encoding='utf-8')
+    missing_markers = [marker for marker in AGENT_BUNDLE_MARKERS if marker not in app_bundle]
+    assert not missing_markers, f'content/app.js 缺少 Agent 接入面标记: {missing_markers}'
 
     with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
         for path, relative in files:

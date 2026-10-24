@@ -52,7 +52,7 @@ test('bootstrap：startup 启动全部模块并注册三处菜单', async (t) =>
   assert.equal(report.addonId, ADDON.id);
   assert.equal(report.addonVersion, '0.2.0');
   assert.equal(report.services, SERVICE_NAMES.length);
-  assert.equal(report.modules.length, 11);
+  assert.equal(report.modules.length, 12);
   assert.equal(report.zoteroVersionSupported, true);
 
   for (const window of [first, second]) {
@@ -68,7 +68,7 @@ test('bootstrap：startup 启动全部模块并注册三处菜单', async (t) =>
     assert.ok(itemPopup.some((element) => element.id === 'pe-menu-sep-item'));
     assert.ok(collectionPopup.some((element) => element.id === 'pe-menu-sep-collection'));
   }
-  assert.equal(app()?.state().started.length, 11);
+  assert.equal(app()?.state().started.length, 12);
 });
 
 test('bootstrap：窗口加载注册菜单，卸载注销菜单', async (t) => {
@@ -246,7 +246,7 @@ test('check：createPaperEnricherApp 在内存模式下也可装配（不依赖 
   const zotero = createFakeZotero();
   const memoryApp = createPaperEnricherApp({ zotero, inMemory: true, logLevel: 'error' });
   await memoryApp.start();
-  assert.equal(memoryApp.state().started.length, 11);
+  assert.equal(memoryApp.state().started.length, 12);
   await memoryApp.stop();
 });
 

@@ -28,6 +28,15 @@ export interface MenuScope {
   includeSubcollections: boolean;
 }
 
+/** 菜单项由其它集成方（例如 13 的 `UiContribution`）提供描述符，本模块只负责装配。 */
+export interface ExtraToolMenuItem {
+  id: string;
+  label: string;
+  /** 描述符来源，便于测试断言与排障。 */
+  contributionId: string;
+  onCommand(window: RuntimeMainWindow): void;
+}
+
 export interface UiBridgeOptions {
   zotero: RuntimeZotero;
   services: ServiceMap;
@@ -35,6 +44,10 @@ export interface UiBridgeOptions {
   logger: JobLogger;
   pdfText: PdfTextSource;
   createContext: (jobId: string) => JobContext;
+  /** 每次注册窗口时求值，允许菜单项在启动后变化（13 的运行时在模块启动时创建）。 */
+  extraTools?: () => readonly ExtraToolMenuItem[];
+  /** 追加到窗口参数里的内容（例如 13 的设置区块描述符）。 */
+  extraWindowArgs?: () => Record<string, unknown>;
 }
 
 interface WindowBinding {
@@ -148,6 +161,7 @@ export function createUiBridge(options: UiBridgeOptions) {
       seeds: items.map((item) => ({ item, label: titles[`${item.libraryId}/${item.itemKey}`] })),
       titles,
       aiItems: toAiWindowItems(materials),
+      ...(options.extraWindowArgs?.() ?? {}),
     };
 
     const url = `${WINDOW_BASE}${descriptor.contentPath}`;
@@ -214,6 +228,30 @@ export function createUiBridge(options: UiBridgeOptions) {
           options.logger.error('打开设置窗口失败', { error: error instanceof Error ? error.message : String(error) });
           options.zotero.logError?.(error);
         });
+      };
+      menuitem.addEventListener?.('command', handler);
+      popup.appendChild(menuitem);
+      binding.nodes.push(menuitem);
+      binding.listeners.push({ element: menuitem, type: 'command', handler });
+    }
+
+    // 其它集成方（13）的菜单项：同样走描述符，命令回调在这里装配。
+    for (const extra of options.extraTools?.() ?? []) {
+      const popup = doc.getElementById(TOOLS_MENU_ID);
+      if (!popup) break;
+      const id = `${extra.id}-tools`;
+      if (doc.getElementById(id)) continue;
+      const menuitem = createMenuitem(doc, id, extra.label, extra.contributionId);
+      const handler = (): void => {
+        try {
+          extra.onCommand(win);
+        } catch (error) {
+          options.logger.error('扩展菜单命令失败', {
+            menu: extra.id,
+            error: error instanceof Error ? error.message : String(error),
+          });
+          options.zotero.logError?.(error);
+        }
       };
       menuitem.addEventListener?.('command', handler);
       popup.appendChild(menuitem);

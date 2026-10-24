@@ -1,6 +1,7 @@
 # 集成、兼容性与发布交接（12-integration）
 
-状态：装配、构建与打包已完成并有自动化证据；**真实 Zotero 安装与实机共存未验证**（按约束不执行）。
+状态：装配、构建与打包已完成并有自动化证据（含 13 Agent 接入面的接线）；**真实 Zotero 安装、
+真实端口与实机共存未验证**（按约束不执行）。
 
 ## 1. 导出接口与契约版本
 
@@ -22,7 +23,7 @@
 
 | 领域 | 导出 |
 | --- | --- |
-| 装配 | `createPaperEnricherApp(options)` → `PaperEnricherApp`；`start/stop/state/onMainWindowLoad/onMainWindowUnload/menuContributions/createJobContext/pdfText` |
+| 装配 | `createPaperEnricherApp(options)` → `PaperEnricherApp`；`start/stop/state/onMainWindowLoad/onMainWindowUnload/menuContributions/createJobContext/pdfText/agent` |
 | 生命周期 | `startup/shutdown/app`（entry） |
 | 运行时契约 | `RuntimeZotero`、`RuntimeItem`、`RuntimeCollection`、`RuntimeMainWindow`、`RuntimeXulDocument`、`RuntimeXulElement`、`RuntimePrefs`、`RuntimeServices`、`RuntimeScope`、`assertRuntimeCapabilities()`、`isSupportedZoteroVersion()` |
 | 适配器 | `createZoteroHttpClient`、`createZoteroFileFetcher`、`createZoteroLibraryGateway`、`createCollectionQuery`、`createZoteroFileBackend`、`createZoteroFulltextGateway`、`createPdfTextSource`、`createNotesExtraFieldStore` |
@@ -31,6 +32,7 @@
 | 凭据 | `createCredentialStore`（`{backend: 'logins'|'file', resolve, store, remove, list}`）、`createAiCredentialProvider` |
 | 界面接线 | `createUiBridge`（菜单注册/撤销、打开窗口）、`collectLocalMaterials`、`toAiWindowItems`、`titlesOf` |
 | 日志/任务 | `createAppLogger`、`createZoteroLogSink`、`createJobContextFactory` |
+| Agent 接入（13） | `createAgentIntegration`（→ `{ runtime, endpoint, contribution, settings, menuItems, start/stop/status/handleRequest/pairClient/revokeClient }`）、`createAgentEndpoint`、`createAgentEnrichmentPort`、`createAgentLibraryPort`、`createStorageActivityStore`、`createBackendAgentJobStore`、`createPrefsAgentClientStore`、`createAgentCredentialVault`、`createGeckoAgentSocketFactory`、`createZoteroDiscoveryWriter` |
 
 ### 服务装配（12 个，全部经 `createServiceContainer()` 注册并 `freeze()`）
 
@@ -65,6 +67,44 @@
 一个读 Zotero 的实现；12 提供的是 `createNotesExtraFieldStore()`——把 08 的"整段 extra 文本"写入适配成
 逐行 `writeExtraLine()`（Linter 重排时不丢内容，且不会整段覆盖）。
 
+## 2.5 13（Agent 接入面）的接线
+
+契约 v1.2.0 的 `AgentSurface` 不在 `SERVICE_NAMES` 里，由本模块单独装配（`src/app/agent/`）。
+
+| 组成 | 文件 | 说明 |
+| --- | --- | --- |
+| 装配 | `src/app/agent/integration.ts` | `createAgentIntegration()` → `{ runtime, endpoint, contribution, settings, menuItems, start/stop/status/handleRequest/pairClient/revokeClient }` |
+| HTTP 端点 | `src/app/agent/http-server.ts` | `createAgentEndpoint()`：绑定 → handler → 发现文件；请求解析/限额/超时；`handle()` 供测试直接调用 |
+| 补缺端口 | `src/app/agent/enrichment.ts` | `createAgentEnrichmentPort()`：`fill_missing` + 写前重查 + 只填空值 |
+| 端口实现 | `src/app/adapters/agent-library.ts`、`agent-store.ts`、`agent-socket.ts` | 文库 / 审计 / 任务 / 客户端 / 凭据 / socket / 发现文件 |
+| 设置渲染 | `src/app/windows/agent-settings.ts` + `windows/settings.ts` | 用 11 的 DOM 辅助渲染 13 的 `settingsSections` |
+
+### 13 要求的 6 个端口
+
+| 端口 | 实现 | 关键点 |
+| --- | --- | --- |
+| `AgentLibraryPort` | `createAgentLibraryPort({ zotero })` | `listSelection` 返回**原始**条目（含笔记/附件/网页），`ignoredCount` 才不会失真；`missing.fulltext` 以"有本地 PDF 文件"为准；`search` 支持 text/collection/missingField + offset/limit |
+| `AgentEnrichmentPort` | `createAgentEnrichmentPort({ services })` | 只走 `abstract`/`fulltext` 服务 + `storage.writeAbstract`；写入前重查、只填空值、`needsReview` 不自动写；`operations` 带 `undoToken`；全文只报告来源不下附件 |
+| `AgentActivityStore` | `createStorageActivityStore(backend)` | **同一份 storage 数据**：事件/变更写 `provenance` 记录；`item_changed` 额外写入条目 history scope（UI 的 `storage.history()` 能直接看到）；查询按 `at`+id 倒序，`cursor` 支持 `offset:<n>` |
+| `AgentJobStore` | `createBackendAgentJobStore(backend)` | 复用 storage 的 `job` 记录种类；`findByKey` 取最近创建 |
+| `AgentClientStore` | `createPrefsAgentClientStore(prefs)` | prefs `agent.clients`，只有元数据（无密钥） |
+| `AgentCredentialVault` | `createAgentCredentialVault(credentialStore)` | 复用 `adapters/credentials.ts`：系统凭据库 → 独立文件降级 |
+
+### 端点与生命周期
+
+- 绑定：`nsIServerSocket.init(0, loopbackOnly=true)`，**随机端口**；`expectedPort` 传给 13 做 Host 校验；
+  真实实现在 `adapters/agent-socket.ts`，测试注入 fake（`tests/integration/helpers/fake-agent.ts`）。
+- 发现文件：`discoveryFilePath(<DataDirectory>/paper-enricher)` → `agent-endpoint.json`，
+  含 `service: zotero-paper-enricher-agent`、`port`、`url`、协议版本与"不是 8080/23119"的说明；停止时删除。
+- 启动顺序：`agent` 模块 `requires: ['identity','storage','abstract','fulltext','settings']`，
+  排在 `ui` 之前；`start()` 先 `recoverInterruptedJobs()`（把上次 running 的任务标
+  `cancelled` + `interruption.reason='process_restart'`），再起端点，然后重新装配一次菜单。
+- 停止：`stop()` 关闭连接与监听、删除发现文件、`whenIdle()`；已配对凭据保留（撤销需用户显式操作）。
+- 菜单：13 的 `UiContribution.menuItems`（`agent.pairing-code` / `agent.status` / `agent.revoke`）
+  由 `createUiBridge` 的 `extraTools` 装配到工具菜单，13 不接触 `src/ui`。
+- 设置：13 的 `settingsSections` 通过窗口参数传给设置窗口，用 11 的 `createElement` 渲染，
+  写回 prefs `agent.settings`；`AgentRuntime` 的 limits/auditOnFailure 在启动时快照。
+
 ## 3. 配置项
 
 | prefs 键（完整名） | 类型 | 默认 | 用途 |
@@ -76,8 +116,12 @@
 | `extensions.zotero.paper-enricher.sources.<field>` | string(JSON) | 无 | 自定义 HTTP 来源 |
 | `extensions.zotero.paper-enricher.recommend.weights` | string(JSON) | `""` | 推荐五项权重覆盖 |
 | `extensions.zotero.paper-enricher.state.recommendations` | string(JSON) | `""` | 推荐状态（不感兴趣/已读/稍后读/已忽略） |
+| `extensions.zotero.paper-enricher.agent.settings` | string(JSON) | 见 `DEFAULT_AGENT_SETTINGS` | Agent 开关、审计跳过、保留天数、单次上限、快照 TTL、Origin 白名单 |
+| `extensions.zotero.paper-enricher.agent.clients` | string(JSON) | `[]` | 已配对客户端元数据（无密钥） |
+| `extensions.zotero.paper-enricher.agent.instanceId` | string | 首次生成 | Agent 实例标识；跨实例不得混用任务与快照 |
 
-数据文件：`<Zotero 数据目录>/paper-enricher/store.json`（+ `.bak`）、`credentials.json`。
+数据文件：`<Zotero 数据目录>/paper-enricher/store.json`（+ `.bak`）、`credentials.json`、
+`agent-endpoint.json`（仅运行期存在）。
 **密钥只出现在系统凭据库或 `credentials.json`，不进 prefs、不进日志、不进导出。**
 
 ## 4. 依赖版本
@@ -98,21 +142,22 @@ XPI 内**不含任何 node_modules**：依赖全部内联进 bundle。
 
 ```text
 npx tsc -p tsconfig.json                            → exit 0
-npm test                                            → tests 750 / pass 750 / fail 0（基线 714 + 新增 36）
-node scripts/check-imports.mjs                      → exit 0（9 个模块、117 个文件、665 条导入）
-npm run build（node scripts/build.mjs）              → exit 0（5 个 bundle，725 533 B）
-python build.py                                     → exit 0（12 条目，SHA256 9eeaca9f…48f6）
-node --test "dist-test/tests/integration/*.test.js" → tests 36 / pass 36 / fail 0
+npm test                                            → tests 886 / pass 886 / fail 0（基线 878 + 新增 8）
+node scripts/check-imports.mjs                      → exit 0（10 个范围 = 9 模块 + agent、134 文件、780 导入）
+npm run build（node scripts/build.mjs）              → exit 0（5 个 bundle，883 622 B；含 Agent 标记校验）
+python build.py（连跑两次）                          → exit 0（12 条目，SHA256 f18b37de…f2dc，两次一致）
+node --test "dist-test/tests/integration/*.test.js" → tests 44 / pass 44 / fail 0
 ```
 
 集成测试清单（`tests/integration/`）：
 
 | 文件 | 覆盖 | 结果 |
 | --- | --- | --- |
-| `assembly.test.ts` | 12 服务齐全 + 容器冻结、可选能力注入、模块拓扑顺序、启动/停止事件与逆序、循环依赖检测、启动回滚、缺依赖拒绝、容器守卫、越界导入（真实目录通过 + 构造夹具被拒） | 12/12 |
+| `assembly.test.ts` | 12 服务齐全 + 容器冻结、可选能力注入、模块拓扑顺序（含 agent 在 ui 之前）、启动/停止事件与逆序、循环依赖检测、启动回滚、缺依赖拒绝、容器守卫、越界导入（真实目录通过 + 构造夹具被拒） | 12/12 |
 | `bootstrap.test.ts` | fake Zotero 下的 startup/shutdown、三处菜单注册与注销、窗口加载/卸载、重复启动不重复菜单、缺 API 快速失败、shutdown 取消在跑任务、菜单命令打开对应窗口并带范围/标题/收藏夹条目、无选中时提示 | 12/12 |
 | `scenarios.test.ts` | 仅摘要、仅 PDF、无 DOI、中文扫描件、重复条目、多页引文（游标翻页）、限流（429 后不再请求）、只读文库、用户并发修改 | 9/9 |
-| `packaging.test.ts` | esbuild 产物齐全且无 .md/.gitkeep/.ts/node_modules、IIFE 全局名、XPI 条目集合、两次打包哈希一致、manifest 版本/ID/版本范围 | 3/3 |
+| `agent.test.ts` | 13 装配与菜单描述符、未配对 401、缺 `fill_missing` 时 `unauthorized` 且零写入零请求、端点启停（回环 + 随机端口 + 发现文件写/删）、socket 请求→HTTP 响应、非回环 Host 拒绝、重启恢复（`cancelled` + `process_restart`）、审计同源（`storage.history` 含 agent 记录与 `clientId`）、停止后不再接受请求 | 8/8 |
+| `packaging.test.ts` | esbuild 产物齐全且无 .md/.gitkeep/.ts/node_modules、IIFE 全局名、XPI 条目集合、两次打包哈希一致、manifest 版本/ID/版本范围、**XPI 内含 Agent 运行时代码** | 3/3 |
 
 ## 6. mock 与真实验证的明确区分
 
@@ -122,6 +167,9 @@ node --test "dist-test/tests/integration/*.test.js" → tests 36 / pass 36 / fai
 - 服务装配、模块生命周期、菜单 DOM 装配（fake DOM）、窗口参数（fake `openDialog`）；
 - 各模块真实实现跑在 fake 运行时上：真实 `storage`、`abstract`、`fulltext`、`citations`、
   `recommendations` 代码路径；
+- **Agent 接入面的真实代码路径**：`createAgentRuntime`、`createAgentHttpHandler`、
+  `recoverInterruptedJobs`、审计编排、任务执行器都真跑；只是 socket 换成 fake、
+  网络换成 fake `Zotero.HTTP`；
 - 网络全部走 fake `Zotero.HTTP`（记录调用、返回预设响应），**没有发出任何真实请求**。
 
 **mock / 未真实执行**
@@ -131,7 +179,9 @@ node --test "dist-test/tests/integration/*.test.js" → tests 36 / pass 36 / fai
 - 真实 Crossref / OpenAlex / Semantic Scholar 响应（按源码预期形状构造，未联网核对）；
 - 真实 PDFWorker（用 fake 返回文本；扫描件用"抛错"模拟无文本层）；
 - `Services.logins`（未在真实 Gecko 上探测过）；
-- 与 Reference / Style / Zotero IF / Linter 的实机共存。
+- **`nsIServerSocket` 真实绑定、连接读写、真实 TCP 往返**（用 fake socket + 内存连接）；
+- 与 Reference / Style / Zotero IF / Linter 的实机共存；
+- 与 cookjohn/zotero-mcp 等其它本机桥接程序的同时运行。
 
 ## 7. 已知限制
 
@@ -161,6 +211,21 @@ node --test "dist-test/tests/integration/*.test.js" → tests 36 / pass 36 / fai
 13. **菜单不用 `Zotero.MenuManager`**：它只支持 `l10nID`（需要把 FTL 注册进主窗口的
     DOMLocalization，未验证），因此改为按 `MENU_CONTRIBUTIONS[].label` 直接装配 `<menuitem>`。
     代价是菜单没有本地化，文案固定为描述符里的中文。
+14. **Agent 端点未在真实 Zotero 上开过端口**：`nsIServerSocket` 绑定、`nsIScriptableInputStream`
+    读取循环、发现文件写删只在 fake 层验证；真实环境的阻塞读/超时行为需实机确认。
+15. **13 没有 HTTP 配对路由**：`src/agent` 只导出 `auth.createPairingCode()/pair()`，没有 `/pair`
+    端点。0.2.0 因此采用"菜单内生成配对码并立即配对 + 弹窗显示一次性凭据"的流程，
+    与 `docs/agent/protocol.md` 描述的"Agent 端输入配对码"不完全一致；配对码与凭据都不落盘。
+16. **02 忽略 `AbstractWriteRequest.actor/clientId/requestId`**：因此 storage 自己那条
+    `write_abstract` 历史记录 actor 仍是 `plugin`。Agent 归属由审计端口写入**同一份 history**
+    的 `agent:item_changed` / `agent:operation` 记录表达（带 `clientId`/`operationId`），
+    两者都能被 `storage.history(ref)` 读到，不存在第二份审计存储。
+17. **Agent 设置是启动时快照**：`limits` 与 `auditOnFailure` 在 `createAgentRuntime` 时确定，
+    改设置需重启 Zotero；`enabled` 也一样（端点启动时判断）。
+18. **`AgentJobStore` 直接使用 `StorageBackend`**：契约 `StorageService` 没有 jobs/activity 端口，
+    12 复用 storage 的 `job` / `provenance` 记录种类（同一 backend、`exportJson` 可见）。
+19. **Agent 文库检索是全库扫描**：`searchItems` 会遍历条目并按题名/DOI/摘要/extra 过滤，
+    默认上限 5000 条；大文库下较慢。
 
 ## 8. 待接线 / 未验证项（保持未勾选）
 
@@ -174,6 +239,10 @@ node --test "dist-test/tests/integration/*.test.js" → tests 36 / pass 36 / fai
 - [ ] 中文扫描件在真实 PDFWorker 下的 `ocrRequired` 行为。
 - [ ] `addItemFromIdentity` 在真实用户库 / 群组库的行为（条目键生成、字段校验）。
 - [ ] 设置窗口 / 四个 XHTML 的 DOM 交互人工验收（11 的清单）。
+- [ ] Agent 端点真实 socket：绑定、请求读取、真实 MCP 客户端 `initialize` → `tools/call` 往返。
+- [ ] Agent 配对/撤销在真实 UI 里的完整流程（含弹窗文案与一次性凭据展示）。
+- [ ] Agent 审计在 UI 历史面板里的实际呈现（当前只验证 `storage.history()` 数据层同源）。
+- [ ] 与 cookjohn/zotero-mcp 等其它本机桥接程序同时运行。
 
 ## 9. 回退步骤（摘要，详见 `docs/release/INSTALL.md`）
 
@@ -199,6 +268,14 @@ node --test "dist-test/tests/integration/*.test.js" → tests 36 / pass 36 / fai
    本模块用 `src/app/runtime.ts` 的窄接口承载（不改 `types/**`）。请求把这些成员补进公共类型。
 6. **`StorageService.writeNote(item, note: AiNote)`** 仍不接受变体（08 的请求 1）。
 7. **`FulltextServiceDeps` 没有 `customSources`**：只能通过 `config.customSources` 传，类型上不直观。
+8. **13 缺 HTTP 配对路由**：请求 13 增加 `POST /pair`（一次性配对码 → 凭据一次返回）或明确
+   "配对只在界面完成"的协议文本；当前 12 只能走界面内配对。
+9. **契约没有 Agent 端点/发现文件的表达**：`AgentDiscoveryInfo` 是 13 自定义结构，
+   建议上升为契约类型，避免 12 与 13 各自维护字符串。
+10. **`StorageService` 缺 jobs / activity 端口**（13 也提过）：12 现在直接用 `StorageBackend`
+    的 `job`/`provenance` 记录种类。请求 02 提供只读+追加端口，避免集成层依赖存储内部结构。
+11. **`AbstractWriteRequest.actor/clientId/requestId` 未被 02 使用**：请求 02 在 `historyEntry()`
+    里优先采用请求级审计字段，否则 Agent 写入在 UI 历史里只能显示 `plugin`。
 
 ## 11. 文件清单（本模块新增/修改）
 
@@ -213,12 +290,13 @@ src/app/logger.ts
 src/app/job-context.ts
 src/app/ui.ts
 src/app/material.ts
-src/app/windows/{scan,ai,recommend,settings}.ts
-src/app/adapters/{http-client,file-fetcher,zotero-library,file-backend,fulltext-gateway,prefs,settings-store,ui-prefs,optional-stores,credentials,extra-fields}.ts
+src/app/windows/{scan,ai,recommend,settings,agent-settings}.ts
+src/app/agent/{integration,http-server,enrichment}.ts
+src/app/adapters/{http-client,file-fetcher,zotero-library,file-backend,fulltext-gateway,prefs,settings-store,ui-prefs,optional-stores,credentials,extra-fields,agent-library,agent-store,agent-socket}.ts
 scripts/build.mjs
 scripts/check-imports.mjs
-tests/integration/{assembly,bootstrap,scenarios,packaging}.test.ts
-tests/integration/helpers/fake-runtime.ts
+tests/integration/{assembly,bootstrap,scenarios,packaging,agent}.test.ts
+tests/integration/helpers/{fake-runtime,fake-agent}.ts
 docs/release/{INSTALL,COMPATIBILITY}.md
 src/prefs.js
 ```
@@ -228,7 +306,7 @@ src/prefs.js
 ```text
 src/bootstrap.js          0.1.6 双脚本入口 → 单文件 bundle 入口
 src/manifest.json         0.1.6 → 0.2.0（ID 不变）
-build.py                  从 src/ 打包 → 先 esbuild 再从 dist/ 打包 + 可重现哈希自检
+build.py                  从 src/ 打包 → 先 esbuild 再从 dist/ 打包 + 可重现哈希自检 + Agent 标记校验
 package.json              新增 esbuild、build/check:imports/test:integration 脚本
 tsconfig.build.json       outDir 由 dist 改为 work/tsc/build（dist 只放 esbuild 产物）
 todolist/12-integration.md

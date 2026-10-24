@@ -55,10 +55,19 @@ import { createMemoryPrefAccess, createZoteroPrefAccess, readJsonPref, type Pref
 import { createPrefsCustomSourceRegistry, createPrefsSettingsStore } from './adapters/settings-store.js';
 import { UI_PREFERENCES_KEY, createPrefsUiPreferenceStore } from './adapters/ui-prefs.js';
 import { createCollectionQuery, createZoteroLibraryGateway } from './adapters/zotero-library.js';
+import type { AgentDiscoveryWriter } from '../agent/index.js';
+import type { AgentSocketFactory } from './adapters/agent-socket.js';
+import {
+  createAgentIntegration,
+  writeAgentSettings,
+  type AgentIntegration,
+  type AgentSettings,
+} from './agent/integration.js';
 import { createJobContextFactory } from './job-context.js';
 import { createAppLogger } from './logger.js';
 import { assertRuntimeCapabilities, type RuntimeMainWindow, type RuntimeScope, type RuntimeZotero } from './runtime.js';
 import { createUiBridge } from './ui.js';
+import { CONTRACTS_VERSION } from '../contracts/version.js';
 
 export interface CompositionOptions extends RuntimeScope {
   zotero: RuntimeZotero;
@@ -73,6 +82,16 @@ export interface CompositionOptions extends RuntimeScope {
   logLevel?: LogLevel;
   now?: () => string;
   fileBackend?: FileBackendOptions;
+  /** 插件版本；缺省 `0.2.0`（与 manifest 一致）。 */
+  pluginVersion?: string;
+  /** Agent 接入的测试注入点。 */
+  agent?: {
+    socketFactory?: AgentSocketFactory | null;
+    discoveryWriter?: AgentDiscoveryWriter;
+    discoveryDirectory?: string;
+    instanceId?: string;
+    settings?: Partial<AgentSettings>;
+  };
 }
 
 export interface PaperEnricherApp {
@@ -83,6 +102,8 @@ export interface PaperEnricherApp {
   readonly logger: JobLogger;
   readonly services: ServiceMap;
   readonly ui: ReturnType<typeof createUiBridge>;
+  /** 13 的接入面；被 `disabledModules` 关闭时为 null。 */
+  readonly agent: AgentIntegration | null;
   /** 本地 PDF 文本源（不发网络请求），供窗口脚本与测试复用。 */
   readonly pdfText: PdfTextSource;
   createJobContext(jobId: string, signal: AbortSignal): JobContext;
@@ -104,6 +125,7 @@ function moduleDefinitions(
   logger: JobLogger,
   events: EventBus<AppEvents>,
   ui: { registerAllWindows(): void; unregisterAllWindows(): void },
+  agent: { start(): Promise<unknown>; stop(): Promise<void>; refreshMenus(): void } | null,
 ): ModuleDefinition[] {
   const transition = (id: string): Pick<ModuleDefinition, 'start' | 'stop'> => ({
     start() {
@@ -132,6 +154,28 @@ function moduleDefinitions(
       provides: ['recommendations'],
       ...transition('recommendations'),
     },
+    // 13 的接入面：不是 SERVICE_NAMES 里的服务，由本模块单独启动/停止。
+    ...(agent
+      ? [
+          {
+            id: 'agent',
+            requires: ['identity', 'storage', 'abstract', 'fulltext', 'settings'],
+            provides: [],
+            async start() {
+              await agent.start();
+              // agent 的菜单项此时才确定，重新装配一次菜单。
+              agent.refreshMenus();
+              events.emit('module:started', { moduleId: 'agent' });
+              logger.debug('Agent 接入面已启动');
+            },
+            async stop() {
+              await agent.stop();
+              events.emit('module:stopped', { moduleId: 'agent' });
+              logger.debug('Agent 接入面已停止');
+            },
+          } satisfies ModuleDefinition,
+        ]
+      : []),
     {
       id: 'ui',
       requires: [...SERVICE_NAMES],
@@ -444,6 +488,27 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   const createJobContext = createJobContextFactory({ logger, events, now });
   const queue = createJobQueue({ logger: logger.child('queue'), events, now });
 
+  const disabled = new Set(options.disabledModules ?? []);
+  if (options.agent?.settings) writeAgentSettings(prefs, options.agent.settings);
+  const agentIntegration: AgentIntegration | null = disabled.has('agent')
+    ? null
+    : createAgentIntegration({
+        zotero,
+        services,
+        queue,
+        logger,
+        prefs,
+        backend,
+        credentialStore: credentials,
+        pluginVersion: options.pluginVersion ?? '0.2.0',
+        contractsVersion: CONTRACTS_VERSION,
+        now,
+        socketFactory: options.agent?.socketFactory,
+        discoveryWriter: options.agent?.discoveryWriter,
+        discoveryDirectory: options.agent?.discoveryDirectory,
+        instanceId: options.agent?.instanceId,
+      });
+
   const ui = createUiBridge({
     zotero,
     services,
@@ -451,11 +516,31 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     logger: logger.child('ui'),
     pdfText,
     createContext: (jobId: string) => createJobContext(jobId, new AbortController().signal),
+    extraTools: () => agentIntegration?.menuItems ?? [],
+    extraWindowArgs: () =>
+      agentIntegration
+        ? {
+            agentContribution: agentIntegration.contribution,
+            agentSettings: agentIntegration.settings,
+            saveAgentSettings: (patch: Partial<AgentSettings>) => {
+              agentIntegration.updateSettings(patch);
+            },
+          }
+        : {},
   });
 
   const registry = createModuleRegistry();
-  const disabled = new Set(options.disabledModules ?? []);
-  for (const module of moduleDefinitions(container, logger, events, ui)) {
+  const agentHooks = agentIntegration
+    ? {
+        start: () => agentIntegration.start(),
+        stop: () => agentIntegration.stop(),
+        refreshMenus: () => {
+          ui.unregisterAllWindows();
+          ui.registerAllWindows();
+        },
+      }
+    : null;
+  for (const module of moduleDefinitions(container, logger, events, ui, agentHooks)) {
     if (disabled.has(module.id)) continue;
     registry.register(module);
   }
@@ -470,6 +555,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     logger,
     services,
     ui,
+    agent: agentIntegration,
     pdfText,
     createJobContext: (jobId, signal) => createJobContext(jobId, signal),
     async start() {

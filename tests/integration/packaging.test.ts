@@ -71,6 +71,11 @@ test('打包：esbuild 产物齐全且不含源码/占位/依赖目录', (t) => 
   assert.ok(!/^\s*import\s/m.test(appBundle), '产物不得残留 import 语句');
   assert.ok(!/^\s*export\s/m.test(appBundle), '产物不得残留 export 语句');
   assert.ok(statSync(path.join(dist, 'content', 'app.js')).size > 10_000);
+
+  // 13（Agent 接入面）必须一起打进主 bundle。
+  for (const marker of ['zotero-paper-enricher-agent', 'recoverInterruptedJobs', 'agent-endpoint.json']) {
+    assert.ok(appBundle.includes(marker), `content/app.js 缺少 Agent 标记 ${marker}`);
+  }
 });
 
 test('打包：XPI 条目集合正确、可重现（两次构建哈希一致）', (t) => {
@@ -104,6 +109,10 @@ test('打包：XPI 条目集合正确、可重现（两次构建哈希一致）'
   assert.ok(names.includes('content/app.js'));
   assert.ok(!names.some((name) => name.includes('node_modules')));
   assert.ok(!names.some((name) => name.endsWith('.md') || name.endsWith('.gitkeep')));
+
+  // Agent 运行时代码随 content/app.js 发布，XPI 里不需要额外的 agent bundle。
+  const appBundleText = readFileSync(path.join(dist, 'content', 'app.js'), 'utf8');
+  assert.ok(appBundleText.includes('zotero-paper-enricher-agent'), 'XPI 内必须包含 Agent 接入面');
 
   // 第二次构建必须得到同一哈希（固定时间戳 + 排序 + 固定权限位）。
   const second = run(python, [path.join(repoRoot, 'build.py'), '--skip-build']);

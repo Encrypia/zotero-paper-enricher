@@ -1,0 +1,440 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { AgentClientIdentity } from '../../src/contracts/agent.js';
+import type { AgentJobRecord } from '../../src/agent/index.js';
+import { DEFAULT_AGENT_PERMISSIONS } from '../../src/contracts/agent.js';
+import type { JobContext } from '../../src/contracts/jobs.js';
+import { createNullLogger } from '../../src/contracts/logging.js';
+import { createPaperEnricherApp, type PaperEnricherApp } from '../../src/app/composition.js';
+import { parseHttpResponse } from '../../src/app/agent/http-server.js';
+import { createFakeZotero, type FakeHttpHandler, type FakeItemInit, type FakeZotero } from './helpers/fake-runtime.js';
+import {
+  createFakeAgentSocketFactory,
+  createFakeDiscoveryWriter,
+  flush,
+  httpRequestWire,
+  type FakeAgentSocketFactory,
+  type FakeDiscoveryWriter,
+} from './helpers/fake-agent.js';
+
+const FIXED_NOW = '2026-01-05T08:30:00.000Z';
+const DISCOVERY_DIR = '/fake/zotero/paper-enricher';
+const DISCOVERY_PATH = `${DISCOVERY_DIR}/agent-endpoint.json`;
+const PORT = 54321;
+
+const CROSSREF_BASE = 'https://api.crossref.org/works/';
+
+function crossrefHandler(doi: string, abstract: string): FakeHttpHandler {
+  return (_method, url) => {
+    if (!url.startsWith(CROSSREF_BASE)) return { status: 404 };
+    if (decodeURIComponent(url.slice(CROSSREF_BASE.length)) !== doi) return { status: 404 };
+    return { status: 200, body: { message: { DOI: doi, abstract: `<jats:p>${abstract}</jats:p>` } } };
+  };
+}
+
+interface AgentHarness {
+  app: PaperEnricherApp;
+  zotero: FakeZotero;
+  socketFactory: FakeAgentSocketFactory;
+  discovery: FakeDiscoveryWriter;
+}
+
+function buildAgentApp(options: {
+  items?: FakeItemInit[];
+  http?: FakeHttpHandler;
+  instanceId?: string;
+  started?: boolean;
+} = {}): AgentHarness {
+  const zotero = createFakeZotero({
+    items: options.items ?? [],
+    http: options.http ?? (() => undefined),
+  });
+  const socketFactory = createFakeAgentSocketFactory(PORT);
+  const discovery = createFakeDiscoveryWriter();
+  const app = createPaperEnricherApp({
+    zotero,
+    inMemory: true,
+    logLevel: 'error',
+    now: () => FIXED_NOW,
+    pluginVersion: '0.2.0',
+    agent: {
+      socketFactory,
+      discoveryWriter: discovery,
+      discoveryDirectory: DISCOVERY_DIR,
+      instanceId: options.instanceId ?? 'pe-test-instance',
+    },
+  });
+  return { app, zotero, socketFactory, discovery };
+}
+
+function makeContext(): JobContext {
+  return {
+    jobId: 'test-job',
+    signal: new AbortController().signal,
+    logger: createNullLogger(),
+    reportProgress() {},
+    now: () => FIXED_NOW,
+  };
+}
+
+function clientIdentity(overrides: Partial<AgentClientIdentity> = {}): AgentClientIdentity {
+  return {
+    clientId: 'client-test',
+    displayName: 'test-agent',
+    pairedAt: FIXED_NOW,
+    permissions: [...DEFAULT_AGENT_PERMISSIONS],
+    revokedAt: null,
+    ...overrides,
+  };
+}
+
+/** 从 history 里取 operation 记录的 id，用于断言审计事件与变更记录可串联。 */
+function changesOperationId(entries: readonly { action: string; operationId: string | null }[]): string | null {
+  return entries.find((entry) => entry.action === 'agent:operation')?.operationId ?? null;
+}
+
+test('Agent 装配：surface 可调用，未配对请求返回结构化未认证错误', async (t) => {
+  const { app } = buildAgentApp();
+  t.after(async () => {
+    await app.stop();
+  });
+  await app.start();
+
+  const agent = app.agent;
+  assert.ok(agent, 'Agent 接入面应已装配');
+  assert.equal(typeof agent.runtime.surface.capabilities, 'function');
+  assert.equal(typeof agent.runtime.surface.startEnrichment, 'function');
+  assert.equal(agent.contribution.moduleId, 'agent');
+  assert.equal(agent.menuItems.length, 3);
+  assert.deepEqual(
+    agent.menuItems.map((item) => item.id),
+    ['agent.pairing-code', 'agent.status', 'agent.revoke'],
+  );
+
+  // 未配对：HTTP 层必须拒绝，且返回 JSON-RPC 结构化错误。
+  const response = await agent.endpoint.handle({
+    method: 'POST',
+    path: '/mcp',
+    headers: { host: `127.0.0.1:${PORT}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+  });
+  assert.equal(response.status, 401);
+  const payload = JSON.parse(response.body) as {
+    error: { code: number; message: string; data: { code: string } };
+  };
+  assert.equal(payload.error.data.code, 'unauthenticated');
+  assert.match(payload.error.message, /配对|凭据/);
+});
+
+test('Agent 权限：缺少 fill_missing 时返回 unauthorized，不发任何写入', async (t) => {
+  const { app, zotero } = buildAgentApp({
+    items: [
+      {
+        key: 'AG1',
+        fields: { title: '权限测试论文', DOI: '10.1234/perm', date: '2020-01-01', abstractNote: '' },
+        creators: [{ firstName: 'A', lastName: 'Author', creatorType: 'author' }],
+      },
+    ],
+    http: crossrefHandler('10.1234/perm', 'An abstract that is long enough to be written by the enrichment port.'),
+  });
+  t.after(async () => {
+    await app.stop();
+  });
+  await app.start();
+
+  const surface = app.agent?.runtime.surface;
+  assert.ok(surface);
+  const readOnly = clientIdentity({ permissions: ['read'] });
+  await assert.rejects(
+    () =>
+      surface.startEnrichment(
+        readOnly,
+        {
+          requestId: 'perm-1',
+          snapshotId: null,
+          items: [{ libraryId: 1, itemKey: 'AG1' }],
+          fields: ['abstract'],
+          strategy: 'fill_missing',
+          dryRun: false,
+        },
+        makeContext(),
+      ),
+    (error: unknown) => {
+      const agentError = (error as { agentError?: { code: string; message: string } }).agentError;
+      assert.ok(agentError, '必须是结构化 AgentError');
+      assert.equal(agentError?.code, 'unauthorized');
+      assert.match(agentError?.message ?? '', /fill_missing/);
+      return true;
+    },
+  );
+  assert.equal(zotero.findItem('AG1')?.saveCount, 0, '无权限时不得发生写入');
+  assert.equal(zotero.httpCalls.length, 0, '无权限时不得发起网络请求');
+});
+
+test('Agent 端点：start 后监听随机端口并写发现文件，stop 后关闭并删除', async (t) => {
+  const { app, socketFactory, discovery } = buildAgentApp();
+  await app.start();
+  t.after(async () => {
+    await app.stop();
+  });
+
+  const agent = app.agent;
+  assert.ok(agent);
+  const status = await agent.status();
+  assert.equal(status.running, true);
+  assert.equal(status.port, PORT);
+  assert.equal(status.url, `http://127.0.0.1:${PORT}/mcp`);
+  assert.equal(status.discoveryPath, DISCOVERY_PATH);
+  assert.equal(status.pairedClients, 0);
+
+  // 绑定必须是回环 + 随机端口（port: 0），不能写死 8080。
+  assert.deepEqual(socketFactory.binds, [{ port: 0, loopbackOnly: true }]);
+
+  const written = discovery.files.get(DISCOVERY_PATH);
+  assert.ok(written, '必须写出发现文件');
+  const info = JSON.parse(written) as {
+    service: string;
+    port: number;
+    url: string;
+    path: string;
+    note: string;
+  };
+  assert.equal(info.service, 'zotero-paper-enricher-agent');
+  assert.equal(info.port, PORT);
+  assert.equal(info.url, `http://127.0.0.1:${PORT}/mcp`);
+  assert.equal(info.path, '/mcp');
+  assert.match(info.note, /8080|23119/, '发现文件应说明与其它端口无关');
+
+  await app.stop();
+  const stopped = await agent.status();
+  assert.equal(stopped.running, false);
+  assert.equal(stopped.port, null);
+  assert.equal(socketFactory.last()?.closed, true, '停止时必须关闭监听 socket');
+  assert.equal(discovery.files.has(DISCOVERY_PATH), false, '停止时必须删除发现文件');
+  assert.ok(discovery.removed.includes(DISCOVERY_PATH));
+});
+
+test('Agent 端点：通过 socket 收到请求并写回 HTTP 响应（配对环境提示）', async (t) => {
+  const { app, socketFactory } = buildAgentApp();
+  await app.start();
+  t.after(async () => {
+    await app.stop();
+  });
+  const socket = socketFactory.last();
+  assert.ok(socket);
+
+  const connection = socket.connect([
+    httpRequestWire({ method: 'GET', path: '/health', body: null }),
+  ]);
+  await flush();
+
+  assert.equal(connection.written.length, 1, '每个连接必须写回一次响应');
+  const response = parseHttpResponse(connection.written[0] ?? '');
+  assert.ok(response);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.connection, 'close');
+  assert.ok(response.body.includes('zotero-paper-enricher-agent'));
+  assert.equal(connection.closed, true, '响应后必须关闭连接');
+});
+
+test('Agent 端点：Host 非回环时拒绝', async (t) => {
+  const { app } = buildAgentApp();
+  await app.start();
+  t.after(async () => {
+    await app.stop();
+  });
+  const agent = app.agent;
+  assert.ok(agent);
+  const response = await agent.endpoint.handle({
+    method: 'GET',
+    path: '/health',
+    headers: { host: 'evil.example.com' },
+    body: null,
+  });
+  assert.equal(response.status, 403);
+});
+
+test('Agent 重启恢复：上次 running 的任务在启动后标为 cancelled + process_restart', async (t) => {
+  const { app } = buildAgentApp();
+  t.after(async () => {
+    await app.stop();
+  });
+  const agent = app.agent;
+  assert.ok(agent);
+
+  const record: AgentJobRecord = {
+    jobId: 'job-restart-1',
+    clientId: 'client-old',
+    instanceId: 'pe-test-instance',
+    requestId: 'old-request',
+    idempotencyKey: 'agent:client-old:pe-test-instance:old-request',
+    fingerprint: 'fingerprint-old',
+    kind: 'enrichment',
+    fields: ['abstract'],
+    items: [
+      {
+        item: { libraryId: 1, itemKey: 'AG1' },
+        status: 'running',
+        provider: null,
+        errors: [],
+        note: null,
+      },
+      {
+        item: { libraryId: 1, itemKey: 'AG2' },
+        status: 'success',
+        provider: 'crossref',
+        errors: [],
+        note: '已完成',
+      },
+    ],
+    status: 'running',
+    progress: { total: 2, completed: 1, succeeded: 1, failed: 0, skipped: 0, currentLabel: 'AG1' },
+    createdAt: '2026-01-01T00:00:00.000Z',
+    startedAt: '2026-01-01T00:00:01.000Z',
+    finishedAt: null,
+    dryRun: false,
+    skippedCount: 0,
+    interruption: null,
+    sourceJobId: null,
+    auditDegraded: false,
+  };
+  await agent.runtime.jobs.save(record);
+
+  await app.start();
+
+  const recovered = await agent.runtime.jobs.get('job-restart-1');
+  assert.ok(recovered);
+  assert.equal(recovered.status, 'cancelled');
+  assert.equal(recovered.interruption?.reason, 'process_restart');
+  assert.equal(recovered.finishedAt, FIXED_NOW);
+  assert.equal(recovered.items[0]?.status, 'cancelled');
+  assert.match(recovered.items[0]?.note ?? '', /进程重启/);
+  // 已完成项必须保持原状，不能被"恢复"覆盖。
+  assert.equal(recovered.items[1]?.status, 'success');
+});
+
+test('Agent 审计同源：写入后 UI 的 storage.history 能看到同一条记录', async (t) => {
+  const abstractText =
+    'This test verifies that an agent-triggered abstract write appears in the same history the user interface reads.';
+  const { app, zotero } = buildAgentApp({
+    items: [
+      {
+        key: 'AG1',
+        fields: { title: '审计同源论文', DOI: '10.1234/audit', date: '2020-01-01', abstractNote: '' },
+        creators: [{ firstName: 'A', lastName: 'Author', creatorType: 'author' }],
+      },
+    ],
+    http: crossrefHandler('10.1234/audit', abstractText),
+  });
+  await app.start();
+  t.after(async () => {
+    await app.stop();
+  });
+
+  const agent = app.agent;
+  assert.ok(agent);
+  const paired = await agent.pairClient('同源测试客户端');
+  assert.equal(paired.ok, true);
+  assert.ok(paired.token, '配对成功时必须返回一次性凭据');
+  const client = await agent.runtime.auth.authenticate(paired.token);
+  assert.ok(client);
+
+  const ctx = makeContext();
+  const accepted = await agent.runtime.surface.startEnrichment(
+    client,
+    {
+      requestId: 'audit-1',
+      snapshotId: null,
+      items: [{ libraryId: 1, itemKey: 'AG1' }],
+      fields: ['abstract'],
+      strategy: 'fill_missing',
+      dryRun: false,
+    },
+    ctx,
+  );
+  assert.equal(accepted.status, 'success', accepted.note ?? accepted.error?.message ?? '');
+  assert.ok(accepted.value);
+  await agent.runtime.whenIdle();
+
+  const job = await agent.runtime.surface.getJob(client, accepted.value.jobId, ctx);
+  assert.equal(job.status, 'success');
+  assert.equal(job.value?.items[0]?.status, 'success', job.value?.items[0]?.note ?? '');
+
+  // 用户界面读的就是这边：同一个 storage.history(item)。
+  const history = await app.services.storage.history({ libraryId: 1, itemKey: 'AG1' }, ctx);
+  assert.equal(history.status, 'success');
+  const entries = history.value ?? [];
+  // ① storage 自己的字段写入记录（同一 backend）。
+  const writeEntry = entries.find((entry) => entry.field === 'abstractNote' && entry.action !== 'agent:item_changed');
+  assert.ok(writeEntry, `history 缺少摘要写入记录：${JSON.stringify(entries)}`);
+  // ② Agent 归属的记录：由审计端口写进同一个 history scope（带 clientId）。
+  const agentEntry = entries.find((entry) => entry.action === 'agent:item_changed');
+  assert.ok(agentEntry, 'history 应包含 agent:item_changed 事件');
+  assert.equal(agentEntry?.actor, 'agent');
+  assert.equal(agentEntry?.clientId, client?.clientId);
+  assert.equal(agentEntry?.operationId, changesOperationId(entries));
+
+  // 审计查询也来自同一份数据：能按 clientId 查到事件与变更。
+  const events = await agent.runtime.surface.queryActivity(
+    client,
+    {
+      clientId: null,
+      jobId: accepted.value.jobId,
+      operationId: null,
+      item: null,
+      since: null,
+      until: null,
+      kinds: [],
+      cursor: null,
+      limit: 50,
+    },
+    ctx,
+  );
+  assert.equal(events.status, 'success');
+  const kinds = (events.value?.items ?? []).map((event) => event.kind);
+  assert.ok(kinds.includes('request_accepted'));
+  assert.ok(kinds.includes('item_changed'));
+
+  const changes = await agent.runtime.surface.getChanges(
+    client,
+    {
+      clientId: null,
+      jobId: accepted.value.jobId,
+      operationId: null,
+      item: null,
+      since: null,
+      until: null,
+      kinds: [],
+      cursor: null,
+      limit: 50,
+    },
+    ctx,
+  );
+  assert.equal(changes.status, 'success');
+  assert.equal(changes.value?.items.length, 1);
+  assert.equal(changes.value?.items[0]?.field, 'abstractNote');
+  assert.ok(changes.value?.items[0]?.undoToken, '变更记录应带撤销令牌');
+
+  // 写入确实落到条目上，且只写了一次。
+  assert.equal((zotero.findItem('AG1')?.getField('abstractNote') ?? '').includes('agent-triggered'), true);
+});
+
+test('Agent 关闭：stop 后端点不再接受新请求（已配对凭据保留）', async (t) => {
+  const { app, discovery } = buildAgentApp();
+  await app.start();
+  t.after(async () => {
+    await app.stop();
+  });
+  const agent = app.agent;
+  assert.ok(agent);
+  const paired = await agent.pairClient('关闭测试');
+  assert.equal(paired.ok, true);
+
+  await agent.stop();
+  assert.equal(discovery.files.size, 0);
+  await assert.rejects(() => agent.handleRequest({ method: 'POST', path: '/mcp', headers: {}, body: null }));
+  // 凭据本身保留（撤销由用户显式操作）：停止服务不等于撤销配对。
+  const stillPaired = await agent.runtime.auth.authenticate(paired.token);
+  assert.ok(stillPaired, '停止端点不应删除已配对凭据');
+  assert.equal(stillPaired?.clientId, paired.clientId);
+});

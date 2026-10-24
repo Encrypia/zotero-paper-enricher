@@ -50,3 +50,34 @@ export {
   withStorageStores,
 } from './adapters/optional-stores.js';
 export { createAiCredentialProvider, createCredentialStore, type CredentialStore } from './adapters/credentials.js';
+export {
+  AGENT_SETTINGS_KEY,
+  AGENT_INSTANCE_KEY,
+  DEFAULT_AGENT_SETTINGS,
+  createAgentIntegration,
+  readAgentSettings,
+  writeAgentSettings,
+  type AgentIntegration,
+  type AgentIntegrationOptions,
+  type AgentSettings,
+} from './agent/integration.js';
+export { createAgentEndpoint, parseHttpRequest, parseHttpResponse, type AgentEndpoint, type AgentEndpointStatus } from './agent/http-server.js';
+export { createAgentEnrichmentPort, type AgentEnrichmentPortOptions } from './agent/enrichment.js';
+export { createAgentLibraryPort, type AgentLibraryPortOptions } from './adapters/agent-library.js';
+export {
+  countAuditEvents,
+  createAgentCredentialVault,
+  createBackendAgentJobStore,
+  createPrefsAgentClientStore,
+  createStorageActivityStore,
+  readAuditScope,
+  readItemHistory,
+} from './adapters/agent-store.js';
+export {
+  createGeckoAgentSocketFactory,
+  createZoteroDiscoveryWriter,
+  type AgentConnection,
+  type AgentConnectionHandler,
+  type AgentSocket,
+  type AgentSocketFactory,
+} from './adapters/agent-socket.js';

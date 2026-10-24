@@ -35,8 +35,8 @@
 - [x] 集成测试覆盖仅摘要、仅 PDF、无 DOI、中文扫描件、重复条目、多页引文、限流、只读文库及用户并发修改。
   - 证据：`tests/integration/scenarios.test.ts` 9/9，逐项覆盖上述 9 个场景（fake 适配器端到端）。
 - [ ] 验证与 Reference、Style、Zotero IF、Linter 共存；明确推荐开关组合，不自动卸载或关闭其他插件。
-  - 已做：静态检查 + `docs/release/COMPATIBILITY.md`（字段/菜单/prefs/数据库接口面、`remark:` 按行匹配、
-    Linter 重排风险、推荐开关组合）。
+  - 已做：静态检查 + `docs/release/COMPATIBILITY.md`（字段/菜单/prefs/数据库/端口接口面、`remark:` 按行匹配、
+      Linter 重排风险、推荐开关组合、与 cookjohn/zotero-mcp/23119 的端口共存）。
   - 未做：实机共存验证（按约束不安装全部插件）。因此保持未勾选。
 - [x] 检查依赖与复制代码许可证、日志脱敏、配置导出及密钥处理；完成可重现 XPI 打包、校验值和发布说明。
   - 证据：`npm test` 750/750（含日志脱敏与凭据不进 prefs 的既有测试）；
@@ -53,6 +53,16 @@
     只读文库 `denied`、并发修改 `conflict`、限流 `rate_limited`、扫描件 `not_found`、
     重复条目 `linked_existing`；命令与结果见 HANDOFF §5。
 - [x] 完成 HANDOFF.md，列明接口、契约版本、配置、测试、限制与待集成事项。
+- [x] 返工：接入 13（Agent 接入面，契约 v1.2.0 `AgentSurface`）到装配、构建与打包。
+  - 证据：`src/app/agent/{integration,http-server,enrichment}.ts`、
+    `src/app/adapters/{agent-library,agent-store,agent-socket}.ts`、`src/app/windows/agent-settings.ts`；
+    6 个端口全部注入；`recoverInterruptedJobs()` 在启动时执行；13 的 `UiContribution` 菜单项由
+    `createUiBridge` 装配到工具菜单、设置区块用 11 的 DOM 辅助渲染；
+    `scripts/check-imports.mjs` 已纳入 `src/agent`（10 个范围 / 134 文件 / 780 导入）；
+    `npm run build` 与 `python build.py` 均校验 `content/app.js` 含 Agent 运行时代码；
+    `tests/integration/agent.test.ts` 8/8（surface 可调用、未配对 401、无权限 unauthorized、
+    端点启停 + 发现文件、重启恢复、审计同源、停止后拒绝新请求）。
+  - 未做：真实 `nsIServerSocket` 绑定与真实 MCP 客户端联调（按约束不开端口）。
 
 ## 验收
 
@@ -65,11 +75,14 @@
 
 ## 交接记录
 
-- 公共契约版本：v1.1.3（冻结，本模块未修改）
-- 实际修改范围：`src/app/**`（新增）、`tests/integration/**`（新增）、`scripts/{build,check-imports}.mjs`（新增）、
-  `docs/release/{INSTALL,COMPATIBILITY}.md`（新增）、`src/prefs.js`（新增）、
+- 公共契约版本：v1.2.0（含 Agent 面；本模块未修改 `src/contracts/**`）
+- 实际修改范围：`src/app/**`（新增，含 `src/app/agent/**` 与 3 个 agent 适配器）、
+  `tests/integration/**`（新增，含 `agent.test.ts` 与 `helpers/fake-agent.ts`）、
+  `scripts/{build,check-imports}.mjs`、`docs/release/{INSTALL,COMPATIBILITY}.md`、`src/prefs.js`、
   `src/bootstrap.js`、`src/manifest.json`、`build.py`、`package.json`、`tsconfig.build.json`、
   本清单、`src/app/HANDOFF.md`
-- 已执行验证：见 `src/app/HANDOFF.md` §5（tsc / npm test 750 / check-imports / esbuild / python build.py / 集成 36）
-- 未解决事项：真实安装验收、实机共存、DOI 翻译器、附件与机构落库、09 持久化、
-  引文端点联网复核；需求见 `src/app/HANDOFF.md` §8 与 §10
+- 已执行验证：见 `src/app/HANDOFF.md` §5（tsc / npm test 886 / check-imports 10 范围 /
+  esbuild 883 622 B / python build.py 两次同哈希 / 集成 44）
+- XPI：`paper-enricher-0.2.0.xpi`，SHA256 `f18b37deda45b13f06b856b45d53bcca0767bb2aebf878c34d2ff603d872f2dc`
+- 未解决事项：真实安装验收、真实端口与 MCP 客户端联调、实机共存、DOI 翻译器、附件与机构落库、
+  09 持久化、13 的 HTTP 配对路由；需求见 `src/app/HANDOFF.md` §8 与 §10
