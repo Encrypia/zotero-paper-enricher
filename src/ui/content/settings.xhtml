@@ -16,12 +16,16 @@ button:disabled{opacity:.45;cursor:default}
 button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #2f8f6b;outline-offset:2px}
 .section{background:#fff;border:1px solid #d7e0d9;border-radius:8px;padding:10px 12px;margin:10px 0}
 .field{padding-top:2px}
-.provider-list{list-style:none;margin:4px 0 0;padding:0;border:1px solid #c9d6ce;border-radius:4px;background:#fff;color:#1f2d27}
-.provider-list li{display:flex;align-items:center;gap:8px;margin:0;padding:3px 8px;border-top:1px solid #e2e9e4;overflow-wrap:anywhere}
+.provider-list{list-style:none;margin:3px 0 0;padding:0;border:1px solid #c9d6ce;border-radius:4px;background:#fff;color:#1f2d27}
+.provider-list li{display:flex;align-items:center;gap:6px;margin:0;padding:0 6px;line-height:1.7;border-top:1px solid #e2e9e4;overflow-wrap:anywhere}
 .provider-list li:first-child{border-top:0}
-.provider-list .provider-index{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 4px;border-radius:4px;background:#e5eee8;color:#176c4f;font-size:.8em;font-variant-numeric:tabular-nums}
-.provider-list li .row-actions{margin-left:auto}
-.provider-list li .cell-hint{flex:0 0 auto;font-size:.85em}
+.provider-list li>label{display:inline-flex;align-items:center;margin:0;font-weight:400;white-space:nowrap}
+.provider-list li>label input[type=checkbox]{margin:0}
+.provider-list .provider-index{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 3px;border-radius:3px;background:#e5eee8;color:#176c4f;font-size:.78em;font-variant-numeric:tabular-nums}
+.provider-list .provider-label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.provider-list li .row-actions{margin-left:auto;gap:2px}
+.provider-list li .cell-hint{flex:0 0 auto;font-size:.82em}
+button.icon-button{padding:0;width:18px;height:18px;line-height:1;font-size:.95em;display:inline-flex;align-items:center;justify-content:center}
 .provider-select{min-width:180px}
 .model-controls{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;flex:1 1 auto;min-width:0}
 .model-controls select{min-width:160px}

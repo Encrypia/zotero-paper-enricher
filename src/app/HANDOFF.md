@@ -260,6 +260,13 @@ python build.py                  → exit 0（16 条目，0.3.7 SHA256 c8b4e1d9�
   取不到列下标时用列名兜底（同名列出现多次则不搬）。失败原因写入
   `<数据目录>/paper-enricher/column-picker.log`。
 
+- **0.3.19**：设置窗口不再显示逐项改动提示——`setFieldEnabled` / `setProviderEnabled` /
+  `moveProvider` 只写库不刷消息（`persist(mod, null)`），设置顶部不会每点一下就多一条
+  「已启用 / 已调整」；只有显式「保存」按钮与错误/警告仍会提示。排序列表行距收紧
+  （`line-height:1.7`、去掉竖向 padding），复选框移到行首，序号与名称跟在其后，
+  上移/下移改成 18×18 的 `↑` / `↓` 图标按钮（说明放在 `aria-label` 与 `title` 里，
+  首行不显示 ↑、末行不显示 ↓）。
+
 ## 6. mock 与真实验证的明确区分
 
 **真实执行（本地、离线）**

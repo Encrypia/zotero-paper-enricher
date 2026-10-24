@@ -101,6 +101,16 @@ function button(doc: DomDocument, text: string, onClick: () => void): DomElement
   return element;
 }
 
+/** 排序用的紧凑箭头按钮：只显示符号，说明放在 aria-label / title 里。 */
+function iconButton(doc: DomDocument, symbol: string, label: string, onClick: () => void): DomElement {
+  const element = createElement(doc, 'button', { text: symbol, className: 'icon-button' });
+  element.setAttribute('type', 'button');
+  element.setAttribute('aria-label', label);
+  element.title = label;
+  element.addEventListener('click', () => onClick());
+  return element;
+}
+
 export function mountSettingsWindow(options: SettingsWindowOptions): () => void {
   const doc = options.doc ?? currentDocument();
   if (!doc) return () => undefined;
@@ -134,26 +144,32 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
         const list = createElement(doc, 'ol', { className: 'provider-list' });
         field.providers.forEach((provider, index) => {
           const item = createElement(doc, 'li', { className: 'provider-chip' });
-          item.append(createElement(doc, 'span', { text: String(index + 1), className: 'provider-index' }));
           item.append(
-            checkbox(doc, provider.label, provider.enabled, (next) => {
+            checkbox(doc, '', provider.enabled, (next) => {
               void controller.setProviderEnabled(module.moduleId, field.field as FieldId, provider.id, next);
             }),
           );
+          item.append(createElement(doc, 'span', { text: String(index + 1), className: 'provider-index' }));
+          item.append(createElement(doc, 'span', { text: provider.label, className: 'provider-label' }));
           if (provider.credentialLabel) {
             item.append(createElement(doc, 'small', { text: provider.credentialLabel, className: 'cell-hint' }));
           }
-          const up = button(doc, '上移', () => {
-            void controller.moveProvider(module.moduleId, field.field as FieldId, provider.id, -1);
-          });
-          up.setAttribute('aria-label', `上移 ${provider.label}`);
-          const down = button(doc, '下移', () => {
-            void controller.moveProvider(module.moduleId, field.field as FieldId, provider.id, 1);
-          });
-          down.setAttribute('aria-label', `下移 ${provider.label}`);
-          const order = createElement(doc, 'span', { className: 'row-actions' });
-          order.append(up, down);
-          item.append(order);
+          const actions = createElement(doc, 'span', { className: 'row-actions' });
+          if (index > 0) {
+            actions.append(
+              iconButton(doc, '↑', `上移 ${provider.label}`, () => {
+                void controller.moveProvider(module.moduleId, field.field as FieldId, provider.id, -1);
+              }),
+            );
+          }
+          if (index < field.providers.length - 1) {
+            actions.append(
+              iconButton(doc, '↓', `下移 ${provider.label}`, () => {
+                void controller.moveProvider(module.moduleId, field.field as FieldId, provider.id, 1);
+              }),
+            );
+          }
+          item.append(actions);
           list.append(item);
         });
         fieldBox.append(list);

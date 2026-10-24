@@ -92,7 +92,7 @@ describe('设置窗口：勾选直接写回', () => {
     const stored = await store.readModule('abstract');
     const orders = stored?.fields[0]?.providers.map((provider) => provider.order) ?? [];
     assert.deepEqual(orders, orders.map((_, index) => index));
-    assert.match(model.messages.at(-1)?.text ?? '', /已启用/);
+    assert.equal(model.messages.length, 0, '切换来源不再刷提示，避免设置顶部堆"已启用"');
   });
 
   it('调整来源顺序后保存并保持 0..n-1', async () => {

@@ -526,12 +526,13 @@ export function createSettingsController(options: SettingsControllerOptions): Se
     return created;
   }
 
-  async function persist(module: ModuleSettings, note: string): Promise<SettingsFormModel> {
+  async function persist(module: ModuleSettings, note: string | null): Promise<SettingsFormModel> {
     const next: ModuleSettings = { ...module, updatedAt: now() };
     await options.settings.writeModule(next);
     preferred.set(next.moduleId, next);
     defaultIds.delete(next.moduleId);
-    pushMessage(successMessage(note));
+    // 勾选/排序这类逐项操作不刷提示：否则每动一下设置顶部就多一条"已更新"。
+    if (note) pushMessage(successMessage(note));
     return notify();
   }
 
@@ -582,7 +583,7 @@ export function createSettingsController(options: SettingsControllerOptions): Se
     async setFieldEnabled(moduleId, field, enabled) {
       const next = mutateField(moduleId, field, (current) => ({ ...current, enabled }));
       if (!next) return notify();
-      return persist(next, `${MODULE_TITLES[moduleId as UiModuleId] ?? moduleId}：${FIELD_LABELS[field]}已${enabled ? '启用' : '关闭'}`);
+      return persist(next, null);
     },
     async setProviderEnabled(moduleId, field, providerId, enabled) {
       const next = mutateField(moduleId, field, (current) => ({
@@ -592,7 +593,7 @@ export function createSettingsController(options: SettingsControllerOptions): Se
         ),
       }));
       if (!next) return notify();
-      return persist(next, `来源 ${providerId} 已${enabled ? '启用' : '关闭'}`);
+      return persist(next, null);
     },
     async moveProvider(moduleId, field, providerId, direction) {
       const next = mutateField(moduleId, field, (current) => {
@@ -609,7 +610,7 @@ export function createSettingsController(options: SettingsControllerOptions): Se
         return { ...current, providers: normalizeProviderOrder(renumbered) };
       });
       if (!next) return notify();
-      return persist(next, `来源 ${providerId} 顺序已调整`);
+      return persist(next, null);
     },
     async setTemplate(moduleId, field, template) {
       const issues = validateMetricTemplate(template);
