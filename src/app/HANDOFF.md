@@ -253,6 +253,13 @@ python build.py                  → exit 0（16 条目，0.3.7 SHA256 c8b4e1d9�
   文献/收藏夹右键菜单项与工具菜单项（`menuitem-iconic` + `image`，含「AI 接入」）、
   列选择器的「列（Paper Enricher）」子菜单（`menu-iconic` + `image`）。
 
+- **0.3.18**：列选择器分组修正——Zotero 的列列表是 `视图 → 列`（`#column-picker-submenu`），
+  每次 `popupshowing` 会 `replaceChildren()` 重建，所以装饰必须放在**冒泡阶段**
+  （Zotero 的内联处理器先跑）并配合 `popupshown` 与下一帧重试；同时把列注册改回
+  `columnPickerSubMenu: true`，装饰失败时列仍留在内置「更多列」里，不会再散到根目录。
+  取不到列下标时用列名兜底（同名列出现多次则不搬）。失败原因写入
+  `<数据目录>/paper-enricher/column-picker.log`。
+
 ## 6. mock 与真实验证的明确区分
 
 **真实执行（本地、离线）**

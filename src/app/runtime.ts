@@ -137,6 +137,7 @@ export interface RuntimeXulDocument {
   addEventListener?(type: string, listener: (event: unknown) => void, useCapture?: boolean): void;
   removeEventListener?(type: string, listener: (event: unknown) => void, useCapture?: boolean): void;
   querySelector?(selectors: string): RuntimeXulElement | null;
+  querySelectorAll?(selectors: string): RuntimeXulElement[];
 }
 
 export interface RuntimeXulElement {

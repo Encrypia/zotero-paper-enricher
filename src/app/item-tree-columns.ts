@@ -13,7 +13,13 @@ import {
   renderQuartileCell,
   renderTopFromMetrics,
 } from '../ui/display.js';
-import type { RuntimeItem, RuntimeMainWindow, RuntimeXulElement, RuntimeZotero } from './runtime.js';
+import type {
+  RuntimeItem,
+  RuntimeMainWindow,
+  RuntimeXulDocument,
+  RuntimeXulElement,
+  RuntimeZotero,
+} from './runtime.js';
 
 /**
  * 把插件的数据注册成 Zotero 条目列表的可选列。
@@ -257,8 +263,8 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
             pluginID: options.pluginID,
             enabledTreeIDs: ['main'],
             showInColumnPicker: true,
-            // 顶层显示；本模块会把它们再收进「列（Paper Enricher）」子菜单。
-            columnPickerSubMenu: false,
+            // 先落进内置的「更多列」子菜单（可靠），再尝试搬到「列（Paper Enricher）」。
+            columnPickerSubMenu: true,
             width: String(column.width),
             dataProvider: (item: RuntimeItem) => {
               if (typeof item?.isRegularItem === 'function' && !item.isRegularItem()) return '';
@@ -313,60 +319,170 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
       scheduleRefresh();
     },
     /**
-     * 列选择器是 Zotero 动态构建的（`ItemTree#buildColumnPickerMenu`），没有插件扩展点，
-     * 所以在 `popupshowing` 时把本插件的列移动到一个和「更多列」同级的子菜单里。
-     * 找不到列选择器时什么也不做，列仍留在顶层，不会丢失。
+     * 列选择器是 Zotero 动态构建的（`ItemTree#buildColumnPickerMenu`），没有插件扩展点。
+     * 列先靠 `columnPickerSubMenu` 落进内置的「更多列」，这里再尝试把它们搬进
+     * 「列（Paper Enricher）」子菜单——搬不动时列仍在「更多列」里，不会散到根目录。
+     *
+     * 由于菜单在 `popupshowing` 里构建，执行顺序不确定，这里在 showing/shown 与下一帧各试一次。
      */
     attachWindow(window) {
       const doc = window.document;
       if (!doc.addEventListener) return () => undefined;
-
-      const decorate = (event: unknown): void => {
-        try {
-          const popup = (event as { target?: RuntimeXulElement }).target;
-          if (!popup?.querySelector || !doc.createXULElement) return;
-          const moreMenu = popup.querySelector('[anonid="zotero-column-picker-more-menu"]');
-          if (!moreMenu) return;
-          if (popup.querySelector(`[anonid="pe-column-picker-menu"]`)) return;
-
-          const tree = (window as unknown as {
-            ZoteroPane?: { itemsView?: { _getColumns?(): Array<Record<string, unknown>> } };
-          }).ZoteroPane?.itemsView;
-          const columns = tree?._getColumns?.() ?? [];
-          const ours: number[] = [];
-          columns.forEach((column, index) => {
-            if (column && column.pluginID === options.pluginID) ours.push(index);
-          });
-          if (!ours.length) return;
-
-          const menu = doc.createXULElement('menu');
-          menu.setAttribute('label', PICKER_SUBMENU_LABEL);
-          menu.setAttribute('anonid', 'pe-column-picker-menu');
-          menu.setAttribute('class', 'menu-iconic');
-          menu.setAttribute('image', `${options.iconBase ?? 'chrome://paper-enricher/'}content/icons/pe-16.png`);
-          const submenu = doc.createXULElement('menupopup');
-          submenu.setAttribute('anonid', 'pe-column-picker-menu-popup');
-          menu.appendChild(submenu);
-
-          for (const index of ours) {
-            const item = popup.querySelector(`menuitem[colindex="${index}"]`);
-            if (item) submenu.appendChild(item);
-          }
-          const parent = moreMenu.parentNode;
-          if (parent?.insertBefore) parent.insertBefore(menu, moreMenu);
-          else {
-            const grand = (moreMenu.parentNode as unknown as { appendChild?(child: RuntimeXulElement): void } | null);
-            grand?.appendChild?.(menu);
-          }
-        } catch (error) {
-          options.logger.warn('列选择器分组失败', {
-            error: error instanceof Error ? error.message : String(error),
-          });
-        }
+      const win = window as unknown as {
+        setTimeout?(handler: () => void, timeout?: number): unknown;
+        ZoteroPane?: { itemsView?: Record<string, unknown> };
       };
 
-      doc.addEventListener('popupshowing', decorate, true);
-      return () => doc.removeEventListener?.('popupshowing', decorate, true);
+      const decorate = (target?: RuntimeXulElement | null): void => {
+        try {
+          const popups = target?.querySelectorAll ? [target] : collectColumnPickerPopups(doc);
+          for (const popup of popups) decoratePicker(popup);
+        } catch (error) {
+          logDiagnostic(`装饰失败：${error instanceof Error ? error.message : String(error)}`);
+        }
+      };
+      // Zotero 在 `popupshowing` 里重建列选择器内容（`replaceChildren()`），
+      // 所以必须用冒泡阶段（Zotero 的处理器先跑）+ popupshown + 下一帧各补一次。
+      const handler = (event: unknown): void => {
+        const target = (event as { target?: RuntimeXulElement }).target ?? null;
+        decorate(target);
+        win.setTimeout?.(() => decorate(target), 0);
+      };
+
+      doc.addEventListener('popupshowing', handler, false);
+      doc.addEventListener('popupshown', handler, false);
+
+      /** 收集列选择器弹层：优先按 anonid 认，退化到"含更多列子菜单的 menupopup"。 */
+      function collectColumnPickerPopups(target: RuntimeXulDocument): RuntimeXulElement[] {
+        const found: RuntimeXulElement[] = [];
+        const roots: RuntimeXulElement[] = [];
+        const named = target.getElementById?.('zotero-column-picker');
+        if (named) roots.push(named);
+        const menus = target.querySelectorAll?.('menupopup') ?? [];
+        roots.push(...menus);
+        for (const root of roots) {
+          const isPicker =
+            root.getAttribute?.('id') === 'zotero-column-picker' ||
+            Boolean(findMoreMenu(root)) ||
+            Boolean(findOurMenu(root));
+          if (isPicker && !found.includes(root)) found.push(root);
+        }
+        return found;
+      }
+
+      function findMoreMenu(root: RuntimeXulElement): RuntimeXulElement | null {
+        const menus = root.querySelectorAll?.('menu') ?? [];
+        for (const menu of menus) {
+          const anonid = menu.getAttribute?.('anonid') ?? '';
+          if (anonid.endsWith('-more-menu')) return menu;
+        }
+        return null;
+      }
+
+      function findOurMenu(root: RuntimeXulElement): RuntimeXulElement | null {
+        const menus = root.querySelectorAll?.('menu') ?? [];
+        for (const menu of menus) {
+          if (menu.getAttribute?.('anonid') === 'pe-column-picker-menu') return menu;
+        }
+        return null;
+      }
+
+      /** 我们的列在 `_getColumns()` 里的下标；拿不到就返回空数组（不做猜测）。 */
+      function ourColumnIndexes(): number[] {
+        const tree = win.ZoteroPane?.itemsView;
+        const getter = tree?._getColumns;
+        const columns =
+          typeof getter === 'function'
+            ? (getter as () => Array<Record<string, unknown>>).call(tree)
+            : ((tree?._columns as { options?: Array<Record<string, unknown>> } | undefined)?.options ?? []);
+        const indexes: number[] = [];
+        columns.forEach((column, index) => {
+          if (column && column.pluginID === options.pluginID) indexes.push(index);
+        });
+        return indexes;
+      }
+
+      function decoratePicker(popup: RuntimeXulElement): void {
+        const parentId =
+          (popup.parentNode as unknown as { getAttribute?(name: string): string | null } | null)?.getAttribute?.('id') ??
+          '';
+        const moreMenu = findMoreMenu(popup);
+        // 只处理列选择器；其它弹层（排序、移动列等）直接跳过，避免刷日志。
+        if (parentId !== 'column-picker-submenu' && !moreMenu) return;
+        if (findOurMenu(popup)) return;
+        if (!moreMenu) {
+          logDiagnostic(`列选择器里没有「更多列」子菜单（parent=${parentId}）`);
+          return;
+        }
+        const indexes = ourColumnIndexes();
+        const scope = moreMenu.querySelector?.('menupopup') ?? popup;
+        const moving: RuntimeXulElement[] = [];
+        if (indexes.length) {
+          for (const index of indexes) {
+            const item = scope.querySelector?.(`menuitem[colindex="${index}"]`);
+            if (item) moving.push(item);
+          }
+        } else {
+          // 拿不到列下标时的兜底：按列名匹配。同名列出现多次（别的插件也用了同一个名字）
+          // 时一律不搬，避免把别人的列搬走。
+          const labels = new Set(COLUMN_DEFINITIONS.map((column) => column.label));
+          const candidates = (scope.querySelectorAll?.('menuitem') ?? []).filter((item) =>
+            labels.has(item.getAttribute?.('label') ?? ''),
+          );
+          const counts = new Map<string, number>();
+          for (const item of candidates) {
+            const label = item.getAttribute?.('label') ?? '';
+            counts.set(label, (counts.get(label) ?? 0) + 1);
+          }
+          for (const item of candidates) {
+            const label = item.getAttribute?.('label') ?? '';
+            if ((counts.get(label) ?? 0) === 1) moving.push(item);
+          }
+        }
+        if (!moving.length) {
+          logDiagnostic(`列选择器里没有找到本插件的列（indexes=${indexes.length}）`);
+          return;
+        }
+        if (!doc.createXULElement) return;
+
+        const menu = doc.createXULElement('menu');
+        menu.setAttribute('label', PICKER_SUBMENU_LABEL);
+        menu.setAttribute('anonid', 'pe-column-picker-menu');
+        menu.setAttribute('class', 'menu-iconic');
+        menu.setAttribute('image', `${options.iconBase ?? 'chrome://paper-enricher/'}content/icons/pe-16.png`);
+        const submenu = doc.createXULElement('menupopup');
+        submenu.setAttribute('anonid', 'pe-column-picker-menu-popup');
+        menu.appendChild(submenu);
+        for (const item of moving) submenu.appendChild(item);
+
+        const parent = moreMenu.parentNode;
+        if (parent?.insertBefore) parent.insertBefore(menu, moreMenu);
+        else (parent as unknown as { appendChild?(child: RuntimeXulElement): void } | null)?.appendChild?.(menu);
+        logDiagnostic(`已把 ${moving.length} 个列移到「${PICKER_SUBMENU_LABEL}」`);
+      }
+
+      /** 诊断：把关键信息写进数据目录，方便真机排障（不含文库内容）。 */
+      function logDiagnostic(message: string): void {
+        const zotero = options.zotero;
+        const dir = zotero.DataDirectory?.dir;
+        if (!dir || !zotero.File?.putContentsAsync) return;
+        const separator = dir.includes('\\') ? '\\' : '/';
+        const path = `${dir}${separator}paper-enricher${separator}column-picker.log`;
+        const line = `${new Date().toISOString()} ${message}\n`;
+        void zotero.File.getContentsAsync?.(path)
+          .then((previous) => {
+            const lines = `${previous ?? ''}${line}`.split('\n').filter(Boolean).slice(-40);
+            return zotero.File?.putContentsAsync?.(path, `${lines.join('\n')}\n`);
+          })
+          .catch(() => {
+            void zotero.File?.putContentsAsync?.(path, line)?.catch(() => {});
+          });
+      }
+
+      return () => {
+        doc.removeEventListener?.('popupshowing', handler, false);
+        doc.removeEventListener?.('popupshown', handler, false);
+      };
     },
   };
 }
