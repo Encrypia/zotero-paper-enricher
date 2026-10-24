@@ -141,10 +141,10 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
 
 function bind(): void {
   // 绑定成功本身就是可观测证据：按钮没反应时能区分"没绑上"和"执行失败"。
-  const buttons = ['btn-toggle', 'btn-pair', 'btn-refresh'].filter((id) => el(id) !== null);
+  const buttons = ['btn-toggle', 'btn-pair', 'btn-refresh', 'btn-copy-token'].filter((id) => el(id) !== null);
   debugLog(`[paper-enricher] AI 接入窗口已绑定按钮: ${buttons.join(', ') || '（无）'}`);
-  if (buttons.length !== 3) {
-    report(`界面元素缺失，只找到 ${buttons.length}/3 个按钮；请重新安装插件`, true);
+  if (buttons.length < 3) {
+    report(`界面元素缺失，只找到 ${buttons.length} 个按钮；请重新安装插件`, true);
   }
 
   el('btn-refresh')?.addEventListener('click', () => {
@@ -179,9 +179,38 @@ function bind(): void {
       setText('agent-pairing-token', result.token ?? '—');
       setText('agent-pairing-expiry', result.expiresAt ?? '—');
       await refresh();
-      report('配对成功，凭据只显示这一次');
+      report('配对成功，凭据只显示这一次；点「复制凭据」或手动选中「凭据」那一行');
     });
   });
+
+  el('btn-copy-token')?.addEventListener('click', () => {
+    run('复制凭据', async () => {
+      const node = el('agent-pairing-token');
+      const token = node?.textContent?.trim() ?? '';
+      if (!token || token === '—') throw new Error('还没有生成凭据，请先点「生成配对码」');
+      copyToClipboard(token);
+      report('凭据已复制到剪贴板');
+    });
+  });
+}
+
+/**
+ * 复制到剪贴板。插件沙箱里没有 navigator.clipboard，走 Gecko 的 nsIClipboardHelper。
+ * 失败时抛错，由 run() 显示出来，不静默失败。
+ */
+function copyToClipboard(text: string): void {
+  const components = (globalThis as {
+    Components?: {
+      classes: Record<string, { getService(iface: unknown): unknown }>;
+      interfaces: Record<string, unknown>;
+    };
+  }).Components;
+  const helperClass = components?.classes['@mozilla.org/widget/clipboardhelper;1'];
+  if (!helperClass) throw new Error('剪贴板服务不可用，请手动选中「凭据」那一行复制');
+  const helper = helperClass.getService(components.interfaces['nsIClipboardHelper']) as {
+    copyString(value: string): void;
+  };
+  helper.copyString(text);
 }
 
 /**
