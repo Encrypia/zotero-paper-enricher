@@ -354,6 +354,13 @@ python build.py                  → exit 0（16 条目，0.3.7 SHA256 c8b4e1d9�
   拿到了模型却没有可选列表；现在文本框右侧有 `▾`，点开列出全部模型，选中即写入文本框并保存，
   框内仍可手改。缺少 `createXULElement` 的环境自动退化为纯手填。
 
+- **0.3.32**：内置 Top 名单改为**构建期内联**——新增 `scripts/gen-top-lists.mjs`，把
+  `src/ui/top-lists/*.json` 生成 `src/app/top-lists-data.ts`，随 bundle 打进 `app.js`。
+  不再用 `Zotero.File.getContentsFromURL` 运行时读 JSON：那是同步 XHR +
+  `overrideMimeType('text/plain')`（无 charset），中文标签会被按系统字符集解码成乱码，
+  下拉里显示错误。XPI 也不再包含 `content/top-lists/`（省 72KB）。下拉项文本改为纯名单名，
+  条数与版本放在右侧提示；测试增加了替换字符（`\uFFFD`）检查以钉住乱码问题。
+
 ## 6. mock 与真实验证的明确区分
 
 **真实执行（本地、离线）**
@@ -506,3 +513,11 @@ package.json              新增 esbuild、build/check:imports/test:integration 
 tsconfig.build.json       outDir 由 dist 改为 work/tsc/build（dist 只放 esbuild 产物）
 todolist/12-integration.md
 ```
+
+## 2026-10-24：右键表头列列表分组修复
+
+- 核对 Zotero 官方 `chrome/content/zotero/itemTree.jsx` 中 `_displayColumnPickerMenu`、`_buildColumnPickerMenu`：右键表头创建 `#zotero-column-picker` 临时弹层，原实现只查菜单栏 `menu#column-picker-submenu`，因此漏掉此入口。
+- `src/app/item-tree-columns.ts` 同时处理临时弹层和菜单栏，将本插件的原生显隐复选项搬到与“更多列”同级的“列（Paper Enricher）”。保留原节点、选中状态及原命令处理器；不搬排序/移动列命令，不按同名标签猜测归属。长期观察仅挂菜单栏，临时弹层由打开事件处理。
+- 当前涵盖 9 列：Top、被引、参考文献、国家、机构、期刊分区、IF、简记、标签。
+- 验证：`npx tsc -p tsconfig.test.json` 通过；`node --test dist-test/tests/integration/column-picker.test.js dist-test/tests/integration/item-tree-columns.test.js` 7/7 通过。新增测试覆盖动态右键弹层、同级位置、原节点及复选状态保留、排除移动列命令；修正测试 DOM 的节点移动行为以符合真实 DOM。
+- 未安装插件、未操作真实文库；真实 Zotero 展示与列设置持久化仍待验证。本次未修改现有其他工作区改动。

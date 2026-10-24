@@ -70,7 +70,7 @@ export function mountTopJournalsWindow(options: TopJournalsWindowOptions): TopJo
 
   // 填充内置名单下拉；没有内置名单时禁用按钮，避免点了没反应。
   for (const entry of lists) {
-    const option = createElement(doc, 'option', { text: `${entry.label}（${entry.journals.length}）` });
+    const option = createElement(doc, 'option', { text: entry.label });
     option.setAttribute('value', entry.scheme);
     builtin.append(option);
   }

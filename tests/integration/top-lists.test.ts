@@ -1,42 +1,34 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { loadBuiltinTopLists, mergeTopJournals } from '../../src/app/top-lists.js';
+import { builtinTopLists, mergeTopJournals } from '../../src/app/top-lists.js';
 
-const FILES: Record<string, string> = {
-  'chrome://paper-enricher/content/top-lists/index.json': JSON.stringify({
-    schemaVersion: '1.0',
-    lists: [
-      { scheme: 'ccf', label: 'CCF A 类期刊', edition: '2026', editionYear: 2026, journalCount: 2, file: 'ccf.json' },
-      { scheme: 'broken', label: '损坏的名单', edition: null, editionYear: null, journalCount: 1, file: 'missing.json' },
-    ],
-  }),
-  'chrome://paper-enricher/content/top-lists/ccf.json': JSON.stringify({
-    displayLabel: 'CCF A 类期刊',
-    edition: '2026',
-    journals: ['Nature', 'Science', ''],
-  }),
-};
-
-const reader = {
-  getContentsFromURL(url: string): string {
-    const value = FILES[url];
-    if (value === undefined) throw new Error(`no such url: ${url}`);
-    return value;
-  },
-};
-
-describe('内置 Top 名单读取', () => {
-  it('按索引读取名单，跳过缺失文件与空标题', () => {
-    const lists = loadBuiltinTopLists(reader);
-    assert.equal(lists.length, 1, '缺文件的名单应被跳过');
-    assert.equal(lists[0]?.scheme, 'ccf');
-    assert.deepEqual(lists[0]?.journals, ['Nature', 'Science']);
-    assert.equal(lists[0]?.editionYear, 2026);
+describe('内置 Top 名单', () => {
+  it('随 bundle 内联，中文标签与期刊条目都完好', () => {
+    const lists = builtinTopLists();
+    assert.ok(lists.length >= 5, `内置名单数量异常：${lists.length}`);
+    for (const list of lists) {
+      assert.ok(list.scheme.length > 0);
+      assert.ok(list.label.length > 0);
+      assert.ok(list.journals.length > 0, `${list.scheme} 没有条目`);
+      // 乱码检测：正常中文标签不会出现替换字符。
+      assert.equal(list.label.includes('\uFFFD'), false, `${list.scheme} 标签出现替换字符`);
+      assert.equal(
+        list.journals.some((title) => title.includes('\uFFFD')),
+        false,
+        `${list.scheme} 条目乱码`,
+      );
+    }
+    const schemes = lists.map((list) => list.scheme);
+    for (const expected of ['ccf', 'ft50', 'utd24', 'nature_index', 'cas_top']) {
+      assert.ok(schemes.includes(expected), `缺少内置名单 ${expected}`);
+    }
   });
 
-  it('index.json 读不到时返回空数组而不是抛错', () => {
-    assert.deepEqual(loadBuiltinTopLists({ getContentsFromURL: () => '' }), []);
-    assert.deepEqual(loadBuiltinTopLists({}), []);
+  it('返回副本，改动不会污染常量', () => {
+    const first = builtinTopLists();
+    first[0]?.journals.push('第X条');
+    const second = builtinTopLists();
+    assert.equal(second[0]?.journals.includes('第X条'), false);
   });
 });
 

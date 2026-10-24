@@ -69,7 +69,7 @@ import { createAppLogger } from './logger.js';
 import { createAiModelLister } from './ai-models.js';
 import { createAiCredentialManager } from './ai-credential.js';
 import { createJournalCatalog } from './journal-catalog.js';
-import { loadBuiltinTopLists } from './top-lists.js';
+import { builtinTopLists } from './top-lists.js';
 import { createItemTreeColumns, type ItemTreeColumnHandle } from './item-tree-columns.js';
 import { assertRuntimeCapabilities, type RuntimeMainWindow, type RuntimeScope, type RuntimeZotero } from './runtime.js';
 import { createUiBridge } from './ui.js';
@@ -508,8 +508,8 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   const aiCredential = createAiCredentialManager(credentials);
   /** 本地期刊信息目录：同一期刊的指标只查一次。 */
   const journalCatalog = createJournalCatalog({ backend });
-  /** 内置 Top 名单（随插件打包，读一次缓存）。 */
-  const builtinTopLists = loadBuiltinTopLists(zotero.File ?? {});
+  /** 内置 Top 名单（生成期常量，随 bundle 内联，不读外部文件）。 */
+  const topListCatalog = builtinTopLists();
   // 面板只拿得到脱敏后的凭据标签，实际引用从已保存的偏好里取。
   const listAiModels = (baseUrl: string, credentialRef: string | null) => {
     const saved = readJsonPref<Partial<UiPreferences>>(prefs, UI_PREFERENCES_KEY, {});
@@ -613,7 +613,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
         prefs,
         backend,
         credentialStore: credentials,
-        pluginVersion: options.pluginVersion ?? '0.3.31',
+        pluginVersion: options.pluginVersion ?? '0.3.32',
         contractsVersion: CONTRACTS_VERSION,
         now,
         socketFactory: options.agent?.socketFactory,
@@ -645,7 +645,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
         // 「期刊信息」窗口用它读取本地期刊目录。
         catalog: journalCatalog,
         // 「Top 期刊名单」窗口用它一键并入内置名单。
-        topLists: builtinTopLists,
+        topLists: topListCatalog,
       }) as Record<string, unknown>,
   });
 

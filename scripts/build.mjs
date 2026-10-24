@@ -85,13 +85,8 @@ async function copyStatic() {
     if (!entry.endsWith('.png')) continue;
     await cp(path.join(icons, entry), path.join(dist, 'content', 'icons', entry));
   }
-  // 内置 Top 期刊名单（政务数据，随插件打包）。
-  const topLists = path.join(root, 'src', 'ui', 'top-lists');
-  const topListFiles = await readdir(topLists);
-  for (const entry of topListFiles) {
-    if (!entry.endsWith('.json')) continue;
-    await cp(path.join(topLists, entry), path.join(dist, 'content', 'top-lists', entry));
-  }
+  // 内置 Top 名单已通过 scripts/gen-top-lists.mjs 生成 src/app/top-lists-data.ts，
+  // 构建期内联进 bundle，不再把 JSON 放进 XPI（避免运行时读文件导致中文乱码）。
 }
 
 async function assertNoForbiddenFiles(directory) {
