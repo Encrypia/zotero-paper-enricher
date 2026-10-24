@@ -9,7 +9,7 @@ import { createPaperEnricherApp, type PaperEnricherApp } from '../../src/app/com
 import { parseHttpResponse } from '../../src/app/agent/http-server.js';
 import { readAgentSettings, writeAgentSettings, AGENT_SETTINGS_KEY } from '../../src/app/agent/integration.js';
 import { writeJsonPref, type PrefAccess } from '../../src/app/adapters/prefs.js';
-import { createZoteroDiscoveryWriter, normalizeLocalPath } from '../../src/app/adapters/agent-socket.js';
+import { createGeckoConnectionForTest, createZoteroDiscoveryWriter, normalizeLocalPath } from '../../src/app/adapters/agent-socket.js';
 import { createFakeZotero, addMainWindow, type FakeHttpHandler, type FakeItemInit, type FakeZotero } from './helpers/fake-runtime.js';
 import {
   createFakeAgentSocketFactory,
@@ -293,6 +293,82 @@ test('Agent 发现文件：路径被归一化为本机分隔符后才触盘', as
   await writer.write('E:\\Zotero/paper-enricher/agent-endpoint.json', '{}');
   // 混合分隔符是 NS_ERROR_FILE_UNRECOGNIZED_PATH 的直接原因。
   assert.deepEqual(written, ['E:\\Zotero\\paper-enricher\\agent-endpoint.json']);
+});
+
+test('响应写入：中文按 UTF-8 字节写入，避免 Content-Length 与实际字节不一致', () => {
+  // 无转换流时的退化路径：必须按字节数写，而不是字符数。
+  delete (globalThis as { Components?: unknown }).Components;
+  const writes: Array<{ text: string; count: number }> = [];
+  const connection = createGeckoConnectionForTest(
+    {
+      isAlive: () => true,
+      openInputStream: () => ({ available: () => 0, read: () => '', close: () => undefined }),
+      openOutputStream: () => ({ write: () => undefined, close: () => undefined }),
+      close: () => undefined,
+    },
+    { available: () => 0, read: () => '', close: () => undefined },
+    {
+      write: (text: string, count: number) => {
+        writes.push({ text, count });
+      },
+      close: () => undefined,
+    },
+  );
+  const body = '{"message":"缺少授权头，来自 localhost 不代表已授权"}';
+  connection.write(body);
+
+  assert.equal(writes.length, 1);
+  const recorded = writes[0];
+  assert.ok(recorded);
+  assert.equal(
+    recorded.count,
+    new TextEncoder().encode(body).length,
+    '写入计数必须是 UTF-8 字节数',
+  );
+  assert.ok(recorded.count > body.length, '中文文本的字节数应大于字符数');
+});
+
+test('响应写入：有 nsIConverterOutputStream 时走转换流', () => {
+  const written: string[] = [];
+  const scope = globalThis as { Components?: unknown };
+  const previous = scope.Components;
+  scope.Components = {
+    classes: {
+      '@mozilla.org/intl/converter-output-stream;1': {
+        createInstance: () => ({
+          init: () => undefined,
+          writeString: (text: string) => {
+            written.push(text);
+          },
+        }),
+      },
+    },
+    interfaces: { nsIConverterOutputStream: {} },
+  };
+  try {
+    const rawWrites: number[] = [];
+    const connection = createGeckoConnectionForTest(
+      {
+        isAlive: () => true,
+        openInputStream: () => ({ available: () => 0, read: () => '', close: () => undefined }),
+        openOutputStream: () => ({ write: () => undefined, close: () => undefined }),
+        close: () => undefined,
+      },
+      { available: () => 0, read: () => '', close: () => undefined },
+      {
+        write: (_text: string, count: number) => {
+          rawWrites.push(count);
+        },
+        close: () => undefined,
+      },
+    );
+    connection.write('中文响应');
+    assert.deepEqual(written, ['中文响应'], '应通过转换流写入');
+    assert.deepEqual(rawWrites, [], '不应绕过转换流直接写原始流');
+  } finally {
+    if (previous === undefined) delete scope.Components;
+    else scope.Components = previous;
+  }
 });
 
 test('normalizeLocalPath：只改写 Windows 路径，类 Unix 路径保持原样', () => {
