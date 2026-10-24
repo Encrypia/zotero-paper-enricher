@@ -91,7 +91,6 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
     });
   }
 
-  const scopeSelect = requireElement(doc, 'scope');
   const status = requireElement(doc, 'config-status');
   const progress = requireElement(doc, 'progress');
   const messages = requireElement(doc, 'messages');
@@ -106,7 +105,6 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
 
   const render = (): void => {
     const state = controller.state;
-    scopeSelect.value = state.scope.mode;
     for (const { field, input } of fieldInputs) input.checked = state.fields[field];
     fillButton.disabled = !canFill(state);
     cancelButton.disabled = !canCancel(state);
@@ -168,16 +166,6 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
     }
   };
 
-  scopeSelect.addEventListener('change', () => {
-    const mode = scopeSelect.value as ScopeMode;
-    const state = controller.state;
-    controller.setScope({
-      mode,
-      items: state.scope.items,
-      collection: state.scope.collection,
-      collectionLabel: state.scope.collectionLabel ?? null,
-    });
-  });
   for (const { field, input } of fieldInputs) {
     input.addEventListener('change', () => controller.toggleField(field as ScanField, input.checked));
   }

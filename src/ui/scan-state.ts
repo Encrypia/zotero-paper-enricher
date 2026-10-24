@@ -7,7 +7,6 @@ import { errorMessage, warningMessage, type UiMessage } from './messages.js';
 import {
   createFieldSelection,
   createScopeSelection,
-  describeScope,
   itemKeyOf,
   selectedFields,
   validateScope,
@@ -345,46 +344,35 @@ export function canPreviewAgain(state: ScanWindowState): boolean {
   return !busy(state) && validateScope(state.scope).length === 0 && state.scope.items.length > 0;
 }
 
-/** 顶部的当前配置状态行（范围 + 字段 + 阶段）。 */
+/** 顶部的当前状态行：只报条目数与待补数，范围由打开方式决定，不在界面上改。 */
 export function statusLine(state: ScanWindowState): string {
-  const scopeText = `范围：${describeScope(state.scope)}`;
-  const fieldText = selectedFields(state.fields)
-    .map((field) => (field === 'abstract' ? '摘要' : field === 'fulltext' ? '全文' : field === 'citations' ? '引文' : '指标'))
-    .join('、');
-  const config = `字段：${fieldText || '未选择'}`;
+  const todo = state.rows.filter(
+    (row) => (state.fields.abstract && !row.existingAbstract) || (state.fields.fulltext && !row.localFulltext),
+  ).length;
   switch (state.phase) {
-    case 'idle': {
-      const issues = validateScope(state.scope);
-      const suffix = issues.length ? `；${issues.join('；')}` : '；可以开始扫描预览。';
-      return `${scopeText} · ${config}${suffix}`;
-    }
+    case 'idle':
+      return '正在读取本地状态…';
     case 'scanning':
-      return `${scopeText} · 正在扫描缺口…（${state.progress.completed}/${state.progress.total}）`;
-    case 'preview': {
-      const plan = planForState(state);
-      const review = plan.reviewKeys.length ? `，${plan.reviewKeys.length} 篇需人工复核` : '';
-      const todo = state.rows.filter(
-        (row) => (state.fields.abstract && !row.existingAbstract) || (state.fields.fulltext && !row.localFulltext),
-      ).length;
-      return `${scopeText} · 本地 ${state.rows.length} 篇，待补 ${todo} 篇；计划写入 ${plan.writes.length} 项${review}`;
-    }
+      return `正在查询缺失信息…（${state.progress.completed}/${state.progress.total}）`;
+    case 'preview':
+      return `已选 ${state.rows.length} 篇 · 待补 ${todo} 篇`;
     case 'running':
     case 'cancelling':
-      return `${scopeText} · 执行中 ${state.progress.completed}/${state.progress.total}${
+      return `正在写入…（${state.progress.completed}/${state.progress.total}）${
         state.progress.currentLabel ? `（${state.progress.currentLabel}）` : ''
       }`;
     case 'completed':
       return state.summary
-        ? `${scopeText} · 完成：写入 ${state.summary.written}，跳过 ${state.summary.skipped}，失败 ${state.summary.failed}`
-        : `${scopeText} · 已完成`;
+        ? `完成：写入 ${state.summary.written}，跳过 ${state.summary.skipped}，失败 ${state.summary.failed}`
+        : '已完成';
     case 'cancelled':
       return state.summary
-        ? `${scopeText} · 已取消：完成 ${state.summary.written + state.summary.skipped} 篇，未执行 ${state.summary.pending} 项`
-        : `${scopeText} · 已取消`;
+        ? `已取消：完成 ${state.summary.written + state.summary.skipped} 篇，未执行 ${state.summary.pending} 项`
+        : '已取消';
     case 'failed':
-      return `${scopeText} · ${state.messages.at(-1)?.text ?? '执行失败'}`;
+      return state.messages.at(-1)?.text ?? '执行失败';
     default:
-      return `${scopeText} · ${config}`;
+      return `已选 ${state.rows.length} 篇`;
   }
 }
 

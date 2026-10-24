@@ -91,7 +91,7 @@ describe('补全窗口：范围 → 扫描 → 预览 → 执行', () => {
     assert.equal(preview.rows.length, 3);
     assert.equal(counters.writeAbstract, 0, '扫描阶段不得写入');
     assert.equal(counters.writeCitationGraph, 0);
-    assert.ok(statusLine(preview).includes('计划写入'));
+    assert.match(statusLine(preview), /已选 3 篇 · 待补 \d+ 篇/);
 
     const failedRow = preview.rows.find((row) => row.label.endsWith('K2'));
     const okRow = preview.rows.find((row) => row.label.endsWith('K1'));
@@ -117,6 +117,27 @@ describe('补全窗口：范围 → 扫描 → 预览 → 执行', () => {
     assert.equal(mock.recorder.countOf('abstract', 'findAbstract'), 3);
     assert.equal(mock.recorder.countOf('fulltext', 'findFulltext'), 3);
     assert.ok((harness.context()?.progressUpdates.length ?? 0) > 0);
+  });
+
+  it('打开即载入本地状态（不联网），补充缺失一次完成查询与写入', async () => {
+    const { controller, mock, counters } = setup();
+    mock.services.storage.resolveIdentity = async (ref: ItemRef) =>
+      succeeded(fixtureIdentity({ item: ref, title: `题名 ${ref.itemKey}` }), provenance);
+
+    await controller.refreshLocal();
+    const local = controller.state;
+    assert.equal(local.phase, 'preview');
+    assert.equal(local.rows.length, 3);
+    assert.equal(mock.recorder.countOf('abstract', 'findAbstract'), 0, '载入本地状态不得联网');
+    assert.equal(mock.recorder.countOf('fulltext', 'findFulltext'), 0);
+    assert.equal(counters.writeAbstract, 0);
+    assert.match(statusLine(local), /已选 3 篇 · 待补 3 篇/);
+
+    await controller.fillGaps();
+    assert.equal(counters.writeAbstract, 2, 'K2 失败，只写 K1/K3');
+    // 补完再载入一次本地状态，列表回到 preview
+    assert.equal(controller.state.phase, 'preview');
+    assert.equal(mock.recorder.countOf('abstract', 'findAbstract'), 3);
   });
 
   it('修改字段会作废预览，避免新旧配置混用', async () => {
