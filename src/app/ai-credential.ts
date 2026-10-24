@@ -22,6 +22,19 @@ export interface AiCredentialManager {
   clear(providerId: string): Promise<void>;
   /** 已有密钥则返回引用，否则 null。 */
   check(providerId: string): Promise<string | null>;
+  /** 已保存密钥的遮蔽显示（例如 `sk-…a1b2`）；没有密钥时 null。 */
+  masked(providerId: string): Promise<string | null>;
+}
+
+/**
+ * 密钥的遮蔽显示：保留头部一小段与末 4 位，中间省略。
+ * 只用于界面显示，不能反推出密钥本体。
+ */
+export function maskApiKey(secret: string): string {
+  const value = secret.trim();
+  if (!value) return '';
+  if (value.length <= 12) return `${'•'.repeat(8)}${value.slice(-2)}`;
+  return `${value.slice(0, 3)}…${value.slice(-4)}`;
 }
 
 export function createAiCredentialManager(store: CredentialStore): AiCredentialManager {
@@ -40,6 +53,10 @@ export function createAiCredentialManager(store: CredentialStore): AiCredentialM
     async check(providerId) {
       const id = aiCredentialId(providerId);
       return (await store.resolve(id)) !== null ? id : null;
+    },
+    async masked(providerId) {
+      const secret = await store.resolve(aiCredentialId(providerId));
+      return secret ? maskApiKey(secret) : null;
     },
   };
 }

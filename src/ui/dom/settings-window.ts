@@ -38,6 +38,8 @@ export interface SettingsWindowOptions {
   clearCredential?: (providerId: string) => Promise<void>;
   /** 该服务商是否已有密钥；有则返回引用，否则 null。 */
   checkCredential?: (providerId: string) => Promise<string | null>;
+  /** 已保存密钥的遮蔽显示（例如 `sk-…a1b2`），用于回填输入框。 */
+  maskCredential?: (providerId: string) => Promise<string | null>;
   /** AI 配置落库后调用，让运行中的 AI 服务立刻生效。 */
   applyAiConfig?: () => void;
   /** 打开「期刊信息」窗口。 */
@@ -485,7 +487,9 @@ function createPersistentSections(
       modelHint.textContent = '先填写接口地址。';
       return;
     }
-    const secret = apiKey.value.trim();
+    // 输入框里可能是"已保存密钥的遮蔽文本"，那不是用户新输入的 Key。
+    const typed = apiKey.value.trim();
+    const secret = typed && typed !== keyMask ? typed : '';
     if (secret) {
       if (!options.saveCredential) {
         modelHint.textContent = '当前环境不支持保存密钥。';
@@ -499,6 +503,11 @@ function createPersistentSections(
       }
       credentialRef = saved.credentialRef;
       keyHint.textContent = '密钥已保存到系统凭据库。';
+      // 保存后回填遮蔽文本，下次打开也能看出已有 Key。
+      const masked = options.maskCredential
+        ? await options.maskCredential(providerSelect.value).catch(() => null)
+        : null;
+      showKeyMask(masked);
     }
     if (!credentialRef) {
       keyHint.textContent = '还没有可用的密钥：请粘贴 API Key 后再点一次。';
@@ -531,15 +540,45 @@ function createPersistentSections(
     providerHint.textContent = aiProviderPreset(providerId)?.note ?? '';
   };
 
+  /** 已保存密钥的遮蔽文本；输入框等于它时表示"只是占位显示"，不是用户新输入。 */
+  let keyMask: string | null = null;
+
+  /** 把遮蔽文本回填到 Key 输入框（可见，方便一眼看出有没有 Key）。 */
+  const showKeyMask = (masked: string | null): void => {
+    keyMask = masked;
+    if (masked) {
+      apiKey.setAttribute('type', 'text');
+      apiKey.value = masked;
+    } else {
+      apiKey.setAttribute('type', 'password');
+      apiKey.value = '';
+    }
+  };
+
   const syncCredentialState = async (providerId: string): Promise<void> => {
     const found = options.checkCredential
       ? await options.checkCredential(providerId).catch(() => null)
       : null;
     credentialRef = found;
+    const masked =
+      found && options.maskCredential ? await options.maskCredential(providerId).catch(() => null) : null;
+    showKeyMask(masked);
     keyHint.textContent = found
       ? '该服务商已保存密钥；要更换就直接粘贴新的再点「获取模型列表」。'
       : '还没有保存密钥：粘贴 API Key 后点「获取模型列表」即保存。';
   };
+
+  // 点进输入框就开始输入新 Key（清掉遮蔽文本）；没输入内容离开则恢复遮蔽文本。
+  apiKey.addEventListener('focus', () => {
+    if (!keyMask) return;
+    keyMask = null;
+    apiKey.setAttribute('type', 'password');
+    apiKey.value = '';
+  });
+  apiKey.addEventListener('blur', () => {
+    if (apiKey.value.trim()) return;
+    void syncCredentialState(providerSelect.value);
+  });
 
   providerSelect.addEventListener('change', () => {
     const preset = aiProviderPreset(providerSelect.value);

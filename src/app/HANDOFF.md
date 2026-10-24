@@ -408,6 +408,12 @@ python build.py                  → exit 0（16 条目，0.3.7 SHA256 c8b4e1d9�
   - 新增测试：400 且文案与结构化无关时仍用最小请求复测成功（3 次调用，末次无
     response_format/max_tokens/temperature）。
 
+- **0.3.40**：API Key 输入框在**下次打开设置时回填遮蔽文本**（例如 `sk-…4f2a`），一眼就能
+  看出有没有 Key。`AiCredentialManager` 新增 `masked()` + `maskApiKey()`（只露头 3 位与末 4 位；
+  短密钥只露末 2 位），面板新增 `maskCredential` 回调；点进输入框即清空并与遮蔽文本区分
+  （`keyMask`），没输入就离开会自动恢复遮蔽文本，保存成功后也会回填。摘要判定不受影响：
+  `fetchModels()` 明确排除"输入框里只是遮蔽文本"的情况，不会把遮蔽文本当成密钥保存。
+
 ## 6. mock 与真实验证的明确区分
 
 **真实执行（本地、离线）**

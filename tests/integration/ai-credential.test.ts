@@ -49,4 +49,19 @@ describe('AI 密钥存取', () => {
     await manager.clear('deepseek');
     assert.equal(await manager.check('deepseek'), null);
   });
+
+  it('masked 只暴露首尾，界面据此显示"已有 Key"', async () => {
+    const { store } = memoryStore();
+    const manager = createAiCredentialManager(store);
+    assert.equal(await manager.masked('openai'), null);
+
+    await manager.save('openai', 'sk-proj-abcdefghijklmnop-4f2a');
+    const masked = await manager.masked('openai');
+    assert.equal(masked, 'sk-…4f2a');
+    assert.equal(masked?.includes('abcdefghijklmnop'), false, '中间内容不得出现');
+
+    // 短密钥也不能露出大半：只有末两位可见。
+    await manager.save('deepseek', 'short-key-1');
+    assert.match((await manager.masked('deepseek')) ?? '', /^•+-1$/);
+  });
 });

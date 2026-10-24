@@ -31,6 +31,7 @@ interface PaneApp {
     save(providerId: string, secret: string): Promise<string>;
     clear(providerId: string): Promise<void>;
     check(providerId: string): Promise<string | null>;
+    masked(providerId: string): Promise<string | null>;
   };
   /** 落库后让运行中的 AI 服务改用新配置。 */
   applyAiConfig?: () => void;
@@ -234,6 +235,8 @@ async function main(): Promise<void> {
       clearCredential: (providerId) => app.aiCredential?.clear(providerId) ?? Promise.resolve(),
       checkCredential: (providerId) =>
         app.aiCredential ? app.aiCredential.check(providerId) : Promise.resolve(null),
+      maskCredential: (providerId) =>
+        app.aiCredential ? app.aiCredential.masked(providerId) : Promise.resolve(null),
       applyAiConfig: () => app.applyAiConfig?.(),
       openJournalsWindow: () => app.openJournalsWindow?.(),
       openTopJournalsWindow: () => app.openTopJournalsWindow?.(),
