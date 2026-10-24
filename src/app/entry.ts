@@ -73,6 +73,8 @@ function registerPreferencePane(zotero: RuntimeZotero, info: AddonInfo): void {
       label: '论文补全',
       src: `${base}content/settings-pane.xhtml`,
       scripts: [`${base}content/settings-pane.js`],
+      // 设置侧栏里的图标（与右键菜单、列菜单同一个图）。
+      image: `${base}content/icons/pe-32.png`,
     })
     .then((id) => zotero.debug?.(`[paper-enricher] 首选项面板已注册: ${id}`))
     .catch((error: unknown) => {

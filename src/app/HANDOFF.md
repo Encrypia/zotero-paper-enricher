@@ -248,6 +248,11 @@ python build.py                  → exit 0（16 条目，0.3.7 SHA256 c8b4e1d9�
   列选择器里通过 `popupshowing` 装饰出一个与「更多列」同级的
   「列（Paper Enricher）」子菜单（Zotero 没有插件扩展点，装饰失败时列仍在顶层不丢失）。
 
+- **0.3.17**：图标接入——`icon.png` 缩成 16/32/48 三份放进 `content/icons/`，
+  用在四处：设置侧栏的「论文补全」入口（`PreferencePanes.register({ image })`）、
+  文献/收藏夹右键菜单项与工具菜单项（`menuitem-iconic` + `image`，含「AI 接入」）、
+  列选择器的「列（Paper Enricher）」子菜单（`menu-iconic` + `image`）。
+
 ## 6. mock 与真实验证的明确区分
 
 **真实执行（本地、离线）**

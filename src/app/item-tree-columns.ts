@@ -30,6 +30,8 @@ export interface ItemTreeColumnOptions {
   logger: JobLogger;
   pluginID: string;
   createContext: (jobId: string) => JobContext;
+  /** 插件资源根（例如 `chrome://paper-enricher/`），用于列菜单图标。 */
+  iconBase?: string;
   /** 缓存有效期；缺省 30 秒。 */
   ttlMs?: number;
 }
@@ -340,6 +342,8 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
           const menu = doc.createXULElement('menu');
           menu.setAttribute('label', PICKER_SUBMENU_LABEL);
           menu.setAttribute('anonid', 'pe-column-picker-menu');
+          menu.setAttribute('class', 'menu-iconic');
+          menu.setAttribute('image', `${options.iconBase ?? 'chrome://paper-enricher/'}content/icons/pe-16.png`);
           const submenu = doc.createXULElement('menupopup');
           submenu.setAttribute('anonid', 'pe-column-picker-menu-popup');
           menu.appendChild(submenu);

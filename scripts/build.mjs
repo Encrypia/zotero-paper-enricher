@@ -76,6 +76,13 @@ async function copyStatic() {
     if (!entry.endsWith('.xhtml')) continue;
     await cp(path.join(uiContent, entry), path.join(dist, 'content', entry));
   }
+  // 菜单/首选项面板用的小图标。
+  const icons = path.join(root, 'src', 'ui', 'icons');
+  const iconFiles = await readdir(icons);
+  for (const entry of iconFiles) {
+    if (!entry.endsWith('.png')) continue;
+    await cp(path.join(icons, entry), path.join(dist, 'content', 'icons', entry));
+  }
 }
 
 async function assertNoForbiddenFiles(directory) {

@@ -79,6 +79,9 @@ export function createUiBridge(options: UiBridgeOptions) {
     element.setAttribute('id', id);
     element.setAttribute('label', label);
     element.setAttribute('data-paper-enricher', contributionId);
+    // 菜单项前的小图标（与设置面板、列菜单同一个图）。
+    element.setAttribute('class', 'menuitem-iconic');
+    element.setAttribute('image', `${WINDOW_BASE}content/icons/pe-16.png`);
     return element;
   };
 
