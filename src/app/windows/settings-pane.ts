@@ -19,6 +19,12 @@ import type { UiPreferenceStore } from '../../ui/settings-state.js';
 interface PaneApp {
   services: ServiceMap;
   preferenceStore: UiPreferenceStore;
+  /** 拉取服务商可用模型；由装配层提供。 */
+  listModels?: (baseUrl: string, credentialRef: string | null) => Promise<{
+    ok: boolean;
+    models: string[];
+    note: string | null;
+  }>;
 }
 
 const MOUNT_FLAG = '__paperEnricherPaneMounted';
@@ -192,7 +198,14 @@ async function main(): Promise<void> {
       preferences: app.preferenceStore ?? createMemoryPreferenceStore(),
       ai: app.services.ai,
     });
-    mountSettingsWindow({ controller, doc });
+    mountSettingsWindow({
+      controller,
+      doc,
+      listModels: (baseUrl, credentialRef) =>
+        app.listModels
+          ? app.listModels(baseUrl, credentialRef)
+          : Promise.resolve({ ok: false, models: [], note: '当前环境不支持自动获取模型' }),
+    });
     await controller.load();
   } catch (error) {
     withFlag[MOUNT_FLAG] = false;

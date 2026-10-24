@@ -11,12 +11,12 @@ describe('AI 服务商预设', () => {
     }
   });
 
-  it('预设地址都是 https 且以 /v1 结尾（自定义除外）', () => {
+  it('预设地址都是 https 且以 /v1 结尾（自定义除外），模型不写死', () => {
     for (const preset of AI_PROVIDER_PRESETS) {
       if (!preset.baseUrl) continue;
       assert.match(preset.baseUrl, /^https:\/\//, `${preset.id} 必须是 https`);
       assert.match(preset.baseUrl, /\/v1$/, `${preset.id} 应以 /v1 结尾`);
-      assert.ok(preset.model.length > 0, `${preset.id} 应有默认模型`);
+      assert.equal('model' in preset, false, `${preset.id} 不应有默认模型`);
     }
   });
 
@@ -30,6 +30,6 @@ describe('AI 服务商预设', () => {
   it('未知 id 返回 null，不抛错', () => {
     assert.equal(aiProviderPreset('nope'), null);
     assert.equal(aiProviderPreset(null), null);
-    assert.equal(aiProviderPreset('deepseek')?.model, 'deepseek-chat');
+    assert.equal(aiProviderPreset('opencode-go')?.baseUrl, 'https://opencode.ai/zen/go/v1');
   });
 });

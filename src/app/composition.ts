@@ -66,6 +66,7 @@ import {
 import type { PromptService } from './adapters/prompt-service.js';
 import { createJobContextFactory } from './job-context.js';
 import { createAppLogger } from './logger.js';
+import { createAiModelLister } from './ai-models.js';
 import { createItemTreeColumns, type ItemTreeColumnHandle } from './item-tree-columns.js';
 import { assertRuntimeCapabilities, type RuntimeMainWindow, type RuntimeScope, type RuntimeZotero } from './runtime.js';
 import { createUiBridge } from './ui.js';
@@ -496,7 +497,17 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   // 拿不到插件的模块作用域，也不能保证能拿到主窗口对象。`Zotero` 单例在所有
   // chrome 窗口之间是同一个对象，所以在它上面挂一个内存句柄，面板脚本从任何
   // 作用域都能取到 services（不落盘、停止时删除）。
-  const paneHandle = { services, preferenceStore: preferences };
+  const listAiModelsRaw = createAiModelLister({
+    http,
+    credentialProvider: createAiCredentialProvider(credentials),
+  });
+  // 面板只拿得到脱敏后的凭据标签，实际引用从已保存的偏好里取。
+  const listAiModels = (baseUrl: string, credentialRef: string | null) => {
+    const saved = readJsonPref<Partial<UiPreferences>>(prefs, UI_PREFERENCES_KEY, {});
+    const ref = credentialRef ?? saved.aiConfig?.credentialRef ?? null;
+    return listAiModelsRaw(baseUrl, ref);
+  };
+  const paneHandle = { services, preferenceStore: preferences, listAiModels };
   const sharedZotero = zotero as unknown as Record<string, unknown>;
   sharedZotero.paperEnricherApp = paneHandle;
 
@@ -523,7 +534,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
         prefs,
         backend,
         credentialStore: credentials,
-        pluginVersion: options.pluginVersion ?? '0.3.14',
+        pluginVersion: options.pluginVersion ?? '0.3.15',
         contractsVersion: CONTRACTS_VERSION,
         now,
         socketFactory: options.agent?.socketFactory,

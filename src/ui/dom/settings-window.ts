@@ -10,9 +10,17 @@ import { createElement, renderMessages, setStatusLine } from './shared.js';
  * 设置窗口 DOM 绑定（人工验收）。
  * 勾选与顺序调整立即写回 settings 服务；顶部固定显示当前配置状态行与“恢复默认”。
  */
+export interface AiModelList {
+  ok: boolean;
+  models: string[];
+  note: string | null;
+}
+
 export interface SettingsWindowOptions {
   controller: SettingsController;
   doc?: DomDocument | null;
+  /** 拉取服务商可用模型；缺省时只能用「自定义」手填。 */
+  listModels?: (baseUrl: string, credentialRef: string | null) => Promise<AiModelList>;
 }
 
 function sectionDescription(moduleId: string): string {
@@ -289,11 +297,66 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
 
     const baseUrl = input(doc, ai.baseUrl);
     baseUrl.setAttribute('placeholder', 'https://api.openai.com/v1');
-    const modelInput = input(doc, ai.model);
-    modelInput.setAttribute('placeholder', 'gpt-4o-mini');
     const credential = input(doc, '', 'password');
     credential.setAttribute('placeholder', '凭据引用（不要粘贴密钥本体）');
     const timeout = input(doc, String(ai.timeoutMs), 'number');
+
+    // 模型不再给默认值：选中服务商后按账号实际可用模型填充，仍可手填。
+    const CUSTOM_MODEL = '__custom__';
+    const modelSelect = createElement(doc, 'select', { className: 'model-select' });
+    const modelInput = input(doc, ai.model);
+    modelInput.setAttribute('placeholder', '模型名，例如 gpt-4o-mini');
+    modelInput.hidden = true;
+    const modelHint = createElement(doc, 'small', { text: '选择服务商后会自动获取可用模型。', className: 'cell-hint' });
+    const rebuildModelOptions = (models: readonly string[], selected: string): void => {
+      modelSelect.replaceChildren();
+      const list = [...models];
+      if (selected && !list.includes(selected)) list.unshift(selected);
+      for (const id of list) {
+        const option = createElement(doc, 'option', { text: id });
+        option.setAttribute('value', id);
+        modelSelect.append(option);
+      }
+      const custom = createElement(doc, 'option', { text: '自定义…' });
+      custom.setAttribute('value', CUSTOM_MODEL);
+      modelSelect.append(custom);
+      const target = selected && list.includes(selected) ? selected : (list[0] ?? CUSTOM_MODEL);
+      modelSelect.value = target;
+      modelInput.hidden = target !== CUSTOM_MODEL;
+      if (target === CUSTOM_MODEL && !modelInput.value) modelInput.value = selected;
+    };
+    rebuildModelOptions([], ai.model);
+    modelSelect.addEventListener('change', () => {
+      modelInput.hidden = modelSelect.value !== CUSTOM_MODEL;
+      if (modelSelect.value !== CUSTOM_MODEL) modelInput.value = modelSelect.value;
+      else modelInput.focus();
+    });
+    const currentModel = (): string =>
+      modelSelect.value === CUSTOM_MODEL ? modelInput.value.trim() : modelSelect.value;
+
+    const fetchModels = async (): Promise<void> => {
+      if (!options.listModels) {
+        modelHint.textContent = '当前环境不支持自动获取模型，请用「自定义…」手填。';
+        return;
+      }
+      const url = baseUrl.value.trim();
+      if (!url) {
+        modelHint.textContent = '先填写接口地址。';
+        return;
+      }
+      modelHint.textContent = '正在获取模型列表…';
+      try {
+        const result = await options.listModels(url, null);
+        if (!result.ok) {
+          modelHint.textContent = result.note ?? '没有取到模型列表，可改用「自定义…」手填。';
+          return;
+        }
+        rebuildModelOptions(result.models, currentModel());
+        modelHint.textContent = `已获取 ${result.models.length} 个模型。`;
+      } catch (error) {
+        modelHint.textContent = `获取模型列表失败：${error instanceof Error ? error.message : String(error)}`;
+      }
+    };
 
     const providerSelect = createElement(doc, 'select', { className: 'provider-select' });
     const currentProviderId = ai.providerId || guessProviderId(ai.baseUrl);
@@ -313,15 +376,27 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
       if (!preset) return;
       // 只填输入框，点「保存 AI 配置」才写库；自定义项保留用户已填内容。
       if (preset.baseUrl) baseUrl.value = preset.baseUrl;
-      if (preset.model) modelInput.value = preset.model;
       const hint = providerRow.querySelector('.cell-hint');
       if (hint) hint.textContent = preset.note ?? '';
+      void fetchModels();
     });
 
     aiSection.append(
       providerRow,
-      row(doc, { label: '接口地址', control: baseUrl, hint: '仅 https。' }),
-      row(doc, { label: '模型', control: modelInput, hint: '填该服务支持的具体模型名。' }),
+      row(doc, { label: '接口地址', control: baseUrl, hint: '仅 https，以 /v1 结尾。' }),
+      row(doc, {
+        label: '模型',
+        control: (() => {
+          const wrap = createElement(doc, 'div', { className: 'model-controls' });
+          wrap.append(modelSelect, modelInput, modelHint);
+          return wrap;
+        })(),
+        actions: [
+          button(doc, '获取模型列表', () => {
+            void fetchModels();
+          }),
+        ],
+      }),
       row(doc, { label: '凭据引用', control: credential, hint: `当前：${ai.credentialLabel}；密钥本体不会写入配置。` }),
       row(doc, { label: '超时（毫秒）', control: timeout, hint: '默认 60000。' }),
     );
@@ -333,7 +408,7 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
             void controller.setAiConfig({
               providerId: providerSelect.value,
               baseUrl: baseUrl.value.trim(),
-              model: modelInput.value.trim(),
+              model: currentModel(),
               timeoutMs: Number.parseInt(timeout.value, 10),
               credentialRef: credential.value.trim()
                 ? credential.value.trim()

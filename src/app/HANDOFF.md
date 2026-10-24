@@ -235,8 +235,12 @@ python build.py                  → exit 0（16 条目，0.3.7 SHA256 c8b4e1d9�
   `#scope` 下拉已删除；状态行只显示「已选 N 篇 · 待补 M 篇」。
 - **0.3.14**：设置面板的供应商排序改成白底词条（chip）样式，序号 1/2/3 标在词条最前；
   AI 区新增「服务商」下拉（`src/ui/ai-providers.ts`：OpenAI / Anthropic / DeepSeek /
-  OpenCode Go / 自定义），选中后自动填接口地址与默认模型，仍可手改，点「保存 AI 配置」才写库。
-  OpenCode Go 的地址因账号而异，预设里留空并提示用户填写，不写死未经核实的地址。
+  OpenCode Go / 自定义），选中后自动填接口地址。
+- **0.3.15**：模型不再写死默认值——`src/app/ai-models.ts` 的 `createAiModelLister()` 用
+  `GET {baseUrl}/models` 拉取账号实际可用的模型（凭据与 AI 服务共用同一个
+  `AiCredentialProvider`，只传凭据引用），设置里模型变成下拉 + 「获取模型列表」，
+  选服务商时自动拉一次，取不到可切「自定义…」手填。OpenCode Go 地址为
+  `https://opencode.ai/zen/go/v1`（由用户提供）。
 
 ## 6. mock 与真实验证的明确区分
 
