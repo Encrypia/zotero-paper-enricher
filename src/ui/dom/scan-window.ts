@@ -43,6 +43,8 @@ export interface ScanWindowOptions {
   win?: DomWindow | null;
   metricTemplate?: string | null;
   resolveTitle?: (item: ItemRef) => string | null;
+  /** 在系统浏览器里打开链接（窗口脚本用 Zotero.launchURL 提供）；返回 false 表示打不开。 */
+  openExternal?: ((url: string) => boolean) | null;
 }
 
 export function readScanArguments(win: DomWindow | null): ScanWindowArguments {
@@ -64,6 +66,93 @@ function abstractCell(row: ScannedItem): CellView {
   return { tone: 'value', text: `${text.length} 字`, hint: text };
 }
 
+/** 摘要为空时，单元格右侧挂一个「粘贴」按钮，点开就是手动粘贴入口。 */
+function missingAbstractCell(doc: DomDocument, onOpen: () => void): DomElement {
+  const cell = doc.createElement('td');
+  cell.className = 'cell cell-empty';
+  cell.append(createElement(doc, 'span', { text: '无', className: 'cell-main' }));
+  const button = createElement(doc, 'button', { text: '粘贴', className: 'mini' });
+  button.setAttribute('type', 'button');
+  button.title = '打开 DOI 页面复制摘要，粘贴到这里的输入框';
+  button.addEventListener('click', () => onOpen());
+  cell.append(button);
+  return cell;
+}
+
+/** 条目的 DOI 页面；没有 DOI 时为 null。 */
+function doiUrlOf(row: ScannedItem): string | null {
+  const doi = row.identity.value?.doi?.trim();
+  return doi ? `https://doi.org/${doi}` : null;
+}
+
+interface ManualSection {
+  element: DomElement;
+  textarea: DomElement;
+  setMessage(text: string): void;
+}
+
+/**
+ * 手动粘贴摘要：打开 DOI 页面复制，再粘到这里保存。
+ *
+ * 只在条目还没有摘要时出现，避免覆盖库里已有的内容。
+ */
+function manualAbstractSection(options: {
+  doc: DomDocument;
+  doiUrl: string | null;
+  draft: string;
+  message: string | null;
+  onDraft: (text: string) => void;
+  onOpen: () => void;
+  onSave: () => void;
+}): ManualSection {
+  const doc = options.doc;
+  const box = createElement(doc, 'div', { className: 'manual-box' });
+  box.append(
+    createElement(doc, 'p', {
+      text: '这条还没有摘要：点「打开 DOI 页面」在浏览器里复制摘要，粘贴到下面后保存。',
+      className: 'manual-hint',
+    }),
+  );
+
+  const openRow = createElement(doc, 'div', { className: 'manual-actions' });
+  const open = createElement(doc, 'button', { text: '打开 DOI 页面' });
+  open.setAttribute('type', 'button');
+  if (options.doiUrl) {
+    open.addEventListener('click', () => options.onOpen());
+  } else {
+    open.disabled = true;
+    open.title = '该条目没有 DOI，无法自动打开；请手动到出版社页面复制';
+  }
+  openRow.append(open);
+  box.append(openRow);
+
+  const textarea = createElement(doc, 'textarea', { className: 'manual-input' });
+  textarea.setAttribute('placeholder', '在这里粘贴摘要正文（40–20000 字符）');
+  textarea.setAttribute('aria-label', '手动粘贴的摘要');
+  textarea.value = options.draft;
+  textarea.addEventListener('input', () => options.onDraft(textarea.value));
+  box.append(textarea);
+
+  const saveRow = createElement(doc, 'div', { className: 'manual-actions' });
+  const save = createElement(doc, 'button', { text: '保存摘要', className: 'primary' });
+  save.setAttribute('type', 'button');
+  save.addEventListener('click', () => options.onSave());
+  saveRow.append(save);
+  box.append(saveRow);
+
+  const message = createElement(doc, 'p', { className: 'manual-message' });
+  message.textContent = options.message ?? '';
+  box.append(message);
+
+  return {
+    element: box,
+    textarea,
+    setMessage(text: string) {
+      message.textContent = text;
+    },
+  };
+}
+
 /** 全文列：显示本地 PDF 页数；没有全文显示「无」。 */
 function fulltextCell(row: ScannedItem): CellView {
   if (!row.localFulltext) return { tone: 'empty', text: '无', hint: '本地没有可读全文' };
@@ -80,7 +169,7 @@ function detailRow(
   doc: DomDocument,
   columns: number,
   sections: ReadonlyArray<{ label: string; text: string | null }>,
-): { row: DomElement; setOpen(open: boolean): void } {
+): { row: DomElement; cell: DomElement; setOpen(open: boolean): void } {
   const row = doc.createElement('tr');
   row.className = 'detail-row';
   row.hidden = true;
@@ -97,6 +186,7 @@ function detailRow(
   row.append(cell);
   return {
     row,
+    cell,
     setOpen(open: boolean) {
       row.hidden = !open;
     },
@@ -141,6 +231,10 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
     input: requireElement(doc, `field-${field}`),
   }));
 
+  /** 手动摘要输入框的草稿：重画列表时保留用户已经粘贴的内容。 */
+  const manualDrafts = new Map<string, string>();
+  const manualMessages = new Map<string, string>();
+
   const render = (): void => {
     const state = controller.state;
     for (const { field, input } of fieldInputs) input.checked = state.fields[field];
@@ -164,6 +258,9 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       const statistics = row.citations.value?.statistics ?? null;
       const citing = statistics?.citingWorks ?? row.stored.citationCounts.citing;
       const referenced = statistics?.referencedWorks ?? row.stored.citationCounts.referenced;
+      const key = itemKeyOf(row.item);
+      const hasAbstract = Boolean(row.existingAbstract?.trim());
+      const doiUrl = doiUrlOf(row);
       const abstractView = abstractCell(row);
       const fulltextView = fulltextCell(row);
 
@@ -178,8 +275,15 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       const citingView = renderCitationCountCell(citing, 'citing');
       const referencedView = renderCitationCountCell(referenced, 'referenced');
 
+      // 摘要列没有摘要时给一个「粘贴」入口；点它展开详情行并聚焦输入框。
+      let openManual = (): void => undefined;
+      if (hasAbstract) {
+        tr.append(cellFromView(doc, abstractView));
+      } else {
+        tr.append(missingAbstractCell(doc, () => openManual()));
+      }
+
       for (const view of [
-        abstractView,
         fulltextView,
         citingView,
         referencedView,
@@ -194,6 +298,45 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
 
       // 详情行：只展开完整标题（摘要等列保持原样，摘要始终显示字数）。
       const detail = detailRow(doc, 10, [{ label: '完整标题', text: title }]);
+      let manual: ManualSection | null = null;
+      if (!hasAbstract) {
+        manual = manualAbstractSection({
+          doc,
+          doiUrl,
+          draft: manualDrafts.get(key) ?? '',
+          message: manualMessages.get(key) ?? null,
+          onDraft: (text) => manualDrafts.set(key, text),
+          onOpen: () => {
+            if (!doiUrl) return;
+            const opened = options.openExternal?.(doiUrl) ?? false;
+            manual?.setMessage(
+              opened ? `已在浏览器打开：${doiUrl}` : `无法打开浏览器，请手动访问：${doiUrl}`,
+            );
+          },
+          onSave: () => {
+            void (async () => {
+              const result = await controller.manualAbstract({
+                item: row.item,
+                text: manualDrafts.get(key) ?? '',
+                sourceUrl: doiUrl,
+              });
+              if (result.ok) {
+                manualDrafts.delete(key);
+                manualMessages.delete(key);
+                return;
+              }
+              manualMessages.set(key, result.message);
+              manual?.setMessage(result.message);
+            })();
+          },
+        });
+        detail.cell.append(manual.element);
+      }
+      openManual = () => {
+        tr.setAttribute('data-expanded', 'true');
+        detail.setOpen(true);
+        manual?.textarea.focus();
+      };
       attachRowExpand(tr, () => detail.setOpen(tr.getAttribute('data-expanded') !== 'true'));
 
       rows.append(tr, detail.row);

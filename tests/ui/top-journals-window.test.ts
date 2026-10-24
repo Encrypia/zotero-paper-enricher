@@ -1,98 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { DomDocument, DomElement, DomEvent } from '../../src/ui/dom/dom-types.js';
+import { FakeDocument, type FakeElement } from './helpers/fake-dom.js';
 import {
   mountTopJournalsWindow,
   type BuiltinTopListOption,
 } from '../../src/ui/dom/top-journals-window.js';
 
-/**
- * 最小 fake DOM：只实现 Top 名单窗口真正用到的那几个成员。
- *
- * 这里不复用 XUL 的 fake 运行时——窗口是 XHTML 文档，元素行为（textContent、
- * replaceChildren、hidden）与 XUL 不同，混用会掩盖原生控件的问题。
- */
-class FakeNode {
-  textContent = '';
-  className = '';
-  title = '';
-  hidden = false;
-  disabled = false;
-  value = '';
-  focused = false;
-  readonly attributes = new Map<string, string>();
-  readonly children: FakeNode[] = [];
-  private readonly listeners = new Map<string, Array<(event: DomEvent) => void>>();
-
-  constructor(readonly tag: string) {}
-
-  setAttribute(name: string, value: string): void {
-    this.attributes.set(name, value);
-  }
-  getAttribute(name: string): string | null {
-    return this.attributes.get(name) ?? null;
-  }
-  removeAttribute(name: string): void {
-    this.attributes.delete(name);
-  }
-  append(...nodes: FakeNode[]): void {
-    this.children.push(...nodes);
-  }
-  replaceChildren(...nodes: FakeNode[]): void {
-    this.children.length = 0;
-    this.children.push(...nodes);
-  }
-  addEventListener(type: string, listener: (event: DomEvent) => void): void {
-    const list = this.listeners.get(type) ?? [];
-    list.push(listener);
-    this.listeners.set(type, list);
-  }
-  focus(): void {
-    this.focused = true;
-  }
-  querySelector(): DomElement | null {
-    return null;
-  }
-  querySelectorAll(): DomElement[] {
-    return [];
-  }
-  fire(type: string, event: Partial<DomEvent> = {}): void {
-    const payload: DomEvent = { preventDefault: () => undefined, target: this, ...event };
-    for (const listener of this.listeners.get(type) ?? []) listener(payload);
-  }
-}
-
-class FakeDocument {
-  private readonly byId = new Map<string, FakeNode>();
-  private readonly listeners = new Map<string, Array<(event: DomEvent) => void>>();
-
-  createElement(tag: string): FakeNode {
-    return new FakeNode(tag);
-  }
-  createElementNS(_namespace: string, tag: string): FakeNode {
-    return new FakeNode(tag);
-  }
-  addElement(id: string, tag = 'div'): FakeNode {
-    const element = new FakeNode(tag);
-    element.attributes.set('id', id);
-    this.byId.set(id, element);
-    return element;
-  }
-  getElementById(id: string): FakeNode | null {
-    return this.byId.get(id) ?? null;
-  }
-  addEventListener(type: string, listener: (event: DomEvent) => void): void {
-    const list = this.listeners.get(type) ?? [];
-    list.push(listener);
-    this.listeners.set(type, list);
-  }
-  fire(type: string): void {
-    for (const listener of this.listeners.get(type) ?? []) {
-      listener({ preventDefault: () => undefined, target: this });
-    }
-  }
-}
-
+// 窗口是 XHTML 文档，元素行为（textContent、replaceChildren、hidden）与 XUL 不同，
+// 所以用专门的 fake DOM 而不复用 XUL 的 fake 运行时。
 const LISTS: BuiltinTopListOption[] = [
   { scheme: 'cas_top', label: '中科院分区 TOP', edition: '2025', journals: ['Nature', 'Science'] },
   { scheme: 'ccf', label: 'CCF A 类期刊', edition: null, journals: ['Nature', 'Cell'] },
@@ -113,7 +28,7 @@ function setup() {
 
   const saved: string[][] = [];
   const handle = mountTopJournalsWindow({
-    doc: doc as unknown as DomDocument,
+    doc: doc.asDomDocument(),
     builtinLists: LISTS,
     onSave: (list) => saved.push(list),
     onReload: () => undefined,
@@ -121,7 +36,7 @@ function setup() {
   return { doc, handle, saved };
 }
 
-function node(doc: FakeDocument, id: string): FakeNode {
+function node(doc: FakeDocument, id: string): FakeElement {
   const element = doc.getElementById(id);
   assert.ok(element, `缺少 #${id}`);
   return element;
@@ -157,7 +72,7 @@ describe('Top 期刊名单窗口的内置名单选择', () => {
     const menu = node(doc, 'builtin-menu');
     toggle.fire('click');
 
-    const second = menu.children[1] as FakeNode;
+    const second = menu.children[1] as FakeElement;
     assert.ok(second);
     assert.equal(second.textContent, 'CCF A 类期刊');
     second.fire('click');
@@ -172,7 +87,7 @@ describe('Top 期刊名单窗口的内置名单选择', () => {
   it('一键加入用的是当前选中的名单', () => {
     const { doc, saved } = setup();
     const menu = node(doc, 'builtin-menu');
-    (menu.children[1] as FakeNode).fire('click');
+    (menu.children[1] as FakeElement).fire('click');
     node(doc, 'btn-add-builtin').fire('click');
 
     const list = node(doc, 'list');
@@ -196,7 +111,7 @@ describe('Top 期刊名单窗口的内置名单选择', () => {
       doc.addElement(id);
     }
     mountTopJournalsWindow({
-      doc: doc as unknown as DomDocument,
+      doc: doc.asDomDocument(),
       builtinLists: [],
       onSave: () => undefined,
       onReload: () => undefined,

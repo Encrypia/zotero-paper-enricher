@@ -433,6 +433,13 @@ python build.py                  → exit 0（16 条目，0.3.7 SHA256 c8b4e1d9�
   `section-feedback`，以及设置窗口顶部的全局消息）都只渲染最后一条；`state.messages`
   本身仍保留最近 20 条供逻辑使用，只是不再全部显示。
 
+- **0.3.44**：**补回「手动粘贴摘要」入口**（旧版 `main.js` 有，重构后漏了）。补全窗口里
+  摘要为空的行，摘要列显示「无」+ 一个「粘贴」小按钮；点它展开该行详情，里面有
+  「打开 DOI 页面」（`Zotero.launchURL`，由主窗口经窗口参数 `openExternal` 提供）和粘贴框、
+  「保存摘要」。保存走 `ScanController.manualAbstract()`：校验 40–20000 字符、拒绝网页代码、
+  已有摘要一律不覆盖，写入 `abstractNote` 并带 `manual-paste` 来源与 `userConfirmed: true`；
+  成功后行内直接变成「N 字」，不必重新扫描。粘贴内容在列表重画时保留（按条目键存的草稿）。
+
 ## 6. mock 与真实验证的明确区分
 
 **真实执行（本地、离线）**

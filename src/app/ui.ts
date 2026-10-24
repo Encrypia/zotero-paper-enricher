@@ -193,6 +193,18 @@ export function createUiBridge(options: UiBridgeOptions) {
         ]),
       ),
       createContext: options.createContext,
+      // 窗口脚本不能在主窗口之外直接调 Zotero，这里把「用系统浏览器打开链接」传进去。
+      openExternal: (url: string): boolean => {
+        try {
+          options.zotero.launchURL?.(url);
+          return Boolean(options.zotero.launchURL);
+        } catch (error) {
+          options.logger.warn('打开外部链接失败', {
+            error: error instanceof Error ? error.message : String(error),
+          });
+          return false;
+        }
+      },
       aiItems: toAiWindowItems(materials),
       ...(options.extraWindowArgs?.() ?? {}),
     };

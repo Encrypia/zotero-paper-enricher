@@ -15,6 +15,8 @@ interface ScanArgs {
   localFacts?: Record<string, { hasFulltext: boolean; hasAbstract: boolean; abstractChars: number; fulltextPages?: number | null }>;
   /** 本地期刊信息目录（读取缓存指标）。 */
   catalog?: { freshMetrics(journalKey: string): Promise<unknown[] | null> };
+  /** 主窗口提供的「在系统浏览器打开链接」；返回 false 表示打不开。 */
+  openExternal?: (url: string) => boolean;
   createContext?: (
     jobId: string,
     signal: AbortSignal,
@@ -54,5 +56,6 @@ if (!services) {
   mountScanWindow({
     controller,
     resolveTitle: (item) => titles[`${item.libraryId}/${item.itemKey}`] ?? null,
+    openExternal: args?.openExternal ?? null,
   });
 }

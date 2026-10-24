@@ -213,6 +213,8 @@ export interface RuntimeZotero {
   PDFWorker?: RuntimePdfWorkerApi;
   Attachments?: RuntimeAttachmentsApi;
   Promise?: { delay(ms: number): Promise<void> };
+  /** 已核对：`Zotero.launchURL(url)` 用系统浏览器打开链接。 */
+  launchURL?(url: string): void;
 }
 
 /** 只读 Gecko 服务子集；仅用于系统凭据库探测。 */

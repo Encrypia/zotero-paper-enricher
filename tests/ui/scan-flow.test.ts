@@ -10,7 +10,7 @@ import { fixtureIdentity, fixtureItemRef, fixtureProvenance } from '../../src/co
 import { createMockServices } from '../../src/contracts/mocks/index.js';
 import { failed, succeeded } from '../../src/contracts/results.js';
 import { renderAbstractCell, renderFulltextCell } from '../../src/ui/display.js';
-import { createScanController, type ScanController } from '../../src/ui/scan-controller.js';
+import { createScanController, validateManualAbstract, type ScanController } from '../../src/ui/scan-controller.js';
 import { canRun, canScan, statusLine } from '../../src/ui/scan-state.js';
 import { createFieldSelection } from '../../src/ui/types.js';
 
@@ -267,5 +267,78 @@ describe('补全窗口：取消与重试', () => {
     assert.equal(mock.recorder.countOf('abstract', 'findAbstract'), 2, 'K3 不应被扫描');
     assert.equal(mock.recorder.countOf('fulltext', 'findFulltext'), 1, '取消后不再抓取全文');
     assert.equal(mock.recorder.countOf('storage', 'writeAbstract'), 0);
+  });
+});
+
+describe('补全窗口：手动粘贴摘要', () => {
+  const longText = '用户从出版社页面复制的摘要正文，足够长以通过校验。'.repeat(3);
+
+  it('校验长度与网页代码', () => {
+    assert.equal(validateManualAbstract(longText, false), null);
+    assert.match(validateManualAbstract('太短', false) ?? '', /40–20000/);
+    assert.match(validateManualAbstract(`${longText}<script>x</script>`, false) ?? '', /不要粘贴网页代码/);
+    assert.match(validateManualAbstract(longText, true) ?? '', /已有摘要/);
+    // 换行归一化后长度才算准
+    assert.equal(validateManualAbstract(longText.replace(/\n/g, '\r\n'), false), null);
+  });
+
+  it('粘贴后写入 abstractNote，并把行内摘要更新为字数', async () => {
+    const harness = setup();
+    const { controller, mock, counters } = harness;
+    await controller.scan();
+    const target = controller.state.rows.find((row) => row.item.itemKey === 'K2');
+    assert.ok(target);
+    assert.equal(target.existingAbstract, null);
+
+    const before = counters.writeAbstract;
+    const result = await controller.manualAbstract({
+      item: target.item,
+      text: `  ${longText}  `,
+      sourceUrl: 'https://doi.org/10.1000/k2',
+    });
+
+    assert.equal(result.ok, true);
+    assert.match(result.message, /已保存手动摘要/);
+    assert.equal(counters.writeAbstract, before + 1);
+    const updated = controller.state.rows.find((row) => row.item.itemKey === 'K2');
+    assert.ok(updated?.existingAbstract?.includes('用户从出版社页面复制'));
+    assert.equal(updated?.existingAbstract, longText);
+    assert.equal(mock.recorder.countOf('storage', 'writeAbstract'), before + 1);
+  });
+
+  it('已有摘要时拒绝覆盖', async () => {
+    const harness = setup();
+    const { controller, counters } = harness;
+    const originalReadAbstract = harness.mock.services.storage.readAbstract;
+    harness.mock.services.storage.readAbstract = async (ref, ctx) =>
+      ref.itemKey === 'K1'
+        ? succeeded(
+            { text: '库里已有摘要'.repeat(10), provenance, schemaVersion: '1.0.0' },
+            provenance,
+          )
+        : originalReadAbstract(ref, ctx);
+    await controller.refreshLocal();
+    const target = controller.state.rows.find((row) => row.item.itemKey === 'K1');
+    assert.ok(target?.existingAbstract);
+
+    const before = counters.writeAbstract;
+    const result = await controller.manualAbstract({ item: target.item, text: longText, sourceUrl: null });
+    assert.equal(result.ok, false);
+    assert.match(result.message, /已有摘要/);
+    assert.equal(counters.writeAbstract, before, '不应写入');
+  });
+
+  it('写入失败时如实返回原因', async () => {
+    const harness = setup();
+    const { controller } = harness;
+    await controller.scan();
+    const target = controller.state.rows.find((row) => row.item.itemKey === 'K2');
+    assert.ok(target);
+    harness.mock.services.storage.writeAbstract = async () =>
+      failed(createProviderError({ message: '文库只读', provider: 'storage' }));
+
+    const result = await controller.manualAbstract({ item: target.item, text: longText, sourceUrl: null });
+    assert.equal(result.ok, false);
+    assert.match(result.message, /摘要未写入/);
   });
 });

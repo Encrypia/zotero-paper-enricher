@@ -5,6 +5,7 @@ import type { ItemRef } from '../contracts/identity.js';
 import type { JobLogger } from '../contracts/logging.js';
 import { createNullLogger } from '../contracts/logging.js';
 import type { JournalMetric } from '../contracts/metrics.js';
+import { createProvenance } from '../contracts/provenance.js';
 import type { ServiceMap } from '../contracts/services.js';
 import type { AbstractWriteRequest, StoredCitationGraph, WriteOutcome } from '../contracts/storage.js';
 import { scanItems, scanLocalItems } from './scan.js';
@@ -76,7 +77,39 @@ export interface ScanController {
   run(): Promise<ScanWindowState>;
   cancel(): void;
   retry(): Promise<ScanWindowState>;
+  /** 手动粘贴摘要并写入 abstractNote（用户从 DOI 页面复制的内容）。 */
+  manualAbstract(input: ManualAbstractInput): Promise<ManualAbstractOutcome>;
   dispose(): void;
+}
+
+export interface ManualAbstractInput {
+  item: ItemRef;
+  text: string;
+  /** 用户复制摘要的来源页面（一般是 doi.org 链接）；没有 DOI 时为 null。 */
+  sourceUrl: string | null;
+}
+
+export interface ManualAbstractOutcome {
+  ok: boolean;
+  message: string;
+}
+
+/** 手动摘要的长度范围：短于此多半是没复制全，长于此基本是整页 HTML。 */
+export const MANUAL_ABSTRACT_MIN = 40;
+export const MANUAL_ABSTRACT_MAX = 20000;
+
+/**
+ * 手动摘要的校验（纯函数，便于测试）。
+ * 返回 null 表示通过，否则是给用户看的原因。
+ */
+export function validateManualAbstract(text: string, hasExisting: boolean): string | null {
+  if (hasExisting) return '条目已有摘要，已保留；如需修改请直接在 Zotero 里编辑';
+  const value = text.replace(/\r\n?/g, '\n').trim();
+  if (value.length < MANUAL_ABSTRACT_MIN || value.length > MANUAL_ABSTRACT_MAX) {
+    return `请只粘贴摘要正文（${MANUAL_ABSTRACT_MIN}–${MANUAL_ABSTRACT_MAX} 字符，当前 ${value.length}）`;
+  }
+  if (/<(?:html|body|script)\b/i.test(value)) return '请粘贴摘要正文，不要粘贴网页代码';
+  return null;
 }
 
 const CITATION_BUDGET: CitationBudget = { depth: 1, maxEdges: 100 };
@@ -497,6 +530,49 @@ export function createScanController(options: ScanControllerOptions): ScanContro
       if (!unique.length) return state;
       dispatch({ type: 'retry_prepared', keys: unique });
       return run();
+    },
+    async manualAbstract(input) {
+      if (disposed) return { ok: false, message: '窗口已关闭，摘要未写入。' };
+      const key = itemKeyOf(input.item);
+      const row = state.rows.find((entry) => itemKeyOf(entry.item) === key) ?? null;
+      const invalid = validateManualAbstract(input.text, Boolean(row?.existingAbstract?.trim()));
+      if (invalid) return { ok: false, message: invalid };
+      const text = input.text.replace(/\r\n?/g, '\n').trim();
+      jobCounter += 1;
+      const ctx = makeContext(`pe-ui-manual-${jobCounter}`, new AbortController().signal);
+      const request: AbstractWriteRequest = {
+        item: input.item,
+        expectedCurrentValue: row?.existingAbstract ?? null,
+        text,
+        provenance: createProvenance({
+          provider: 'manual-paste',
+          sourceUrl: input.sourceUrl,
+          fetchedAt: now(),
+          schemaVersion: CONTRACTS_VERSION,
+          method: 'manual-paste',
+          note: '用户从来源页面复制摘要后粘贴，写入即视为人工确认',
+        }),
+        userConfirmed: true,
+      };
+      try {
+        const result = await options.services.storage.writeAbstract(request, ctx);
+        if (!result.value) {
+          const reason = result.error?.message ?? result.note ?? '没有返回结果';
+          return { ok: false, message: `摘要未写入：${sanitizeForUser(reason)}` };
+        }
+        if (result.value.status !== 'written') {
+          const reason = result.value.reason ?? result.value.status;
+          return { ok: false, message: `摘要未写入：${sanitizeForUser(reason)}` };
+        }
+        // 行内立即更新，不必重新联网扫描。
+        const rows = state.rows.map((entry) =>
+          itemKeyOf(entry.item) === key ? { ...entry, existingAbstract: text } : entry,
+        );
+        dispatch({ type: 'local_loaded', rows, skipped: [], label: `已保存手动摘要：${text.length} 字。` });
+        return { ok: true, message: `已保存手动摘要：${text.length} 字。` };
+      } catch (error) {
+        return { ok: false, message: `摘要写入失败：${sanitizeForUser(String(error))}` };
+      }
     },
     dispose() {
       disposed = true;
