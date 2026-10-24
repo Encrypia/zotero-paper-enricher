@@ -20,7 +20,6 @@ import {
   cellFromView,
   createElement,
   emptyRow,
-  renderMessages,
   setProgress,
   setStatusLine,
   titleCell,
@@ -124,7 +123,6 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
 
   const status = requireElement(doc, 'config-status');
   const progress = requireElement(doc, 'progress');
-  const messages = requireElement(doc, 'messages');
   const rows = requireElement(doc, 'rows');
   const fillButton = requireElement(doc, 'btn-fill');
   const cancelButton = requireElement(doc, 'btn-cancel');
@@ -141,7 +139,6 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
     cancelButton.disabled = !canCancel(state);
     setStatusLine(status, statusLine(state));
     setProgress(progress, state.progress.completed, state.progress.total, state.progress.currentLabel);
-    renderMessages(doc, messages, state.messages);
 
     const plan = planForState(state);
     rows.replaceChildren();

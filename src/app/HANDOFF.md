@@ -340,6 +340,12 @@ python build.py                  → exit 0（16 条目，0.3.7 SHA256 c8b4e1d9�
     再点一次折叠；点行内复选框/按钮不会误触发展开（`data-expanded` + `.cell-main/.cell-full`）。
   - 新增 `describeNoteText()`（简记全文）与 `renderCountBriefCell()`。
 
+- **0.3.29**：抓取 / AI 总结 / 推荐三个窗口**取消顶部消息日志**——`#messages` 容器与
+  `renderMessages()` 调用全部删除（"选项已改变，请重新扫描预览。""已载入本地状态…"这类
+  提示不再出现），对应的 `.messages` 样式一并移除。信息改由状态行承载：AI 与推荐窗口把
+  最近一条 **error** 消息接到状态行末尾，抓取窗口原本就在 `failed` 阶段显示最后一条消息。
+  状态机内部仍保留 messages（用于失败原因与 AI 新词容器提示），只是不再渲染成日志列表。
+
 ## 6. mock 与真实验证的明确区分
 
 **真实执行（本地、离线）**

@@ -4,7 +4,7 @@ import { renderCoverage, truncate } from '../display.js';
 import type { RecommendController } from '../recommend-controller.js';
 import type { DomDocument, DomWindow } from './dom-types.js';
 import { currentDocument, currentWindow, requireElement } from './dom-types.js';
-import { createElement, renderMessages, setStatusLine } from './shared.js';
+import { createElement, setStatusLine } from './shared.js';
 
 /**
  * 推荐窗口 DOM 绑定（人工验收）。
@@ -54,7 +54,6 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
   const status = requireElement(doc, 'config-status');
   const seedsBody = requireElement(doc, 'seeds');
   const resultsBody = requireElement(doc, 'results');
-  const messages = requireElement(doc, 'messages');
   const runButton = requireElement(doc, 'btn-run');
   const nextButton = requireElement(doc, 'btn-next');
   const importPreview = requireElement(doc, 'import-preview');
@@ -65,11 +64,13 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
     const collectionText = state.collection
       ? `目标收藏夹 ${state.collection.collectionKey}${state.includeSubcollections ? '（含子收藏夹）' : ''}`
       : '未确定目标收藏夹';
+    // 窗口不再显示消息列表：失败原因直接接在状态行末尾。
+    const lastError = [...state.messages].reverse().find((message) => message.tone === 'error');
+    const errorText = lastError ? ` · ${lastError.text}` : '';
     setStatusLine(
       status,
-      `${seedText} · ${collectionText} · 每批 ${state.batchSize} 条 · 已显示 ${state.visibleCount}/${state.candidates.length}`,
+      `${seedText} · ${collectionText} · 每批 ${state.batchSize} 条 · 已显示 ${state.visibleCount}/${state.candidates.length}${errorText}`,
     );
-    renderMessages(doc, messages, state.messages);
     runButton.disabled = state.phase === 'running' || (!state.collection && !state.seeds.length);
     nextButton.disabled = state.visibleCount >= state.candidates.length;
 

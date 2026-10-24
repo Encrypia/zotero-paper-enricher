@@ -20,7 +20,6 @@ button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-vis
 .fieldset{display:flex;flex-wrap:wrap;gap:8px 18px;padding:10px 14px;background:#fff;border:1px solid #d7e0d9;border-radius:8px}
 .fieldset label{display:inline-flex;gap:6px;align-items:center}
 .progress{font-variant-numeric:tabular-nums;color:#41604f}
-.messages{margin:8px 0;max-height:120px;overflow:auto}
 .message{margin:2px 0;padding:4px 8px;border-radius:4px;overflow-wrap:anywhere}
 .message-info{background:#eef4f0}
 .message-success{background:#e6f4ec}
@@ -84,7 +83,6 @@ th:nth-child(14){width:96px}
 <label><input id="field-citations" type="checkbox" checked="checked"/>引用与被引</label>
 <label><input id="field-metrics" type="checkbox" checked="checked"/>期刊指标</label>
 </div>
-<div class="messages" id="messages" role="log" aria-live="polite"></div>
 <p class="muted">列表先显示库里现有内容；点“补充缺失”按缺失项逐项查询并写入，已有的值不覆盖。全文列反映 Zotero 里已有的附件，本窗口不代下载附件。</p>
 </div>
 <div class="table-wrap">

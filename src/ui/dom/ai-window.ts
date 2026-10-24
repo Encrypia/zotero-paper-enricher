@@ -5,7 +5,7 @@ import type { AiController } from '../ai-controller.js';
 import { itemKeyOf } from '../types.js';
 import type { DomDocument, DomElement } from './dom-types.js';
 import { currentDocument, requireElement } from './dom-types.js';
-import { createElement, renderMessages, setProgress, setStatusLine } from './shared.js';
+import { createElement, setProgress, setStatusLine } from './shared.js';
 
 /**
  * AI 窗口 DOM 绑定（人工验收）。
@@ -41,7 +41,10 @@ function gateText(controller: AiController): string {
     : `材料 ${state.usage.inputCharacters} 字符`;
   const limit = state.usage.limit === null ? '不限' : String(state.usage.limit);
   const gate = !state.preview ? '未生成材料预览' : state.confirmedAt ? '已确认发送' : '已预览，等待确认';
-  return `将处理 ${selected} 篇 · ${usage}（上限 ${limit}） · ${gate} · 新词容器 ${state.newTerms.terms.length}/${state.newTerms.capacity}`;
+  // 窗口不再显示消息列表：失败原因直接接在状态行末尾，否则用户看不到。
+  const lastError = [...state.messages].reverse().find((message) => message.tone === 'error');
+  const suffix = lastError ? ` · ${lastError.text}` : '';
+  return `将处理 ${selected} 篇 · ${usage}（上限 ${limit}） · ${gate} · 新词容器 ${state.newTerms.terms.length}/${state.newTerms.capacity}${suffix}`;
 }
 
 /** 一行一个单元格：默认紧凑一行，展开后显示完整内容。 */
@@ -79,7 +82,6 @@ export function mountAiWindow(options: AiWindowOptions): () => void {
   const status = requireElement(doc, 'config-status');
   const list = requireElement(doc, 'items');
   const newTerms = requireElement(doc, 'new-terms');
-  const messages = requireElement(doc, 'messages');
   const progress = requireElement(doc, 'progress');
   const previewButton = requireElement(doc, 'btn-preview');
   const confirmButton = requireElement(doc, 'btn-confirm');
@@ -92,7 +94,6 @@ export function mountAiWindow(options: AiWindowOptions): () => void {
     const state = controller.state;
     setStatusLine(status, gateText(controller));
     setProgress(progress, state.progress.completed, state.progress.total, state.progress.currentLabel);
-    renderMessages(doc, messages, state.messages);
     capacityInput.value = String(state.newTerms.capacity);
     previewButton.disabled = state.phase === 'running';
     confirmButton.disabled = !state.preview || Boolean(state.confirmedAt) || state.phase === 'running';
