@@ -55,13 +55,16 @@ function setup(withApi = true) {
 }
 
 describe('条目列表自定义列', () => {
-  it('注册 7 个列，停用时注销', () => {
+  it('注册 7 个列，停用时按返回的前缀键注销', () => {
     const { handle, columns } = setup();
     assert.equal(handle.register(), true);
     assert.deepEqual(
       [...columns.keys()].sort(),
       ['peCountry', 'peImpactFactor', 'peInstitution', 'peKeywords', 'peNote', 'peQuartile', 'peTop'].sort(),
     );
+    for (const column of columns.values()) {
+      assert.equal(typeof (column as unknown as { width: unknown }).width, 'string', 'width 必须是字符串');
+    }
     handle.unregister();
     assert.equal(columns.size, 0);
   });
@@ -77,6 +80,7 @@ describe('条目列表自定义列', () => {
     handle.register();
     const noteColumn = columns.get('peNote');
     assert.ok(noteColumn);
+    assert.equal(typeof (noteColumn as unknown as { width: unknown }).width, 'string');
 
     mock.services.storage.readNotes = async () =>
       succeeded(

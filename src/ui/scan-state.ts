@@ -78,6 +78,8 @@ export type ScanAction =
   | { type: 'scope_changed'; scope: ScopeSelection }
   | { type: 'field_toggled'; field: ScanField; enabled: boolean }
   | { type: 'options_reset'; fields: FieldSelection }
+  | { type: 'local_loaded'; rows: ScannedItem[]; skipped: SkippedRow[]; label: string }
+  | { type: 'local_failed'; message: string }
   | { type: 'scan_started'; label: string }
   | { type: 'scan_progress'; progress: Partial<JobProgress> }
   | { type: 'scan_succeeded'; rows: ScannedItem[]; skipped: SkippedRow[] }
@@ -156,6 +158,26 @@ export function reduceScan(state: ScanWindowState, action: ScanAction): ScanWind
     case 'options_reset': {
       if (busy(state)) return state;
       return invalidate({ ...state, fields: createFieldSelection(action.fields) });
+    }
+    case 'local_loaded': {
+      if (busy(state)) return state;
+      return {
+        ...state,
+        phase: 'preview',
+        rows: action.rows,
+        skipped: action.skipped,
+        retryKeys: [],
+        summary: null,
+        progress: {
+          ...createJobProgress(action.rows.length),
+          completed: action.rows.length,
+        },
+        messages: withMessage(state, { tone: 'info', text: action.label }),
+      };
+    }
+    case 'local_failed': {
+      if (busy(state)) return state;
+      return { ...state, phase: 'failed', messages: withMessage(state, errorMessage(action.message)) };
     }
     case 'scan_started': {
       if (!canScan(state)) return state;
@@ -300,6 +322,11 @@ export function canScan(state: ScanWindowState): boolean {
   return selectedFields(state.fields).length > 0;
 }
 
+/** 「补充缺失」：范围有效且选了字段就能跑（查询 + 写入一步完成）。 */
+export function canFill(state: ScanWindowState): boolean {
+  return canScan(state);
+}
+
 export function canRun(state: ScanWindowState): boolean {
   if (state.phase !== 'preview') return false;
   return planForState(state).writes.length > 0;
@@ -336,7 +363,10 @@ export function statusLine(state: ScanWindowState): string {
     case 'preview': {
       const plan = planForState(state);
       const review = plan.reviewKeys.length ? `，${plan.reviewKeys.length} 篇需人工复核` : '';
-      return `${scopeText} · 预览 ${state.rows.length} 篇：计划写入 ${plan.writes.length} 项，跳过 ${plan.skipped.length} 项${review}`;
+      const todo = state.rows.filter(
+        (row) => (state.fields.abstract && !row.existingAbstract) || (state.fields.fulltext && !row.localFulltext),
+      ).length;
+      return `${scopeText} · 本地 ${state.rows.length} 篇，待补 ${todo} 篇；计划写入 ${plan.writes.length} 项${review}`;
     }
     case 'running':
     case 'cancelling':

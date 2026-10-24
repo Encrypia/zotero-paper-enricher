@@ -213,23 +213,28 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
       }
       for (const column of COLUMN_DEFINITIONS) {
         try {
-          manager.registerColumn({
+          // 注意：Zotero 的列定义里 `width` 必须是字符串，且 `dataKey` 会被加上插件前缀后
+          // 才传给 dataProvider（返回值也是前缀后的键），所以这里不再比较 dataKey。
+          const registeredKey = manager.registerColumn({
             dataKey: column.dataKey,
             label: column.label,
             pluginID: options.pluginID,
             enabledTreeIDs: ['main'],
             showInColumnPicker: true,
             columnPickerSubMenu: true,
-            width: column.width,
-            dataProvider: (item: RuntimeItem, dataKey: string) => {
-              if (dataKey !== column.dataKey) return '';
+            width: String(column.width),
+            dataProvider: (item: RuntimeItem) => {
               if (typeof item?.isRegularItem === 'function' && !item.isRegularItem()) return '';
               if (typeof item?.key !== 'string' || typeof item?.libraryID !== 'number') return '';
               const entry = entryFor({ libraryId: item.libraryID, itemKey: item.key });
               return entry.values[column.key] ?? '';
             },
           });
-          registered.push(column.dataKey);
+          if (typeof registeredKey === 'string' && registeredKey) {
+            registered.push(registeredKey);
+          } else {
+            options.logger.warn('条目列注册被 Zotero 拒绝', { dataKey: column.dataKey });
+          }
         } catch (error) {
           options.logger.warn('条目列注册失败', {
             dataKey: column.dataKey,
@@ -249,6 +254,7 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
       const manager = options.zotero.ItemTreeManager;
       for (const dataKey of registered) {
         try {
+          // 用注册时返回的前缀键注销，符合 Zotero 的 ItemTreeManager 语义。
           manager?.unregisterColumn?.(dataKey);
         } catch {
           // 停止阶段忽略

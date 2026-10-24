@@ -6,8 +6,9 @@ import type { JobLogger } from '../contracts/logging.js';
 import { createNullLogger } from '../contracts/logging.js';
 import type { ServiceMap } from '../contracts/services.js';
 import type { AbstractWriteRequest, StoredCitationGraph, WriteOutcome } from '../contracts/storage.js';
-import { scanItems } from './scan.js';
+import { scanItems, scanLocalItems } from './scan.js';
 import {
+  canFill,
   canRetry,
   canRun,
   canScan,
@@ -45,6 +46,8 @@ export interface ScanControllerOptions {
   logger?: JobLogger;
   initialScope?: ScopeSelection;
   initialFields?: FieldSelection;
+  /** 打开窗口时收集的本地事实（`libraryId/itemKey` → 是否有全文）。 */
+  localFacts?: Record<string, { hasFulltext: boolean }>;
   /** 测试注入；缺省用内部实现。 */
   createContext?: (
     jobId: string,
@@ -62,6 +65,10 @@ export interface ScanController {
   /** 恢复默认字段选择（界面顶部的“恢复默认”）。 */
   resetOptions(): void;
   confirmReview(key: string): void;
+  /** 只读载入本地已有状态（不联网、不写入），打开窗口时调用。 */
+  refreshLocal(): Promise<ScanWindowState>;
+  /** 一键补充缺失：查询缺口 → 自动写入 → 重新载入本地状态。 */
+  fillGaps(): Promise<ScanWindowState>;
   scan(): Promise<ScanWindowState>;
   run(): Promise<ScanWindowState>;
   cancel(): void;
@@ -403,6 +410,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
         const outcome = await scanItems(state.scope.items, state.fields, ctx, {
           services: options.services,
           resolveLabel: options.label,
+          localFacts: options.localFacts,
         });
         if (outcome.cancelled || ctx.signal.aborted) dispatch({ type: 'scan_cancelled' });
         else dispatch({ type: 'scan_succeeded', rows: outcome.items, skipped: outcome.skipped });
@@ -412,6 +420,42 @@ export function createScanController(options: ScanControllerOptions): ScanContro
         currentJobId = null;
         controller = null;
       }
+      return state;
+    },
+    async refreshLocal() {
+      if (disposed) return state;
+      if (state.phase === 'scanning' || state.phase === 'running' || state.phase === 'cancelling') return state;
+      jobCounter += 1;
+      currentJobId = `pe-ui-local-${jobCounter}`;
+      controller = new AbortController();
+      const ctx = makeContext(currentJobId, controller.signal);
+      try {
+        const outcome = await scanLocalItems(state.scope.items, ctx, {
+          services: options.services,
+          resolveLabel: options.label,
+          localFacts: options.localFacts,
+        });
+        if (!ctx.signal.aborted) {
+          dispatch({
+            type: 'local_loaded',
+            rows: outcome.items,
+            skipped: outcome.skipped,
+            label: `已载入本地状态：${outcome.items.length} 篇；正文与全文为库里现有内容。`,
+          });
+        }
+      } catch (error) {
+        dispatch({ type: 'local_failed', message: `载入本地状态失败：${String(error)}` });
+      } finally {
+        currentJobId = null;
+        controller = null;
+      }
+      return state;
+    },
+    async fillGaps() {
+      if (disposed || !canFill(state)) return state;
+      await this.scan();
+      if (state.phase === 'preview' && canRun(state)) await run();
+      await this.refreshLocal();
       return state;
     },
     async run() {

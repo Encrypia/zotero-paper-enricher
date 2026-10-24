@@ -30,8 +30,9 @@ table{width:100%;min-width:1240px;border-collapse:collapse;background:#fff;table
 .table-wrap{overflow-x:auto}
 th,td{border-bottom:1px solid #e2e9e4;padding:6px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 th{position:sticky;top:0;background:#e5eee8;z-index:1;font-weight:600}
-.cell-title{width:18%}
-.title-text{display:block;overflow-wrap:anywhere;word-break:break-word}
+.cell-title{width:22%}
+.title-text{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cell-main{overflow-wrap:anywhere}
 .cell-hint{display:block;color:#5b6f64;font-size:.85em;margin-top:2px;overflow-wrap:anywhere}
 .cell-unqueried{background:#fafbfa}
 .cell-empty{color:#6b7d72}
@@ -55,10 +56,8 @@ th{position:sticky;top:0;background:#e5eee8;z-index:1;font-weight:600}
 <option value="collection_recursive">当前收藏夹（含子收藏夹）</option>
 </select>
 </label>
-<button id="btn-scan" type="button">1. 扫描缺口</button>
-<button id="btn-run" type="button" class="primary" disabled="disabled">2. 执行写入</button>
+<button id="btn-fill" type="button" class="primary">补充缺失</button>
 <button id="btn-cancel" type="button" disabled="disabled">停止</button>
-<button id="btn-retry" type="button" disabled="disabled">重试未完成</button>
 <button id="btn-reset-options" type="button">恢复默认选项</button>
 <span class="progress" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">0/0</span>
 </div>
@@ -69,7 +68,7 @@ th{position:sticky;top:0;background:#e5eee8;z-index:1;font-weight:600}
 <label><input id="field-metrics" type="checkbox" checked="checked"/>期刊指标</label>
 </div>
 <div class="messages" id="messages" role="log" aria-live="polite"></div>
-<p class="muted">扫描只读取，不写库；确认预览后再执行写入。已有摘要不会被覆盖，需复核的摘要要逐条勾选。</p>
+<p class="muted">列表先显示库里现有内容；点“补充缺失”才查询并写入，磁盘上已有的值不会被覆盖。</p>
 </div>
 <div class="table-wrap">
 <table>

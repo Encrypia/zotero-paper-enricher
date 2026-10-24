@@ -1,10 +1,8 @@
 import type { CollectionRef, ItemRef } from '../../contracts/identity.js';
 import {
   formatYear,
-  renderAbstractCell,
   renderCitationsCell,
   renderCountryCell,
-  renderFulltextCell,
   renderImpactFactorCell,
   renderInstitutionCell,
   renderKeywordsCell,
@@ -13,9 +11,9 @@ import {
   renderQuartileCell,
   renderTopFromMetrics,
 } from '../display.js';
-import type { StatusLike } from '../display.js';
+import type { CellView, StatusLike } from '../display.js';
 import type { ScanController } from '../scan-controller.js';
-import { canCancel, canRetry, canRun, canScan, planForState, statusLine } from '../scan-state.js';
+import { canCancel, canFill, planForState, statusLine } from '../scan-state.js';
 import { SCAN_FIELDS, itemKeyOf, type ScanField, type ScopeMode, type ScannedItem } from '../types.js';
 import { describePlanForItem } from '../write-plan.js';
 import type { DomDocument, DomWindow } from './dom-types.js';
@@ -64,7 +62,22 @@ function metricStateFor(row: ScannedItem): StatusLike {
   return row.metrics;
 }
 
-export function mountScanWindow(options: ScanWindowOptions): () => void {  const doc = options.doc ?? currentDocument();
+/** 摘要列：只显示字数或「无」。 */
+function abstractCell(row: ScannedItem): CellView {
+  const text = row.existingAbstract?.trim() ?? '';
+  if (!text) return { tone: 'empty', text: '无', hint: '库里没有摘要' };
+  return { tone: 'value', text: `${text.length} 字`, hint: text.slice(0, 120) };
+}
+
+/** 全文列：只显示有无。 */
+function fulltextCell(row: ScannedItem): CellView {
+  return row.localFulltext
+    ? { tone: 'value', text: '有', hint: '本地已有可读全文' }
+    : { tone: 'empty', text: '无', hint: '本地没有可读全文' };
+}
+
+export function mountScanWindow(options: ScanWindowOptions): () => void {
+  const doc = options.doc ?? currentDocument();
   if (!doc) return () => undefined;
   const win = options.win ?? currentWindow();
   const controller = options.controller;
@@ -83,10 +96,8 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {  const
   const progress = requireElement(doc, 'progress');
   const messages = requireElement(doc, 'messages');
   const rows = requireElement(doc, 'rows');
-  const scanButton = requireElement(doc, 'btn-scan');
-  const runButton = requireElement(doc, 'btn-run');
+  const fillButton = requireElement(doc, 'btn-fill');
   const cancelButton = requireElement(doc, 'btn-cancel');
-  const retryButton = requireElement(doc, 'btn-retry');
   const resetButton = requireElement(doc, 'btn-reset-options');
   const fieldInputs = SCAN_FIELDS.map((field) => ({
     field,
@@ -97,10 +108,8 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {  const
     const state = controller.state;
     scopeSelect.value = state.scope.mode;
     for (const { field, input } of fieldInputs) input.checked = state.fields[field];
-    scanButton.disabled = !canScan(state);
-    runButton.disabled = !canRun(state);
+    fillButton.disabled = !canFill(state);
     cancelButton.disabled = !canCancel(state);
-    retryButton.disabled = !canRetry(state);
     setStatusLine(status, statusLine(state));
     setProgress(progress, state.progress.completed, state.progress.total, state.progress.currentLabel);
     renderMessages(doc, messages, state.messages);
@@ -109,7 +118,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {  const
     rows.replaceChildren();
     if (!state.rows.length) {
       const columns = SCAN_FIELDS.length + 10;
-      rows.append(emptyRow(doc, columns, state.phase === 'idle' ? '尚未扫描。选择范围后点击“扫描缺口”。' : '没有可显示的条目。'));
+      rows.append(emptyRow(doc, columns, state.phase === 'idle' ? '正在读取本地状态…' : '没有可显示的条目。'));
       return;
     }
     for (const row of state.rows) {
@@ -118,10 +127,10 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {  const
       const title = options.resolveTitle?.(row.item) ?? row.label;
       tr.append(titleCell(doc, title, row.label, [formatYear(row.year), row.journalTitle ?? '期刊未知']));
       const cells = [
-        renderAbstractCell(row.abstract, row.existingAbstract),
-        renderFulltextCell(row.fulltext),
+        abstractCell(row),
+        fulltextCell(row),
         renderCitationsCell(row.citations),
-        renderMetricsCell(row.metrics.value, row.metrics, { template: options.metricTemplate ?? null }),
+        renderMetricsCell(row.stored.metrics, metricStateFor(row), { template: options.metricTemplate ?? null }),
       ];
       for (const cell of cells) tr.append(cellFromView(doc, cell));
 
@@ -172,20 +181,16 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {  const
   for (const { field, input } of fieldInputs) {
     input.addEventListener('change', () => controller.toggleField(field as ScanField, input.checked));
   }
-  scanButton.addEventListener('click', () => {
-    void controller.scan();
-  });
-  runButton.addEventListener('click', () => {
-    void controller.run();
+  fillButton.addEventListener('click', () => {
+    void controller.fillGaps();
   });
   cancelButton.addEventListener('click', () => controller.cancel());
-  retryButton.addEventListener('click', () => {
-    void controller.retry();
-  });
   resetButton.addEventListener('click', () => controller.resetOptions());
 
   const unsubscribe = controller.subscribe(() => render());
+  // 打开即显示本地状态，不需要先点按钮。
   render();
+  void controller.refreshLocal();
   return () => {
     unsubscribe();
     controller.dispose();

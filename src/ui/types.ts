@@ -179,6 +179,8 @@ export interface ScannedItem {
   citations: FieldState<CitationScanValue>;
   metrics: FieldState<JournalMetric[]>;
   stored: StoredFacts;
+  /** 本地是否已有可读全文（打开窗口时由材料收集结果给出）。 */
+  localFulltext: boolean;
 }
 
 export function itemKeyOf(item: ItemRef): string {

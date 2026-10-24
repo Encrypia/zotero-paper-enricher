@@ -22,6 +22,8 @@ export interface ScanDeps {
   services: ServiceMap;
   /** 题名解析由接线层提供；缺省回退到条目键。 */
   resolveLabel?: (item: ItemRef) => string | null;
+  /** 打开窗口时收集的本地事实（键为 `libraryId/itemKey`）。 */
+  localFacts?: Record<string, { hasFulltext: boolean }>;
 }
 
 export interface SkippedItem {
@@ -48,6 +50,7 @@ function blankItem(item: ItemRef, label: string): ScannedItem {
     citations: { ...notQueried<CitationScanValue>() },
     metrics: { ...notQueried<JournalMetric[]>() },
     stored: emptyStoredFacts(),
+    localFulltext: false,
   };
 }
 
@@ -176,6 +179,7 @@ async function scanOne(
     identity: fromResult(identityResult),
     existingAbstract,
     stored: await readStoredFacts(item, identity?.journal ?? null, ctx, services),
+    localFulltext: deps.localFacts?.[itemKeyOf(item)]?.hasFulltext ?? false,
   };
 
   if (!identity) {
@@ -204,9 +208,90 @@ async function scanOne(
   return scanned;
 }
 
-/** 顺序扫描，每篇开始前检查取消信号；已取消时不启动新的抓取。 */
-export async function scanItems(
+/**
+ * 本地快照：只读库里已有的状态，不联网、不写入。
+ *
+ * 打开窗口时用它填满列表，用户点「补充缺失」才发起查询与写入。
+ */
+async function scanLocalOne(item: ItemRef, ctx: JobContext, deps: ScanDeps): Promise<ScannedItem> {
+  const { services } = deps;
+  const itemKey = itemKeyOf(item);
+  const localFulltext = deps.localFacts?.[itemKey]?.hasFulltext ?? false;
+
+  const identityResult = await services.storage.resolveIdentity(item, ctx);
+  const identity = identityResult.value;
+  const label = deps.resolveLabel?.(item) ?? identity?.title ?? itemLabel(item);
+
+  const stored = await services.storage.readAbstract(item, ctx);
+  const existingAbstract =
+    (stored.status === 'success' || stored.status === 'partial') && stored.value?.text?.trim()
+      ? stored.value.text
+      : null;
+
+  const empty = blankItem(item, label);
+  const scanned: ScannedItem = {
+    ...empty,
+    year: identity?.year ?? null,
+    journalTitle: identity?.journal.title ?? null,
+    identity: fromResult(identityResult),
+    existingAbstract,
+    localFulltext,
+    stored: await readStoredFacts(item, identity?.journal ?? null, ctx, services),
+  };
+
+  if (identity) {
+    const [citing, referenced] = await Promise.all([
+      services.storage.readCitationGraph(identity, 'citations', ctx),
+      services.storage.readCitationGraph(identity, 'references', ctx),
+    ]);
+    const cachedCiting = citing.status === 'success' || citing.status === 'partial';
+    const cachedReferenced = referenced.status === 'success' || referenced.status === 'partial';
+    scanned.citations = {
+      status: cachedCiting || cachedReferenced ? 'success' : 'not_found',
+      value: { statistics: null, cachedCiting, cachedReferenced },
+      error: null,
+      note: null,
+    };
+  }
+  return scanned;
+}
+
+export async function scanLocalItems(
   items: readonly ItemRef[],
+  ctx: JobContext,
+  deps: ScanDeps,
+): Promise<ScanOutcome> {
+  const scanned: ScannedItem[] = [];
+  const skipped: SkippedItem[] = [];
+  let cancelled = false;
+  ctx.reportProgress({ total: items.length, completed: 0, succeeded: 0, failed: 0, skipped: 0, currentLabel: null });
+
+  for (const [index, item] of items.entries()) {
+    if (isAborted(ctx)) {
+      cancelled = true;
+      break;
+    }
+    const label = deps.resolveLabel?.(item) ?? itemLabel(item);
+    try {
+      scanned.push(await scanLocalOne(item, ctx, deps));
+    } catch (error) {
+      skipped.push({ item, reason: toProviderError(error, 'scan').message });
+    }
+    ctx.reportProgress({
+      total: items.length,
+      completed: index + 1,
+      succeeded: 1,
+      failed: 0,
+      skipped: 0,
+      currentLabel: label,
+    });
+  }
+
+  return { items: scanned, skipped, cancelled };
+}
+
+/** 顺序扫描，每篇开始前检查取消信号；已取消时不启动新的抓取。 */
+export async function scanItems(  items: readonly ItemRef[],
   fields: FieldSelection,
   ctx: JobContext,
   deps: ScanDeps,

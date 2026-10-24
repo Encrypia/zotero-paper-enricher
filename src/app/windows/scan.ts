@@ -12,6 +12,7 @@ interface ScanArgs {
   collectionName?: string | null;
   mode?: 'selected_items' | 'collection' | 'collection_recursive';
   titles?: Record<string, string>;
+  localFacts?: Record<string, { hasFulltext: boolean; hasAbstract: boolean; abstractChars: number }>;
   createContext?: (
     jobId: string,
     signal: AbortSignal,
@@ -43,6 +44,7 @@ if (!services) {
     createContext: args?.createContext
       ? (jobId, signal, onProgress) => args.createContext!(jobId, signal, onProgress)
       : undefined,
+    localFacts: args?.localFacts,
   });
   mountScanWindow({
     controller,

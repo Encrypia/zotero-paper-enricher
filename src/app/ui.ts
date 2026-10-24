@@ -170,6 +170,17 @@ export function createUiBridge(options: UiBridgeOptions) {
       batchSize: preferences.batchSize,
       seeds: items.map((item) => ({ item, label: titles[`${item.libraryId}/${item.itemKey}`] })),
       titles,
+      // 补全窗口用它在打开时直接显示本地状态（不联网）。
+      localFacts: Object.fromEntries(
+        materials.map((entry) => [
+          `${entry.item.libraryId}/${entry.item.itemKey}`,
+          {
+            hasFulltext: entry.material?.hasFulltext ?? false,
+            hasAbstract: entry.material?.hasAbstract ?? false,
+            abstractChars: (entry.material?.abstractText ?? '').length,
+          },
+        ]),
+      ),
       createContext: options.createContext,
       aiItems: toAiWindowItems(materials),
       ...(options.extraWindowArgs?.() ?? {}),

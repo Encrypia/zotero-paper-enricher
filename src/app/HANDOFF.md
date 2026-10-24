@@ -211,7 +211,7 @@ python build.py                  → exit 0（16 条目，0.3.7 SHA256 c8b4e1d9�
 数据侧交叉核对：`E:\Zotero\paper-enricher\` 下不存在 `ai_note` 存储文件，因此
 `hasNote: false` / `index: null` 是真实状态而非读取失败；两种 AI 通道都尚未产生过内容。
 
-### 5.2 真机反馈修复（0.3.11）：条目列表自定义列、AI 只补空缺
+### 5.2 真机反馈修复（0.3.11 / 0.3.12）
 
 - **条目列表列**：`src/app/item-tree-columns.ts` 用 `Zotero.ItemTreeManager.registerColumn()`
   注册 7 列（`peTop` / `peCountry` / `peInstitution` / `peQuartile` / `peImpactFactor` /
@@ -219,11 +219,18 @@ python build.py                  → exit 0（16 条目，0.3.7 SHA256 c8b4e1d9�
   `start()` 注册、`stop()` 注销。`dataProvider` 必须同步，所以用内存缓存：
   未命中先返回空串、后台读 storage，读到后 `refreshColumns()` 重画；TTL 30 秒后重新读取，
   因此别的窗口写入后无需跨窗口通知。非文献条目直接返回空，不查库。
+- **0.3.12 修正**：Zotero 的列定义校验要求 `width` 是**字符串**（传数字会让
+  `registerColumn()` 静默返回 `false`，列选择器里就看不到）；`dataKey` 会被加上插件
+  前缀后才传给 `dataProvider`，注销也必须用注册返回的前缀键。两点都已按 Zotero
+  `pluginAPI/itemTreeManager.js` 的 `optionTypeDefinition` 与 `pluginAPIBase.mjs`
+  的 `_namespacedMainKey()` 核对。
 - **AI 总结与补全一致**：列表显示每篇已有简记/标签，默认只勾选缺简记或缺标签的条目，
-  执行时只补缺口（已有内容不覆盖并说明）；`dataProvider`/`setItems` 的输入允许携带
-  `hasNote` / `keywords`，由 `src/app/windows/ai.ts` 在开窗前只读补齐。
+  执行时只补缺口（已有内容不覆盖并说明）。
 - **列表不再显示行内提示**：`cellFromView()`/`titleCell()` 把 `hint` 放进 `title` 与
   `aria-label`，单元格只显示数值本身。
+- **0.3.12 补全流程简化**：打开窗口即 `refreshLocal()` 只读载入本地状态（摘要显示字数、
+  全文显示有无，空值显示「无」）；只剩「补充缺失」一个动作 = `fillGaps()`（查询缺口 →
+  自动写入 → 重新载入本地状态），去掉了「扫描缺口 / 执行写入 / 重试未完成」三个按钮。
 
 ## 6. mock 与真实验证的明确区分
 

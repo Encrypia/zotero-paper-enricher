@@ -33,6 +33,7 @@ export function scanned(
     citations: { status: 'not_requested', value: null, error: null, note: null },
     metrics: { status: 'not_requested', value: null, error: null, note: null },
     stored: emptyStoredFacts(),
+    localFulltext: false,
     ...rest,
   };
 }
