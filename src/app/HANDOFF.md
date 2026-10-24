@@ -304,6 +304,17 @@ python build.py                  → exit 0（16 条目，0.3.7 SHA256 c8b4e1d9�
   设置窗口顶部只渲染**无归属的全局消息**，AI 的保存/连接结果渲染在 AI 区块内、
   偏好校验渲染在「推荐、容器与期刊」区块内（各最多 3 条，`renderScoped()`）。
 
+- **0.3.25**：列菜单分组修正。两个根因：① 这版 Zotero 的方法叫 `ItemTree#getColumns()`
+  （没有 `_getColumns`），原来取不到列下标；② 列选择器每次 `popupshowing` 会
+  `replaceChildren()` 重建，事件时机不可靠。现在：
+  - 用 `MutationObserver` 监听 `#column-picker-submenu > menupopup` 的重建（微任务内触发，
+    早于绘制，不会闪），重建后立刻把本插件的 `menuitem` 搬进「列（Paper Enricher）」，
+    并与 Zotero 自带「更多列」**同级**（插在它前面）；
+  - 列下标来自 `getColumns()`，按 `pluginID` 精确匹配；取不到时按列名唯一匹配兜底；
+  - 列仍以 `columnPickerSubMenu: true` 注册，装饰失败时至少留在「更多列」里，不会散到根目录；
+  - 挂载与每次装饰都会写 `<数据目录>/paper-enricher/column-picker.log`；
+  - `tests/integration/column-picker.test.ts`（2 项）用最小 XUL 假 DOM 钉住分组与去重。
+
 ## 6. mock 与真实验证的明确区分
 
 **真实执行（本地、离线）**
