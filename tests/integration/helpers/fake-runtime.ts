@@ -134,6 +134,20 @@ export class FakeElement implements RuntimeXulElement {
     for (const listener of [...(this.listeners.get(type) ?? [])]) listener({ type });
   }
 
+  get firstElementChild(): FakeElement | null {
+    return this.children[0] ?? null;
+  }
+
+  querySelector(selectors: string): FakeElement | null {
+    const tag = selectors.trim();
+    for (const child of this.children) {
+      if (child.tag === tag) return child;
+      const nested = child.querySelector(tag);
+      if (nested) return nested;
+    }
+    return null;
+  }
+
   descendantElements(): FakeElement[] {
     const result: FakeElement[] = [];
     for (const child of this.children) result.push(child, ...child.descendantElements());
@@ -188,6 +202,12 @@ export class FakeWindow implements RuntimeMainWindow {
     this.document.addPopup('zotero-itemmenu');
     this.document.addPopup('zotero-collectionmenu');
     this.document.addPopup('menu_ToolsPopup');
+    // 工具 → 开发者：Zotero 自带的子菜单，其 menupopup 没有 id。
+    const developerMenu = new FakeElement('menu');
+    developerMenu.setAttribute('id', 'developer-menu');
+    developerMenu.setAttribute('label', '开发者');
+    developerMenu.appendChild(new FakeElement('menupopup'));
+    this.document.root.appendChild(developerMenu);
     this.selectedItems = state.selectedItems ?? [];
     this.selectedCollection = state.selectedCollection ?? null;
     this.ZoteroPane = {

@@ -7,7 +7,8 @@ import type { JobContext } from '../../src/contracts/jobs.js';
 import { createNullLogger } from '../../src/contracts/logging.js';
 import { createPaperEnricherApp, type PaperEnricherApp } from '../../src/app/composition.js';
 import { parseHttpResponse } from '../../src/app/agent/http-server.js';
-import { createFakeZotero, type FakeHttpHandler, type FakeItemInit, type FakeZotero } from './helpers/fake-runtime.js';
+import { createZoteroDiscoveryWriter, normalizeLocalPath } from '../../src/app/adapters/agent-socket.js';
+import { createFakeZotero, addMainWindow, type FakeHttpHandler, type FakeItemInit, type FakeZotero } from './helpers/fake-runtime.js';
 import {
   createFakeAgentSocketFactory,
   createFakeDiscoveryWriter,
@@ -92,6 +93,56 @@ function clientIdentity(overrides: Partial<AgentClientIdentity> = {}): AgentClie
 function changesOperationId(entries: readonly { action: string; operationId: string | null }[]): string | null {
   return entries.find((entry) => entry.action === 'agent:operation')?.operationId ?? null;
 }
+
+test('Agent 菜单：挂在「工具 → 开发者 → AI 接入」下，不占工具菜单顶层', async (t) => {
+  const { app, zotero } = buildAgentApp();
+  t.after(async () => {
+    await app.stop();
+  });
+  const win = addMainWindow(zotero);
+  await app.start();
+  app.onMainWindowLoad?.(win);
+
+  const submenuPopup = win.document.getElementById('paper-enricher-agent-menu-popup');
+  assert.ok(submenuPopup, '开发者菜单里应有 AI 接入子菜单');
+  const submenuIds = submenuPopup.children.map((child) => child.id);
+  for (const id of ['agent.pairing-code-tools', 'agent.status-tools', 'agent.revoke-tools']) {
+    assert.ok(submenuIds.includes(id), `子菜单应包含 ${id}`);
+  }
+
+  // 关键：这三项不能再直接挂在工具菜单弹层上（位置错误会再次出现）。
+  const toolsIds = win
+    .popupChildren('menu_ToolsPopup')
+    .flatMap((popup) => popup.descendantElements().map((element) => element.id));
+  assert.deepEqual(
+    toolsIds.filter((id) => id.startsWith('agent.')),
+    [],
+    'Agent 菜单项不应出现在工具菜单顶层',
+  );
+});
+
+test('Agent 发现文件：路径被归一化为本机分隔符后才触盘', async () => {
+  const written: string[] = [];
+  const writer = createZoteroDiscoveryWriter({
+    File: {
+      putContentsAsync: async (filePath: string) => {
+        written.push(filePath);
+      },
+      pathToFile: (filePath: string) => ({ exists: () => false, remove: () => undefined, path: filePath }),
+    },
+  } as unknown as Parameters<typeof createZoteroDiscoveryWriter>[0]);
+
+  await writer.write('E:\\Zotero/paper-enricher/agent-endpoint.json', '{}');
+  // 混合分隔符是 NS_ERROR_FILE_UNRECOGNIZED_PATH 的直接原因。
+  assert.deepEqual(written, ['E:\\Zotero\\paper-enricher\\agent-endpoint.json']);
+});
+
+test('normalizeLocalPath：只改写 Windows 路径，类 Unix 路径保持原样', () => {
+  assert.equal(normalizeLocalPath('E:\\Zotero/paper-enricher/x.json'), 'E:\\Zotero\\paper-enricher\\x.json');
+  assert.equal(normalizeLocalPath('C:/Users/a/b.json'), 'C:\\Users\\a\\b.json');
+  assert.equal(normalizeLocalPath('/home/user/x.json'), '/home/user/x.json');
+  assert.equal(normalizeLocalPath('E:\\Zotero\\paper-enricher\\x.json'), 'E:\\Zotero\\paper-enricher\\x.json');
+});
 
 test('Agent 装配：surface 可调用，未配对请求返回结构化未认证错误', async (t) => {
   const { app } = buildAgentApp();

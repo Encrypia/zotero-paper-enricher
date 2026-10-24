@@ -151,6 +151,9 @@ export interface RuntimeXulElement {
   addEventListener?(type: string, listener: (event: unknown) => void): void;
   removeEventListener?(type: string, listener: (event: unknown) => void): void;
   addmenuitemsep?(label: string): RuntimeXulElement;
+  /** 查找子节点；用于定位「工具 → 开发者」菜单里没有 id 的匿名 menupopup。 */
+  querySelector?(selectors: string): RuntimeXulElement | null;
+  firstElementChild?: RuntimeXulElement | null;
 }
 
 export interface RuntimeMainWindow {

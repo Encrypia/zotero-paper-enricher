@@ -162,15 +162,24 @@ interface NsIFileLike {
   remove(recursive: boolean): void;
 }
 
+/**
+ * Gecko 在 Windows 上不接受混合分隔符：`E:\Zotero/paper-enricher/x.json`
+ * 会抛 NS_ERROR_FILE_UNRECOGNIZED_PATH。发现文件路径由契约用 `/` 拼接，
+ * 因此在真正触盘前统一成本机分隔符。
+ */
+export function normalizeLocalPath(filePath: string): string {
+  return /^[A-Za-z]:/.test(filePath) || filePath.startsWith('\\\\') ? filePath.replace(/\//g, '\\') : filePath;
+}
+
 /** 发现文件读写：走 `Zotero.File`（写入）与 nsIFile（删除）。 */
 export function createZoteroDiscoveryWriter(zotero: RuntimeZotero): AgentDiscoveryWriter {
   return {
     async write(filePath, content) {
       if (!zotero.File?.putContentsAsync) throw new Error('Zotero.File.putContentsAsync 不可用');
-      await zotero.File.putContentsAsync(filePath, content);
+      await zotero.File.putContentsAsync(normalizeLocalPath(filePath), content);
     },
     async remove(filePath) {
-      const file = zotero.File?.pathToFile?.(filePath) as unknown;
+      const file = zotero.File?.pathToFile?.(normalizeLocalPath(filePath)) as unknown;
       const target = file as NsIFileLike | null;
       if (!target || typeof target.exists !== 'function') return;
       try {

@@ -37,7 +37,7 @@ python build.py            # 先 build 再打包，并自检 ZIP；也可 --skip
 
 | 版本 | 文件 | SHA256 |
 | --- | --- | --- |
-| 0.2.0 | `paper-enricher-0.2.0.xpi` | `f18b37deda45b13f06b856b45d53bcca0767bb2aebf878c34d2ff603d872f2dc` |
+| 0.2.0 | `paper-enricher-0.2.0.xpi` | `ac78b53d91ca91eecc67526230abec140194d59d19adb3f72c9374a296fd95f0` |
 | 0.1.6（回退用） | `paper-enricher-0.1.6.xpi` | `a5be72a8a3512fe8bda8a5a9fa273adf418f4312c4e14151b1437d0d8d6efb40` |
 
 哈希随源码变化；重新构建后请以 `python build.py` 的输出为准，并更新本表。

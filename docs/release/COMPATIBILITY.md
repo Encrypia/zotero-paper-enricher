@@ -12,7 +12,7 @@
 | 收藏夹 | 只读枚举（`getChildItems` / `getChildCollections`），写入只在用户确认“加入收藏夹”时发生 | 低 |
 | 附件 | 不创建、不删除、不重命名附件；全文只读取本地 PDF 文本层 | 无 |
 | Zotero 内部对象 | 只调用 `Zotero.Items/Libraries/Collections/Prefs/HTTP/File/DataDirectory/PDFWorker/Attachments` 的公开方法与属性；不 patch 原型、不接管 `ZoteroPane` | 低 |
-| 菜单 | 在 `#zotero-itemmenu`、`#zotero-collectionmenu`、`#menu_ToolsPopup` **追加**自己的 `<menuitem>`，卸载时按 id 精确移除 | 低 |
+| 菜单 | 在 `#zotero-itemmenu`、`#zotero-collectionmenu` 追加 `<menuitem>`；Agent 接入的三项放在 `#developer-menu` 下的「AI 接入」子菜单里，卸载时按 id 精确移除 | 低 |
 | prefs | 只在 `extensions.zotero.paper-enricher.*` 下读写 | 无 |
 | 数据库 | 不建表、不写 Zotero 表；业务记录在 `<数据目录>/paper-enricher/store.json` | 无 |
 | 网络 | 只由各模块的注入 `HttpClient` 发起，`Zotero.HTTP` 统一超时/限速；默认无请求 | 无 |
