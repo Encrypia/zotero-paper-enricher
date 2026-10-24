@@ -1,0 +1,70 @@
+<?xml version="1.0"?>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<title>AI 接入</title>
+<style>
+:root{color-scheme:light dark}
+body{font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif;margin:0;padding:20px 24px 32px;color:#1f2d27;background:#f5f7f5}
+h1{font-size:22px;margin:0 0 6px}h2{font-size:16px;margin:0 0 8px}
+.top{position:sticky;top:0;z-index:2;background:#f5f7f5;padding-bottom:10px;border-bottom:1px solid #dbe4dd}
+.state{font-weight:600}
+.state-on{color:#176c4f}.state-off{color:#8a5a1f}.state-error{color:#8a1f1f}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+button{font:inherit;padding:6px 12px;border:1px solid #176c4f;background:#fff;color:#176c4f;border-radius:5px;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+button.danger{border-color:#a33;color:#a33}
+button:focus-visible{outline:3px solid #2f8f6b;outline-offset:2px}
+.section{background:#fff;border:1px solid #d7e0d9;border-radius:8px;padding:14px 16px;margin:14px 0}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:0}
+.kv dt{color:#5b6f64}.kv dd{margin:0;overflow-wrap:anywhere;font-family:ui-monospace,Consolas,monospace}
+.log{max-height:220px;overflow:auto;margin:8px 0 0;padding:8px;background:#fbfcfb;border:1px solid #e2e8e3;border-radius:6px;font-family:ui-monospace,Consolas,monospace;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.clients{margin:8px 0 0;padding:0;list-style:none}
+.clients li{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:6px 0;border-top:1px dashed #dbe4dd}
+.clients li:first-child{border-top:0}
+.muted{color:#5b6f64}
+.warn{background:#fdf4e3;border:1px solid #e8d5a8;border-radius:6px;padding:8px 10px;margin:8px 0}
+code{font-family:ui-monospace,Consolas,monospace;background:#eef2ef;padding:1px 5px;border-radius:3px;overflow-wrap:anywhere}
+</style>
+<script src="chrome://paper-enricher/content/agent-window.js"></script>
+</head>
+<body>
+<div class="top">
+<h1>AI 接入</h1>
+<p class="state" id="agent-state" role="status" aria-live="polite">正在读取状态…</p>
+<div class="toolbar">
+<button id="btn-toggle" type="button">开启接入</button>
+<button id="btn-pair" type="button">生成配对码</button>
+<button id="btn-refresh" type="button">刷新</button>
+</div>
+</div>
+
+<div class="section">
+<h2>端点详情</h2>
+<dl class="kv" id="agent-details"></dl>
+</div>
+
+<div class="section">
+<h2>已配对客户端</h2>
+<ul class="clients" id="agent-clients"><li class="muted">（尚未配对）</li></ul>
+</div>
+
+<div class="section">
+<h2>最近调用</h2>
+<div class="log" id="agent-log" role="log" aria-live="polite">（暂无记录）</div>
+</div>
+
+<div class="section" id="agent-pairing" hidden="hidden">
+<h2>配对凭据</h2>
+<div class="warn">凭据只显示这一次。放进 MCP 客户端的 Authorization 头；不要写进仓库、命令历史或截图。</div>
+<dl class="kv">
+<dt>客户端 ID</dt><dd id="agent-pairing-client">—</dd>
+<dt>凭据</dt><dd id="agent-pairing-token">—</dd>
+<dt>有效期</dt><dd id="agent-pairing-expiry">—</dd>
+</dl>
+</div>
+
+<p class="muted">这是本机 Agent 端点（随机端口），不是 Zotero 的 <code>23119</code>，也与 cookjohn/zotero-mcp 的 <code>8080</code> 无关。
+来自 localhost 不代表已授权：必须先用一次性配对码配对，并在请求头携带凭据。</p>
+</body>
+</html>

@@ -111,9 +111,7 @@ test('Agent 菜单：挂在「工具 → 开发者 → AI 接入」下，不占�
   const submenuPopup = win.document.getElementById('paper-enricher-agent-menu-popup');
   assert.ok(submenuPopup, '开发者菜单里应有 AI 接入子菜单');
   const submenuIds = submenuPopup.children.map((child) => child.id);
-  for (const id of ['agent.pairing-code-tools', 'agent.status-tools', 'agent.revoke-tools']) {
-    assert.ok(submenuIds.includes(id), `子菜单应包含 ${id}`);
-  }
+  assert.deepEqual(submenuIds, ['agent.panel-tools']);
 
   // 关键：这三项不能再直接挂在工具菜单弹层上（位置错误会再次出现）。
   const toolsIds = win
@@ -126,45 +124,91 @@ test('Agent 菜单：挂在「工具 → 开发者 → AI 接入」下，不占�
   );
 });
 
-test('Agent 菜单命令：三个入口都会真的弹出对话框（不是静默无操作）', async (t) => {
-  const alerts: string[] = [];
-  const promptsAsked: string[] = [];
-  const promptService = {
-    alert(_parent: unknown, title: string, message: string) {
-      alerts.push(`${title}\n${message}`);
-    },
-    promptText(_parent: unknown, title: string, message: string, initialValue = '') {
-      promptsAsked.push(`${title}\n${message}`);
-      return initialValue || 'local-agent';
-    },
-  };
+test('Agent 菜单：点击「AI 接入」打开窗口，而不是弹对话框', async (t) => {
+  const { app, zotero } = buildAgentApp();
+  t.after(async () => {
+    await app.stop();
+  });
+  const win = addMainWindow(zotero);
+  await app.start();
+  app.onMainWindowLoad?.(win);
 
-  const { app } = buildAgentApp({ promptService });
+  const agent = app.agent;
+  assert.ok(agent);
+  agent.menuItems[0]?.onCommand(win);
+
+  assert.equal(win.openDialogs.length, 1, '应打开一个窗口');
+  const dialog = win.openDialogs[0];
+  assert.match(dialog?.url ?? '', /content\/agent\.xhtml$/, '打开的应是 AI 接入窗口');
+  const args = dialog?.args as { panel?: { readSnapshot?: unknown } } | undefined;
+  assert.equal(typeof args?.panel?.readSnapshot, 'function', '窗口需要通过 panel 接口取状态');
+});
+
+test('Agent 面板：可开启/关闭接入，并反映到端点与设置', async (t) => {
+  const { app } = buildAgentApp();
   t.after(async () => {
     await app.stop();
   });
   await app.start();
+  const panel = app.agent?.panel;
+  assert.ok(panel);
 
-  const agent = app.agent;
-  assert.ok(agent);
-  const win = { document: {} } as never;
+  const initial = await panel.readSnapshot();
+  assert.equal(initial.enabled, true);
+  assert.equal(initial.running, true);
+  assert.match(initial.url ?? '', /^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
+  // POSIX 路径保持原样；Windows 路径的分隔符归一化由 normalizeLocalPath 单测覆盖。
+  assert.equal(initial.discoveryPath, DISCOVERY_PATH);
 
-  for (const item of agent.menuItems) {
-    await item.onCommand(win);
-    // onCommand 内部是 void 异步；给它一个宏任务窗口完成 await 链。
-    await flush();
-  }
+  const off = await panel.setEnabled(false);
+  assert.equal(off.enabled, false);
+  assert.equal(off.running, false);
+  assert.equal(off.discoveryPath, null, '关闭后应删除发现文件');
+  assert.equal(await panel.isEnabled(), false);
 
-  // 三个命令都产生了对话框：配对问名称、状态给文本、撤销问 clientId。
-  assert.ok(promptsAsked.some((entry) => entry.includes('配对')), '配对应询问客户端名称');
-  assert.ok(alerts.some((entry) => entry.includes('配对成功')), '配对成功应显示凭据提示');
-  assert.ok(alerts.some((entry) => entry.includes('状态')), '状态应显示状态文本');
-  assert.ok(promptsAsked.some((entry) => entry.includes('撤销')), '撤销应询问 clientId');
-  assert.ok(
-    alerts.some((entry) => entry.includes('已撤销') || entry.includes('没有已配对')),
-    '撤销应给出结果提示',
-  );
-  assert.equal(alerts.length >= 3, true, `应至少弹出 3 次对话框，实际 ${alerts.length}`);
+  const on = await panel.setEnabled(true);
+  assert.equal(on.enabled, true);
+  assert.equal(on.running, true);
+  assert.ok(on.discoveryPath);
+});
+
+test('Agent 面板：配对产生一次性凭据，撤销后客户端消失', async (t) => {
+  const { app } = buildAgentApp();
+  t.after(async () => {
+    await app.stop();
+  });
+  await app.start();
+  const panel = app.agent?.panel;
+  assert.ok(panel);
+
+  assert.deepEqual((await panel.readSnapshot()).clients, []);
+
+  const paired = await panel.pair('检测客户端');
+  assert.equal(paired.ok, true);
+  assert.ok((paired.token ?? '').length > 0, '应返回一次性凭据');
+  assert.ok(paired.clientId);
+
+  const afterPair = await panel.readSnapshot();
+  assert.equal(afterPair.clients.length, 1);
+  assert.equal(afterPair.clients[0]?.displayName, '检测客户端');
+
+  assert.equal(await panel.revokeClient(paired.clientId ?? ''), true);
+  assert.deepEqual((await panel.readSnapshot()).clients, []);
+});
+
+test('Agent 面板：接入关闭时不允许配对', async (t) => {
+  const { app } = buildAgentApp();
+  t.after(async () => {
+    await app.stop();
+  });
+  await app.start();
+  const panel = app.agent?.panel;
+  assert.ok(panel);
+  await panel.setEnabled(false);
+
+  const paired = await panel.pair('不该成功');
+  assert.equal(paired.ok, false);
+  assert.match(paired.error ?? '', /未开启/);
 });
 
 test('Agent 发现文件：路径被归一化为本机分隔符后才触盘', async () => {
@@ -202,10 +246,10 @@ test('Agent 装配：surface 可调用，未配对请求返回结构化未认证
   assert.equal(typeof agent.runtime.surface.capabilities, 'function');
   assert.equal(typeof agent.runtime.surface.startEnrichment, 'function');
   assert.equal(agent.contribution.moduleId, 'agent');
-  assert.equal(agent.menuItems.length, 3);
+  assert.equal(agent.menuItems.length, 1);
   assert.deepEqual(
     agent.menuItems.map((item) => item.id),
-    ['agent.pairing-code', 'agent.status', 'agent.revoke'],
+    ['agent.panel'],
   );
 
   // 未配对：HTTP 层必须拒绝，且返回 JSON-RPC 结构化错误。

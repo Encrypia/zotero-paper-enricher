@@ -19,6 +19,8 @@ import type { ExtraToolMenuItem } from '../ui.js';
 import { createAgentEnrichmentPort } from './enrichment.js';
 import { createAgentEndpoint, type AgentEndpoint, type AgentEndpointStatus } from './http-server.js';
 import { createGeckoPromptService, type PromptService } from '../adapters/prompt-service.js';
+import { normalizeLocalPath } from '../adapters/agent-socket.js';
+import type { AgentPanelActivity, AgentPanelApi, AgentPanelSnapshot } from './panel.js';
 
 export const AGENT_SETTINGS_KEY = 'agent.settings';
 export const AGENT_INSTANCE_KEY = 'agent.instanceId';
@@ -112,6 +114,8 @@ export interface AgentIntegration {
   readonly contribution: UiContribution;
   readonly settings: AgentSettings;
   readonly menuItems: readonly ExtraToolMenuItem[];
+  /** v0.2.1：供「AI 接入」窗口使用的面板接口。 */
+  readonly panel: AgentPanelApi;
   start(): Promise<AgentEndpointStatus>;
   stop(): Promise<void>;
   status(): Promise<AgentEndpointStatus & { pairedClients: number }>;
@@ -188,6 +192,11 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
     logger.warn('无法确定插件数据目录，Agent 发现文件不会写入');
   }
 
+  const endpointSettings = {
+    enabled: settings.enabled && Boolean(discoveryDirectory),
+    allowedOrigins: settings.allowedOrigins,
+  };
+
   const endpoint = createAgentEndpoint({
     runtime,
     socketFactory,
@@ -196,10 +205,7 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
     logger,
     now,
     pluginVersion: options.pluginVersion,
-    settings: {
-      enabled: settings.enabled && Boolean(discoveryDirectory),
-      allowedOrigins: settings.allowedOrigins,
-    },
+    settings: endpointSettings,
   });
 
   const pairClient: AgentIntegration['pairClient'] = async (displayName) => {
@@ -216,21 +222,23 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
   };
 
   const describeStatus: AgentIntegration['describeStatus'] = async () => {
-    const current = endpoint.status();
-    const paired = await runtime.auth.listClients();
+    const snapshot = await readSnapshot();
+    const clients = snapshot.clients.length
+      ? `（${snapshot.clients.map((entry) => entry.displayName || entry.clientId).join('、')}）`
+      : '';
     return [
-      `端点：${current.running ? current.url : '未启动'}${current.reason ? `（${current.reason}）` : ''}`,
-      `发现文件：${current.discoveryPath ?? '—'}`,
+      `端点：${snapshot.running ? snapshot.url : '未启动'}${snapshot.reason ? `（${snapshot.reason}）` : ''}`,
+      `发现文件：${snapshot.discoveryPath ?? '—'}`,
       `服务标识：zotero-paper-enricher-agent（不是 23119，也不是 8080）`,
-      `实例：${runtime.config.instanceId}`,
-      `协议：${runtime.config.protocolVersion} · MCP ${MCP_PROTOCOL_VERSION}`,
-      `已配对客户端：${paired.length}${paired.length ? `（${paired.map((entry) => entry.displayName || entry.clientId).join('、')}）` : ''}`,
-      `审计：${runtime.config.auditOnFailure === 'block' ? '写入失败即阻止新任务' : '写入失败仍继续（结果待核查）'}`,
+      `实例：${snapshot.instanceId}`,
+      `协议：${snapshot.protocol}`,
+      `已配对客户端：${snapshot.clients.length}${clients}`,
+      `审计：${snapshot.auditMode}`,
     ].join('\n');
   };
 
-  /** 最近调用记录：让「状态」也能看到审计历史，不必另开窗口。 */
-  const describeRecentActivity = async (limit = 10): Promise<string> => {
+  /** 最近调用记录：供窗口与「状态」共用同一份审计数据。 */
+  const readActivity = async (limit = 12): Promise<AgentPanelActivity[]> => {
     try {
       const page = await runtime.activity.queryEvents(
         {
@@ -244,100 +252,102 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
           cursor: null,
           limit,
         },
-        runtime.createContext('agent-menu'),
+        runtime.createContext('agent-panel'),
       );
-      if (!page.items.length) return '（暂无记录）';
-      return page.items.map((event) => `${event.at}  ${event.kind}  ${event.summary}`).join('\n');
+      return page.items.map((event) => ({ at: event.at, kind: event.kind, summary: event.summary }));
     } catch (error) {
-      return `（读取失败：${error instanceof Error ? error.message : String(error)}）`;
+      const message = error instanceof Error ? error.message : String(error);
+      return [{ at: now(), kind: 'error', summary: `读取调用记录失败：${message}` }];
     }
   };
 
-  const runMenuCommand = async (id: string, window: RuntimeMainWindow): Promise<void> => {
-    if (id === 'agent.pairing-code') {
-      if (!settings.enabled) {
-        prompts.alert(window, 'AI 接入', 'Agent 接入已在设置里关闭，先在设置窗口启用后再配对。');
-        return;
+  /**
+   * 面板快照：窗口一次取全，避免窗口里发多次调用。
+   * 发现文件路径在这里归一化，避免显示 `E:\x/y.json` 这种混合分隔符。
+   */
+  const readSnapshot = async (): Promise<AgentPanelSnapshot> => {
+    const current = endpoint.status();
+    const paired = await runtime.auth.listClients();
+    const activity = await readActivity(12);
+    return {
+      enabled: endpointSettings.enabled,
+      running: current.running,
+      url: current.url,
+      reason: current.reason,
+      discoveryPath: current.discoveryPath ? normalizeLocalPath(current.discoveryPath) : null,
+      instanceId: runtime.config.instanceId,
+      protocol: `${runtime.config.protocolVersion} · MCP ${MCP_PROTOCOL_VERSION}`,
+      auditMode:
+        runtime.config.auditOnFailure === 'block' ? '写入失败即阻止新任务' : '写入失败仍继续（结果待核查）',
+      clients: paired
+        .filter((entry) => !entry.revokedAt)
+        .map((entry) => ({
+          clientId: entry.clientId,
+          displayName: entry.displayName,
+        })),
+      activity,
+    };
+  };
+
+  const panel: AgentPanelApi = {
+    readSnapshot,
+    async isEnabled() {
+      return endpointSettings.enabled;
+    },
+    async setEnabled(enabled) {
+      if (enabled && !discoveryDirectory) {
+        throw new Error('无法确定插件数据目录，不能开启接入');
       }
-      const displayName = prompts.promptText(
-        window,
-        'AI 接入 · 配对',
-        '客户端名称（仅用于显示，不能作为认证依据）',
-        'local-agent',
-      );
-      if (displayName === null) {
-        prompts.alert(window, 'AI 接入', '已取消配对。');
-        return;
+      // 先写 prefs：重启后仍保持用户选择。
+      const stored = writeAgentSettings(prefs, { enabled });
+      endpointSettings.enabled = stored.enabled && Boolean(discoveryDirectory);
+      if (endpointSettings.enabled) {
+        await endpoint.start();
+      } else {
+        await endpoint.stop();
+      }
+      return readSnapshot();
+    },
+    async pair(displayName) {
+      if (!endpointSettings.enabled) {
+        return { ok: false, clientId: null, token: null, expiresAt: null, error: 'Agent 接入未开启' };
       }
       const result = await pairClient(displayName.trim() || null);
-      if (!result.ok || !result.token) {
-        prompts.alert(window, 'AI 接入', `配对失败：${result.error ?? '未知错误'}`);
-        return;
-      }
-      prompts.alert(
-        window,
-        'AI 接入 · 配对成功',
-        [
-          `客户端 ID：${result.clientId ?? '—'}`,
-          '',
-          '凭据（只显示这一次，请立即保存到 Agent 配置）：',
-          result.token,
-          '',
-          `配对码 ${result.code} 已作废（原有效期至 ${result.expiresAt}）。`,
-          '凭据放进 MCP 客户端的 Authorization 头；不要写进仓库、命令历史或截图。',
-        ].join('\n'),
-      );
-      return;
-    }
-
-    if (id === 'agent.status') {
-      const status = await describeStatus();
-      const recent = await describeRecentActivity();
-      prompts.alert(window, 'AI 接入 · 状态', `${status}\n\n最近调用：\n${recent}`);
-      return;
-    }
-
-    if (id === 'agent.revoke') {
-      const paired = await runtime.auth.listClients();
-      if (!paired.length) {
-        prompts.alert(window, 'AI 接入', '当前没有已配对的 Agent 客户端。');
-        return;
-      }
-      const answer = prompts.promptText(
-        window,
-        'AI 接入 · 撤销',
-        `要撤销哪个客户端？输入 clientId：\n${paired.map((entry) => `${entry.clientId} — ${entry.displayName}`).join('\n')}`,
-        paired[0]?.clientId ?? '',
-      );
-      if (!answer) return;
-      const revoked = await runtime.auth.revoke(answer.trim());
-      prompts.alert(
-        window,
-        'AI 接入',
-        revoked ? `已撤销客户端 ${revoked.clientId}` : '未找到该客户端，未做修改。',
-      );
-      return;
-    }
-
-    prompts.alert(window, 'AI 接入', `未知的 Agent 菜单命令：${id}`);
+      return {
+        ok: result.ok && Boolean(result.token),
+        clientId: result.clientId,
+        token: result.token,
+        expiresAt: result.expiresAt,
+        error: result.error,
+      };
+    },
+    async revokeClient(clientId) {
+      const revoked = await runtime.auth.revoke(clientId);
+      return Boolean(revoked);
+    },
   };
 
-  const menuItems: ExtraToolMenuItem[] = runtime.contribution.menuItems
-    .filter((item) => item.contexts.includes('tools') && item.enabled)
-    .sort((left, right) => left.order - right.order)
-    .map((item) => ({
-      id: item.id,
-      label: item.label,
+  const menuItems: ExtraToolMenuItem[] = [
+    {
+      id: 'agent.panel',
+      label: 'AI 接入',
       contributionId: runtime.contribution.moduleId,
       onCommand: (window: RuntimeMainWindow) => {
-        void runMenuCommand(item.id, window).catch((error: unknown) => {
-          logger.error('Agent 菜单命令执行失败', {
-            menu: item.id,
-            error: error instanceof Error ? error.message : String(error),
-          });
-        });
+        const open = window.openDialog;
+        if (typeof open !== 'function') {
+          prompts.alert(window, 'AI 接入', '当前窗口不支持打开对话框。');
+          return;
+        }
+        open.call(
+          window,
+          'chrome://paper-enricher/content/agent.xhtml',
+          'pe-agent-window',
+          'chrome,centerscreen,resizable,width=780,height=680',
+          { panel },
+        );
       },
-    }));
+    },
+  ];
 
   return {
     runtime,
@@ -345,6 +355,7 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
     contribution: runtime.contribution,
     settings,
     menuItems,
+    panel,
     async start() {
       // 先回收上次未结束的任务：标 cancelled + interruption.reason='process_restart'，不自动续跑。
       const recovered = await runtime.recoverInterruptedJobs();

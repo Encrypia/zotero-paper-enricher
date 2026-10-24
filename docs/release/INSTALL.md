@@ -37,7 +37,7 @@ python build.py            # 先 build 再打包，并自检 ZIP；也可 --skip
 
 | 版本 | 文件 | SHA256 |
 | --- | --- | --- |
-| 0.2.0 | `paper-enricher-0.2.0.xpi` | `2e212d65bedfd35c4b1676f95e103e655835ddfc15e243a1856295ae414fd170` |
+| 0.2.0 | `paper-enricher-0.2.0.xpi` | `2207ccb7dd6ef1ce2999a1a13ddff38f8e8b4071616574b1af89af353ab8e81f` |
 | 0.1.6（回退用） | `paper-enricher-0.1.6.xpi` | `a5be72a8a3512fe8bda8a5a9fa273adf418f4312c4e14151b1437d0d8d6efb40` |
 
 哈希随源码变化；重新构建后请以 `python build.py` 的输出为准，并更新本表。
@@ -56,6 +56,7 @@ Zotero 10 的手动安装路径：
 安装后自检：
 
 - 文献列表右键应出现三项：条目信息补全、AI总结、推荐相关文献；
+- 工具 → 开发者 → **AI 接入**应打开一个窗口（不是弹出对话框），窗口内可开启/关闭接入、生成配对码、撤销客户端并查看最近调用；
 - 收藏夹右键应出现同样三项；
 - 工具菜单应出现“论文补全设置…”；
 - 帮助 → 调试输出日志（Debug Output）里应出现 `[paper-enricher] 已启动 0.2.0（模块 11 个）`。

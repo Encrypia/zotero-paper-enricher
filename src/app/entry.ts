@@ -1,4 +1,5 @@
 import { createPaperEnricherApp, type PaperEnricherApp } from './composition.js';
+import { ensureAbortController } from './adapters/abort-polyfill.js';
 import { isSupportedZoteroVersion, type RuntimeMainWindow, type RuntimeServices, type RuntimeZotero } from './runtime.js';
 
 export interface AddonInfo {
@@ -29,6 +30,8 @@ export async function startup(
   zotero: RuntimeZotero,
   services?: RuntimeServices,
 ): Promise<StartupReport> {
+  // 必须在任何任务上下文创建之前：Zotero 的插件沙箱没有 AbortController。
+  ensureAbortController();
   if (current) {
     // 重复启动（例如手工 reload）：先干净停掉旧实例。
     await shutdown();
