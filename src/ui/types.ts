@@ -156,12 +156,6 @@ export interface CitationScanValue {
  */
 export interface StoredFacts {
   affiliation: WorkAffiliation | null;
-  noteCount: number;
-  /** 简记一行的开头，便于在列表里认出是哪条。 */
-  noteSnippet: string | null;
-  /** 完整简记（展开时显示）。 */
-  noteFull: string | null;
-  keywords: string[];
   metrics: JournalMetric[];
   /** 已缓存的一跳引文数量：citing=被引（别人引用本文），referenced=参考文献。 */
   citationCounts: { citing: number | null; referenced: number | null };
@@ -170,10 +164,6 @@ export interface StoredFacts {
 export function emptyStoredFacts(): StoredFacts {
   return {
     affiliation: null,
-    noteCount: 0,
-    noteSnippet: null,
-    noteFull: null,
-    keywords: [],
     metrics: [],
     citationCounts: { citing: null, referenced: null },
   };

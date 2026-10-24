@@ -5,7 +5,6 @@ import {
   renderCountryCell,
   renderImpactFactorCell,
   renderInstitutionCell,
-  renderKeywordsCell,
   renderQuartileCell,
   renderTopFromMetrics,
 } from '../display.js';
@@ -141,8 +140,8 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
 
     rows.replaceChildren();
     if (!state.rows.length) {
-      // 列数固定为 12（文献 + 11 个字段列），与表头保持一致。
-      rows.append(emptyRow(doc, 12, state.phase === 'idle' ? '正在读取本地状态…' : '没有可显示的条目。'));
+      // 列数固定为 10（文献 + 9 个字段列），与表头保持一致。
+      rows.append(emptyRow(doc, 10, state.phase === 'idle' ? '正在读取本地状态…' : '没有可显示的条目。'));
       return;
     }
     for (const row of state.rows) {
@@ -181,24 +180,6 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
         renderImpactFactorCell(metrics, metricState),
       ];
       for (const cell of extra) tr.append(cellFromView(doc, cell));
-
-      // 简记与标签：紧凑值 + 完整内容（展开时显示）。
-      tr.append(
-        expandableCell(
-          doc,
-          row.stored.noteCount ? (row.stored.noteCount > 1 ? `有（${row.stored.noteCount} 版）` : '有') : '无',
-          row.stored.noteFull ?? row.stored.noteSnippet,
-          row.stored.noteCount ? 'value' : 'empty',
-        ),
-      );
-      tr.append(
-        expandableCell(
-          doc,
-          renderKeywordsCell(row.stored.keywords).text,
-          row.stored.keywords.join('、') || null,
-          row.stored.keywords.length ? 'value' : 'empty',
-        ),
-      );
 
       rows.append(tr);
     }

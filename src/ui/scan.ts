@@ -8,9 +8,7 @@ import type { JobContext } from '../contracts/jobs.js';
 import type { ProviderError } from '../contracts/errors.js';
 import { toProviderError } from '../contracts/errors.js';
 import type { ServiceMap } from '../contracts/services.js';
-import { normalizeNoteVariants } from '../contracts/storage.js';
 import { emptyStoredFacts, fromResult, itemKeyOf, itemLabel, notQueried } from './types.js';
-import { describeNoteText } from './display.js';
 
 /**
  * 缺口扫描：只读，不写库。
@@ -135,8 +133,10 @@ function journalKeyOf(journal: WorkIdentity['journal'] | null | undefined, item:
 }
 
 /**
- * 读取库里已有的只读事实（机构/国家、简记、标签、已保存指标）。
+ * 读取库里已有的只读事实（机构/国家、已保存指标、已缓存引文）。
  * 任一项失败都降级为空：这些列只是参考，不能让扫描整体失败。
+ *
+ * 简记与标签不在这里读：它们属于 AI总结窗口，「条目信息补全」不处理也不展示。
  */
 async function readStoredFacts(
   item: ItemRef,
@@ -151,28 +151,6 @@ async function readStoredFacts(
     const result = await affiliationStore.readAffiliation(item, ctx);
     if ((result.status === 'success' || result.status === 'partial') && result.value) {
       facts.affiliation = result.value as WorkAffiliation;
-    }
-  }
-
-  const notes = await services.storage.readNotes(item, ctx);
-  if ((notes.status === 'success' || notes.status === 'partial') && notes.value) {
-    const variants = normalizeNoteVariants(notes.value.variants);
-    facts.noteCount = variants.length;
-    const latest = variants[variants.length - 1];
-    facts.noteSnippet = latest?.note?.oneLine ?? latest?.note?.problem ?? null;
-    facts.noteFull = describeNoteText(latest?.note ?? null);
-  }
-
-  const keywordStore = services.storage.keywords;
-  if (keywordStore) {
-    const result = await keywordStore.readItemIndex(item, ctx);
-    const index = result.status === 'success' ? result.value : null;
-    if (index) {
-      const terms = new Set<string>();
-      for (const group of [index.topics, index.methods, index.tasks, index.objects, index.datasets, index.metrics, index.conclusions]) {
-        for (const term of group ?? []) terms.add(term.term);
-      }
-      facts.keywords = [...terms];
     }
   }
 

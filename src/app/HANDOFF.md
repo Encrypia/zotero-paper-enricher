@@ -377,6 +377,12 @@ python build.py                  → exit 0（16 条目，0.3.7 SHA256 c8b4e1d9�
   表格最小宽度 1180 → 1040px，其余列按内容收窄；表格说明文字同步改为
   「已收录内容（点某一行展开完整内容…）」，并去掉重复的 `.title-text` 规则。
 
+- **0.3.36**：补全窗口再删「简记」「标签」两列（这两项属于 AI总结，条目信息补全既不生成
+  也不展示），列数 12 → **10**，题目列 44% → **52%**，表格最小宽度 1040 → 900px。
+  相应地把 `StoredFacts` 精简为 `{ affiliation, metrics, citationCounts }`，
+  `readStoredFacts()` 不再逐条读 `readNotes` 与 `keywords.readItemIndex`——每个条目少两次
+  存储读取，扫描更快。
+
 ## 6. mock 与真实验证的明确区分
 
 **真实执行（本地、离线）**

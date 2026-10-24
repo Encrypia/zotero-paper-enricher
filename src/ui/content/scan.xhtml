@@ -25,7 +25,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-vis
 .message-success{background:#e6f4ec}
 .message-warning{background:#fdf4e3}
 .message-error{background:#fbeaea;color:#8a1f1f}
-table{width:100%;min-width:1040px;border-collapse:collapse;background:#fff;table-layout:fixed}
+table{width:100%;min-width:900px;border-collapse:collapse;background:#fff;table-layout:fixed}
 .table-wrap{overflow-x:auto}
 th,td{border-bottom:1px solid #e2e9e4;padding:6px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 th{position:sticky;top:0;background:#e5eee8;z-index:1;font-weight:600}
@@ -38,18 +38,16 @@ tr[data-expanded="true"] .cell-main{display:none}
 tr[data-expanded="true"] .cell-full{display:inline}
 tbody tr:hover{background:#f4f8f5}
 /* 标题列最宽，其余按内容收窄 */
-th:nth-child(1){width:44%}
-th:nth-child(2){width:80px}
-th:nth-child(3){width:56px}
-th:nth-child(4){width:52px}
-th:nth-child(5){width:70px}
-th:nth-child(6){width:46px}
-th:nth-child(7){width:94px}
-th:nth-child(8){width:52px}
-th:nth-child(9){width:62px}
-th:nth-child(10){width:50px}
-th:nth-child(11){width:110px}
-th:nth-child(12){width:132px}
+th:nth-child(1){width:52%}
+th:nth-child(2){width:84px}
+th:nth-child(3){width:60px}
+th:nth-child(4){width:54px}
+th:nth-child(5){width:74px}
+th:nth-child(6){width:48px}
+th:nth-child(7){width:98px}
+th:nth-child(8){width:56px}
+th:nth-child(9){width:66px}
+th:nth-child(10){width:52px}
 .cell-title{width:auto}
 .title-text{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cell-main{overflow-wrap:anywhere}
@@ -86,7 +84,7 @@ th:nth-child(12){width:132px}
 <table>
 <caption class="muted">已收录内容（点某一行展开完整内容；— 表示已查询但没有数据；0 是真实零值）</caption>
 <thead>
-<tr><th scope="col">文献</th><th scope="col">原文摘要</th><th scope="col">全文</th><th scope="col">被引</th><th scope="col">参考文献</th><th scope="col">Top</th><th scope="col">国家</th><th scope="col">机构</th><th scope="col">期刊分区</th><th scope="col">IF</th><th scope="col">简记</th><th scope="col">标签</th></tr>
+<tr><th scope="col">文献</th><th scope="col">原文摘要</th><th scope="col">全文</th><th scope="col">被引</th><th scope="col">参考文献</th><th scope="col">Top</th><th scope="col">国家</th><th scope="col">机构</th><th scope="col">期刊分区</th><th scope="col">IF</th></tr>
 </thead>
 <tbody id="rows"></tbody>
 </table>
