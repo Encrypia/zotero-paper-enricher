@@ -2,6 +2,7 @@ import type { ItemRef } from '../../contracts/identity.js';
 import type { JobContext } from '../../contracts/jobs.js';
 import type { ServiceMap } from '../../contracts/services.js';
 import { normalizeNoteVariants } from '../../contracts/storage.js';
+import { describeNoteText } from '../../ui/display.js';
 import { createAiController } from '../../ui/ai-controller.js';
 import { mountAiWindow, type AiWindowItemInput } from '../../ui/dom/ai-window.js';
 import { currentWindow } from '../../ui/dom/dom-types.js';
@@ -44,6 +45,7 @@ if (!args?.services) {
           result.hasNote = variants.length > 0;
           const latest = variants[variants.length - 1];
           result.noteSnippet = latest?.note?.oneLine ?? latest?.note?.problem ?? null;
+          result.noteFull = describeNoteText(latest?.note ?? null);
         }
       } catch {
         // 读不到按"没有简记"处理，交给用户手动勾选。

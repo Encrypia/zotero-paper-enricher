@@ -188,6 +188,7 @@ export function createUiBridge(options: UiBridgeOptions) {
             hasFulltext: entry.material?.hasFulltext ?? false,
             hasAbstract: entry.material?.hasAbstract ?? false,
             abstractChars: (entry.material?.abstractText ?? '').length,
+            fulltextPages: entry.material?.pageCount ?? null,
           },
         ]),
       ),

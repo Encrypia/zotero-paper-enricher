@@ -19,10 +19,23 @@ button:focus-visible,input:focus-visible{outline:3px solid #2f8f6b;outline-offse
 .message{margin:2px 0;padding:4px 8px;border-radius:4px;overflow-wrap:anywhere}
 .message-info{background:#eef4f0}.message-success{background:#e6f4ec}.message-warning{background:#fdf4e3}.message-error{background:#fbeaea;color:#8a1f1f}
 table{width:100%;border-collapse:collapse;background:#fff;table-layout:fixed}
-th,td{border-bottom:1px solid #e2e9e4;padding:8px;text-align:left;vertical-align:top}
+th,td{border-bottom:1px solid #e2e9e4;padding:6px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 th{background:#e5eee8}
-.cell-title{width:44%}.title-text{overflow-wrap:anywhere;word-break:break-word}
-.cell-hint{display:block;color:#5b6f64;font-size:.85em;margin-top:2px;overflow-wrap:anywhere}
+th:nth-child(1){width:44%}
+th:nth-child(2){width:12%}
+th:nth-child(3){width:10%}
+th:nth-child(4){width:20%}
+th:nth-child(5){width:14%}
+/* 默认一行（省略号），点行展开显示完整内容 */
+tbody tr{cursor:pointer}
+td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+tr[data-expanded="true"] td{white-space:normal;overflow:visible}
+.cell-full{display:none;white-space:pre-line}
+tr[data-expanded="true"] .cell-main{display:none}
+tr[data-expanded="true"] .cell-full{display:inline}
+tbody tr:hover{background:#f4f8f5}
+.cell-title{font-weight:400}
+.cell-empty{color:#6b7d72}
 .chip{display:inline-flex;align-items:center;gap:4px;margin:3px 6px 3px 0;padding:2px 8px;background:#e5eee8;border-radius:12px;overflow-wrap:anywhere}
 .chip-remove{border:0;background:transparent;padding:0 2px;color:#41604f;cursor:pointer}
 .muted{color:#5b6f64}
@@ -44,8 +57,8 @@ th{background:#e5eee8}
 <p class="muted">发送前必须先生成材料预览并确认；超过用量上限时不会发送。仅摘要的论文会把无法判断的字段标为未知。</p>
 </div>
 <table>
-<caption class="muted">同一文献列表批量生成（默认只勾选缺少简记或关键词的文献；取消勾选可跳过某篇）</caption>
-<thead><tr><th scope="col">选择</th><th scope="col">文献</th><th scope="col">材料覆盖</th><th scope="col">简记</th><th scope="col">标签</th></tr></thead>
+<caption class="muted">同一文献列表批量生成（默认全部执行；已有简记与标签的条目只补空缺）</caption>
+<thead><tr><th scope="col">标题</th><th scope="col">摘要</th><th scope="col">全文</th><th scope="col">简记</th><th scope="col">标签</th></tr></thead>
 <tbody id="items"></tbody>
 </table>
 <h2>新词容器</h2>

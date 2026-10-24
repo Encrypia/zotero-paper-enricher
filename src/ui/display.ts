@@ -16,6 +16,7 @@ import {
   validateMetricTemplate,
   type JournalMetric,
 } from '../contracts/metrics.js';
+import type { AiNote } from '../contracts/notes.js';
 import type { OutcomeStatus } from '../contracts/status.js';
 import type { Provenance } from '../contracts/provenance.js';
 import { describeError, UI_TEXT } from './messages.js';
@@ -386,6 +387,25 @@ export function renderQuartileCell(metrics: readonly JournalMetric[] | null, sta
 export function renderNoteCell(count: number, snippet: string | null): CellView {
   if (count <= 0) return { tone: 'empty', text: '无', hint: '还没有 AI 简记' };
   return { tone: 'value', text: count > 1 ? `有（${count} 版）` : '有', hint: snippet };
+}
+
+/** 简记的完整文本（列表展开时显示）；空内容返回 null。 */
+export function describeNoteText(note: AiNote | null | undefined): string | null {
+  if (!note) return null;
+  const parts: string[] = [];
+  if (note.oneLine) parts.push(`一句话：${note.oneLine}`);
+  if (note.problem) parts.push(`问题：${note.problem}`);
+  if (note.method) parts.push(`方法：${note.method}`);
+  if (note.keyFindings?.length) parts.push(`主要发现：${note.keyFindings.join('；')}`);
+  if (note.limitations?.length) parts.push(`局限：${note.limitations.join('；')}`);
+  if (note.readingValue) parts.push(`阅读价值：${note.readingValue}`);
+  return parts.length ? parts.join('\n') : null;
+}
+
+/** 字数/页数这类计数列：0 也要显示，缺失显示「无」。 */
+export function renderCountBriefCell(count: number | null, unit: string): CellView {
+  if (count === null) return { tone: 'empty', text: '无', hint: `还没有${unit === '字' ? '摘要' : '全文'}` };
+  return { tone: 'value', text: `${count} ${unit}`, hint: null };
 }
 
 /** 标签列：显示前若干个标签，完整列表放 hint。 */

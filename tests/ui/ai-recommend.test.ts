@@ -271,7 +271,7 @@ describe('推荐窗口：请求构造与状态标注', () => {
 });
 
 describe('AI 窗口：只补空缺', () => {
-  it('已有简记与标签的条目默认不勾选', () => {
+  it('没有勾选框，全部条目默认参与', () => {
     const { controller } = aiSetup();
     controller.setItems([
       { item: fixtureItemRef({ itemKey: 'FULL' }), material: fixtureMaterial(), hasNote: true, keywords: ['甲'] },
@@ -280,10 +280,19 @@ describe('AI 窗口：只补空缺', () => {
     ]);
     const selected = controller.state.items.map((entry) => [itemKeyOf(entry.item).split('/')[1], entry.selected]);
     assert.deepEqual(selected, [
-      ['FULL', false],
+      ['FULL', true],
       ['EMPTY', true],
       ['NOTEONLY', true],
     ]);
+    // 是否需要补仍然逐条判断，供执行时跳过已齐备的条目。
+    assert.deepEqual(
+      controller.state.items.map((entry) => [itemKeyOf(entry.item).split('/')[1], entry.needsNote, entry.needsKeywords]),
+      [
+        ['FULL', false, false],
+        ['EMPTY', true, true],
+        ['NOTEONLY', false, true],
+      ],
+    );
   });
 
   it('只生成缺少的部分，已有简记不覆盖', async () => {
@@ -303,8 +312,6 @@ describe('AI 窗口：只补空缺', () => {
     const { controller, mock } = aiSetup();
     const item = fixtureItemRef({ itemKey: 'N2' });
     controller.setItems([{ item, material: fixtureMaterial(), hasNote: true, keywords: ['甲'] }]);
-    // 用户手动勾上（默认因已齐备而不勾），此时应当提示"无需补充"
-    controller.toggleItem(itemKeyOf(item));
     await controller.previewMaterials();
     controller.confirmSend();
     await controller.run();

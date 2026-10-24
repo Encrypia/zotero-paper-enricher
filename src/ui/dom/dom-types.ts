@@ -39,6 +39,7 @@ export interface DomElement extends DomNode {
   readonly classList: DomClassList;
   addEventListener(type: string, listener: (event: DomEvent) => void): void;
   setAttribute(name: string, value: string): void;
+  getAttribute(name: string): string | null;
   removeAttribute(name: string): void;
   focus(): void;
   querySelector(selector: string): DomElement | null;

@@ -1,15 +1,18 @@
 import type { ItemRef } from '../../contracts/identity.js';
 import type { PaperMaterial } from '../../contracts/material.js';
-import { renderCoverage, truncate } from '../display.js';
+import { truncate } from '../display.js';
 import type { AiController } from '../ai-controller.js';
 import { itemKeyOf } from '../types.js';
-import type { DomDocument } from './dom-types.js';
+import type { DomDocument, DomElement } from './dom-types.js';
 import { currentDocument, requireElement } from './dom-types.js';
 import { createElement, renderMessages, setProgress, setStatusLine } from './shared.js';
 
 /**
  * AI 窗口 DOM 绑定（人工验收）。
  * 顶部状态行显示发送闸门状态：未预览 / 已预览未确认 / 已确认。
+ *
+ * 列表与「条目信息补全」保持一致：一行一条、默认只显示一行摘要信息，
+ * 没有勾选框（默认全部按「只补空缺」执行），点行展开看完整内容。
  */
 export interface AiWindowItemInput {
   item: ItemRef;
@@ -18,6 +21,8 @@ export interface AiWindowItemInput {
   notes?: string[];
   hasNote?: boolean;
   noteSnippet?: string | null;
+  /** 完整简记（展开时显示）。 */
+  noteFull?: string | null;
   keywords?: string[];
 }
 
@@ -36,7 +41,33 @@ function gateText(controller: AiController): string {
     : `材料 ${state.usage.inputCharacters} 字符`;
   const limit = state.usage.limit === null ? '不限' : String(state.usage.limit);
   const gate = !state.preview ? '未生成材料预览' : state.confirmedAt ? '已确认发送' : '已预览，等待确认';
-  return `已选 ${selected} 篇 · ${usage}（上限 ${limit}） · ${gate} · 新词容器 ${state.newTerms.terms.length}/${state.newTerms.capacity}`;
+  return `将处理 ${selected} 篇 · ${usage}（上限 ${limit}） · ${gate} · 新词容器 ${state.newTerms.terms.length}/${state.newTerms.capacity}`;
+}
+
+/** 一行一个单元格：默认紧凑一行，展开后显示完整内容。 */
+function expandableCell(
+  doc: DomDocument,
+  compact: string,
+  full: string | null,
+  tone: 'value' | 'empty' | 'partial' | 'failure' = 'value',
+): DomElement {
+  const cell = createElement(doc, 'td', { className: `cell cell-${tone}` });
+  cell.append(createElement(doc, 'span', { text: compact, className: 'cell-main' }));
+  const fullText = full ?? compact;
+  if (fullText !== compact) cell.append(createElement(doc, 'span', { text: fullText, className: 'cell-full' }));
+  cell.title = fullText;
+  return cell;
+}
+
+/** 点击行切换展开；点到行内控件时不切换。 */
+function attachRowExpand(tr: DomElement): void {
+  tr.setAttribute('data-expanded', 'false');
+  tr.addEventListener('click', (event) => {
+    const tag = (event.target as { tagName?: string } | null)?.tagName;
+    if (tag && ['INPUT', 'BUTTON', 'LABEL', 'A', 'SELECT'].includes(tag)) return;
+    const expanded = tr.getAttribute('data-expanded') === 'true';
+    tr.setAttribute('data-expanded', expanded ? 'false' : 'true');
+  });
 }
 
 export function mountAiWindow(options: AiWindowOptions): () => void {
@@ -69,42 +100,73 @@ export function mountAiWindow(options: AiWindowOptions): () => void {
     cancelButton.disabled = state.phase !== 'running';
 
     list.replaceChildren();
+    if (!state.items.length) {
+      const empty = createElement(doc, 'td', { text: '没有条目。', className: 'cell cell-empty' });
+      empty.setAttribute('colspan', '5');
+      const tr = createElement(doc, 'tr');
+      tr.append(empty);
+      list.append(tr);
+      return;
+    }
+
     for (const entry of state.items) {
       const tr = doc.createElement('tr');
-      const checkCell = doc.createElement('td');
-      const checkbox = createElement(doc, 'input');
-      checkbox.setAttribute('type', 'checkbox');
-      checkbox.checked = entry.selected;
-      checkbox.setAttribute('aria-label', `选择 ${entry.label}`);
-      checkbox.disabled = state.phase === 'running';
-      checkbox.addEventListener('change', () => controller.toggleItem(itemKeyOf(entry.item)));
-      checkCell.append(checkbox);
-      tr.append(checkCell);
+      tr.setAttribute('data-key', itemKeyOf(entry.item));
+      attachRowExpand(tr);
 
-      const titleCellElement = doc.createElement('td');
-      titleCellElement.className = 'cell cell-title';
       const title = options.resolveTitle?.(entry.item) ?? entry.label;
-      const titleText = createElement(doc, 'span', { text: truncate(title, 90), className: 'title-text' });
-      if (entry.notes.length) titleText.title = entry.notes.join('；');
-      titleCellElement.append(titleText);
-      tr.append(titleCellElement);
+      const titleCell = createElement(doc, 'td', { className: 'cell cell-title' });
+      titleCell.append(createElement(doc, 'span', { text: truncate(title, 90), className: 'cell-main' }));
+      const fullTitle = entry.notes.length ? `${title}\n${entry.notes.join('；')}` : title;
+      if (fullTitle !== title) {
+        titleCell.append(createElement(doc, 'span', { text: fullTitle, className: 'cell-full' }));
+      }
+      titleCell.title = fullTitle;
+      tr.append(titleCell);
 
-      const coverageCell = doc.createElement('td');
-      coverageCell.textContent = renderCoverage(entry.coverage);
-      tr.append(coverageCell);
+      const material = entry.material;
+      const abstractChars = material?.abstractText?.trim().length ?? 0;
+      tr.append(
+        expandableCell(
+          doc,
+          abstractChars ? `${abstractChars} 字` : '无',
+          material?.abstractText ?? null,
+          abstractChars ? 'value' : 'empty',
+        ),
+      );
 
-      const noteCell = doc.createElement('td');
-      noteCell.textContent = entry.hasNote ? (entry.noteSnippet?.trim() || '有') : '无';
-      if (entry.hasNote && entry.noteSnippet) noteCell.title = entry.noteSnippet;
-      noteCell.className = entry.hasNote ? 'cell cell-value' : 'cell cell-empty';
-      tr.append(noteCell);
+      const pages = material?.pageCount ?? null;
+      tr.append(
+        expandableCell(
+          doc,
+          !material?.hasFulltext ? '无' : pages === null ? '有' : `${pages} 页`,
+          material?.hasFulltext
+            ? pages === null
+              ? '本地已有可读全文（未取到页数）'
+              : `本地 PDF 共 ${pages} 页`
+            : null,
+          material?.hasFulltext ? 'value' : 'empty',
+        ),
+      );
 
-      const keywordCell = doc.createElement('td');
-      keywordCell.textContent = entry.keywords.length ? entry.keywords.slice(0, 3).join('、') : '无';
-      if (entry.keywords.length > 3) keywordCell.textContent += ` 等 ${entry.keywords.length} 个`;
-      if (entry.keywords.length) keywordCell.title = entry.keywords.join('、');
-      keywordCell.className = entry.keywords.length ? 'cell cell-value' : 'cell cell-empty';
-      tr.append(keywordCell);
+      tr.append(
+        expandableCell(
+          doc,
+          entry.hasNote ? entry.noteSnippet?.trim() || '有' : '无',
+          entry.noteFull ?? entry.noteSnippet ?? null,
+          entry.hasNote ? 'value' : 'empty',
+        ),
+      );
+
+      const keywords = entry.keywords;
+      tr.append(
+        expandableCell(
+          doc,
+          keywords.length ? keywords.slice(0, 4).join('、') : '无',
+          keywords.length ? keywords.join('、') : null,
+          keywords.length ? 'value' : 'empty',
+        ),
+      );
 
       list.append(tr);
     }
@@ -123,7 +185,9 @@ export function mountAiWindow(options: AiWindowOptions): () => void {
       newTerms.append(chip);
     }
     if (state.newTerms.full) {
-      newTerms.append(createElement(doc, 'p', { text: '容器已满：本批已暂停，请先处理容器内的新词。', className: 'message message-warning' }));
+      newTerms.append(
+        createElement(doc, 'p', { text: '容器已满：本批已暂停，请先处理容器内的新词。', className: 'message message-warning' }),
+      );
     }
   };
 
@@ -135,11 +199,10 @@ export function mountAiWindow(options: AiWindowOptions): () => void {
     void controller.run();
   });
   cancelButton.addEventListener('click', () => controller.cancel());
+  capacityInput.addEventListener('change', () =>
+    controller.setContainerCapacity(Number.parseInt(capacityInput.value, 10)),
+  );
   clearTerms.addEventListener('click', () => controller.clearNewTerms());
-  capacityInput.addEventListener('change', () => {
-    const value = Number.parseInt(capacityInput.value, 10);
-    if (Number.isFinite(value) && value > 0) controller.setContainerCapacity(value);
-  });
 
   const unsubscribe = controller.subscribe(() => render());
   render();

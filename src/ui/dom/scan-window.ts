@@ -6,7 +6,6 @@ import {
   renderImpactFactorCell,
   renderInstitutionCell,
   renderKeywordsCell,
-  renderNoteCell,
   renderQuartileCell,
   renderTopFromMetrics,
 } from '../display.js';
@@ -15,7 +14,7 @@ import type { ScanController } from '../scan-controller.js';
 import { canCancel, canFill, planForState, statusLine } from '../scan-state.js';
 import { SCAN_FIELDS, itemKeyOf, type ScanField, type ScopeMode, type ScannedItem } from '../types.js';
 import { describePlanForItem } from '../write-plan.js';
-import type { DomDocument, DomWindow } from './dom-types.js';
+import type { DomDocument, DomElement, DomWindow } from './dom-types.js';
 import { currentDocument, currentWindow, requireElement } from './dom-types.js';
 import {
   cellFromView,
@@ -65,14 +64,47 @@ function metricStateFor(row: ScannedItem): StatusLike {
 function abstractCell(row: ScannedItem): CellView {
   const text = row.existingAbstract?.trim() ?? '';
   if (!text) return { tone: 'empty', text: '无', hint: '库里没有摘要' };
-  return { tone: 'value', text: `${text.length} 字`, hint: text.slice(0, 120) };
+  return { tone: 'value', text: `${text.length} 字`, hint: text };
 }
 
-/** 全文列：只显示有无。 */
+/** 全文列：显示本地 PDF 页数；没有全文显示「无」。 */
 function fulltextCell(row: ScannedItem): CellView {
-  return row.localFulltext
-    ? { tone: 'value', text: '有', hint: '本地已有可读全文' }
-    : { tone: 'empty', text: '无', hint: '本地没有可读全文' };
+  if (!row.localFulltext) return { tone: 'empty', text: '无', hint: '本地没有可读全文' };
+  const pages = row.localFulltextPages;
+  return {
+    tone: 'value',
+    text: pages === null ? '有' : `${pages} 页`,
+    hint: pages === null ? '本地已有可读全文（未取到页数）' : `本地 PDF 共 ${pages} 页`,
+  };
+}
+
+/**
+ * 一行一个单元格：默认只显示紧凑值（单行省略），行被选中时显示完整值。
+ * `full` 与 `compact` 相同就不额外放节点。
+ */
+function expandableCell(
+  doc: DomDocument,
+  compact: string,
+  full: string | null,
+  tone: 'value' | 'empty' | 'partial' | 'failure' = 'value',
+): DomElement {
+  const cell = createElement(doc, 'td', { className: `cell cell-${tone}` });
+  cell.append(createElement(doc, 'span', { text: compact, className: 'cell-main' }));
+  const fullText = full ?? compact;
+  if (fullText !== compact) cell.append(createElement(doc, 'span', { text: fullText, className: 'cell-full' }));
+  cell.title = fullText;
+  return cell;
+}
+
+/** 点击行切换展开；点到行内控件（复选框、按钮）时不切换。 */
+function attachRowExpand(tr: DomElement): void {
+  tr.setAttribute('data-expanded', 'false');
+  tr.addEventListener('click', (event) => {
+    const tag = (event.target as { tagName?: string } | null)?.tagName;
+    if (tag && ['INPUT', 'BUTTON', 'LABEL', 'A', 'SELECT'].includes(tag)) return;
+    const expanded = tr.getAttribute('data-expanded') === 'true';
+    tr.setAttribute('data-expanded', expanded ? 'false' : 'true');
+  });
 }
 
 export function mountScanWindow(options: ScanWindowOptions): () => void {
@@ -121,35 +153,58 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
     for (const row of state.rows) {
       const tr = doc.createElement('tr');
       tr.setAttribute('data-key', itemKeyOf(row.item));
+      attachRowExpand(tr);
       const title = options.resolveTitle?.(row.item) ?? row.label;
       tr.append(titleCell(doc, title, row.label, [formatYear(row.year), row.journalTitle ?? '期刊未知']));
       const statistics = row.citations.value?.statistics ?? null;
-      const cells = [
-        abstractCell(row),
-        fulltextCell(row),
-        renderCitationCountCell(
-          statistics?.citingWorks ?? row.stored.citationCounts.citing,
-          'citing',
-        ),
-        renderCitationCountCell(
-          statistics?.referencedWorks ?? row.stored.citationCounts.referenced,
-          'referenced',
-        ),
-      ];
-      for (const cell of cells) tr.append(cellFromView(doc, cell));
+      const abstractView = abstractCell(row);
+      tr.append(
+        expandableCell(doc, abstractView.text, abstractView.hint, abstractView.tone === 'value' ? 'value' : 'empty'),
+      );
+      const fulltextView = fulltextCell(row);
+      tr.append(
+        expandableCell(doc, fulltextView.text, fulltextView.hint, row.localFulltext ? 'value' : 'empty'),
+      );
+      for (const [count, kind] of [
+        [statistics?.citingWorks ?? row.stored.citationCounts.citing, 'citing'],
+        [statistics?.referencedWorks ?? row.stored.citationCounts.referenced, 'referenced'],
+      ] as const) {
+        const view = renderCitationCountCell(count, kind);
+        tr.append(
+          expandableCell(doc, view.text, count === null ? null : view.hint, count === null ? 'empty' : 'value'),
+        );
+      }
 
       // Top / 分区 / IF 用本次抓到的指标，没抓到时退回库里已保存的指标。
       const metricState = metricStateFor(row);
-      const metrics = row.metrics.value ?? row.stored.metrics;      const extra = [
+      const metrics = row.metrics.value ?? row.stored.metrics;
+      const extra = [
         renderTopFromMetrics(metrics, metricState),
         renderCountryCell(row.stored.affiliation?.institutions ?? []),
         renderInstitutionCell(row.stored.affiliation?.institutions ?? []),
         renderQuartileCell(metrics, metricState),
         renderImpactFactorCell(metrics, metricState),
-        renderNoteCell(row.stored.noteCount, row.stored.noteSnippet),
-        renderKeywordsCell(row.stored.keywords),
       ];
       for (const cell of extra) tr.append(cellFromView(doc, cell));
+
+      // 简记与标签：紧凑值 + 完整内容（展开时显示）。
+      tr.append(
+        expandableCell(
+          doc,
+          row.stored.noteCount ? (row.stored.noteCount > 1 ? `有（${row.stored.noteCount} 版）` : '有') : '无',
+          row.stored.noteFull ?? row.stored.noteSnippet,
+          row.stored.noteCount ? 'value' : 'empty',
+        ),
+      );
+      tr.append(
+        expandableCell(
+          doc,
+          renderKeywordsCell(row.stored.keywords).text,
+          row.stored.keywords.join('、') || null,
+          row.stored.keywords.length ? 'value' : 'empty',
+        ),
+      );
+
       const planCell = doc.createElement('td');
       planCell.className = 'cell cell-plan';
       planCell.textContent = describePlanForItem(plan, itemKeyOf(row.item));

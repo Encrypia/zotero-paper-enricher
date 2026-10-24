@@ -10,6 +10,7 @@ import { toProviderError } from '../contracts/errors.js';
 import type { ServiceMap } from '../contracts/services.js';
 import { normalizeNoteVariants } from '../contracts/storage.js';
 import { emptyStoredFacts, fromResult, itemKeyOf, itemLabel, notQueried } from './types.js';
+import { describeNoteText } from './display.js';
 
 /**
  * 缺口扫描：只读，不写库。
@@ -23,7 +24,7 @@ export interface ScanDeps {
   /** 题名解析由接线层提供；缺省回退到条目键。 */
   resolveLabel?: (item: ItemRef) => string | null;
   /** 打开窗口时收集的本地事实（键为 `libraryId/itemKey`）。 */
-  localFacts?: Record<string, { hasFulltext: boolean }>;
+  localFacts?: Record<string, { hasFulltext: boolean; fulltextPages?: number | null }>;
   /** 期刊信息缓存：命中则不必再查指标接口。 */
   journalCache?: { freshMetrics(journalKey: string): Promise<JournalMetric[] | null> };
 }
@@ -53,6 +54,7 @@ function blankItem(item: ItemRef, label: string): ScannedItem {
     metrics: { ...notQueried<JournalMetric[]>() },
     stored: emptyStoredFacts(),
     localFulltext: false,
+    localFulltextPages: null,
     metricsFromCache: false,
   };
 }
@@ -158,6 +160,7 @@ async function readStoredFacts(
     facts.noteCount = variants.length;
     const latest = variants[variants.length - 1];
     facts.noteSnippet = latest?.note?.oneLine ?? latest?.note?.problem ?? null;
+    facts.noteFull = describeNoteText(latest?.note ?? null);
   }
 
   const keywordStore = services.storage.keywords;
@@ -218,6 +221,7 @@ async function scanOne(
     existingAbstract,
     stored: await readStoredFacts(item, identity ?? null, ctx, services),
     localFulltext: deps.localFacts?.[itemKeyOf(item)]?.hasFulltext ?? false,
+    localFulltextPages: deps.localFacts?.[itemKeyOf(item)]?.fulltextPages ?? null,
   };
 
   if (!identity) {
@@ -257,6 +261,7 @@ async function scanLocalOne(item: ItemRef, ctx: JobContext, deps: ScanDeps): Pro
   const { services } = deps;
   const itemKey = itemKeyOf(item);
   const localFulltext = deps.localFacts?.[itemKey]?.hasFulltext ?? false;
+  const localFulltextPages = deps.localFacts?.[itemKey]?.fulltextPages ?? null;
 
   const identityResult = await services.storage.resolveIdentity(item, ctx);
   const identity = identityResult.value;
@@ -277,6 +282,7 @@ async function scanLocalOne(item: ItemRef, ctx: JobContext, deps: ScanDeps): Pro
     identity: fromResult(identityResult),
     existingAbstract,
     localFulltext,
+    localFulltextPages,
     stored: facts,
   };
 

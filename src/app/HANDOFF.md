@@ -332,6 +332,14 @@ python build.py                  → exit 0（16 条目，0.3.7 SHA256 c8b4e1d9�
   `tests/integration/top-lists.test.ts`（4 项）覆盖。当前内置：CCF A（37）、FT50（50）、
   Nature Index（177）、UTD24（24）、中科院 2025 TOP（1789）。
 
+- **0.3.28**：两个窗口的列表改成同一形态：
+  - AI 总结去掉勾选框（`setItems` 默认 `selected: true`，执行时仍按 `needsNote`/`needsKeywords` 只补空缺），
+    列改为 标题 / 摘要（N 字）/ 全文（N 页）/ 简记（一行）/ 标签（一行）；
+  - 补全窗口的全文列改为显示本地 PDF 页数（`localFacts.fulltextPages` ← `PaperMaterial.pageCount`）；
+  - 两个窗口都默认单行省略，**点行展开**显示完整内容（摘要正文、简记全文、全部标签、计划说明），
+    再点一次折叠；点行内复选框/按钮不会误触发展开（`data-expanded` + `.cell-main/.cell-full`）。
+  - 新增 `describeNoteText()`（简记全文）与 `renderCountBriefCell()`。
+
 ## 6. mock 与真实验证的明确区分
 
 **真实执行（本地、离线）**

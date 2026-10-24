@@ -71,6 +71,8 @@ export interface AiWindowItem {
   /** 库里已有的简记（扫描时只读，用于「只补空缺」）。 */
   hasNote: boolean;
   noteSnippet: string | null;
+  /** 完整简记（列表展开时显示）。 */
+  noteFull?: string | null;
   /** 库里已有的关键词标签。 */
   keywords: string[];
   needsNote: boolean;
@@ -85,6 +87,7 @@ export interface AiWindowItemInput {
   notes?: string[];
   hasNote?: boolean;
   noteSnippet?: string | null;
+  noteFull?: string | null;
   keywords?: string[];
 }
 
@@ -244,13 +247,14 @@ export function createAiController(options: AiControllerOptions): AiController {
           return {
             item: entry.item,
             label: entry.label ?? itemKeyOf(entry.item),
-            // 只补空缺：两样都有的条目不默认勾选，但仍可手动勾上。
-            selected: needsNote || needsKeywords,
+            // 界面不再提供勾选框：默认全部参与，实际执行时只补缺的部分。
+            selected: true,
             material: entry.material,
             coverage: entry.material ? materialCoverage(entry.material) : 'none',
             notes: entry.notes ?? [],
             hasNote,
             noteSnippet: entry.noteSnippet ?? null,
+            noteFull: entry.noteFull ?? null,
             keywords,
             needsNote,
             needsKeywords,

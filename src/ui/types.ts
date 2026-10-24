@@ -159,6 +159,8 @@ export interface StoredFacts {
   noteCount: number;
   /** 简记一行的开头，便于在列表里认出是哪条。 */
   noteSnippet: string | null;
+  /** 完整简记（展开时显示）。 */
+  noteFull: string | null;
   keywords: string[];
   metrics: JournalMetric[];
   /** 已缓存的一跳引文数量：citing=被引（别人引用本文），referenced=参考文献。 */
@@ -170,6 +172,7 @@ export function emptyStoredFacts(): StoredFacts {
     affiliation: null,
     noteCount: 0,
     noteSnippet: null,
+    noteFull: null,
     keywords: [],
     metrics: [],
     citationCounts: { citing: null, referenced: null },
@@ -191,6 +194,8 @@ export interface ScannedItem {
   stored: StoredFacts;
   /** 本地是否已有可读全文（打开窗口时由材料收集结果给出）。 */
   localFulltext: boolean;
+  /** 本地全文页数；没有全文或未抽取到页数时为 null。 */
+  localFulltextPages: number | null;
   /** 指标来自本地期刊缓存时为 true（不必再写一次）。 */
   metricsFromCache: boolean;
 }

@@ -12,7 +12,7 @@ interface ScanArgs {
   collectionName?: string | null;
   mode?: 'selected_items' | 'collection' | 'collection_recursive';
   titles?: Record<string, string>;
-  localFacts?: Record<string, { hasFulltext: boolean; hasAbstract: boolean; abstractChars: number }>;
+  localFacts?: Record<string, { hasFulltext: boolean; hasAbstract: boolean; abstractChars: number; fulltextPages?: number | null }>;
   /** 本地期刊信息目录（读取缓存指标）。 */
   catalog?: { freshMetrics(journalKey: string): Promise<unknown[] | null> };
   createContext?: (
