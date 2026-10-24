@@ -23,15 +23,22 @@
       .pe-pane textarea{flex:1 1 100%;min-width:0;width:auto;min-height:52px;margin:0;padding:2px 4px;font:inherit}
       .pe-pane button{font:inherit;margin:0;padding:1px 8px;border-radius:4px;border:1px solid rgba(127,127,127,.5);background:transparent;color:inherit;cursor:pointer}
       .pe-pane button:disabled{opacity:.45;cursor:default}
-      .pe-pane .provider-list{margin:0 0 2px;padding-left:18px;font-size:.9em}
-      .pe-pane .provider-list li{display:flex;align-items:center;gap:6px;margin:0;padding:0}
-      .pe-pane .provider-list li .row-actions{margin-left:auto}
+      .pe-pane .provider-list{list-style:none;margin:4px 0 2px;padding:0;display:flex;flex-wrap:wrap;gap:6px;font-size:.95em}
+      .pe-pane .provider-list li{display:flex;align-items:center;gap:6px;margin:0;padding:2px 8px 2px 4px;border:1px solid rgba(127,127,127,.4);border-radius:999px;background:#fff;color:#1f2d27}
+      .pe-pane .provider-list .provider-index{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 3px;border-radius:999px;background:#176c4f;color:#fff;font-size:.75em;font-variant-numeric:tabular-nums}
+      .pe-pane .provider-list li .row-actions{margin-left:2px}
+      .pe-pane .provider-list li .cell-hint{flex:0 0 auto;font-size:.85em;opacity:.75}
+      .pe-pane .provider-select{min-width:180px}
       .pe-pane .cell-hint{flex:1 1 100%;opacity:.7;font-size:.9em;margin:0}
       .pe-pane .message{margin:2px 0;padding:2px 6px;border-radius:4px}
       .pe-pane .message-error{border:1px solid #a33;color:#a33}
       .pe-pane .message-success{border:1px solid #176c4f}
       .pe-pane .message-warning{border:1px solid #a8791f}
       .pe-pane .messages{max-height:110px;overflow:auto;margin:4px 0}
+      @media (prefers-color-scheme: dark){
+        .pe-pane .provider-list li{background:#2f2f2f;color:inherit;border-color:rgba(255,255,255,.28)}
+        .pe-pane .provider-list .provider-index{background:#2f8f6b}
+      }
     </html:style>
     <html:div class="pe-pane">
       <html:div class="pe-top">

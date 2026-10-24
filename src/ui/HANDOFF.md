@@ -2,7 +2,7 @@
 
 状态：逻辑与状态机已实现并有自动化测试；DOM/XHTML 交互仅实现，尚未人工验收（见“未自动化”）。
 
-## 2026-10-24 追加（0.3.10 / 0.3.11）
+## 2026-10-24 追加（0.3.10 – 0.3.14）
 
 - 补全窗口新增 7 个展示列：`Top`、`国家`、`机构`、`期刊分区`、`IF`、`简记`、`标签`。
   数据来自 `ScannedItem.stored`（扫描阶段只读 `storage.affiliations` / `readNotes` /
@@ -21,6 +21,9 @@
   「缺简记或缺标签」的条目，执行时也只补齐缺口（已有简记/关键词不覆盖，给出说明）。
   `AiWindowItem` 增加 `hasNote` / `noteSnippet` / `keywords` / `needsNote` / `needsKeywords`，
   由 `app/windows/ai.ts` 在开窗前只读补齐。
+- 0.3.14：设置面板的供应商排序改为白底词条（chip）+ 序号徽标；AI 区新增「服务商」下拉
+  （`src/ui/ai-providers.ts`），选中后自动填 `baseUrl` / `model`，保存时同时写入
+  `providerId`；旧配置的 `providerId` 为 `custom` 时会按地址反推显示。
 
 ## 导出接口与契约版本
 

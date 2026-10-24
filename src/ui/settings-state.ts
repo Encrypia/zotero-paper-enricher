@@ -16,6 +16,7 @@ import {
   type SettingsStore,
 } from '../contracts/settings.js';
 import { errorMessage, successMessage, warningMessage, describeError, type UiMessage } from './messages.js';
+import { guessProviderId } from './ai-providers.js';
 import { previewMetricTemplate } from './display.js';
 
 /**
@@ -482,7 +483,11 @@ export function createSettingsController(options: SettingsControllerOptions): Se
       writeZoteroTags: preferences.writeZoteroTags,
       usageLimitCharacters: preferences.usageLimitCharacters,
       ai: {
-        providerId: aiConfig.providerId,
+        // 旧配置里 providerId 可能是 'custom'；地址能对上预设时按预设显示。
+        providerId:
+          aiConfig.providerId && aiConfig.providerId !== 'custom'
+            ? aiConfig.providerId
+            : guessProviderId(aiConfig.baseUrl),
         baseUrl: aiConfig.baseUrl,
         model: aiConfig.model,
         timeoutMs: aiConfig.timeoutMs,

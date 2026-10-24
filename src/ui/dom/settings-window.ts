@@ -1,5 +1,6 @@
 import type { FieldId } from '../../contracts/settings.js';
 import { SETTINGS_SECTIONS } from '../contributions.js';
+import { AI_PROVIDER_PRESETS, aiProviderPreset, guessProviderId } from '../ai-providers.js';
 import type { SettingsController, SettingsFormModel } from '../settings-state.js';
 import type { DomDocument, DomElement } from './dom-types.js';
 import { currentDocument, requireElement } from './dom-types.js';
@@ -123,8 +124,9 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
         );
 
         const list = createElement(doc, 'ol', { className: 'provider-list' });
-        for (const provider of field.providers) {
-          const item = createElement(doc, 'li');
+        field.providers.forEach((provider, index) => {
+          const item = createElement(doc, 'li', { className: 'provider-chip' });
+          item.append(createElement(doc, 'span', { text: String(index + 1), className: 'provider-index' }));
           item.append(
             checkbox(doc, provider.label, provider.enabled, (next) => {
               void controller.setProviderEnabled(module.moduleId, field.field as FieldId, provider.id, next);
@@ -145,7 +147,7 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
           order.append(up, down);
           item.append(order);
           list.append(item);
-        }
+        });
         fieldBox.append(list);
 
         if (field.template !== null) {
@@ -293,7 +295,31 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
     credential.setAttribute('placeholder', '凭据引用（不要粘贴密钥本体）');
     const timeout = input(doc, String(ai.timeoutMs), 'number');
 
+    const providerSelect = createElement(doc, 'select', { className: 'provider-select' });
+    const currentProviderId = ai.providerId || guessProviderId(ai.baseUrl);
+    for (const preset of AI_PROVIDER_PRESETS) {
+      const option = createElement(doc, 'option', { text: preset.label });
+      option.setAttribute('value', preset.id);
+      providerSelect.append(option);
+    }
+    providerSelect.value = currentProviderId;
+    const providerRow = row(doc, {
+      label: '服务商',
+      control: providerSelect,
+      hint: aiProviderPreset(currentProviderId)?.note ?? undefined,
+    });
+    providerSelect.addEventListener('change', () => {
+      const preset = aiProviderPreset(providerSelect.value);
+      if (!preset) return;
+      // 只填输入框，点「保存 AI 配置」才写库；自定义项保留用户已填内容。
+      if (preset.baseUrl) baseUrl.value = preset.baseUrl;
+      if (preset.model) modelInput.value = preset.model;
+      const hint = providerRow.querySelector('.cell-hint');
+      if (hint) hint.textContent = preset.note ?? '';
+    });
+
     aiSection.append(
+      providerRow,
       row(doc, { label: '接口地址', control: baseUrl, hint: '仅 https。' }),
       row(doc, { label: '模型', control: modelInput, hint: '填该服务支持的具体模型名。' }),
       row(doc, { label: '凭据引用', control: credential, hint: `当前：${ai.credentialLabel}；密钥本体不会写入配置。` }),
@@ -305,6 +331,7 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
         actions: [
           button(doc, '保存 AI 配置', () => {
             void controller.setAiConfig({
+              providerId: providerSelect.value,
               baseUrl: baseUrl.value.trim(),
               model: modelInput.value.trim(),
               timeoutMs: Number.parseInt(timeout.value, 10),
