@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import type { AffiliationRecord } from '../../src/contracts/affiliation.js';
 import { fixtureProvenance } from '../../src/contracts/mocks/fixtures.js';
 import {
+  renderCitationCountCell,
   renderCountryCell,
   renderInstitutionCell,
   renderKeywordsCell,
@@ -39,12 +40,12 @@ describe('补全窗口新增列', () => {
 
   it('没有机构记录时国家与机构列显示占位而不是空白', () => {
     assert.equal(renderCountryCell([]).text, '—');
-    assert.equal(renderInstitutionCell([]).text, '—');
+    assert.equal(renderInstitutionCell([]).text, '无');
   });
 
-  it('机构列首项 + 数量，完整列表进 hint', () => {
+  it('机构列只显示数量，完整列表进 hint', () => {
     const cell = renderInstitutionCell([record('清华大学', 'CN'), record('MIT', 'US')]);
-    assert.equal(cell.text, '清华大学（中国（CN）） 等 2 所');
+    assert.equal(cell.text, '2 所');
     assert.match(cell.hint ?? '', /MIT/);
   });
 
@@ -70,5 +71,11 @@ describe('补全窗口新增列', () => {
     const cell = renderKeywordsCell(['甲', '乙', '丙', '丁']);
     assert.equal(cell.text, '甲、乙、丙 等 4 个');
     assert.equal(cell.hint, '甲、乙、丙、丁');
+  });
+
+  it('引用数量列区分无数据与真实 0', () => {
+    assert.equal(renderCitationCountCell(null, 'citing').text, '无');
+    assert.equal(renderCitationCountCell(0, 'referenced').text, '0');
+    assert.equal(renderCitationCountCell(12, 'citing').text, '12');
   });
 });

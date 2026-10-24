@@ -1,12 +1,11 @@
 import type { CollectionRef, ItemRef } from '../../contracts/identity.js';
 import {
   formatYear,
-  renderCitationsCell,
+  renderCitationCountCell,
   renderCountryCell,
   renderImpactFactorCell,
   renderInstitutionCell,
   renderKeywordsCell,
-  renderMetricsCell,
   renderNoteCell,
   renderQuartileCell,
   renderTopFromMetrics,
@@ -124,18 +123,24 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       tr.setAttribute('data-key', itemKeyOf(row.item));
       const title = options.resolveTitle?.(row.item) ?? row.label;
       tr.append(titleCell(doc, title, row.label, [formatYear(row.year), row.journalTitle ?? '期刊未知']));
+      const statistics = row.citations.value?.statistics ?? null;
       const cells = [
         abstractCell(row),
         fulltextCell(row),
-        renderCitationsCell(row.citations),
-        renderMetricsCell(row.stored.metrics, metricStateFor(row), { template: options.metricTemplate ?? null }),
+        renderCitationCountCell(
+          statistics?.citingWorks ?? row.stored.citationCounts.citing,
+          'citing',
+        ),
+        renderCitationCountCell(
+          statistics?.referencedWorks ?? row.stored.citationCounts.referenced,
+          'referenced',
+        ),
       ];
       for (const cell of cells) tr.append(cellFromView(doc, cell));
 
       // Top / 分区 / IF 用本次抓到的指标，没抓到时退回库里已保存的指标。
       const metricState = metricStateFor(row);
-      const metrics = row.metrics.value ?? row.stored.metrics;
-      const extra = [
+      const metrics = row.metrics.value ?? row.stored.metrics;      const extra = [
         renderTopFromMetrics(metrics, metricState),
         renderCountryCell(row.stored.affiliation?.institutions ?? []),
         renderInstitutionCell(row.stored.affiliation?.institutions ?? []),

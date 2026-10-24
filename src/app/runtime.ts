@@ -134,6 +134,9 @@ export interface RuntimeXulDocument {
   getElementById(id: string): RuntimeXulElement | null;
   createElement(tag: string): RuntimeXulElement;
   createXULElement?(tag: string): RuntimeXulElement;
+  addEventListener?(type: string, listener: (event: unknown) => void, useCapture?: boolean): void;
+  removeEventListener?(type: string, listener: (event: unknown) => void, useCapture?: boolean): void;
+  querySelector?(selectors: string): RuntimeXulElement | null;
 }
 
 export interface RuntimeXulElement {
@@ -142,7 +145,10 @@ export interface RuntimeXulElement {
   hidden?: boolean;
   disabled?: boolean;
   value?: string;
-  parentNode?: { removeChild(child: RuntimeXulElement): void } | null;
+  parentNode?: {
+    removeChild(child: RuntimeXulElement): void;
+    insertBefore?(child: RuntimeXulElement, reference: RuntimeXulElement | null): RuntimeXulElement;
+  } | null;
   appendChild(child: RuntimeXulElement): RuntimeXulElement;
   setAttribute(name: string, value: string): void;
   getAttribute(name: string): string | null;
@@ -153,6 +159,7 @@ export interface RuntimeXulElement {
   addmenuitemsep?(label: string): RuntimeXulElement;
   /** 查找子节点；用于定位「工具 → 开发者」菜单里没有 id 的匿名 menupopup。 */
   querySelector?(selectors: string): RuntimeXulElement | null;
+  querySelectorAll?(selectors: string): RuntimeXulElement[];
   firstElementChild?: RuntimeXulElement | null;
 }
 

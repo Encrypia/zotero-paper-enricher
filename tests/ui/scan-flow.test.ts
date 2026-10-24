@@ -119,6 +119,26 @@ describe('补全窗口：范围 → 扫描 → 预览 → 执行', () => {
     assert.ok((harness.context()?.progressUpdates.length ?? 0) > 0);
   });
 
+  it('已有摘要的条目仍然检查并补齐其他缺失项', async () => {
+    const { controller, mock, counters } = setup();
+    mock.services.storage.resolveIdentity = async (ref: ItemRef) =>
+      succeeded(fixtureIdentity({ item: ref, title: `题名 ${ref.itemKey}` }), provenance);
+    const originalReadAbstract = mock.services.storage.readAbstract;
+    mock.services.storage.readAbstract = async (ref, ctx) =>
+      ref.itemKey === 'K1'
+        ? succeeded({ text: '这是库里已有的摘要正文。'.repeat(8), provenance, schemaVersion: '1.0.0' }, provenance)
+        : originalReadAbstract(ref, ctx);
+
+    await controller.refreshLocal();
+    const k1 = controller.state.rows.find((row) => row.item.itemKey === 'K1');
+    assert.ok(k1?.existingAbstract, '本地视图应读到已有摘要');
+
+    await controller.fillGaps();
+    assert.equal(counters.writeAbstract, 1, 'K1 已有摘要不写，K2 失败，只写 K3');
+    assert.ok(counters.writeCitationGraph > 0, 'K1 的引文仍要补，不能因为已有摘要整条跳过');
+    assert.equal(mock.recorder.countOf('metrics', 'lookupJournal'), 3, '指标也要按缺失逐篇查询');
+  });
+
   it('打开即载入本地状态（不联网），补充缺失一次完成查询与写入', async () => {
     const { controller, mock, counters } = setup();
     mock.services.storage.resolveIdentity = async (ref: ItemRef) =>

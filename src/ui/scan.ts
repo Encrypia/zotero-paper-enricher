@@ -110,7 +110,7 @@ function journalKeyOf(journal: WorkIdentity['journal'] | null | undefined, item:
  */
 async function readStoredFacts(
   item: ItemRef,
-  journal: WorkIdentity['journal'] | null | undefined,
+  identity: WorkIdentity | null,
   ctx: JobContext,
   services: ServiceMap,
 ): Promise<StoredFacts> {
@@ -147,8 +147,18 @@ async function readStoredFacts(
 
   const metricsStore = services.storage.metrics;
   if (metricsStore) {
-    const result = await metricsStore.readMetrics(journalKeyOf(journal, item), ctx);
+    const result = await metricsStore.readMetrics(journalKeyOf(identity?.journal ?? null, item), ctx);
     if (result.status === 'success' && result.value) facts.metrics = [...result.value];
+  }
+
+  if (identity) {
+    const [citing, referenced] = await Promise.all([
+      services.storage.readCitationGraph(identity, 'citations', ctx),
+      services.storage.readCitationGraph(identity, 'references', ctx),
+    ]);
+    const count = (result: { status: string; value: { edges: unknown[] } | null }): number | null =>
+      result.status === 'success' || result.status === 'partial' ? (result.value?.edges.length ?? 0) : null;
+    facts.citationCounts = { citing: count(citing), referenced: count(referenced) };
   }
 
   return facts;
@@ -178,7 +188,7 @@ async function scanOne(
     journalTitle: identity?.journal.title ?? null,
     identity: fromResult(identityResult),
     existingAbstract,
-    stored: await readStoredFacts(item, identity?.journal ?? null, ctx, services),
+    stored: await readStoredFacts(item, identity ?? null, ctx, services),
     localFulltext: deps.localFacts?.[itemKeyOf(item)]?.hasFulltext ?? false,
   };
 
@@ -229,6 +239,7 @@ async function scanLocalOne(item: ItemRef, ctx: JobContext, deps: ScanDeps): Pro
       : null;
 
   const empty = blankItem(item, label);
+  const facts = await readStoredFacts(item, identity ?? null, ctx, services);
   const scanned: ScannedItem = {
     ...empty,
     year: identity?.year ?? null,
@@ -236,23 +247,18 @@ async function scanLocalOne(item: ItemRef, ctx: JobContext, deps: ScanDeps): Pro
     identity: fromResult(identityResult),
     existingAbstract,
     localFulltext,
-    stored: await readStoredFacts(item, identity?.journal ?? null, ctx, services),
+    stored: facts,
   };
 
-  if (identity) {
-    const [citing, referenced] = await Promise.all([
-      services.storage.readCitationGraph(identity, 'citations', ctx),
-      services.storage.readCitationGraph(identity, 'references', ctx),
-    ]);
-    const cachedCiting = citing.status === 'success' || citing.status === 'partial';
-    const cachedReferenced = referenced.status === 'success' || referenced.status === 'partial';
-    scanned.citations = {
-      status: cachedCiting || cachedReferenced ? 'success' : 'not_found',
-      value: { statistics: null, cachedCiting, cachedReferenced },
-      error: null,
-      note: null,
-    };
-  }
+  // 引用列用同一批缓存图：有任一方向就视为已缓存。
+  const cachedCiting = facts.citationCounts.citing !== null;
+  const cachedReferenced = facts.citationCounts.referenced !== null;
+  scanned.citations = {
+    status: cachedCiting || cachedReferenced ? 'success' : 'not_found',
+    value: { statistics: null, cachedCiting, cachedReferenced },
+    error: null,
+    note: null,
+  };
   return scanned;
 }
 

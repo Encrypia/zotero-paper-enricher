@@ -105,7 +105,8 @@ export function createFieldSelection(patch: Partial<FieldSelection> = {}): Field
   return {
     abstract: patch.abstract ?? true,
     fulltext: patch.fulltext ?? true,
-    citations: patch.citations ?? false,
+    // 默认开启：引用/被引数量要抓一次才有数据。
+    citations: patch.citations ?? true,
     metrics: patch.metrics ?? true,
   };
 }
@@ -160,10 +161,19 @@ export interface StoredFacts {
   noteSnippet: string | null;
   keywords: string[];
   metrics: JournalMetric[];
+  /** 已缓存的一跳引文数量：citing=被引（别人引用本文），referenced=参考文献。 */
+  citationCounts: { citing: number | null; referenced: number | null };
 }
 
 export function emptyStoredFacts(): StoredFacts {
-  return { affiliation: null, noteCount: 0, noteSnippet: null, keywords: [], metrics: [] };
+  return {
+    affiliation: null,
+    noteCount: 0,
+    noteSnippet: null,
+    keywords: [],
+    metrics: [],
+    citationCounts: { citing: null, referenced: null },
+  };
 }
 
 export interface ScannedItem {

@@ -534,7 +534,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
         prefs,
         backend,
         credentialStore: credentials,
-        pluginVersion: options.pluginVersion ?? '0.3.15',
+        pluginVersion: options.pluginVersion ?? '0.3.16',
         contractsVersion: CONTRACTS_VERSION,
         now,
         socketFactory: options.agent?.socketFactory,
@@ -581,6 +581,8 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   }
 
   let started = false;
+  /** 每个主窗口的列选择器解绑函数。 */
+  const columnPickerBindings = new Map<RuntimeMainWindow, () => void>();
 
   return {
     container,
@@ -604,6 +606,8 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     async stop() {
       // 先取消在跑的任务，再注销界面，最后逆序停止模块。
       queue.cancelAll('插件正在停用');
+      for (const dispose of columnPickerBindings.values()) dispose();
+      columnPickerBindings.clear();
       itemColumns.unregister();
       ui.unregisterAllWindows();
       await registry.stopAll({ services: container, logger });
@@ -614,10 +618,13 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     state: () => registry.state(),
     onMainWindowLoad(window) {
       ui.registerWindow(window);
+      columnPickerBindings.set(window, itemColumns.attachWindow(window));
       // 主窗口上的副本：面板脚本在 sandbox 里可能先探到主窗口再探共享单例。
       (window as unknown as Record<string, unknown>).PaperEnricherApp = paneHandle;
     },
     onMainWindowUnload(window) {
+      columnPickerBindings.get(window)?.();
+      columnPickerBindings.delete(window);
       ui.unregisterWindow(window);
     },
     menuContributions: () => ({

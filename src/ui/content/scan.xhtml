@@ -26,11 +26,26 @@ button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-vis
 .message-success{background:#e6f4ec}
 .message-warning{background:#fdf4e3}
 .message-error{background:#fbeaea;color:#8a1f1f}
-table{width:100%;min-width:1240px;border-collapse:collapse;background:#fff;table-layout:fixed}
+table{width:100%;min-width:1180px;border-collapse:collapse;background:#fff;table-layout:fixed}
 .table-wrap{overflow-x:auto}
 th,td{border-bottom:1px solid #e2e9e4;padding:6px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 th{position:sticky;top:0;background:#e5eee8;z-index:1;font-weight:600}
-.cell-title{width:22%}
+/* 标题列最宽，其余按内容收窄 */
+th:nth-child(1){width:32%}
+th:nth-child(2){width:76px}
+th:nth-child(3){width:44px}
+th:nth-child(4){width:52px}
+th:nth-child(5){width:68px}
+th:nth-child(6){width:48px}
+th:nth-child(7){width:96px}
+th:nth-child(8){width:56px}
+th:nth-child(9){width:64px}
+th:nth-child(10){width:52px}
+th:nth-child(11){width:110px}
+th:nth-child(12){width:130px}
+th:nth-child(13){width:150px}
+th:nth-child(14){width:96px}
+.cell-title{width:auto}
 .title-text{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cell-main{overflow-wrap:anywhere}
 .cell-hint{display:block;color:#5b6f64;font-size:.85em;margin-top:2px;overflow-wrap:anywhere}
@@ -57,17 +72,17 @@ th{position:sticky;top:0;background:#e5eee8;z-index:1;font-weight:600}
 <div class="fieldset" role="group" aria-label="处理字段">
 <label><input id="field-abstract" type="checkbox" checked="checked"/>原文摘要</label>
 <label><input id="field-fulltext" type="checkbox" checked="checked"/>全文</label>
-<label><input id="field-citations" type="checkbox"/>引用与被引</label>
+<label><input id="field-citations" type="checkbox" checked="checked"/>引用与被引</label>
 <label><input id="field-metrics" type="checkbox" checked="checked"/>期刊指标</label>
 </div>
 <div class="messages" id="messages" role="log" aria-live="polite"></div>
-<p class="muted">列表先显示库里现有内容；点“补充缺失”才查询并写入，磁盘上已有的值不会被覆盖。</p>
+<p class="muted">列表先显示库里现有内容；点“补充缺失”按缺失项逐项查询并写入，已有的值不覆盖。全文列反映 Zotero 里已有的附件，本窗口不代下载附件。</p>
 </div>
 <div class="table-wrap">
 <table>
 <caption class="muted">缺口与写入预览（未查询的字段不显示内容；— 表示已查询但没有数据；0 是真实零值）</caption>
 <thead>
-<tr><th scope="col">文献</th><th scope="col">原文摘要</th><th scope="col">全文</th><th scope="col">引用与被引</th><th scope="col">期刊指标</th><th scope="col">Top</th><th scope="col">国家</th><th scope="col">机构</th><th scope="col">期刊分区</th><th scope="col">IF</th><th scope="col">简记</th><th scope="col">标签</th><th scope="col">计划</th><th scope="col">复核</th></tr>
+<tr><th scope="col">文献</th><th scope="col">原文摘要</th><th scope="col">全文</th><th scope="col">被引</th><th scope="col">参考文献</th><th scope="col">Top</th><th scope="col">国家</th><th scope="col">机构</th><th scope="col">期刊分区</th><th scope="col">IF</th><th scope="col">简记</th><th scope="col">标签</th><th scope="col">计划</th><th scope="col">复核</th></tr>
 </thead>
 <tbody id="rows"></tbody>
 </table>

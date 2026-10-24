@@ -347,12 +347,18 @@ export function renderCountryCell(records: readonly AffiliationRecord[]): CellVi
   return { tone: 'value', text: [...countries].join('、'), hint: null };
 }
 
-/** 机构列：第一所机构 + 其余数量，完整列表放 hint。 */
+/** 机构列：只显示数量，完整列表放 hint。 */
 export function renderInstitutionCell(records: readonly AffiliationRecord[]): CellView {
-  if (!records.length) return { tone: 'empty', text: '—', hint: '库里没有机构记录' };
+  if (!records.length) return { tone: 'empty', text: '无', hint: '库里没有机构记录' };
   const lines = renderAffiliationLines(records);
-  const text = lines.length > 1 ? `${lines[0] ?? ''} 等 ${lines.length} 所` : (lines[0] ?? '—');
-  return { tone: 'value', text, hint: lines.join('\n') };
+  return { tone: 'value', text: `${lines.length} 所`, hint: lines.join('\n') };
+}
+
+/** 引用数量列：数字缺失时显示「无」，真实 0 显示 0。 */
+export function renderCitationCountCell(count: number | null, kind: 'citing' | 'referenced'): CellView {
+  const label = kind === 'citing' ? '被引' : '参考文献';
+  if (count === null) return { tone: 'empty', text: '无', hint: `还没有缓存的${label}记录` };
+  return { tone: 'value', text: String(count), hint: `已缓存的${label} ${count} 条` };
 }
 
 /** 分区列：优先中科院大类，其次 JCR 分区。 */

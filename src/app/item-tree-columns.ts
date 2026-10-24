@@ -13,7 +13,7 @@ import {
   renderQuartileCell,
   renderTopFromMetrics,
 } from '../ui/display.js';
-import type { RuntimeItem, RuntimeZotero } from './runtime.js';
+import type { RuntimeItem, RuntimeMainWindow, RuntimeXulElement, RuntimeZotero } from './runtime.js';
 
 /**
  * 把插件的数据注册成 Zotero 条目列表的可选列。
@@ -40,19 +40,35 @@ export interface ItemTreeColumnHandle {
   unregister(): void;
   /** 让这些条目（或全部）下次取用时重新读取。 */
   invalidate(items?: readonly ItemRef[]): void;
+  /** 给主窗口挂列选择器装饰（把本插件的列收进专属子菜单）；返回解绑函数。 */
+  attachWindow(window: RuntimeMainWindow): () => void;
 }
 
-type ColumnKey = 'top' | 'country' | 'institution' | 'quartile' | 'impactFactor' | 'note' | 'keywords';
+type ColumnKey =
+  | 'top'
+  | 'country'
+  | 'institution'
+  | 'quartile'
+  | 'impactFactor'
+  | 'note'
+  | 'keywords'
+  | 'citing'
+  | 'referenced';
 
 const COLUMN_DEFINITIONS: ReadonlyArray<{ key: ColumnKey; dataKey: string; label: string; width: number }> = [
-  { key: 'top', dataKey: 'peTop', label: 'Top', width: 60 },
+  { key: 'top', dataKey: 'peTop', label: 'Top', width: 56 },
+  { key: 'citing', dataKey: 'peCiting', label: '被引', width: 56 },
+  { key: 'referenced', dataKey: 'peReferenced', label: '参考文献', width: 80 },
   { key: 'country', dataKey: 'peCountry', label: '国家', width: 110 },
-  { key: 'institution', dataKey: 'peInstitution', label: '机构', width: 160 },
-  { key: 'quartile', dataKey: 'peQuartile', label: '期刊分区', width: 80 },
-  { key: 'impactFactor', dataKey: 'peImpactFactor', label: 'IF', width: 60 },
+  { key: 'institution', dataKey: 'peInstitution', label: '机构', width: 64 },
+  { key: 'quartile', dataKey: 'peQuartile', label: '期刊分区', width: 76 },
+  { key: 'impactFactor', dataKey: 'peImpactFactor', label: 'IF', width: 56 },
   { key: 'note', dataKey: 'peNote', label: '简记', width: 160 },
   { key: 'keywords', dataKey: 'peKeywords', label: '标签', width: 160 },
 ];
+
+/** 列选择器里本插件专属的子菜单标题。 */
+const PICKER_SUBMENU_LABEL = '列（Paper Enricher）';
 
 type ColumnValues = Record<ColumnKey, string>;
 
@@ -64,6 +80,8 @@ const EMPTY_VALUES: ColumnValues = {
   impactFactor: '',
   note: '',
   keywords: '',
+  citing: '',
+  referenced: '',
 };
 
 interface CacheEntry {
@@ -172,6 +190,22 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
       // 同上
     }
 
+    try {
+      const identity = await services.storage.resolveIdentity(item, ctx);
+      if (identity.value) {
+        const [citing, referenced] = await Promise.all([
+          services.storage.readCitationGraph(identity.value, 'citations', ctx),
+          services.storage.readCitationGraph(identity.value, 'references', ctx),
+        ]);
+        const count = (result: { status: string; value: { edges: unknown[] } | null }): string =>
+          result.status === 'success' || result.status === 'partial' ? String(result.value?.edges.length ?? 0) : '';
+        values.citing = count(citing);
+        values.referenced = count(referenced);
+      }
+    } catch {
+      // 同上
+    }
+
     return values;
   }
 
@@ -221,7 +255,8 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
             pluginID: options.pluginID,
             enabledTreeIDs: ['main'],
             showInColumnPicker: true,
-            columnPickerSubMenu: true,
+            // 顶层显示；本模块会把它们再收进「列（Paper Enricher）」子菜单。
+            columnPickerSubMenu: false,
             width: String(column.width),
             dataProvider: (item: RuntimeItem) => {
               if (typeof item?.isRegularItem === 'function' && !item.isRegularItem()) return '';
@@ -274,6 +309,60 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
         for (const item of items) cache.delete(itemKeyOf(item));
       }
       scheduleRefresh();
+    },
+    /**
+     * 列选择器是 Zotero 动态构建的（`ItemTree#buildColumnPickerMenu`），没有插件扩展点，
+     * 所以在 `popupshowing` 时把本插件的列移动到一个和「更多列」同级的子菜单里。
+     * 找不到列选择器时什么也不做，列仍留在顶层，不会丢失。
+     */
+    attachWindow(window) {
+      const doc = window.document;
+      if (!doc.addEventListener) return () => undefined;
+
+      const decorate = (event: unknown): void => {
+        try {
+          const popup = (event as { target?: RuntimeXulElement }).target;
+          if (!popup?.querySelector || !doc.createXULElement) return;
+          const moreMenu = popup.querySelector('[anonid="zotero-column-picker-more-menu"]');
+          if (!moreMenu) return;
+          if (popup.querySelector(`[anonid="pe-column-picker-menu"]`)) return;
+
+          const tree = (window as unknown as {
+            ZoteroPane?: { itemsView?: { _getColumns?(): Array<Record<string, unknown>> } };
+          }).ZoteroPane?.itemsView;
+          const columns = tree?._getColumns?.() ?? [];
+          const ours: number[] = [];
+          columns.forEach((column, index) => {
+            if (column && column.pluginID === options.pluginID) ours.push(index);
+          });
+          if (!ours.length) return;
+
+          const menu = doc.createXULElement('menu');
+          menu.setAttribute('label', PICKER_SUBMENU_LABEL);
+          menu.setAttribute('anonid', 'pe-column-picker-menu');
+          const submenu = doc.createXULElement('menupopup');
+          submenu.setAttribute('anonid', 'pe-column-picker-menu-popup');
+          menu.appendChild(submenu);
+
+          for (const index of ours) {
+            const item = popup.querySelector(`menuitem[colindex="${index}"]`);
+            if (item) submenu.appendChild(item);
+          }
+          const parent = moreMenu.parentNode;
+          if (parent?.insertBefore) parent.insertBefore(menu, moreMenu);
+          else {
+            const grand = (moreMenu.parentNode as unknown as { appendChild?(child: RuntimeXulElement): void } | null);
+            grand?.appendChild?.(menu);
+          }
+        } catch (error) {
+          options.logger.warn('列选择器分组失败', {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      };
+
+      doc.addEventListener('popupshowing', decorate, true);
+      return () => doc.removeEventListener?.('popupshowing', decorate, true);
     },
   };
 }
