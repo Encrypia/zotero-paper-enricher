@@ -1,18 +1,18 @@
-# 兼容性与共存检查（0.2.2）
+# 兼容性与共存检查（0.2.3）
 
 本文件是**静态检查 + 文档说明**，不是实机共存验证。按任务约束，本轮不安装全部插件、
 不访问真实文库、不修改任何已安装插件。
 
 ## 1. 与本插件的接口面
 
-| 面 | 0.2.2 的做法 | 冲突风险 |
+| 面 | 0.2.3 的做法 | 冲突风险 |
 | --- | --- | --- |
 | 条目字段 | 只写 `abstractNote`（空值才写，非空需用户确认）、`extra` 的 `remark:` / `keywords:` 行、`tags` 的 `pe/` 命名空间 | 低；见下文 Linter 一条 |
 | 条目字段（只读拒绝） | 从不写 `libraryCatalog` / `callNumber`（storage 有 `FieldOwnershipError` 守卫） | 无 |
 | 收藏夹 | 只读枚举（`getChildItems` / `getChildCollections`），写入只在用户确认“加入收藏夹”时发生 | 低 |
 | 附件 | 不创建、不删除、不重命名附件；全文只读取本地 PDF 文本层 | 无 |
 | Zotero 内部对象 | 只调用 `Zotero.Items/Libraries/Collections/Prefs/HTTP/File/DataDirectory/PDFWorker/Attachments` 的公开方法与属性；不 patch 原型、不接管 `ZoteroPane` | 低 |
-| 菜单 | 在 `#zotero-itemmenu`、`#zotero-collectionmenu` 追加 `<menuitem>`；Agent 接入的三项放在 `#developer-menu` 下的「AI 接入」子菜单里，卸载时按 id 精确移除 | 低 |
+| 菜单 | 在 `#zotero-itemmenu`、`#zotero-collectionmenu` 追加 `<menuitem>`；Agent 接入的单个条目放在 `#developer-menu`（工具 → 开发者）里，卸载时按 id 精确移除 | 低 |
 | prefs | 只在 `extensions.zotero.paper-enricher.*` 下读写 | 无 |
 | 数据库 | 不建表、不写 Zotero 表；业务记录在 `<数据目录>/paper-enricher/store.json` | 无 |
 | 网络 | 只由各模块的注入 `HttpClient` 发起，`Zotero.HTTP` 统一超时/限速；默认无请求 | 无 |
@@ -43,7 +43,7 @@
 
 ## 2.5 本机端口与 cookjohn/zotero-mcp 等多插件的共存
 
-Agent 接入面（13）在 0.2.2 里由 12 接线，只监听回环与随机端口：
+Agent 接入面（13）在 0.2.3 里由 12 接线，只监听回环与随机端口：
 
 | 关注点 | 本插件的行为 | 与其它实现的区别 |
 | --- | --- | --- |

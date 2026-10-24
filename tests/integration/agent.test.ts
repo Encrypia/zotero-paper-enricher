@@ -45,10 +45,8 @@ function buildAgentApp(options: {
   http?: FakeHttpHandler;
   instanceId?: string;
   started?: boolean;
-  promptService?: {
-    alert(parent: unknown, title: string, message: string): void;
-    promptText(parent: unknown, title: string, message: string, initialValue?: string): string | null;
-  };
+  /** 显式指定 Agent 设置；缺省为「已开启」，便于测试端点行为。 */
+  settings?: Record<string, unknown>;
 } = {}): AgentHarness {
   const zotero = createFakeZotero({
     items: options.items ?? [],
@@ -67,8 +65,8 @@ function buildAgentApp(options: {
       discoveryWriter: discovery,
       discoveryDirectory: DISCOVERY_DIR,
       instanceId: options.instanceId ?? 'pe-test-instance',
-        promptService: options.promptService,
-      },
+      settings: options.settings ?? { enabled: true },
+    },
   });
   return { app, zotero, socketFactory, discovery };
 }
@@ -99,37 +97,67 @@ function changesOperationId(entries: readonly { action: string; operationId: str
   return entries.find((entry) => entry.action === 'agent:operation')?.operationId ?? null;
 }
 
-test('Agent 菜单：放在工具菜单一级，且会清掉旧版本留下的二级子菜单', async (t) => {
+test('Agent 菜单：放在「工具 → 开发者」下，且会清掉旧版本留下的嵌套子菜单', async (t) => {
   const { app, zotero } = buildAgentApp();
   t.after(async () => {
     await app.stop();
   });
   const win = addMainWindow(zotero);
 
-  // 模拟热更新后旧实例残留的节点：开发者子菜单 + 旧的三项。
-  const developerPopup = win.document.getElementById('developer-menu')?.firstElementChild;
+  // 模拟热更新后旧实例残留的嵌套子菜单。
+  const developerPopupBefore = win.document.getElementById('developer-menu')?.firstElementChild;
   const staleSubmenu = win.document.createElement('menu');
   staleSubmenu.setAttribute('id', 'paper-enricher-agent-menu');
   const stalePopup = win.document.createElement('menupopup');
   stalePopup.setAttribute('id', 'paper-enricher-agent-menu-popup');
   staleSubmenu.appendChild(stalePopup);
-  developerPopup?.appendChild(staleSubmenu);
+  developerPopupBefore?.appendChild(staleSubmenu);
 
   await app.start();
   app.onMainWindowLoad?.(win);
 
-  const toolsIds = win
-    .popupChildren('menu_ToolsPopup')
-    .flatMap((child) => [child.id, ...child.descendantElements().map((element) => element.id)]);
-  assert.ok(toolsIds.includes('agent.panel-tools'), '「AI 接入」应直接出现在工具菜单里');
-
+  const developerPopup = win.document.getElementById('developer-menu')?.firstElementChild;
+  const developerIds =
+    developerPopup?.descendantElements().map((element) => element.id) ?? [];
+  assert.ok(
+    developerIds.includes('agent.panel-tools'),
+    '「AI 接入」应出现在「工具 → 开发者」里',
+  );
   assert.equal(
     win.document.getElementById('paper-enricher-agent-menu'),
     null,
-    '旧版本残留的二级子菜单应被清掉',
+    '旧的嵌套子菜单应被清掉',
   );
-  const remaining = developerPopup?.descendantElements().map((element) => element.id) ?? [];
-  assert.deepEqual(remaining.filter((id) => id.startsWith('agent.')), []);
+
+  // 工具菜单一级不应出现 Agent 条目。
+  const toolsIds = win
+    .popupChildren('menu_ToolsPopup')
+    .flatMap((child) => [child.id, ...child.descendantElements().map((element) => element.id)]);
+  assert.deepEqual(
+    toolsIds.filter((id) => id.startsWith('agent.')),
+    [],
+    'Agent 条目不应出现在工具菜单一级',
+  );
+});
+
+test('Agent 接入默认关闭，必须由用户手动开启', async (t) => {
+  // 不传 settings：走默认值。
+  const { app } = buildAgentApp({ settings: {} });
+  t.after(async () => {
+    await app.stop();
+  });
+  await app.start();
+
+  const panel = app.agent?.panel;
+  assert.ok(panel);
+  const snapshot = await panel.readSnapshot();
+  assert.equal(snapshot.enabled, false, '默认应为关闭');
+  assert.equal(snapshot.running, false, '关闭时不应监听端口');
+  assert.match(snapshot.reason ?? '', /关闭/);
+
+  const enabled = await panel.setEnabled(true);
+  assert.equal(enabled.enabled, true);
+  assert.equal(enabled.running, true);
 });
 
 test('Agent 菜单：点击「AI 接入」打开窗口，而不是弹对话框', async (t) => {

@@ -1,6 +1,7 @@
 import type { HistoryEntry, StorageRecordKind } from '../../contracts/storage.js';
 import type { StoredRecordEnvelope, StorageBackend, UndoRecord } from '../../modules/storage/index.js';
 import type { RuntimeZotero } from '../runtime.js';
+import { joinLocalPath } from './local-path.js';
 
 export interface FileBackendOptions {
   /** 插件数据目录；缺省 `<Zotero.DataDirectory.dir>/paper-enricher`。 */
@@ -29,8 +30,7 @@ function clone<T>(value: T): T {
 }
 
 function joinPath(directory: string, name: string): string {
-  const trimmed = directory.replace(/[\\/]+$/, '');
-  return `${trimmed}/${name}`;
+  return joinLocalPath(directory, name);
 }
 
 /** 宽容解析：结构不对时按空库处理，绝不因为坏文件阻塞启动。 */

@@ -20,6 +20,7 @@ import { createAgentEnrichmentPort } from './enrichment.js';
 import { createAgentEndpoint, type AgentEndpoint, type AgentEndpointStatus } from './http-server.js';
 import { createGeckoPromptService, type PromptService } from '../adapters/prompt-service.js';
 import { normalizeLocalPath } from '../adapters/agent-socket.js';
+import { joinLocalPath } from '../adapters/local-path.js';
 import type { AgentPanelActivity, AgentPanelApi, AgentPanelSnapshot } from './panel.js';
 
 export const AGENT_SETTINGS_KEY = 'agent.settings';
@@ -38,7 +39,8 @@ export interface AgentSettings {
 }
 
 export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
-  enabled: true,
+  /** 默认关闭：外部 Agent 接入必须由用户显式开启。 */
+  enabled: false,
   allowAuditSkip: false,
   auditRetentionDays: 90,
   maxItemsPerRequest: 200,
@@ -187,7 +189,7 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
   const discoveryWriter = options.discoveryWriter ?? createZoteroDiscoveryWriter(zotero);
   const discoveryDirectory =
     options.discoveryDirectory ??
-    (zotero.DataDirectory?.dir ? `${zotero.DataDirectory.dir.replace(/[\\/]+$/, '')}/paper-enricher` : '');
+    (zotero.DataDirectory?.dir ? joinLocalPath(zotero.DataDirectory.dir, 'paper-enricher') : '');
   if (!discoveryDirectory) {
     logger.warn('无法确定插件数据目录，Agent 发现文件不会写入');
   }

@@ -157,6 +157,10 @@ export function createGeckoAgentSocketFactory(): AgentSocketFactory | null {
   };
 }
 
+// 归一化逻辑见 local-path.ts；这里保留导出以兼容既有调用点。
+export { normalizeLocalPath } from './local-path.js';
+import { normalizeLocalPath } from './local-path.js';
+
 interface NsIFileLike {
   exists(): boolean;
   remove(recursive: boolean): void;
@@ -167,10 +171,6 @@ interface NsIFileLike {
  * 会抛 NS_ERROR_FILE_UNRECOGNIZED_PATH。发现文件路径由契约用 `/` 拼接，
  * 因此在真正触盘前统一成本机分隔符。
  */
-export function normalizeLocalPath(filePath: string): string {
-  return /^[A-Za-z]:/.test(filePath) || filePath.startsWith('\\\\') ? filePath.replace(/\//g, '\\') : filePath;
-}
-
 /** 发现文件读写：走 `Zotero.File`（写入）与 nsIFile（删除）。 */
 export function createZoteroDiscoveryWriter(zotero: RuntimeZotero): AgentDiscoveryWriter {
   return {

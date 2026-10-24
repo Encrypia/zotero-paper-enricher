@@ -19,6 +19,8 @@ import type { PdfTextSource } from '../modules/abstract/index.js';
 export const ITEM_MENU_ID = 'zotero-itemmenu';
 export const COLLECTION_MENU_ID = 'zotero-collectionmenu';
 export const TOOLS_MENU_ID = 'menu_ToolsPopup';
+/** 工具菜单里的「开发者」子菜单（Zotero 自带）。 */
+export const DEVELOPER_MENU_ID = 'developer-menu';
 
 const WINDOW_BASE = 'chrome://paper-enricher/';
 
@@ -222,6 +224,20 @@ export function createUiBridge(options: UiBridgeOptions) {
 
   const toolsContributions = TOOLS_MENU_CONTRIBUTIONS;
 
+  /**
+   * 「工具 → 开发者」的弹层。Zotero 的 `#developer-menu` 里那个 `<menupopup>`
+   * 没有 id，只能按结构取：优先 querySelector，退化为第一个子元素。
+   */
+  const resolveDeveloperPopup = (doc: RuntimeXulDocument): RuntimeXulElement | null => {
+    const developerMenu = doc.getElementById(DEVELOPER_MENU_ID);
+    if (!developerMenu) return null;
+    return (
+      (developerMenu.querySelector?.('menupopup') as RuntimeXulElement | null) ??
+      developerMenu.firstElementChild ??
+      null
+    );
+  };
+
   const registerWindow = (win: RuntimeMainWindow): void => {
     if (bindings.has(win)) return;
     const binding: WindowBinding = { window: win, nodes: [], listeners: [] };
@@ -247,16 +263,17 @@ export function createUiBridge(options: UiBridgeOptions) {
       binding.listeners.push({ element: menuitem, type: 'command', handler });
     }
 
-    // 其它集成方（13）的菜单项：同样走描述符，命令回调在这里装配。
-    // 「AI 接入」直接放在工具菜单一级，不再套二级子菜单。
+    // 其它集成方（13）的菜单项：按用户要求放在「工具 → 开发者 → AI 接入」。
     const extras = options.extraTools?.() ?? [];
     if (extras.length) {
-      // 清掉旧版本可能留在「开发者」子菜单里的节点，避免升级后仍显示在错误位置。
+      // 清掉旧版本可能留下的嵌套子菜单，避免升级后出现重复或点不动的节点。
       removeStaleNode(doc, 'paper-enricher-agent-menu');
       removeStaleNode(doc, 'paper-enricher-agent-menu-popup');
       removeStaleNode(doc, 'pe-agent-menu-sep');
-      const popup = doc.getElementById(TOOLS_MENU_ID);
-      if (popup) {
+      const developerPopup = resolveDeveloperPopup(doc);
+      if (!developerPopup) {
+        options.logger.warn('未找到「工具 → 开发者」子菜单，Agent 菜单项未注册');
+      } else {
         for (const extra of extras) {
           const id = `${extra.id}-tools`;
           removeStaleNode(doc, id);
@@ -273,12 +290,10 @@ export function createUiBridge(options: UiBridgeOptions) {
             }
           };
           menuitem.addEventListener?.('command', handler);
-          popup.appendChild(menuitem);
+          developerPopup.appendChild(menuitem);
           binding.nodes.push(menuitem);
           binding.listeners.push({ element: menuitem, type: 'command', handler });
         }
-      } else {
-        options.logger.warn('未找到工具菜单弹层，Agent 菜单项未注册');
       }
     }
   };

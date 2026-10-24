@@ -83,7 +83,7 @@ export interface CompositionOptions extends RuntimeScope {
   logLevel?: LogLevel;
   now?: () => string;
   fileBackend?: FileBackendOptions;
-  /** 插件版本；缺省 `0.2.2`（与 manifest 一致）。 */
+  /** 插件版本；缺省 `0.2.3`（与 manifest 一致）。 */
   pluginVersion?: string;
   /** Agent 接入的测试注入点。 */
   agent?: {
@@ -502,7 +502,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
         prefs,
         backend,
         credentialStore: credentials,
-        pluginVersion: options.pluginVersion ?? '0.2.2',
+        pluginVersion: options.pluginVersion ?? '0.2.3',
         contractsVersion: CONTRACTS_VERSION,
         now,
         socketFactory: options.agent?.socketFactory,
