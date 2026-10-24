@@ -11,9 +11,8 @@ import {
 } from '../display.js';
 import type { CellView, StatusLike } from '../display.js';
 import type { ScanController } from '../scan-controller.js';
-import { canCancel, canFill, planForState, statusLine } from '../scan-state.js';
+import { canCancel, canFill, statusLine } from '../scan-state.js';
 import { SCAN_FIELDS, itemKeyOf, type ScanField, type ScopeMode, type ScannedItem } from '../types.js';
-import { describePlanForItem } from '../write-plan.js';
 import type { DomDocument, DomElement, DomWindow } from './dom-types.js';
 import { currentDocument, currentWindow, requireElement } from './dom-types.js';
 import {
@@ -140,11 +139,10 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
     setStatusLine(status, statusLine(state));
     setProgress(progress, state.progress.completed, state.progress.total, state.progress.currentLabel);
 
-    const plan = planForState(state);
     rows.replaceChildren();
     if (!state.rows.length) {
-      const columns = SCAN_FIELDS.length + 10;
-      rows.append(emptyRow(doc, columns, state.phase === 'idle' ? '正在读取本地状态…' : '没有可显示的条目。'));
+      // 列数固定为 12（文献 + 11 个字段列），与表头保持一致。
+      rows.append(emptyRow(doc, 12, state.phase === 'idle' ? '正在读取本地状态…' : '没有可显示的条目。'));
       return;
     }
     for (const row of state.rows) {
@@ -202,23 +200,6 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
         ),
       );
 
-      const planCell = doc.createElement('td');
-      planCell.className = 'cell cell-plan';
-      planCell.textContent = describePlanForItem(plan, itemKeyOf(row.item));
-      tr.append(planCell);
-
-      const reviewCell = doc.createElement('td');
-      reviewCell.className = 'cell cell-review';
-      if (plan.reviewKeys.includes(itemKeyOf(row.item))) {
-        const label = createElement(doc, 'label', { text: '确认写入需复核的摘要' });
-        const checkbox = createElement(doc, 'input');
-        checkbox.setAttribute('type', 'checkbox');
-        checkbox.setAttribute('aria-label', `确认 ${title} 的摘要写入`);
-        checkbox.addEventListener('change', () => controller.confirmReview(itemKeyOf(row.item)));
-        label.append(checkbox);
-        reviewCell.append(label);
-      }
-      tr.append(reviewCell);
       rows.append(tr);
     }
   };
