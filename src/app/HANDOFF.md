@@ -159,6 +159,36 @@ node --test "dist-test/tests/integration/*.test.js" → tests 44 / pass 44 / fai
 | `agent.test.ts` | 13 装配与菜单描述符、未配对 401、缺 `fill_missing` 时 `unauthorized` 且零写入零请求、端点启停（回环 + 随机端口 + 发现文件写/删）、socket 请求→HTTP 响应、非回环 Host 拒绝、重启恢复（`cancelled` + `process_restart`）、审计同源（`storage.history` 含 agent 记录与 `clientId`）、停止后不再接受请求 | 8/8 |
 | `packaging.test.ts` | esbuild 产物齐全且无 .md/.gitkeep/.ts/node_modules、IIFE 全局名、XPI 条目集合、两次打包哈希一致、manifest 版本/ID/版本范围、**XPI 内含 Agent 运行时代码** | 3/3 |
 
+### 5.1 真机联调修复（0.3.6）：全库扫描误把附件当文献
+
+真实 Zotero 上通过 MCP 调用 `search_items` 返回 `internal error`，`describeThrown()` 揭示真实消息：
+
+```text
+getAttachments() cannot be called on attachment items
+```
+
+- 根因：`Zotero.Items.getAll(libraryId, false, false, true)` 的 `onlyTopLevel=false` 让它返回
+  附件、笔记、批注等子条目；`toEntry()` 对每条都调用 `getAttachments()` 计算
+  `missing.fulltext`，附件条目上该调用在 Zotero 内部抛错。
+- 修复（`src/app/adapters/agent-library.ts`）：
+  - 全库扫描改 `getAll(libraryId, true, false, true)`（只取顶层文献），既避开子条目也更快；
+  - `hasLocalPdf()` 对非文献条目（`isRegularItem() === false` 或 `isAttachment()`）直接返回
+    `false`，并对 `getAttachments()` 兜底 `try/catch`；
+  - 新增 `readField()` 包装 `getField()`，字段对条目类型不适用时按空串处理；
+  - **不在适配层过滤非文献条目**：13 的 `filterBibliographicEntries()` 需要原始条目来统计
+    `ignoredCount`（契约 13 §7.8），过滤仍由 13 负责。
+- 回归测试：`tests/agent/library-adapter.test.ts`（3 项）——
+  扫描参数为 `[1, true, false, true]` 且只返回顶层文献、附件条目作为 `refs` 传入时不抛错、
+  顶层文献缺 PDF 时 `missing.fulltext === true`。
+
+```text
+npx tsc -p tsconfig.json         → exit 0
+npx tsc -p tsconfig.test.json    → exit 0
+node --test "dist-test/tests/**/*.test.js" → tests 926 / pass 926 / fail 0
+node scripts/check-imports.mjs   → exit 0（10 个范围、134 文件、781 导入）
+python build.py                  → exit 0（16 条目，SHA256 a5d3ce47…6f50）
+```
+
 ## 6. mock 与真实验证的明确区分
 
 **真实执行（本地、离线）**

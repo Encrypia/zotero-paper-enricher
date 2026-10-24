@@ -64,8 +64,27 @@ export function createAgentLibraryPort(options: AgentLibraryPortOptions): AgentL
     return list[0] ?? null;
   };
 
+  /** 旧版运行时/测试替身可能没有类型判定方法，缺失时按文献处理。 */
+  const isBibliographicItem = (item: RuntimeItem): boolean => {
+    const probe = item as Partial<RuntimeItem>;
+    if (typeof probe.isRegularItem === 'function' && !probe.isRegularItem()) return false;
+    if (typeof probe.isAttachment === 'function' && probe.isAttachment()) return false;
+    return true;
+  };
+
+  /**
+   * 附件/笔记条目调用 `getAttachments()` 会抛 `getAttachments() cannot be called on
+   * attachment items`，所以非文献条目直接视为"无本地 PDF"，同时兜底捕获异常。
+   */
   const hasLocalPdf = async (item: RuntimeItem): Promise<boolean> => {
-    for (const id of item.getAttachments()) {
+    if (!isBibliographicItem(item)) return false;
+    let attachmentIds: number[] = [];
+    try {
+      attachmentIds = item.getAttachments();
+    } catch {
+      return false;
+    }
+    for (const id of attachmentIds) {
       const attachment = await itemById(id);
       if (!attachment || attachment.deleted) continue;
       if ((attachment.attachmentContentType ?? '').toLowerCase() !== 'application/pdf') continue;
@@ -76,6 +95,15 @@ export function createAgentLibraryPort(options: AgentLibraryPortOptions): AgentL
       }
     }
     return false;
+  };
+
+  /** 非文献条目可能没有 title/DOI 字段，读字段失败时按空值处理。 */
+  const readField = (item: RuntimeItem, field: string): string => {
+    try {
+      return item.getField(field) ?? '';
+    } catch {
+      return '';
+    }
   };
 
   const toEntry = async (item: RuntimeItem): Promise<AgentLibraryEntry> => {
@@ -89,14 +117,14 @@ export function createAgentLibraryPort(options: AgentLibraryPortOptions): AgentL
       : null;
     const tags = (item as unknown as PlaceholderTagSource).getTags().map((tag) => tag.tag);
     const missing: AgentItemMissing = {
-      abstract: !item.getField('abstractNote').trim(),
+      abstract: !readField(item, 'abstractNote').trim(),
       fulltext: !(await hasLocalPdf(item)),
     };
     return {
       item: { libraryId: item.libraryID, itemKey: item.key },
       itemType: item.itemType,
-      title: item.getField('title').trim() || null,
-      doi: item.getField('DOI').trim() || null,
+      title: readField(item, 'title').trim() || null,
+      doi: readField(item, 'DOI').trim() || null,
       deleted: item.deleted === true,
       parentItemKey,
       feed: isFeedLibrary(zotero, item.libraryID),
@@ -134,7 +162,8 @@ export function createAgentLibraryPort(options: AgentLibraryPortOptions): AgentL
       }
       return items;
     }
-    const ids = (await itemsApi.getAll?.(libraryId, false, false, true)) ?? [];
+    // onlyTopLevel=true：附件/笔记等子条目不是文献，且对它们调用 getAttachments() 会抛错。
+    const ids = (await itemsApi.getAll?.(libraryId, true, false, true)) ?? [];
     const items: RuntimeItem[] = [];
     for (const id of ids.slice(0, maxScan)) {
       const item = await itemById(id);

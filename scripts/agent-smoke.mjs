@@ -92,6 +92,9 @@ function post(url, body, token, sessionId) {
         path: target.pathname,
         method: 'POST',
         headers,
+        // 服务端按 HTTP 语义在响应后关闭连接；Node 19+ 默认 keep-alive 会复用已关闭的
+        // socket，表现为 "socket hang up"。这里禁用连接复用，保证一请求一连接。
+        agent: false,
       },
       (res) => {
         let raw = '';
