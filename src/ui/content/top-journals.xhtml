@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<title>Top 期刊名单</title>
+<style>
+:root{color-scheme:light dark}
+body{font:message-box;line-height:1.4;margin:0;padding:16px 18px 28px;color:#1f2d27;background:#f5f7f5}
+h1{font-size:1.45em;margin:0 0 6px}
+.status-line{font-weight:600;overflow-wrap:anywhere}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
+button{font:inherit;padding:6px 12px;border:1px solid #176c4f;background:#fff;color:#176c4f;border-radius:5px;cursor:pointer}
+button.primary{background:#176c4f;color:#fff}
+button:disabled{opacity:.45;cursor:default}
+textarea{font:inherit;width:100%;box-sizing:border-box;min-height:320px;padding:6px;border:1px solid #c9d6ce;border-radius:4px}
+.messages{max-height:110px;overflow:auto;margin:8px 0}
+.message{margin:2px 0;padding:4px 8px;border-radius:4px;overflow-wrap:anywhere}
+.message-info{background:#eef4f0}.message-success{background:#e6f4ec}.message-warning{background:#fdf4e3}.message-error{background:#fbeaea;color:#8a1f1f}
+.muted{color:#5b6f64}
+</style>
+</head>
+<body>
+<h1>Top 期刊名单</h1>
+<p class="status-line" id="config-status" role="status" aria-live="polite">正在载入…</p>
+<div class="toolbar">
+<button id="btn-save" type="button" class="primary">保存名单</button>
+<button id="btn-reload" type="button">重新载入</button>
+<span class="muted" id="count">0 条</span>
+</div>
+<div class="messages" id="messages" role="log" aria-live="polite"></div>
+<p class="muted">每行一个期刊名（与 Zotero 里的期刊名或别名一致即算命中）。与外部 Top 标记取并集后再扣除你移除的期刊。</p>
+<textarea id="list" spellcheck="false" aria-label="Top 期刊名单"></textarea>
+<script src="chrome://paper-enricher/content/top-journals-window.js"></script>
+</body>
+</html>

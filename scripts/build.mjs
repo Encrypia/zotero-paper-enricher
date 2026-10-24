@@ -48,6 +48,7 @@ const ENTRIES = [
   ['src/app/windows/settings.ts', 'content/settings-window.js', null],
   ['src/app/windows/settings-pane.ts', 'content/settings-pane.js', null],
   ['src/app/windows/journals.ts', 'content/journals-window.js', null],
+  ['src/app/windows/top-journals.ts', 'content/top-journals-window.js', null],
   ['src/app/windows/agent.ts', 'content/agent-window.js', null],
 ];
 

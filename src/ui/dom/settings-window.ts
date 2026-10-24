@@ -8,7 +8,11 @@ import { createElement, renderMessages, setStatusLine } from './shared.js';
 
 /**
  * 设置窗口 DOM 绑定（人工验收）。
- * 勾选与顺序调整立即写回 settings 服务；顶部固定显示当前配置状态行与“恢复默认”。
+ *
+ * 两条渲染路径：
+ * - 模块区块（字段开关、来源顺序、分区模板）每次重画，值全部来自模型，重建安全；
+ * - 「推荐、容器与 AI」区块只建一次并复用同一批 DOM 节点——否则每次写库都会重画，
+ *   用户正在输入的接口地址 / API Key / 模型名会被旧值覆盖成空。
  */
 export interface AiModelList {
   ok: boolean;
@@ -25,7 +29,7 @@ export interface AiCredentialSaveResult {
 export interface SettingsWindowOptions {
   controller: SettingsController;
   doc?: DomDocument | null;
-  /** 拉取服务商可用模型；缺省时只能用「自定义」手填。 */
+  /** 拉取服务商可用模型。 */
   listModels?: (baseUrl: string, credentialRef: string | null) => Promise<AiModelList>;
   /** 把密钥本体存进系统凭据库，返回可写入 prefs 的引用。 */
   saveCredential?: (providerId: string, secret: string) => Promise<AiCredentialSaveResult>;
@@ -37,7 +41,11 @@ export interface SettingsWindowOptions {
   applyAiConfig?: () => void;
   /** 打开「期刊信息」窗口。 */
   openJournalsWindow?: () => void;
+  /** 打开「Top 期刊名单」窗口。 */
+  openTopJournalsWindow?: () => void;
 }
+
+const MODEL_LIST_ID = 'pe-model-options';
 
 function sectionDescription(moduleId: string): string {
   return SETTINGS_SECTIONS.find((section) => section.moduleId === moduleId)?.description ?? '';
@@ -99,13 +107,6 @@ function checkbox(
   return wrapper;
 }
 
-function textarea(doc: DomDocument, value: string, rows: number): DomElement {
-  const element = createElement(doc, 'textarea');
-  element.value = value;
-  element.setAttribute('rows', String(rows));
-  return element;
-}
-
 function input(doc: DomDocument, value: string, type = 'text'): DomElement {
   const element = createElement(doc, 'input');
   element.setAttribute('type', type);
@@ -130,6 +131,15 @@ function iconButton(doc: DomDocument, symbol: string, label: string, onClick: ()
   return element;
 }
 
+/** 回车即保存（数字类输入不再单独放按钮）。 */
+function onEnter(element: DomElement, action: () => void): void {
+  element.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    action();
+  });
+}
+
 export function mountSettingsWindow(options: SettingsWindowOptions): () => void {
   const doc = options.doc ?? currentDocument();
   if (!doc) return () => undefined;
@@ -139,397 +149,24 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
   const messages = requireElement(doc, 'messages');
   const resetButton = requireElement(doc, 'btn-reset');
 
+  const modulesHost = createElement(doc, 'div');
+  const persistent = createPersistentSections(doc, controller, options);
+  // 同一批节点只 append 一次；之后重画只替换模块区块。
+  root.append(modulesHost, persistent.preferences, persistent.ai);
+
   const render = (model: SettingsFormModel): void => {
     setStatusLine(status, `${model.statusLine}${model.isDefault ? ' · 全部为默认配置' : ''}`);
     renderMessages(doc, messages, model.messages);
-    root.replaceChildren();
-
-    for (const module of model.modules) {
-      const section = createElement(doc, 'section', { className: 'section' });
-      section.append(createElement(doc, 'h2', { text: module.title }));
-      section.append(createElement(doc, 'p', { text: sectionDescription(module.moduleId), className: 'muted' }));
-      for (const field of module.fields) {
-        const fieldBox = createElement(doc, 'div', { className: 'field' });
-        fieldBox.append(
-          row(doc, {
-            label: field.label,
-            toggle: checkbox(doc, '', field.enabled, (next) => {
-              void controller.setFieldEnabled(module.moduleId, field.field as FieldId, next);
-            }),
-            hint: field.hint,
-          }),
-        );
-
-        const list = createElement(doc, 'ol', { className: 'provider-list' });
-        field.providers.forEach((provider, index) => {
-          const item = createElement(doc, 'li', { className: 'provider-chip' });
-          item.append(
-            checkbox(doc, '', provider.enabled, (next) => {
-              void controller.setProviderEnabled(module.moduleId, field.field as FieldId, provider.id, next);
-            }),
-          );
-          item.append(createElement(doc, 'span', { text: String(index + 1), className: 'provider-index' }));
-          item.append(createElement(doc, 'span', { text: provider.label, className: 'provider-label' }));
-          if (provider.credentialLabel) {
-            item.append(createElement(doc, 'small', { text: provider.credentialLabel, className: 'cell-hint' }));
-          }
-          const actions = createElement(doc, 'span', { className: 'row-actions' });
-          if (index > 0) {
-            actions.append(
-              iconButton(doc, '↑', `上移 ${provider.label}`, () => {
-                void controller.moveProvider(module.moduleId, field.field as FieldId, provider.id, -1);
-              }),
-            );
-          }
-          if (index < field.providers.length - 1) {
-            actions.append(
-              iconButton(doc, '↓', `下移 ${provider.label}`, () => {
-                void controller.moveProvider(module.moduleId, field.field as FieldId, provider.id, 1);
-              }),
-            );
-          }
-          item.append(actions);
-          list.append(item);
-        });
-        fieldBox.append(list);
-
-        if (field.template !== null) {
-          const templateInput = input(doc, field.template, 'text');
-          templateInput.setAttribute('aria-label', `${field.label}模板`);
-          fieldBox.append(
-            row(doc, {
-              label: '分区模板',
-              control: templateInput,
-              hint: field.hint,
-              actions: [
-                button(doc, '保存模板', () => {
-                  void controller.setTemplate(module.moduleId, field.field as FieldId, templateInput.value);
-                }),
-              ],
-            }),
-          );
-          if (field.templateIssues.length) {
-            fieldBox.append(
-              createElement(doc, 'p', { text: `模板问题：${field.templateIssues.join('；')}`, className: 'message message-error' }),
-            );
-          } else if (field.templateSample) {
-            fieldBox.append(createElement(doc, 'p', { text: `样例：${field.templateSample}`, className: 'muted' }));
-          }
-        }
-        section.append(fieldBox);
-      }
-      root.append(section);
-    }
-
-    const preferences = createElement(doc, 'section', { className: 'section' });
-    preferences.append(createElement(doc, 'h2', { text: '推荐、容器与 AI' }));
-
-    const batch = input(doc, String(model.preferences.batchSize), 'number');
-    preferences.append(
-      row(doc, {
-        label: '每批推荐数量',
-        control: batch,
-        hint: '“开始推荐”一次显示的条数。',
-        actions: [
-          button(doc, '保存批次', () => {
-            void controller.updatePreferences({ batchSize: Number.parseInt(batch.value, 10) });
-          }),
-        ],
-      }),
-    );
-
-    const capacity = input(doc, String(model.preferences.newTermCapacity), 'number');
-    preferences.append(
-      row(doc, {
-        label: '新词容器容量',
-        control: capacity,
-        hint: '达到容量即暂停 AI 批次。',
-        actions: [
-          button(doc, '保存容量', () => {
-            void controller.updatePreferences({ newTermCapacity: Number.parseInt(capacity.value, 10) });
-          }),
-        ],
-      }),
-    );
-
-    const usage = input(doc, model.preferences.usageLimitCharacters === null ? '' : String(model.preferences.usageLimitCharacters), 'number');
-    preferences.append(
-      row(doc, {
-        label: '单批材料字符上限',
-        control: usage,
-        hint: '留空表示不限制。',
-        actions: [
-          button(doc, '保存上限', () => {
-            const raw = usage.value.trim();
-            void controller.updatePreferences({ usageLimitCharacters: raw === '' ? null : Number.parseInt(raw, 10) });
-          }),
-        ],
-      }),
-    );
-
-    preferences.append(
-      row(doc, {
-        label: '写入 Zotero 标签（pe/ 命名空间）',
-        toggle: checkbox(doc, '', model.preferences.writeZoteroTags, (next) => {
-          void controller.updatePreferences({ writeZoteroTags: next });
-        }),
-      }),
-    );
-
-    const topList = textarea(doc, model.preferences.topJournalList.join('\n'), 4);
-    preferences.append(
-      row(doc, {
-        label: 'Top 期刊名单（每行一条）',
-        control: topList,
-        tall: true,
-        actions: [
-          button(doc, '保存 Top 名单', () => {
-            void controller.updatePreferences({
-              topJournalList: topList.value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean),
-            });
-          }),
-        ],
-      }),
-    );
-
-    // 期刊别名表已移除：期刊信息改为统一的本地目录（分区/IF/简称/Top 只查一次）。
-    preferences.append(
-      row(doc, {
-        label: '期刊信息',
-        hint: '本地已收录的期刊及其分区、IF、简称与 Top；补全时优先用缓存，不必每篇重复查询。',
-        actions: [
-          button(doc, '查看期刊信息', () => {
-            options.openJournalsWindow?.();
-          }),
-        ],
-      }),
-    );
-
-    const ai = model.preferences.ai;
-    const aiSection = createElement(doc, 'section', { className: 'section' });
-    aiSection.append(createElement(doc, 'h2', { text: 'AI 供应商（AI总结 与 关键词标签共用）' }));
-    aiSection.append(
-      createElement(doc, 'p', {
-        text:
-          '插件自己调用模型时使用这里的配置。按顺序：选服务商 → 填接口地址 → 粘贴 API Key 并保存 → 获取模型列表 → 保存 AI 配置。' +
-          '密钥存进 Zotero 的系统凭据库，配置里只保留引用，界面与日志都不会出现密钥本体。',
-        className: 'muted',
-      }),
-    );
-
-    const baseUrl = input(doc, ai.baseUrl);
-    baseUrl.setAttribute('placeholder', 'https://api.openai.com/v1');
-    const timeout = input(doc, String(ai.timeoutMs), 'number');
-
-    // —— 密钥：先填 Key 并存进系统凭据库，才有资格查模型列表 ——
-    // 引用只从凭据库按服务商查，不进视图模型（避免原始引用出现在界面数据里）。
-    let credentialRef: string | null = null;
-    const apiKey = input(doc, '', 'password');
-    apiKey.setAttribute('placeholder', '粘贴 API Key（保存后只留引用）');
-    apiKey.setAttribute('aria-label', 'API Key');
-    const keyHint = createElement(doc, 'small', {
-      text: ai.credentialLabel === '未配置' ? '还没有保存密钥；填好后点「保存密钥」。' : `已保存：${ai.credentialLabel}`,
-      className: 'cell-hint',
-    });
-    const saveKey = button(doc, '保存密钥', () => {
-      void (async () => {
-        const secret = apiKey.value.trim();
-        if (!secret) {
-          keyHint.textContent = '请先粘贴 API Key。';
-          return;
-        }
-        if (!options.saveCredential) {
-          keyHint.textContent = '当前环境不支持保存密钥。';
-          return;
-        }
-        keyHint.textContent = '正在保存…';
-        try {
-          const saved = await options.saveCredential(providerSelect.value, secret);
-          if (!saved.ok || !saved.credentialRef) {
-            keyHint.textContent = saved.note ?? '保存密钥失败。';
-            return;
-          }
-          credentialRef = saved.credentialRef;
-          apiKey.value = '';
-          keyHint.textContent = '已保存到系统凭据库。';
-          await controller.setAiConfig({ credentialRef: saved.credentialRef, providerId: providerSelect.value });
-          options.applyAiConfig?.();
-          void fetchModels();
-        } catch (error) {
-          keyHint.textContent = `保存密钥失败：${error instanceof Error ? error.message : String(error)}`;
-        }
-      })();
-    });
-    const clearKey = button(doc, '清除密钥', () => {
-      void (async () => {
-        if (!options.clearCredential) return;
-        await options.clearCredential(providerSelect.value).catch(() => undefined);
-        credentialRef = null;
-        await controller.setAiConfig({ credentialRef: null, providerId: providerSelect.value }).catch(() => undefined);
-        options.applyAiConfig?.();
-        keyHint.textContent = '密钥已清除；获取模型列表前需要重新填写。';
-      })();
-    });
-    const keyRow = row(doc, {
-      label: 'API Key',
-      control: apiKey,
-      hints: [keyHint],
-      actions: [saveKey, clearKey],
-    });
-
-    // 模型：必须已有密钥，才允许查列表；仍可「自定义…」手填。
-    const CUSTOM_MODEL = '__custom__';
-    const modelSelect = createElement(doc, 'select', { className: 'model-select' });
-    const modelInput = input(doc, ai.model);
-    modelInput.setAttribute('placeholder', '模型名，例如 gpt-4o-mini');
-    modelInput.hidden = true;
-    const modelHint = createElement(doc, 'small', {
-      text: '保存 API Key 后才能获取模型列表。',
-      className: 'cell-hint',
-    });
-    const rebuildModelOptions = (models: readonly string[], selected: string): void => {
-      modelSelect.replaceChildren();
-      const list = [...models];
-      if (selected && !list.includes(selected)) list.unshift(selected);
-      for (const id of list) {
-        const option = createElement(doc, 'option', { text: id });
-        option.setAttribute('value', id);
-        modelSelect.append(option);
-      }
-      const custom = createElement(doc, 'option', { text: '自定义…' });
-      custom.setAttribute('value', CUSTOM_MODEL);
-      modelSelect.append(custom);
-      const target = selected && list.includes(selected) ? selected : (list[0] ?? CUSTOM_MODEL);
-      modelSelect.value = target;
-      modelInput.hidden = target !== CUSTOM_MODEL;
-      if (target === CUSTOM_MODEL && !modelInput.value) modelInput.value = selected;
-    };
-    rebuildModelOptions([], ai.model);
-    modelSelect.addEventListener('change', () => {
-      modelInput.hidden = modelSelect.value !== CUSTOM_MODEL;
-      if (modelSelect.value !== CUSTOM_MODEL) modelInput.value = modelSelect.value;
-      else modelInput.focus();
-    });
-    const currentModel = (): string =>
-      modelSelect.value === CUSTOM_MODEL ? modelInput.value.trim() : modelSelect.value;
-
-    const fetchModels = async (): Promise<void> => {
-      if (!options.listModels) {
-        modelHint.textContent = '当前环境不支持自动获取模型，请用「自定义…」手填。';
-        return;
-      }
-      const url = baseUrl.value.trim();
-      if (!url) {
-        modelHint.textContent = '先填写接口地址。';
-        return;
-      }
-      if (!credentialRef) {
-        modelHint.textContent = '先保存 API Key，才能获取模型列表。';
-        return;
-      }
-      modelHint.textContent = '正在获取模型列表…';
-      try {
-        const result = await options.listModels(url, credentialRef);
-        if (!result.ok) {
-          modelHint.textContent = result.note ?? '没有取到模型列表，可改用「自定义…」手填。';
-          return;
-        }
-        rebuildModelOptions(result.models, currentModel());
-        modelHint.textContent = `已获取 ${result.models.length} 个模型。`;
-      } catch (error) {
-        modelHint.textContent = `获取模型列表失败：${error instanceof Error ? error.message : String(error)}`;
-      }
-    };
-
-    const providerSelect = createElement(doc, 'select', { className: 'provider-select' });
-    const currentProviderId = ai.providerId || guessProviderId(ai.baseUrl);
-    for (const preset of AI_PROVIDER_PRESETS) {
-      const option = createElement(doc, 'option', { text: preset.label });
-      option.setAttribute('value', preset.id);
-      providerSelect.append(option);
-    }
-    providerSelect.value = currentProviderId;
-    const providerRow = row(doc, {
-      label: '服务商',
-      control: providerSelect,
-      hint: aiProviderPreset(currentProviderId)?.note ?? undefined,
-    });
-
-    /** 某项服务商是否已存密钥；有就记下引用（不显示原文本）。 */
-    const syncCredentialState = async (providerId: string): Promise<string | null> => {
-      const found = options.checkCredential
-        ? await options.checkCredential(providerId).catch(() => null)
-        : null;
-      credentialRef = found;
-      keyHint.textContent = found ? '该服务商已保存密钥。' : '该服务商还没有保存密钥；填好后点「保存密钥」。';
-      modelHint.textContent = found ? '点「获取模型列表」按账号拉取可用模型。' : '保存 API Key 后才能获取模型列表。';
-      return found;
-    };
-    // 首次进入：按当前服务商查一次已保存的密钥。
-    void syncCredentialState(currentProviderId).then((found) => {
-      if (found) void fetchModels();
-    });
-    providerSelect.addEventListener('change', () => {
-      const preset = aiProviderPreset(providerSelect.value);
-      if (!preset) return;
-      // 只填输入框，点「保存 AI 配置」才写库；自定义项保留用户已填内容。
-      if (preset.baseUrl) baseUrl.value = preset.baseUrl;
-      const hint = providerRow.querySelector('.cell-hint');
-      if (hint) hint.textContent = preset.note ?? '';
-      // 每个服务商一个凭据槽：切过去时看它自己有没有保存过密钥。
-      void syncCredentialState(providerSelect.value).then((found) => {
-        if (found) void fetchModels();
-      });
-    });
-
-    aiSection.append(
-      providerRow,
-      row(doc, { label: '接口地址', control: baseUrl, hint: '仅 https，以 /v1 结尾。' }),
-      keyRow,
-      row(doc, {
-        label: '模型',
-        control: (() => {
-          const wrap = createElement(doc, 'div', { className: 'model-controls' });
-          wrap.append(modelSelect, modelInput, modelHint);
-          return wrap;
-        })(),
-        actions: [
-          button(doc, '获取模型列表', () => {
-            void fetchModels();
-          }),
-        ],
-      }),
-      row(doc, { label: '超时（毫秒）', control: timeout, hint: '默认 60000。' }),
-    );
-
-    aiSection.append(
-      row(doc, {
-        actions: [
-          button(doc, '保存 AI 配置', () => {
-            void (async () => {
-              await controller.setAiConfig({
-                providerId: providerSelect.value,
-                baseUrl: baseUrl.value.trim(),
-                model: currentModel(),
-                timeoutMs: Number.parseInt(timeout.value, 10),
-                credentialRef: credentialRef ?? undefined,
-              });
-              options.applyAiConfig?.();
-            })();
-          }),
-          button(doc, '测试连接', () => {
-            void controller.testConnection();
-          }),
-        ],
-      }),
-    );
-    root.append(aiSection);
-
-    root.append(preferences);
+    renderModules(doc, modulesHost, controller, model);
+    persistent.onModel(model);
   };
 
   resetButton.addEventListener('click', () => {
-    void controller.resetAll();
+    void (async () => {
+      await controller.resetAll();
+      // 恢复默认后把持久区块的输入同步回模型值。
+      persistent.syncInputs(controller.model);
+    })();
   });
 
   const unsubscribe = controller.subscribe((model) => render(model));
@@ -538,5 +175,382 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
   return () => {
     unsubscribe();
     controller.dispose();
+  };
+}
+
+/** 模块区块：每次都重建，复选框与顺序完全由模型决定。 */
+function renderModules(
+  doc: DomDocument,
+  host: DomElement,
+  controller: SettingsController,
+  model: SettingsFormModel,
+): void {
+  host.replaceChildren();
+  for (const module of model.modules) {
+    const section = createElement(doc, 'section', { className: 'section' });
+    section.append(createElement(doc, 'h2', { text: module.title }));
+    section.append(createElement(doc, 'p', { text: sectionDescription(module.moduleId), className: 'muted' }));
+    for (const field of module.fields) {
+      const fieldBox = createElement(doc, 'div', { className: 'field' });
+      fieldBox.append(
+        row(doc, {
+          label: field.label,
+          toggle: checkbox(doc, '', field.enabled, (next) => {
+            void controller.setFieldEnabled(module.moduleId, field.field as FieldId, next);
+          }),
+          hint: field.hint,
+        }),
+      );
+
+      const list = createElement(doc, 'ol', { className: 'provider-list' });
+      field.providers.forEach((provider, index) => {
+        const item = createElement(doc, 'li', { className: 'provider-chip' });
+        item.append(
+          checkbox(doc, '', provider.enabled, (next) => {
+            void controller.setProviderEnabled(module.moduleId, field.field as FieldId, provider.id, next);
+          }),
+        );
+        item.append(createElement(doc, 'span', { text: String(index + 1), className: 'provider-index' }));
+        item.append(createElement(doc, 'span', { text: provider.label, className: 'provider-label' }));
+        if (provider.credentialLabel) {
+          item.append(createElement(doc, 'small', { text: provider.credentialLabel, className: 'cell-hint' }));
+        }
+        const actions = createElement(doc, 'span', { className: 'row-actions' });
+        if (index > 0) {
+          actions.append(
+            iconButton(doc, '↑', `上移 ${provider.label}`, () => {
+              void controller.moveProvider(module.moduleId, field.field as FieldId, provider.id, -1);
+            }),
+          );
+        }
+        if (index < field.providers.length - 1) {
+          actions.append(
+            iconButton(doc, '↓', `下移 ${provider.label}`, () => {
+              void controller.moveProvider(module.moduleId, field.field as FieldId, provider.id, 1);
+            }),
+          );
+        }
+        item.append(actions);
+        list.append(item);
+      });
+      fieldBox.append(list);
+
+      if (field.template !== null) {
+        const templateInput = input(doc, field.template, 'text');
+        templateInput.setAttribute('aria-label', `${field.label}模板`);
+        fieldBox.append(
+          row(doc, {
+            label: '分区模板',
+            control: templateInput,
+            hint: field.hint,
+            actions: [
+              button(doc, '保存模板', () => {
+                void controller.setTemplate(module.moduleId, field.field as FieldId, templateInput.value);
+              }),
+            ],
+          }),
+        );
+        if (field.templateIssues.length) {
+          fieldBox.append(
+            createElement(doc, 'p', {
+              text: `模板问题：${field.templateIssues.join('；')}`,
+              className: 'message message-error',
+            }),
+          );
+        } else if (field.templateSample) {
+          fieldBox.append(createElement(doc, 'p', { text: `样例：${field.templateSample}`, className: 'muted' }));
+        }
+      }
+      section.append(fieldBox);
+    }
+    host.append(section);
+  }
+}
+
+interface PersistentSections {
+  preferences: DomElement;
+  ai: DomElement;
+  /** 每次模型变化时调用：只更新随模型变化的动态文案。 */
+  onModel(model: SettingsFormModel): void;
+  /** 外部改动（例如恢复默认）后把输入同步回模型值。 */
+  syncInputs(model: SettingsFormModel): void;
+}
+
+function createPersistentSections(
+  doc: DomDocument,
+  controller: SettingsController,
+  options: SettingsWindowOptions,
+): PersistentSections {
+  const preferences = createElement(doc, 'section', { className: 'section' });
+  preferences.append(createElement(doc, 'h2', { text: '推荐、容器与期刊' }));
+
+  const batch = input(doc, '', 'number');
+  batch.setAttribute('min', '1');
+  batch.setAttribute('max', '50');
+  batch.setAttribute('aria-label', '每批推荐数量');
+  const capacity = input(doc, '', 'number');
+  capacity.setAttribute('min', '1');
+  capacity.setAttribute('max', '500');
+  capacity.setAttribute('aria-label', '新词容器容量');
+  const usage = input(doc, '', 'number');
+  usage.setAttribute('aria-label', '单批材料字符上限');
+  const writeTags = checkbox(doc, '', false, (next) => {
+    void controller.updatePreferences({ writeZoteroTags: next });
+  });
+
+  const saveBatch = (): void => {
+    void controller.updatePreferences({ batchSize: Number.parseInt(batch.value, 10) });
+  };
+  const saveCapacity = (): void => {
+    void controller.updatePreferences({ newTermCapacity: Number.parseInt(capacity.value, 10) });
+  };
+  const saveUsage = (): void => {
+    const raw = usage.value.trim();
+    void controller.updatePreferences({ usageLimitCharacters: raw === '' ? null : Number.parseInt(raw, 10) });
+  };
+  onEnter(batch, saveBatch);
+  onEnter(capacity, saveCapacity);
+  onEnter(usage, saveUsage);
+  // 失焦也保存：用户填完直接点别处不会丢。
+  batch.addEventListener('change', saveBatch);
+  capacity.addEventListener('change', saveCapacity);
+  usage.addEventListener('change', saveUsage);
+
+  preferences.append(
+    row(doc, { label: '每批推荐数量', control: batch, hint: '回车保存。“开始推荐”一次显示的条数。' }),
+    row(doc, { label: '新词容器容量', control: capacity, hint: '回车保存。达到容量即暂停 AI 批次。' }),
+    row(doc, { label: '单批材料字符上限', control: usage, hint: '回车保存。留空表示不限制。' }),
+    row(doc, { label: '写入 Zotero 标签（pe/ 命名空间）', toggle: writeTags }),
+    row(doc, {
+      label: 'Top 期刊名单',
+      hint: '在独立窗口里按每行一条维护，用于判断 Top 期刊。',
+      actions: [
+        button(doc, '查看 Top 名单', () => {
+          options.openTopJournalsWindow?.();
+        }),
+      ],
+    }),
+    row(doc, {
+      label: '期刊信息',
+      hint: '本地已收录的期刊及其分区、IF、简称与 Top；补全时优先用缓存，不必每篇重复查询。',
+      actions: [
+        button(doc, '查看期刊信息', () => {
+          options.openJournalsWindow?.();
+        }),
+      ],
+    }),
+  );
+
+  // —— AI ——
+  const ai = createElement(doc, 'section', { className: 'section' });
+  ai.append(createElement(doc, 'h2', { text: 'AI 供应商（AI总结 与 关键词标签共用）' }));
+  ai.append(
+    createElement(doc, 'p', {
+      text:
+        '选服务商 → 填接口地址 → 粘贴 API Key → 点「获取模型列表」即保存并读取可用模型。' +
+        '密钥存进 Zotero 的系统凭据库，配置里只保留引用，界面与日志都不会出现密钥本体。',
+      className: 'muted',
+    }),
+  );
+
+  const providerSelect = createElement(doc, 'select', { className: 'provider-select' });
+  for (const preset of AI_PROVIDER_PRESETS) {
+    const option = createElement(doc, 'option', { text: preset.label });
+    option.setAttribute('value', preset.id);
+    providerSelect.append(option);
+  }
+  const providerHint = createElement(doc, 'small', { text: '', className: 'cell-hint' });
+
+  const baseUrl = input(doc, '');
+  baseUrl.setAttribute('placeholder', 'https://api.openai.com/v1');
+  baseUrl.setAttribute('aria-label', '接口地址');
+
+  const apiKey = input(doc, '', 'password');
+  apiKey.setAttribute('placeholder', '粘贴 API Key（保存在系统凭据库）');
+  apiKey.setAttribute('aria-label', 'API Key');
+  const keyHint = createElement(doc, 'small', { text: '', className: 'cell-hint' });
+
+  // 模型：只有一个可编辑文本框；下拉建议直接填进这个框。
+  const modelInput = input(doc, '');
+  modelInput.setAttribute('placeholder', '模型名，例如 gpt-4o-mini');
+  modelInput.setAttribute('aria-label', '模型');
+  modelInput.setAttribute('list', MODEL_LIST_ID);
+  const modelList = createElement(doc, 'datalist');
+  modelList.setAttribute('id', MODEL_LIST_ID);
+  const modelControls = createElement(doc, 'div', { className: 'model-controls' });
+  modelControls.append(modelInput, modelList);
+  const modelHint = createElement(doc, 'small', { text: '', className: 'cell-hint' });
+
+  const timeout = input(doc, '', 'number');
+  timeout.setAttribute('aria-label', '超时（毫秒）');
+
+  /** 当前服务商在凭据库里的引用；只存在内存，不显示原文本。 */
+  let credentialRef: string | null = null;
+  /** 服务商下拉是否已按模型初始化过（select 的 value 默认是第一项，不能靠它判断）。 */
+  let providerInitialized = false;
+
+  const persistAi = async (): Promise<void> => {
+    await controller.setAiConfig({
+      providerId: providerSelect.value,
+      baseUrl: baseUrl.value.trim(),
+      model: modelInput.value.trim(),
+      timeoutMs: Number.parseInt(timeout.value, 10),
+      credentialRef: credentialRef ?? undefined,
+    });
+    options.applyAiConfig?.();
+  };
+
+  const fillModelOptions = (models: readonly string[]): void => {
+    modelList.replaceChildren();
+    for (const id of models) {
+      const option = createElement(doc, 'option');
+      option.setAttribute('value', id);
+      modelList.append(option);
+    }
+  };
+
+  /**
+   * 点「获取模型列表」= 保存当前 AI 配置（含刚粘贴的密钥）+ 读取可用模型。
+   * 读到的模型填进模型文本框（空则取第一个），用户仍可手改。
+   */
+  const fetchModels = async (): Promise<void> => {
+    const url = baseUrl.value.trim();
+    if (!url) {
+      modelHint.textContent = '先填写接口地址。';
+      return;
+    }
+    const secret = apiKey.value.trim();
+    if (secret) {
+      if (!options.saveCredential) {
+        modelHint.textContent = '当前环境不支持保存密钥。';
+        return;
+      }
+      modelHint.textContent = '正在保存密钥…';
+      const saved = await options.saveCredential(providerSelect.value, secret);
+      if (!saved.ok || !saved.credentialRef) {
+        modelHint.textContent = saved.note ?? '保存密钥失败。';
+        return;
+      }
+      credentialRef = saved.credentialRef;
+      keyHint.textContent = '密钥已保存到系统凭据库。';
+    }
+    if (!credentialRef) {
+      keyHint.textContent = '还没有可用的密钥：请粘贴 API Key 后再点一次。';
+      modelHint.textContent = '';
+      return;
+    }
+    await persistAi();
+    if (!options.listModels) {
+      modelHint.textContent = '当前环境不支持自动获取模型，请直接手填模型名。';
+      return;
+    }
+    modelHint.textContent = '正在获取模型列表…';
+    try {
+      const result = await options.listModels(url, credentialRef);
+      if (!result.ok) {
+        modelHint.textContent = result.note ?? '没有取到模型列表，可直接手填模型名。';
+        return;
+      }
+      fillModelOptions(result.models);
+      if (!modelInput.value.trim() && result.models[0]) modelInput.value = result.models[0];
+      modelHint.textContent = `已获取 ${result.models.length} 个模型（可下拉选择或直接修改）。`;
+      await persistAi();
+    } catch (error) {
+      modelHint.textContent = `获取模型列表失败：${error instanceof Error ? error.message : String(error)}`;
+    }
+  };
+
+  const syncProviderHint = (providerId: string): void => {
+    providerHint.textContent = aiProviderPreset(providerId)?.note ?? '';
+  };
+
+  const syncCredentialState = async (providerId: string): Promise<void> => {
+    const found = options.checkCredential
+      ? await options.checkCredential(providerId).catch(() => null)
+      : null;
+    credentialRef = found;
+    keyHint.textContent = found
+      ? '该服务商已保存密钥；要更换就直接粘贴新的再点「获取模型列表」。'
+      : '还没有保存密钥：粘贴 API Key 后点「获取模型列表」即保存。';
+  };
+
+  providerSelect.addEventListener('change', () => {
+    const preset = aiProviderPreset(providerSelect.value);
+    if (preset?.baseUrl) baseUrl.value = preset.baseUrl;
+    syncProviderHint(providerSelect.value);
+    // 每个服务商一个凭据槽：切过去时看它自己有没有存过密钥。
+    void syncCredentialState(providerSelect.value);
+  });
+
+  // 地址 / 模型 / 超时：回车或失焦即保存，不再单设按钮。
+  onEnter(baseUrl, () => void persistAi());
+  baseUrl.addEventListener('change', () => void persistAi());
+  onEnter(modelInput, () => void persistAi());
+  modelInput.addEventListener('change', () => void persistAi());
+  onEnter(timeout, () => void persistAi());
+  timeout.addEventListener('change', () => void persistAi());
+
+  ai.append(
+    row(doc, { label: '服务商', control: providerSelect, hints: [providerHint] }),
+    row(doc, { label: '接口地址', control: baseUrl, hint: '仅 https，以 /v1 结尾。回车保存。' }),
+    row(doc, { label: 'API Key', control: apiKey, hints: [keyHint] }),
+    row(doc, {
+      label: '模型',
+      control: modelControls,
+      hints: [modelHint],
+      actions: [
+        button(doc, '获取模型列表', () => {
+          void fetchModels();
+        }),
+      ],
+    }),
+    row(doc, { label: '超时（毫秒）', control: timeout, hint: '默认 60000。回车保存。' }),
+    row(doc, {
+      actions: [
+        button(doc, '测试连接', () => {
+          void (async () => {
+            await persistAi();
+            await controller.testConnection();
+          })();
+        }),
+      ],
+    }),
+  );
+
+  return {
+    preferences,
+    ai,
+    onModel(model) {
+      // 只在没有本地编辑时跟随模型（避免覆盖用户正在输入的内容）。
+      if (!baseUrl.value.trim()) baseUrl.value = model.preferences.ai.baseUrl;
+      if (!modelInput.value.trim()) modelInput.value = model.preferences.ai.model;
+      if (!timeout.value.trim()) timeout.value = String(model.preferences.ai.timeoutMs);
+      if (!batch.value.trim()) batch.value = String(model.preferences.batchSize);
+      if (!capacity.value.trim()) capacity.value = String(model.preferences.newTermCapacity);
+      if (!usage.value.trim() && model.preferences.usageLimitCharacters !== null) {
+        usage.value = String(model.preferences.usageLimitCharacters);
+      }
+      writeTags.checked = model.preferences.writeZoteroTags;
+      if (!providerInitialized) {
+        providerSelect.value = model.preferences.ai.providerId || guessProviderId(model.preferences.ai.baseUrl);
+        syncProviderHint(providerSelect.value);
+        providerInitialized = true;
+        // 首次进入：按当前服务商查一次已保存的密钥状态。
+        void syncCredentialState(providerSelect.value);
+      }
+    },
+    syncInputs(model) {
+      batch.value = String(model.preferences.batchSize);
+      capacity.value = String(model.preferences.newTermCapacity);
+      usage.value =
+        model.preferences.usageLimitCharacters === null ? '' : String(model.preferences.usageLimitCharacters);
+      writeTags.checked = model.preferences.writeZoteroTags;
+      baseUrl.value = model.preferences.ai.baseUrl;
+      modelInput.value = model.preferences.ai.model;
+      timeout.value = String(model.preferences.ai.timeoutMs);
+      providerSelect.value = model.preferences.ai.providerId || guessProviderId(model.preferences.ai.baseUrl);
+      syncProviderHint(providerSelect.value);
+      providerInitialized = true;
+    },
   };
 }

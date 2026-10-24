@@ -35,6 +35,8 @@
   `checkCredential` / `applyAiConfig`，密钥写系统凭据库、prefs 只留引用。
 - 0.3.21：移除「期刊别名表」，改为 `openJournalsWindow` 按钮；新增 `journals` 窗口
   （`src/ui/dom/journals-window.ts`）与 `src/ui/journal-catalog.ts` 聚合逻辑。
+- 0.3.23：偏好/AI 区块改为持久 DOM（`createPersistentSections()`），模型改为单文本框 +
+  `datalist`；数字项回车保存；新增 `topJournals` 窗口（`parseTopJournalList()`）。
 
 ## 导出接口与契约版本
 

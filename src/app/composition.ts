@@ -541,6 +541,33 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       });
     }
   };
+  /** 打开一个不依赖选中条目的窗口（设置里的按钮用）。 */
+  const openExtraWindow = (kind: 'journals' | 'topJournals', id: string, label: string): void => {
+    const main = zotero.getMainWindow?.() ?? null;
+    if (!main) return;
+    void ui
+      .openWindow(
+        {
+          id,
+          label,
+          window: kind,
+          contexts: ['item'],
+          order: 0,
+          scopeFrom: 'context',
+          description: label,
+        },
+        main,
+        'item',
+        false,
+      )
+      .catch((error: unknown) => {
+        logger.error('打开窗口失败', {
+          window: kind,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
+  };
+
   const paneHandle = {
     services,
     preferenceStore: preferences,
@@ -549,28 +576,14 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     applyAiConfig,
     /** 打开「期刊信息」窗口（设置里的按钮调用）。 */
     openJournalsWindow: (): void => {
-      const main = zotero.getMainWindow?.() ?? null;
-      if (!main) return;
-      void ui
-        .openWindow(
-          {
-            id: 'pe-journals',
-            label: '期刊信息',
-            window: 'journals',
-            contexts: ['item'],
-            order: 0,
-            scopeFrom: 'context',
-            description: '本地期刊信息目录',
-          },
-          main,
-          'item',
-          false,
-        )
-        .catch((error: unknown) => logger.error('打开期刊窗口失败', {
-          error: error instanceof Error ? error.message : String(error),
-        }));
+      openExtraWindow('journals', 'pe-journals', '期刊信息');
     },
-  };  const sharedZotero = zotero as unknown as Record<string, unknown>;
+    /** 打开「Top 期刊名单」窗口。 */
+    openTopJournalsWindow: (): void => {
+      openExtraWindow('topJournals', 'pe-top-journals', 'Top 期刊名单');
+    },
+  };
+  const sharedZotero = zotero as unknown as Record<string, unknown>;
   sharedZotero.paperEnricherApp = paneHandle;
 
   const createJobContext = createJobContextFactory({ logger, events, now });
@@ -596,7 +609,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
         prefs,
         backend,
         credentialStore: credentials,
-        pluginVersion: options.pluginVersion ?? '0.3.22',
+        pluginVersion: options.pluginVersion ?? '0.3.23',
         contractsVersion: CONTRACTS_VERSION,
         now,
         socketFactory: options.agent?.socketFactory,
