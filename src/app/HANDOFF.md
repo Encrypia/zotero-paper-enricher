@@ -194,14 +194,22 @@ node scripts/check-imports.mjs   → exit 0（10 个范围、134 文件、781 �
 python build.py                  → exit 0（16 条目，0.3.7 SHA256 c8b4e1d9…2d15）
 ```
 
-**真机证据（0.3.7 之前/之后）**
+**真机证据（0.3.7 实测，Zotero 10.0.6 / 文库 2731 条、1215 篇 journalArticle）**
 
-| 调用 | 0.3.6 | 0.3.7 目标 |
-| --- | --- | --- |
-| `initialize` / `tools/list`（12 工具） | 200 | 200 |
-| `get_items`（真实 key `TVTM9RW2`、`V3SU7PH7`） | 200，返回真实题名与 DOI | 不变 |
-| `search_items { text: "Denoising" }` | 200，3 条 + `nextCursor` | 不变 |
-| `search_items { text: null }` | 200 但 `items: []`（本次修复） | 应返回条目 |
+| 调用 | 结果 |
+| --- | --- |
+| `initialize` | 200，`protocolVersion 2025-06-18`，`pluginVersion 0.3.7`，`protocolVersion(agent) 1.1.0`，`contractsVersion 1.3.0` |
+| `tools/list` | 12 个工具，含 `get_note` / `get_keywords` |
+| `search_items { text: null, limit: 2 }` | 200，`items` 2 条 + `nextCursor v1.28868ad2.2`（0.3.6 此处为空） |
+| `search_items` 游标翻页（`limit 3`，cursor `…3` → `…6`） | 第 2 页返回不同的 3 条，`nextCursor` 正常推进 |
+| `search_items { missingField: "fulltext", limit: 3 }` | 200，只返回缺本地 PDF 的文献 |
+| `get_items`（真实 key `TVTM9RW2`、`V3SU7PH7`） | 200，返回真实题名与 DOI（`10.3390/s25154641`、`10.3390/rs18132066`） |
+| `get_note`（同一批 key） | 200，`hasNote: false`、`variants: []`、`remark: null`（插件尚未生成简记，属预期） |
+| `get_keywords`（同一批 key） | 200，`index: null`（插件尚未生成关键词，属预期） |
+| `get_capabilities` | 200，`ready: true`，12 个工具 `available: true` |
+
+数据侧交叉核对：`E:\Zotero\paper-enricher\` 下不存在 `ai_note` 存储文件，因此
+`hasNote: false` / `index: null` 是真实状态而非读取失败；两种 AI 通道都尚未产生过内容。
 
 ## 6. mock 与真实验证的明确区分
 
