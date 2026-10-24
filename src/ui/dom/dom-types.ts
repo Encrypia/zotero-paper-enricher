@@ -53,6 +53,8 @@ export interface DomDocument {
   createElementNS?(namespaceURI: string, qualifiedName: string): DomElement;
   /** 建 XUL 元素（菜单按钮、menupopup 等只有 XUL 版才有）。 */
   createXULElement?(tag: string): DomElement;
+  /** 文档级监听：只用于点空白处收起自绘下拉。 */
+  addEventListener?(type: string, listener: (event: DomEvent) => void): void;
 }
 
 export const XHTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';

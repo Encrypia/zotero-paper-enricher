@@ -12,8 +12,14 @@ h1{font-size:1.45em;margin:0 0 6px}
 button{font:inherit;padding:6px 12px;border:1px solid #176c4f;background:#fff;color:#176c4f;border-radius:5px;cursor:pointer}
 button.primary{background:#176c4f;color:#fff}
 button:disabled{opacity:.45;cursor:default}
-select{font:inherit;padding:4px 6px;border:1px solid #c9d6ce;border-radius:4px;background:#fff;color:inherit;max-width:100%}
 .toolbar label{display:inline-flex;align-items:center;gap:6px;min-width:0}
+.picker{position:relative;display:inline-flex;flex-direction:column}
+.picker-toggle{min-width:20em;max-width:26em;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.picker-menu{position:absolute;top:100%;left:0;z-index:20;min-width:20em;max-width:32em;max-height:50vh;overflow:auto;margin-top:4px;padding:4px;display:flex;flex-direction:column;gap:2px;background:#fff;border:1px solid #c9d6ce;border-radius:5px;box-shadow:0 8px 20px rgba(0,0,0,.16)}
+.picker-menu[hidden]{display:none}
+.picker-item{border:0;border-radius:4px;background:transparent;color:inherit;padding:6px 8px;text-align:left;cursor:pointer}
+.picker-item:hover{background:#eef4f0}
+.picker-item[aria-selected="true"]{background:#e6f4ec;font-weight:600}
 textarea{font:inherit;width:100%;box-sizing:border-box;min-height:280px;padding:6px;border:1px solid #c9d6ce;border-radius:4px}
 .message{margin:2px 0;padding:4px 8px;border-radius:4px;overflow-wrap:anywhere}
 .message-info{background:#eef4f0}.message-success{background:#e6f4ec}.message-warning{background:#fdf4e3}.message-error{background:#fbeaea;color:#8a1f1f}
@@ -29,9 +35,11 @@ textarea{font:inherit;width:100%;box-sizing:border-box;min-height:280px;padding:
 <span class="muted" id="count">0 条</span>
 </div>
 <div class="toolbar">
-<label>内置名单
-<select id="builtin" aria-label="内置 Top 名单"></select>
-</label>
+<span class="muted">内置名单</span>
+<div class="picker">
+<button id="builtin-toggle" type="button" class="picker-toggle" aria-haspopup="listbox" aria-expanded="false">选择名单 ▾</button>
+<div id="builtin-menu" class="picker-menu" role="listbox" aria-label="内置 Top 名单" hidden></div>
+</div>
 <button id="btn-add-builtin" type="button">一键加入名单</button>
 <span class="muted" id="builtin-hint"></span>
 </div>

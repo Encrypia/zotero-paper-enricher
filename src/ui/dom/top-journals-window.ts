@@ -45,39 +45,80 @@ export function mountTopJournalsWindow(options: TopJournalsWindowOptions): TopJo
   const count = requireElement(doc, 'count');
   const save = requireElement(doc, 'btn-save');
   const reload = requireElement(doc, 'btn-reload');
-  const builtin = requireElement(doc, 'builtin');
+  const builtinToggle = requireElement(doc, 'builtin-toggle');
+  const builtinMenu = requireElement(doc, 'builtin-menu');
   const addBuiltin = requireElement(doc, 'btn-add-builtin');
   const builtinHint = requireElement(doc, 'builtin-hint');
 
   const lists = options.builtinLists ?? [];
+  let selected = lists[0]?.scheme ?? '';
+  const chosenList = (): BuiltinTopListOption | null =>
+    lists.find((entry) => entry.scheme === selected) ?? null;
 
   const updateCount = (): void => {
     count.textContent = `${parseTopJournalList(list.value).length} 条`;
   };
   list.addEventListener('input', updateCount);
 
+  const setMenuOpen = (open: boolean): void => {
+    builtinMenu.hidden = !open;
+    builtinToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  };
+
   const syncBuiltinHint = (): void => {
-    const chosen = lists.find((entry) => entry.scheme === builtin.value);
+    const chosen = chosenList();
     if (!chosen) {
       builtinHint.textContent = lists.length ? '' : '没有可用的内置名单';
       return;
     }
+    builtinToggle.textContent = `${chosen.label} ▾`;
+    builtinToggle.title = `内置名单：${chosen.label}`;
     const edition = chosen.edition ? ` · ${chosen.edition}` : '';
     builtinHint.textContent = `共 ${chosen.journals.length} 条${edition}`;
   };
 
-  // 填充内置名单下拉；没有内置名单时禁用按钮，避免点了没反应。
-  for (const entry of lists) {
-    const option = createElement(doc, 'option', { text: entry.label });
-    option.setAttribute('value', entry.scheme);
-    builtin.append(option);
+  const buildMenu = (): void => {
+    builtinMenu.replaceChildren();
+    for (const entry of lists) {
+      const item = createElement(doc, 'button', { text: entry.label, className: 'picker-item' });
+      item.setAttribute('type', 'button');
+      item.setAttribute('role', 'option');
+      item.setAttribute('aria-selected', entry.scheme === selected ? 'true' : 'false');
+      const edition = entry.edition ? ` · ${entry.edition}` : '';
+      item.title = `${entry.label}${edition}（${entry.journals.length} 条）`;
+      item.addEventListener('click', () => {
+        selected = entry.scheme;
+        buildMenu();
+        syncBuiltinHint();
+        setMenuOpen(false);
+        builtinToggle.focus();
+      });
+      builtinMenu.append(item);
+    }
+  };
+
+  // 自绘下拉：Zotero 的 chrome 窗口里原生 <select>/<datalist> 弹层不可靠，这里用普通按钮列表。
+  builtinToggle.addEventListener('click', () => {
+    setMenuOpen(builtinMenu.hidden);
+  });
+  for (const host of [builtinToggle, builtinMenu]) {
+    host.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setMenuOpen(false);
+    });
   }
+  // 点窗口其它地方收起下拉；点开关本身由它自己的监听负责，这里不重复处理。
+  doc.addEventListener?.('click', (event) => {
+    if (event.target === builtinToggle) return;
+    setMenuOpen(false);
+  });
+
   if (lists.length) {
-    builtin.value = lists[0]?.scheme ?? '';
-    builtin.addEventListener('change', syncBuiltinHint);
     syncBuiltinHint();
+    buildMenu();
   } else {
-    builtin.disabled = true;
+    builtinToggle.disabled = true;
     addBuiltin.disabled = true;
     builtinHint.textContent = '没有可用的内置名单';
   }
@@ -93,7 +134,7 @@ export function mountTopJournalsWindow(options: TopJournalsWindowOptions): TopJo
 
   /** 一键把内置名单并入当前名单（按大小写去重），并立即保存。 */
   addBuiltin.addEventListener('click', () => {
-    const chosen = lists.find((entry) => entry.scheme === builtin.value);
+    const chosen = chosenList();
     if (!chosen) return;
     const current = parseTopJournalList(list.value);
     const seen = new Set(current.map((title) => title.toLowerCase()));
