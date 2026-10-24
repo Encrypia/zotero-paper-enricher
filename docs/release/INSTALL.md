@@ -4,9 +4,12 @@
 
 ## 1. 产物
 
+所有版本的安装包统一放在仓库的 `release/` 目录（`python build.py` 会把新包写到这里），
+文件名固定为 `paper-enricher-<version>.xpi`。
+
 | 项 | 值 |
 | --- | --- |
-| 包名 | `paper-enricher-0.3.5.xpi`（仓库根目录） |
+| 包名 | `release/paper-enricher-0.3.5.xpi` |
 | 插件 ID | `paper-enricher@local.research`（与 0.1.6 相同，可原地升级） |
 | 支持版本 | `strict_min_version=10.0`、`strict_max_version=10.*`（Zotero 10.0.6 / BuildID 20261007 核对） |
 | XPI 条目 | 12 个：`manifest.json`、`bootstrap.js`、`prefs.js`、`content/app.js`、四个 `content/*-window.js`、四个 `content/*.xhtml` |
@@ -37,11 +40,11 @@ python build.py            # 先 build 再打包，并自检 ZIP；也可 --skip
 
 | 版本 | 文件 | SHA256 |
 | --- | --- | --- |
-| 0.3.5 | `paper-enricher-0.3.5.xpi` | `fa1796aa128394a35d72926ebed004dcae8260174bb1f33b7b0cadb4e10fb397` |
-| 0.1.6（回退用） | `paper-enricher-0.1.6.xpi` | `a5be72a8a3512fe8bda8a5a9fa273adf418f4312c4e14151b1437d0d8d6efb40` |
+| 0.3.5 | `release/paper-enricher-0.3.5.xpi` | `fa1796aa128394a35d72926ebed004dcae8260174bb1f33b7b0cadb4e10fb397` |
+| 0.1.6（回退用） | `release/paper-enricher-0.1.6.xpi` | `a5be72a8a3512fe8bda8a5a9fa273adf418f4312c4e14151b1437d0d8d6efb40` |
 
 哈希随源码变化；重新构建后请以 `python build.py` 的输出为准，并更新本表。
-校验方式：`Get-FileHash paper-enricher-0.3.5.xpi -Algorithm SHA256`。
+校验方式：`Get-FileHash release/paper-enricher-0.3.5.xpi -Algorithm SHA256`。
 
 ## 4. 安装（由用户执行）
 
@@ -49,7 +52,7 @@ Zotero 10 的手动安装路径：
 
 1. Zotero → 工具 → 插件；
 2. 右上角齿轮 → “Install Add-on From File…”；
-3. 选择 `paper-enricher-0.3.5.xpi`；
+3. 选择 `release/paper-enricher-0.3.5.xpi`；
 4. 重启 Zotero；
 5. 打开 工具 → 论文补全设置…，确认配置窗口能打开。
 
@@ -116,7 +119,7 @@ Zotero 10 的手动安装路径：
 
 1. 工具 → 插件 → 选中“论文摘要与全文补全” → 移除（0.3.5）；
 2. 重启 Zotero；
-3. “Install Add-on From File…” 选择仓库里的 `paper-enricher-0.1.6.xpi`；
+3. “Install Add-on From File…” 选择 `release/paper-enricher-0.1.6.xpi`；
 4. 重启 Zotero。
 
 回退时的注意点：

@@ -7,6 +7,8 @@ import test from 'node:test';
 
 const repoRoot = path.resolve(process.cwd());
 const dist = path.join(repoRoot, 'dist');
+/** 所有版本的安装包统一放在 release/。 */
+const releaseDir = path.join(repoRoot, 'release');
 
 function run(command: string, args: string[]): { status: number | null; stdout: string; stderr: string } {
   const result = spawnSync(command, args, { cwd: repoRoot, encoding: 'utf8' });
@@ -91,7 +93,7 @@ test('打包：XPI 条目集合正确、可重现（两次构建哈希一致）'
   assert.ok(firstHash, `未解析到哈希：${first.stdout}`);
 
   const manifest = JSON.parse(readFileSync(path.join(dist, 'manifest.json'), 'utf8')) as { version: string };
-  const xpiPath = path.join(repoRoot, `paper-enricher-${manifest.version}.xpi`);
+  const xpiPath = path.join(releaseDir, `paper-enricher-${manifest.version}.xpi`);
   assert.ok(existsSync(xpiPath), `未生成 ${xpiPath}`);
   assert.equal(sha256(xpiPath), firstHash, '脚本报告的哈希与实际文件不一致');
 
@@ -131,7 +133,7 @@ test('打包：manifest 版本与 XPI 文件名一致，且声明 Zotero 10 支�
     version: string;
     applications: { zotero: { id: string; strict_min_version: string; strict_max_version: string } };
   };
-  const xpiFiles = readdirSync(repoRoot).filter((name) => name.startsWith('paper-enricher-') && name.endsWith('.xpi'));
+  const xpiFiles = readdirSync(releaseDir).filter((name) => name.startsWith('paper-enricher-') && name.endsWith('.xpi'));
   assert.ok(xpiFiles.includes(`paper-enricher-${manifest.version}.xpi`));
   assert.equal(manifest.applications.zotero.id, 'paper-enricher@local.research');
   assert.equal(manifest.applications.zotero.strict_min_version, '10.0');

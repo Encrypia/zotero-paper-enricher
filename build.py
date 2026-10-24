@@ -115,7 +115,8 @@ def main():
         if not (dist / name).exists():
             raise SystemExit(f'缺少构建产物: {name}')
 
-    output = root / f'paper-enricher-{manifest["version"]}.xpi'
+    output = root / 'release' / f'paper-enricher-{manifest["version"]}.xpi'
+    output.parent.mkdir(parents=True, exist_ok=True)
     files = list(packaged_files())
     expected_names = [relative for _path, relative in files]
 

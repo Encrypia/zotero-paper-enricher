@@ -46,7 +46,7 @@
   - 说明：依赖许可——仅 devDependency（esbuild MIT、TypeScript Apache-2.0、@types/node MIT），
     XPI 内不打包第三方运行时代码；未复制其它插件源码。
 - [x] 交付 XPI 及安装/回退说明；开发与打包不等于授权安装到真实 Zotero，安装另由用户明确发起。
-  - 证据：`paper-enricher-0.2.0.xpi`（12 条目，SHA256 `9eeaca9f…48f6`）、`docs/release/INSTALL.md`
+  - 证据：`release/paper-enricher-0.2.0.xpi`（12 条目，SHA256 `9eeaca9f…48f6`）、`docs/release/INSTALL.md`
     （含回退到 0.1.6 的步骤与 `a5be72a8…fb40` 哈希）。**未安装到任何 Zotero。**
 - [x] 添加针对失败和边界行为的测试，记录实际执行命令及结果；不以只匹配实现的测试充数。
   - 证据：启动回滚、缺依赖、循环依赖、容器守卫、越界导入、缺 API 快速失败、无选中提示、
@@ -83,6 +83,6 @@
   本清单、`src/app/HANDOFF.md`
 - 已执行验证：见 `src/app/HANDOFF.md` §5（tsc / npm test 886 / check-imports 10 范围 /
   esbuild 883 622 B / python build.py 两次同哈希 / 集成 44）
-- XPI：`paper-enricher-0.2.0.xpi`，SHA256 `f18b37deda45b13f06b856b45d53bcca0767bb2aebf878c34d2ff603d872f2dc`
+- XPI：`release/paper-enricher-0.2.0.xpi`，SHA256 `f18b37deda45b13f06b856b45d53bcca0767bb2aebf878c34d2ff603d872f2dc`
 - 未解决事项：真实安装验收、真实端口与 MCP 客户端联调、实机共存、DOI 翻译器、附件与机构落库、
   09 持久化、13 的 HTTP 配对路由；需求见 `src/app/HANDOFF.md` §8 与 §10

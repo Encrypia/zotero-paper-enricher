@@ -13,8 +13,8 @@ __pycache__/
 *.sqlite*
 credentials*
 
-# Superseded packages stay local; only the current release package is tracked.
-/paper-enricher-0.1.3.xpi
-/paper-enricher-0.1.4.xpi
-/paper-enricher-0.1.5.xpi
+# 所有版本的安装包统一放在 release/；0.1.3–0.1.5 是早期调试包，只在本地保留。
+/release/paper-enricher-0.1.3.xpi
+/release/paper-enricher-0.1.4.xpi
+/release/paper-enricher-0.1.5.xpi
 

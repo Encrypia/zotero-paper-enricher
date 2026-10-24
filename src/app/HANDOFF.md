@@ -471,7 +471,7 @@ python build.py                  → exit 0（16 条目，0.3.7 SHA256 c8b4e1d9�
 ## 9. 回退步骤（摘要，详见 `docs/release/INSTALL.md`）
 
 1. 工具 → 插件 → 移除 0.2.1 → 重启；
-2. 安装 `paper-enricher-0.1.6.xpi`（SHA256 `a5be72a8…fb40`）→ 重启；
+2. 安装 `release/paper-enricher-0.1.6.xpi`（SHA256 `a5be72a8…fb40`）→ 重启；
 3. 不删除 `paper-enricher/store.json`、`credentials.json` 与 `run-*.json`；
    0.1.6 会忽略它们，再次升级时仍可复用；
 4. `src/main.js`、`src/core.js`、`src/content/**` 保留在仓库中，但**不进入 0.2.1 的 XPI**，
