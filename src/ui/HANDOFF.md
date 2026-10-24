@@ -30,6 +30,9 @@
   补全列表去掉「期刊指标」，新增「被引 / 参考文献」计数列，机构列只显示数量。
 - 0.3.19：排序列表更紧凑（行距 1.7、无竖向 padding），复选框移到行首，
   上移/下移改为 18×18 的 `↑`/`↓` 图标按钮（`iconButton()`）。
+- 0.3.20：AI 区块顺序为 服务商 → 接口地址 → API Key → 模型 → 超时；
+  `SettingsWindowOptions` 增加 `saveCredential` / `clearCredential` /
+  `checkCredential` / `applyAiConfig`，密钥写系统凭据库、prefs 只留引用。
 
 ## 导出接口与契约版本
 

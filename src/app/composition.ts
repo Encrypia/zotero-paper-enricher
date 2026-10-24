@@ -67,6 +67,7 @@ import type { PromptService } from './adapters/prompt-service.js';
 import { createJobContextFactory } from './job-context.js';
 import { createAppLogger } from './logger.js';
 import { createAiModelLister } from './ai-models.js';
+import { createAiCredentialManager } from './ai-credential.js';
 import { createItemTreeColumns, type ItemTreeColumnHandle } from './item-tree-columns.js';
 import { assertRuntimeCapabilities, type RuntimeMainWindow, type RuntimeScope, type RuntimeZotero } from './runtime.js';
 import { createUiBridge } from './ui.js';
@@ -501,13 +502,43 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     http,
     credentialProvider: createAiCredentialProvider(credentials),
   });
+  /** 每个服务商一个凭据槽，切换服务商时各用各的 Key。 */
+  const aiCredential = createAiCredentialManager(credentials);
   // 面板只拿得到脱敏后的凭据标签，实际引用从已保存的偏好里取。
   const listAiModels = (baseUrl: string, credentialRef: string | null) => {
     const saved = readJsonPref<Partial<UiPreferences>>(prefs, UI_PREFERENCES_KEY, {});
     const ref = credentialRef ?? saved.aiConfig?.credentialRef ?? null;
     return listAiModelsRaw(baseUrl, ref);
   };
-  const paneHandle = { services, preferenceStore: preferences, listAiModels };
+  /**
+   * 设置里保存 AI 配置后，让正在运行的 AI 服务立刻改用新配置。
+   * 否则要重启 Zotero 才会读到头一次填的密钥。
+   */
+  const applyAiConfig = (): void => {
+    const configure = (ai as unknown as { configure?: (next: unknown) => unknown }).configure;
+    if (typeof configure !== 'function') return;
+    const view = readJsonPref<Partial<UiPreferences>>(prefs, UI_PREFERENCES_KEY, {}).aiConfig;
+    try {
+      configure(
+        view && view.baseUrl.trim() && view.model.trim()
+          ? {
+              providerId: view.providerId,
+              baseUrl: view.baseUrl,
+              model: view.model,
+              timeoutMs: view.timeoutMs,
+              maxConcurrency: view.maxConcurrency,
+              contextLimitTokens: view.contextLimitTokens,
+              credential: view.credentialRef ? { credentialId: view.credentialRef } : null,
+            }
+          : null,
+      );
+    } catch (error) {
+      logger.warn('应用 AI 配置失败', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  };
+  const paneHandle = { services, preferenceStore: preferences, listAiModels, aiCredential, applyAiConfig };
   const sharedZotero = zotero as unknown as Record<string, unknown>;
   sharedZotero.paperEnricherApp = paneHandle;
 
@@ -534,7 +565,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
         prefs,
         backend,
         credentialStore: credentials,
-        pluginVersion: options.pluginVersion ?? '0.3.19',
+        pluginVersion: options.pluginVersion ?? '0.3.20',
         contractsVersion: CONTRACTS_VERSION,
         now,
         socketFactory: options.agent?.socketFactory,

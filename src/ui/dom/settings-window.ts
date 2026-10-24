@@ -16,11 +16,25 @@ export interface AiModelList {
   note: string | null;
 }
 
+export interface AiCredentialSaveResult {
+  ok: boolean;
+  credentialRef: string | null;
+  note: string | null;
+}
+
 export interface SettingsWindowOptions {
   controller: SettingsController;
   doc?: DomDocument | null;
   /** 拉取服务商可用模型；缺省时只能用「自定义」手填。 */
   listModels?: (baseUrl: string, credentialRef: string | null) => Promise<AiModelList>;
+  /** 把密钥本体存进系统凭据库，返回可写入 prefs 的引用。 */
+  saveCredential?: (providerId: string, secret: string) => Promise<AiCredentialSaveResult>;
+  /** 清除该服务商已保存的密钥。 */
+  clearCredential?: (providerId: string) => Promise<void>;
+  /** 该服务商是否已有密钥；有则返回引用，否则 null。 */
+  checkCredential?: (providerId: string) => Promise<string | null>;
+  /** AI 配置落库后调用，让运行中的 AI 服务立刻生效。 */
+  applyAiConfig?: () => void;
 }
 
 function sectionDescription(moduleId: string): string {
@@ -35,6 +49,8 @@ interface RowOptions {
   /** 复选框控件：与 `label` 内联成一行。 */
   toggle?: DomElement;
   hint?: string;
+  /** 额外说明节点（可动态更新文本）。 */
+  hints?: DomElement[];
   /** 行右侧的按钮，同一行右对齐。 */
   actions?: DomElement[];
   /** 控件多行（textarea）时顶部对齐。 */
@@ -55,6 +71,7 @@ function row(doc: DomDocument, options: RowOptions): DomElement {
   }
   if (options.control) body.append(options.control);
   if (options.hint) body.append(createElement(doc, 'small', { text: options.hint, className: 'cell-hint' }));
+  if (options.hints) body.append(...options.hints);
   element.append(body);
 
   if (options.actions?.length) {
@@ -305,25 +322,82 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
     aiSection.append(
       createElement(doc, 'p', {
         text:
-          '插件自己调用模型时使用这里的配置。OpenAI 兼容接口填到以 /v1 结尾的地址即可；' +
-          '密钥只以「凭据引用」保存，界面不显示密钥本体。未配置时 AI总结 与关键词标签不可用。',
+          '插件自己调用模型时使用这里的配置。按顺序：选服务商 → 填接口地址 → 粘贴 API Key 并保存 → 获取模型列表 → 保存 AI 配置。' +
+          '密钥存进 Zotero 的系统凭据库，配置里只保留引用，界面与日志都不会出现密钥本体。',
         className: 'muted',
       }),
     );
 
     const baseUrl = input(doc, ai.baseUrl);
     baseUrl.setAttribute('placeholder', 'https://api.openai.com/v1');
-    const credential = input(doc, '', 'password');
-    credential.setAttribute('placeholder', '凭据引用（不要粘贴密钥本体）');
     const timeout = input(doc, String(ai.timeoutMs), 'number');
 
-    // 模型不再给默认值：选中服务商后按账号实际可用模型填充，仍可手填。
+    // —— 密钥：先填 Key 并存进系统凭据库，才有资格查模型列表 ——
+    // 引用只从凭据库按服务商查，不进视图模型（避免原始引用出现在界面数据里）。
+    let credentialRef: string | null = null;
+    const apiKey = input(doc, '', 'password');
+    apiKey.setAttribute('placeholder', '粘贴 API Key（保存后只留引用）');
+    apiKey.setAttribute('aria-label', 'API Key');
+    const keyHint = createElement(doc, 'small', {
+      text: ai.credentialLabel === '未配置' ? '还没有保存密钥；填好后点「保存密钥」。' : `已保存：${ai.credentialLabel}`,
+      className: 'cell-hint',
+    });
+    const saveKey = button(doc, '保存密钥', () => {
+      void (async () => {
+        const secret = apiKey.value.trim();
+        if (!secret) {
+          keyHint.textContent = '请先粘贴 API Key。';
+          return;
+        }
+        if (!options.saveCredential) {
+          keyHint.textContent = '当前环境不支持保存密钥。';
+          return;
+        }
+        keyHint.textContent = '正在保存…';
+        try {
+          const saved = await options.saveCredential(providerSelect.value, secret);
+          if (!saved.ok || !saved.credentialRef) {
+            keyHint.textContent = saved.note ?? '保存密钥失败。';
+            return;
+          }
+          credentialRef = saved.credentialRef;
+          apiKey.value = '';
+          keyHint.textContent = '已保存到系统凭据库。';
+          await controller.setAiConfig({ credentialRef: saved.credentialRef, providerId: providerSelect.value });
+          options.applyAiConfig?.();
+          void fetchModels();
+        } catch (error) {
+          keyHint.textContent = `保存密钥失败：${error instanceof Error ? error.message : String(error)}`;
+        }
+      })();
+    });
+    const clearKey = button(doc, '清除密钥', () => {
+      void (async () => {
+        if (!options.clearCredential) return;
+        await options.clearCredential(providerSelect.value).catch(() => undefined);
+        credentialRef = null;
+        await controller.setAiConfig({ credentialRef: null, providerId: providerSelect.value }).catch(() => undefined);
+        options.applyAiConfig?.();
+        keyHint.textContent = '密钥已清除；获取模型列表前需要重新填写。';
+      })();
+    });
+    const keyRow = row(doc, {
+      label: 'API Key',
+      control: apiKey,
+      hints: [keyHint],
+      actions: [saveKey, clearKey],
+    });
+
+    // 模型：必须已有密钥，才允许查列表；仍可「自定义…」手填。
     const CUSTOM_MODEL = '__custom__';
     const modelSelect = createElement(doc, 'select', { className: 'model-select' });
     const modelInput = input(doc, ai.model);
     modelInput.setAttribute('placeholder', '模型名，例如 gpt-4o-mini');
     modelInput.hidden = true;
-    const modelHint = createElement(doc, 'small', { text: '选择服务商后会自动获取可用模型。', className: 'cell-hint' });
+    const modelHint = createElement(doc, 'small', {
+      text: '保存 API Key 后才能获取模型列表。',
+      className: 'cell-hint',
+    });
     const rebuildModelOptions = (models: readonly string[], selected: string): void => {
       modelSelect.replaceChildren();
       const list = [...models];
@@ -360,9 +434,13 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
         modelHint.textContent = '先填写接口地址。';
         return;
       }
+      if (!credentialRef) {
+        modelHint.textContent = '先保存 API Key，才能获取模型列表。';
+        return;
+      }
       modelHint.textContent = '正在获取模型列表…';
       try {
-        const result = await options.listModels(url, null);
+        const result = await options.listModels(url, credentialRef);
         if (!result.ok) {
           modelHint.textContent = result.note ?? '没有取到模型列表，可改用「自定义…」手填。';
           return;
@@ -387,6 +465,21 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
       control: providerSelect,
       hint: aiProviderPreset(currentProviderId)?.note ?? undefined,
     });
+
+    /** 某项服务商是否已存密钥；有就记下引用（不显示原文本）。 */
+    const syncCredentialState = async (providerId: string): Promise<string | null> => {
+      const found = options.checkCredential
+        ? await options.checkCredential(providerId).catch(() => null)
+        : null;
+      credentialRef = found;
+      keyHint.textContent = found ? '该服务商已保存密钥。' : '该服务商还没有保存密钥；填好后点「保存密钥」。';
+      modelHint.textContent = found ? '点「获取模型列表」按账号拉取可用模型。' : '保存 API Key 后才能获取模型列表。';
+      return found;
+    };
+    // 首次进入：按当前服务商查一次已保存的密钥。
+    void syncCredentialState(currentProviderId).then((found) => {
+      if (found) void fetchModels();
+    });
     providerSelect.addEventListener('change', () => {
       const preset = aiProviderPreset(providerSelect.value);
       if (!preset) return;
@@ -394,12 +487,16 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
       if (preset.baseUrl) baseUrl.value = preset.baseUrl;
       const hint = providerRow.querySelector('.cell-hint');
       if (hint) hint.textContent = preset.note ?? '';
-      void fetchModels();
+      // 每个服务商一个凭据槽：切过去时看它自己有没有保存过密钥。
+      void syncCredentialState(providerSelect.value).then((found) => {
+        if (found) void fetchModels();
+      });
     });
 
     aiSection.append(
       providerRow,
       row(doc, { label: '接口地址', control: baseUrl, hint: '仅 https，以 /v1 结尾。' }),
+      keyRow,
       row(doc, {
         label: '模型',
         control: (() => {
@@ -413,7 +510,6 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
           }),
         ],
       }),
-      row(doc, { label: '凭据引用', control: credential, hint: `当前：${ai.credentialLabel}；密钥本体不会写入配置。` }),
       row(doc, { label: '超时（毫秒）', control: timeout, hint: '默认 60000。' }),
     );
 
@@ -421,17 +517,16 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
       row(doc, {
         actions: [
           button(doc, '保存 AI 配置', () => {
-            void controller.setAiConfig({
-              providerId: providerSelect.value,
-              baseUrl: baseUrl.value.trim(),
-              model: currentModel(),
-              timeoutMs: Number.parseInt(timeout.value, 10),
-              credentialRef: credential.value.trim()
-                ? credential.value.trim()
-                : ai.credentialLabel === '未配置'
-                  ? null
-                  : undefined,
-            });
+            void (async () => {
+              await controller.setAiConfig({
+                providerId: providerSelect.value,
+                baseUrl: baseUrl.value.trim(),
+                model: currentModel(),
+                timeoutMs: Number.parseInt(timeout.value, 10),
+                credentialRef: credentialRef ?? undefined,
+              });
+              options.applyAiConfig?.();
+            })();
           }),
           button(doc, '测试连接', () => {
             void controller.testConnection();

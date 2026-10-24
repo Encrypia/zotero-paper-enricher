@@ -267,6 +267,14 @@ python build.py                  → exit 0（16 条目，0.3.7 SHA256 c8b4e1d9�
   上移/下移改成 18×18 的 `↑` / `↓` 图标按钮（说明放在 `aria-label` 与 `title` 里，
   首行不显示 ↑、末行不显示 ↓）。
 
+- **0.3.20**：设置里可以直接填 API Key——`src/app/ai-credential.ts` 的
+  `createAiCredentialManager()` 按服务商分配凭据槽（`pe-ai.<providerId>`），
+  密钥本体写进系统凭据库（`Services.logins`，不可用时退回数据目录内独立文件），
+  prefs 只留引用，界面只显示遮蔽标签。设置顺序改为 **服务商 → 接口地址 → API Key →
+  模型 → 超时**：没有密钥时不允许「获取模型列表」（「保存密钥」成功后自动拉一次），
+  切换服务商时按该服务商查询是否已有密钥。保存后通过 `applyAiConfig` 让运行中的
+  AI 服务立即改用新配置，不必重启 Zotero。
+
 ## 6. mock 与真实验证的明确区分
 
 **真实执行（本地、离线）**

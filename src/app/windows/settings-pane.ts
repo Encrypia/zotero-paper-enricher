@@ -25,6 +25,15 @@ interface PaneApp {
     models: string[];
     note: string | null;
   }>;
+  /** 保存/清除密钥到系统凭据库。 */
+  aiCredential?: {
+    refFor(providerId: string): string;
+    save(providerId: string, secret: string): Promise<string>;
+    clear(providerId: string): Promise<void>;
+    check(providerId: string): Promise<string | null>;
+  };
+  /** 落库后让运行中的 AI 服务改用新配置。 */
+  applyAiConfig?: () => void;
 }
 
 const MOUNT_FLAG = '__paperEnricherPaneMounted';
@@ -205,6 +214,23 @@ async function main(): Promise<void> {
         app.listModels
           ? app.listModels(baseUrl, credentialRef)
           : Promise.resolve({ ok: false, models: [], note: '当前环境不支持自动获取模型' }),
+      saveCredential: async (providerId, secret) => {
+        if (!app.aiCredential) return { ok: false, credentialRef: null, note: '当前环境不支持保存密钥' };
+        try {
+          const credentialRef = await app.aiCredential.save(providerId, secret);
+          return { ok: true, credentialRef, note: null };
+        } catch (error) {
+          return {
+            ok: false,
+            credentialRef: null,
+            note: `保存失败：${error instanceof Error ? error.message : String(error)}`,
+          };
+        }
+      },
+      clearCredential: (providerId) => app.aiCredential?.clear(providerId) ?? Promise.resolve(),
+      checkCredential: (providerId) =>
+        app.aiCredential ? app.aiCredential.check(providerId) : Promise.resolve(null),
+      applyAiConfig: () => app.applyAiConfig?.(),
     });
     await controller.load();
   } catch (error) {
