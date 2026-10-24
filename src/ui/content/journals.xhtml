@@ -13,7 +13,6 @@ button{font:inherit;padding:6px 12px;border:1px solid #176c4f;background:#fff;co
 button.primary{background:#176c4f;color:#fff}
 button:disabled{opacity:.45;cursor:default}
 button:focus-visible{outline:3px solid #2f8f6b;outline-offset:2px}
-.messages{max-height:110px;overflow:auto;margin:8px 0}
 .message{margin:2px 0;padding:4px 8px;border-radius:4px;overflow-wrap:anywhere}
 .message-info{background:#eef4f0}.message-success{background:#e6f4ec}.message-warning{background:#fdf4e3}.message-error{background:#fbeaea;color:#8a1f1f}
 table{width:100%;border-collapse:collapse;background:#fff;table-layout:fixed}
@@ -45,7 +44,6 @@ th:nth-child(8){width:12%}
 <button id="btn-cancel" type="button" disabled="disabled">停止</button>
 <span class="muted" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">0/0</span>
 </div>
-<div class="messages" id="messages" role="log" aria-live="polite"></div>
 <p class="muted">同一期刊的所有文章共用这里的 IF、分区与 Top 结果；补全时会先用本地缓存，超过有效期才重新查询。</p>
 <table>
 <caption class="muted">已收录期刊（— 表示该体系未收录）</caption>

@@ -36,7 +36,6 @@ export interface TopJournalsWindowOptions {
 export interface TopJournalsWindowHandle {
   setList(list: readonly string[]): void;
   setStatus(text: string): void;
-  push(tone: 'info' | 'success' | 'warning' | 'error', text: string): void;
 }
 
 export function mountTopJournalsWindow(options: TopJournalsWindowOptions): TopJournalsWindowHandle {
@@ -46,7 +45,6 @@ export function mountTopJournalsWindow(options: TopJournalsWindowOptions): TopJo
   const count = requireElement(doc, 'count');
   const save = requireElement(doc, 'btn-save');
   const reload = requireElement(doc, 'btn-reload');
-  const messages = requireElement(doc, 'messages');
   const builtin = requireElement(doc, 'builtin');
   const addBuiltin = requireElement(doc, 'btn-add-builtin');
   const builtinHint = requireElement(doc, 'builtin-hint');
@@ -108,19 +106,13 @@ export function mountTopJournalsWindow(options: TopJournalsWindowOptions): TopJo
       added += 1;
     }
     if (!added) {
-      messages.append(
-        createElement(doc, 'p', { text: `${chosen.label} 里的期刊都已在名单中。`, className: 'message message-info' }),
-      );
+      // 不写日志：结果只放在状态行。
+      status.textContent = `${chosen.label} 里的期刊都已在名单中（共 ${current.length} 条）。`;
       return;
     }
     list.value = current.join('\n');
     updateCount();
-    messages.append(
-      createElement(doc, 'p', {
-        text: `已从 ${chosen.label} 加入 ${added} 条，正在保存…`,
-        className: 'message message-info',
-      }),
-    );
+    status.textContent = `已从 ${chosen.label} 加入 ${added} 条，共 ${current.length} 条。`;
     options.onSave(current);
   });
 
@@ -131,9 +123,6 @@ export function mountTopJournalsWindow(options: TopJournalsWindowOptions): TopJo
     },
     setStatus(text) {
       status.textContent = text;
-    },
-    push(tone, text) {
-      messages.append(createElement(doc, 'p', { text, className: `message message-${tone}` }));
     },
   };
 }

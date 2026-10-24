@@ -32,8 +32,8 @@ if (!args?.services || !doc) {
     onSave: (list) => {
       void (async () => {
         await controller.updatePreferences({ topJournalList: list });
-        view.push('success', `已保存 ${list.length} 条。`);
-        await load();
+        // 结果写在状态行，不再追加日志行。
+        view.setStatus(`已保存名单：共 ${list.length} 条。`);
       })();
     },
     onReload: () => {

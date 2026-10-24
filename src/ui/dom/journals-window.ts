@@ -23,7 +23,6 @@ export interface JournalsViewModel {
   statusLine: string;
   busy: boolean;
   progress: { completed: number; total: number };
-  messages: Array<{ tone: 'info' | 'success' | 'warning' | 'error'; text: string }>;
 }
 
 export interface JournalsWindowHandle {
@@ -34,7 +33,6 @@ export function mountJournalsWindow(options: JournalsWindowOptions): JournalsWin
   const doc = options.doc;
   const status = requireElement(doc, 'config-status');
   const rows = requireElement(doc, 'rows');
-  const messages = requireElement(doc, 'messages');
   const progress = requireElement(doc, 'progress');
   const reload = requireElement(doc, 'btn-reload');
   const updateAll = requireElement(doc, 'btn-update-all');
@@ -57,11 +55,6 @@ export function mountJournalsWindow(options: JournalsWindowOptions): JournalsWin
       updateAll.disabled = model.busy || model.entries.length === 0;
       cancel.disabled = !model.busy;
       progress.textContent = `${model.progress.completed}/${model.progress.total}`;
-
-      messages.replaceChildren();
-      for (const message of model.messages.slice(-6)) {
-        messages.append(createElement(doc, 'p', { text: message.text, className: `message message-${message.tone}` }));
-      }
 
       rows.replaceChildren();
       if (!model.entries.length) {

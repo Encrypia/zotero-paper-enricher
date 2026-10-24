@@ -32,11 +32,12 @@ if (!args?.services || !args.catalog || !doc) {
     statusLine: '正在载入期刊列表…',
     busy: false,
     progress: { completed: 0, total: 0 },
-    messages: [],
   };
 
   let controller: AbortController | null = null;
   let jobCounter = 0;
+  /** 上一次操作的结果，直接显示在状态行（不累成日志）。 */
+  let lastNote: string | null = null;
 
   const view = mountJournalsWindow({
     doc,
@@ -50,14 +51,10 @@ if (!args?.services || !args.catalog || !doc) {
     },
     onCancel: () => {
       controller?.abort();
-      push('warning', '正在停止更新…');
+      lastNote = '正在停止更新…';
       draw();
     },
   });
-
-  function push(tone: 'info' | 'success' | 'warning' | 'error', text: string): void {
-    model.messages = [...model.messages, { tone, text }].slice(-20);
-  }
 
   function draw(): void {
     model.statusLine = statusLine();
@@ -66,8 +63,9 @@ if (!args?.services || !args.catalog || !doc) {
 
   function statusLine(): string {
     if (model.busy) return `正在更新 ${model.progress.completed}/${model.progress.total} 个期刊…`;
-    if (!model.entries.length) return '还没有收录期刊。';
-    return `已收录 ${model.entries.length} 个期刊（补全时优先使用本地缓存）。`;
+    const note = lastNote ? ` · ${lastNote}` : '';
+    if (!model.entries.length) return `还没有收录期刊。${note}`;
+    return `已收录 ${model.entries.length} 个期刊（补全时优先使用本地缓存）${note}`;
   }
 
   function makeContext(jobId: string, signal: AbortSignal): JobContext {
@@ -95,7 +93,7 @@ if (!args?.services || !args.catalog || !doc) {
       model.entries = await catalog.list();
       model.progress = { completed: 0, total: 0 };
     } catch (error) {
-      push('error', `载入失败：${error instanceof Error ? error.message : String(error)}`);
+      lastNote = `载入失败：${error instanceof Error ? error.message : String(error)}`;
     }
     draw();
   }
@@ -110,12 +108,13 @@ if (!args?.services || !args.catalog || !doc) {
     const ctx = makeContext(`pe-ui-journals-${jobCounter}`, signal);
     model.busy = true;
     model.progress = { completed: 0, total: targets.length };
-    push('info', `开始更新 ${targets.length} 个期刊的指标…`);
+    lastNote = null;
     draw();
 
     let updated = 0;
     let empty = 0;
     let failed = 0;
+    let lastFailure: string | null = null;
     const currentYear = new Date().getFullYear();
 
     for (const [index, entry] of targets.entries()) {
@@ -132,10 +131,9 @@ if (!args?.services || !args.catalog || !doc) {
         const metrics: JournalMetric[] = result.value ?? [];
         if (result.status === 'failed') {
           failed += 1;
-          push('error', `${entry.title ?? entry.journalKey}：查询失败（${result.error?.message ?? '未知原因'}）`);
+          lastFailure = `${entry.title ?? entry.journalKey}：查询失败（${result.error?.message ?? '未知原因'}）`;
         } else if (!metrics.length) {
           empty += 1;
-          push('warning', `${entry.title ?? entry.journalKey}：来源没有给出指标`);
         } else {
           await services.storage.writeMetrics(
             { journalKey: entry.journalKey, metrics, schemaVersion: CONTRACTS_VERSION },
@@ -145,7 +143,7 @@ if (!args?.services || !args.catalog || !doc) {
         }
       } catch (error) {
         failed += 1;
-        push('error', `${entry.title ?? entry.journalKey}：${error instanceof Error ? error.message : String(error)}`);
+        lastFailure = `${entry.title ?? entry.journalKey}：${error instanceof Error ? error.message : String(error)}`;
       }
       model.progress = { completed: index + 1, total: targets.length };
       draw();
@@ -153,12 +151,8 @@ if (!args?.services || !args.catalog || !doc) {
 
     controller = null;
     model.busy = false;
-    push(
-      signal.aborted ? 'warning' : 'success',
-      signal.aborted
-        ? `已停止：更新 ${updated}，无数据 ${empty}，失败 ${failed}`
-        : `更新完成：更新 ${updated}，无数据 ${empty}，失败 ${failed}`,
-    );
+    const summary = `${signal.aborted ? '已停止' : '更新完成'}：更新 ${updated}，无数据 ${empty}，失败 ${failed}`;
+    lastNote = lastFailure && failed > 0 ? `${summary}（最近失败：${lastFailure}）` : summary;
     await load();
   }
 
