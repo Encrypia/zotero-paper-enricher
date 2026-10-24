@@ -35,6 +35,8 @@ export interface SettingsWindowOptions {
   checkCredential?: (providerId: string) => Promise<string | null>;
   /** AI 配置落库后调用，让运行中的 AI 服务立刻生效。 */
   applyAiConfig?: () => void;
+  /** 打开「期刊信息」窗口。 */
+  openJournalsWindow?: () => void;
 }
 
 function sectionDescription(moduleId: string): string {
@@ -290,27 +292,14 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
       }),
     );
 
-    const aliases = textarea(
-      doc,
-      model.preferences.journalAliases.map((alias) => `${alias.from} => ${alias.to}`).join('\n'),
-      4,
-    );
+    // 期刊别名表已移除：期刊信息改为统一的本地目录（分区/IF/简称/Top 只查一次）。
     preferences.append(
       row(doc, {
-        label: '期刊别名表（每行“别名 => 规范名”）',
-        control: aliases,
-        tall: true,
+        label: '期刊信息',
+        hint: '本地已收录的期刊及其分区、IF、简称与 Top；补全时优先用缓存，不必每篇重复查询。',
         actions: [
-          button(doc, '保存别名表', () => {
-            const journalAliases = aliases.value
-              .split(/\r?\n/)
-              .map((line) => line.trim())
-              .filter(Boolean)
-              .map((line) => {
-                const [from = '', to = ''] = line.split('=>').map((part) => part.trim());
-                return { from, to };
-              });
-            void controller.updatePreferences({ journalAliases });
+          button(doc, '查看期刊信息', () => {
+            options.openJournalsWindow?.();
           }),
         ],
       }),

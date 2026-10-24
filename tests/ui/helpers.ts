@@ -34,6 +34,7 @@ export function scanned(
     metrics: { status: 'not_requested', value: null, error: null, note: null },
     stored: emptyStoredFacts(),
     localFulltext: false,
+    metricsFromCache: false,
     ...rest,
   };
 }

@@ -13,6 +13,8 @@ interface ScanArgs {
   mode?: 'selected_items' | 'collection' | 'collection_recursive';
   titles?: Record<string, string>;
   localFacts?: Record<string, { hasFulltext: boolean; hasAbstract: boolean; abstractChars: number }>;
+  /** 本地期刊信息目录（读取缓存指标）。 */
+  catalog?: { freshMetrics(journalKey: string): Promise<unknown[] | null> };
   createContext?: (
     jobId: string,
     signal: AbortSignal,
@@ -45,6 +47,9 @@ if (!services) {
       ? (jobId, signal, onProgress) => args.createContext!(jobId, signal, onProgress)
       : undefined,
     localFacts: args?.localFacts,
+    journalCache: args?.catalog
+      ? { freshMetrics: (key: string) => args!.catalog!.freshMetrics(key) as Promise<never[] | null> }
+      : undefined,
   });
   mountScanWindow({
     controller,

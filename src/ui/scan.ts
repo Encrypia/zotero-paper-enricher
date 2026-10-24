@@ -24,6 +24,8 @@ export interface ScanDeps {
   resolveLabel?: (item: ItemRef) => string | null;
   /** 打开窗口时收集的本地事实（键为 `libraryId/itemKey`）。 */
   localFacts?: Record<string, { hasFulltext: boolean }>;
+  /** 期刊信息缓存：命中则不必再查指标接口。 */
+  journalCache?: { freshMetrics(journalKey: string): Promise<JournalMetric[] | null> };
 }
 
 export interface SkippedItem {
@@ -51,6 +53,7 @@ function blankItem(item: ItemRef, label: string): ScannedItem {
     metrics: { ...notQueried<JournalMetric[]>() },
     stored: emptyStoredFacts(),
     localFulltext: false,
+    metricsFromCache: false,
   };
 }
 
@@ -89,14 +92,39 @@ async function scanMetrics(
   item: ItemRef,
   identity: WorkIdentity,
   ctx: JobContext,
-  services: ServiceMap,
-): Promise<ScannedItem['metrics']> {
+  deps: ScanDeps,
+): Promise<{ state: ScannedItem['metrics']; fromCache: boolean }> {
+  const services = deps.services;
   const journal = await services.identity.resolveJournal(item, ctx);
   if (!journal.value) {
-    return { status: journal.status, value: null, error: journal.error, note: journal.note };
+    return {
+      state: { status: journal.status, value: null, error: journal.error, note: journal.note },
+      fromCache: false,
+    };
+  }
+  const journalKey = journal.value.issn ?? journal.value.issnL ?? journal.value.title ?? itemKeyOf(item);
+  // 先看本地期刊目录：同一期刊缓存在有效期内就不再打接口。
+  if (deps.journalCache) {
+    try {
+      const cached = await deps.journalCache.freshMetrics(journalKey);
+      if (cached?.length) {
+        return {
+          state: {
+            status: 'success',
+            value: cached,
+            error: null,
+            note: '来自本地期刊缓存（未重复查询）',
+          },
+          fromCache: true,
+        };
+      }
+    } catch {
+      // 缓存读不到就照常查询
+    }
   }
   const years = identity.year === null ? [] : [identity.year];
-  return fromResult(await services.metrics.lookupJournal(journal.value, years, ctx));
+  const result = await services.metrics.lookupJournal(journal.value, years, ctx);
+  return { state: fromResult(result), fromCache: false };
 }
 
 /** 与写入侧保持同一 key，才能读到已保存的指标。 */
@@ -213,7 +241,9 @@ async function scanOne(
   if (isAborted(ctx)) return scanned;
 
   if (fields.metrics) {
-    scanned.metrics = await scanMetrics(item, identity, ctx, services);
+    const metrics = await scanMetrics(item, identity, ctx, deps);
+    scanned.metrics = metrics.state;
+    scanned.metricsFromCache = metrics.fromCache;
   }
   return scanned;
 }

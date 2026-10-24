@@ -4,6 +4,7 @@ import type { JobContext, JobProgress } from '../contracts/jobs.js';
 import type { ItemRef } from '../contracts/identity.js';
 import type { JobLogger } from '../contracts/logging.js';
 import { createNullLogger } from '../contracts/logging.js';
+import type { JournalMetric } from '../contracts/metrics.js';
 import type { ServiceMap } from '../contracts/services.js';
 import type { AbstractWriteRequest, StoredCitationGraph, WriteOutcome } from '../contracts/storage.js';
 import { scanItems, scanLocalItems } from './scan.js';
@@ -48,6 +49,8 @@ export interface ScanControllerOptions {
   initialFields?: FieldSelection;
   /** 打开窗口时收集的本地事实（`libraryId/itemKey` → 是否有全文）。 */
   localFacts?: Record<string, { hasFulltext: boolean }>;
+  /** 本地期刊信息目录：命中缓存就不再查指标接口。 */
+  journalCache?: { freshMetrics(journalKey: string): Promise<JournalMetric[] | null> };
   /** 测试注入；缺省用内部实现。 */
   createContext?: (
     jobId: string,
@@ -411,6 +414,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
           services: options.services,
           resolveLabel: options.label,
           localFacts: options.localFacts,
+          journalCache: options.journalCache,
         });
         if (outcome.cancelled || ctx.signal.aborted) dispatch({ type: 'scan_cancelled' });
         else dispatch({ type: 'scan_succeeded', rows: outcome.items, skipped: outcome.skipped });

@@ -117,7 +117,15 @@ export function planWrites(items: readonly ScannedItem[], options: WritePlanOpti
 
     if (options.fields.metrics) {
       const metrics = scanned.metrics.value;
-      if (scanned.metrics.status === 'failed') {
+      if (scanned.metricsFromCache) {
+        skipped.push({
+          kind: 'metrics',
+          item: scanned.item,
+          key,
+          label,
+          reason: '指标来自本地期刊缓存，无需重复查询',
+        });
+      } else if (scanned.metrics.status === 'failed') {
         skipped.push({ kind: 'metrics', item: scanned.item, key, label, reason: '指标查询失败' });
       } else if (metrics && metrics.length) {
         writes.push({

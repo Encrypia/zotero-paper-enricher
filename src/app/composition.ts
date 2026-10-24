@@ -68,6 +68,7 @@ import { createJobContextFactory } from './job-context.js';
 import { createAppLogger } from './logger.js';
 import { createAiModelLister } from './ai-models.js';
 import { createAiCredentialManager } from './ai-credential.js';
+import { createJournalCatalog } from './journal-catalog.js';
 import { createItemTreeColumns, type ItemTreeColumnHandle } from './item-tree-columns.js';
 import { assertRuntimeCapabilities, type RuntimeMainWindow, type RuntimeScope, type RuntimeZotero } from './runtime.js';
 import { createUiBridge } from './ui.js';
@@ -504,6 +505,8 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   });
   /** 每个服务商一个凭据槽，切换服务商时各用各的 Key。 */
   const aiCredential = createAiCredentialManager(credentials);
+  /** 本地期刊信息目录：同一期刊的指标只查一次。 */
+  const journalCatalog = createJournalCatalog({ backend });
   // 面板只拿得到脱敏后的凭据标签，实际引用从已保存的偏好里取。
   const listAiModels = (baseUrl: string, credentialRef: string | null) => {
     const saved = readJsonPref<Partial<UiPreferences>>(prefs, UI_PREFERENCES_KEY, {});
@@ -538,8 +541,36 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       });
     }
   };
-  const paneHandle = { services, preferenceStore: preferences, listAiModels, aiCredential, applyAiConfig };
-  const sharedZotero = zotero as unknown as Record<string, unknown>;
+  const paneHandle = {
+    services,
+    preferenceStore: preferences,
+    listAiModels,
+    aiCredential,
+    applyAiConfig,
+    /** 打开「期刊信息」窗口（设置里的按钮调用）。 */
+    openJournalsWindow: (): void => {
+      const main = zotero.getMainWindow?.() ?? null;
+      if (!main) return;
+      void ui
+        .openWindow(
+          {
+            id: 'pe-journals',
+            label: '期刊信息',
+            window: 'journals',
+            contexts: ['item'],
+            order: 0,
+            scopeFrom: 'context',
+            description: '本地期刊信息目录',
+          },
+          main,
+          'item',
+          false,
+        )
+        .catch((error: unknown) => logger.error('打开期刊窗口失败', {
+          error: error instanceof Error ? error.message : String(error),
+        }));
+    },
+  };  const sharedZotero = zotero as unknown as Record<string, unknown>;
   sharedZotero.paperEnricherApp = paneHandle;
 
   const createJobContext = createJobContextFactory({ logger, events, now });
@@ -565,7 +596,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
         prefs,
         backend,
         credentialStore: credentials,
-        pluginVersion: options.pluginVersion ?? '0.3.20',
+        pluginVersion: options.pluginVersion ?? '0.3.21',
         contractsVersion: CONTRACTS_VERSION,
         now,
         socketFactory: options.agent?.socketFactory,
@@ -584,15 +615,19 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     createContext: (jobId: string) => createJobContext(jobId, new AbortController().signal),
     extraTools: () => agentIntegration?.menuItems ?? [],
     extraWindowArgs: () =>
-      agentIntegration
-        ? {
-            agentContribution: agentIntegration.contribution,
-            agentSettings: agentIntegration.settings,
-            saveAgentSettings: (patch: Partial<AgentSettings>) => {
-              agentIntegration.updateSettings(patch);
-            },
-          }
-        : {},
+      ({
+        ...(agentIntegration
+          ? {
+              agentContribution: agentIntegration.contribution,
+              agentSettings: agentIntegration.settings,
+              saveAgentSettings: (patch: Partial<AgentSettings>) => {
+                agentIntegration.updateSettings(patch);
+              },
+            }
+          : {}),
+        // 「期刊信息」窗口用它读取本地期刊目录。
+        catalog: journalCatalog,
+      }) as Record<string, unknown>,
   });
 
   const registry = createModuleRegistry();

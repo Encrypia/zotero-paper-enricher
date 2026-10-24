@@ -191,6 +191,8 @@ export interface ScannedItem {
   stored: StoredFacts;
   /** 本地是否已有可读全文（打开窗口时由材料收集结果给出）。 */
   localFulltext: boolean;
+  /** 指标来自本地期刊缓存时为 true（不必再写一次）。 */
+  metricsFromCache: boolean;
 }
 
 export function itemKeyOf(item: ItemRef): string {

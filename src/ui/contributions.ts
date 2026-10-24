@@ -6,7 +6,7 @@ import { MODULE_TITLES, UI_MODULE_IDS, type UiModuleId } from './settings-state.
  * 本文件只导出数据，不注册任何 Zotero 接口、不修改根入口；
  * 菜单注册、窗口打开与设置页创建由 12 集成任务完成。
  */
-export type UiWindowKind = 'scan' | 'ai' | 'recommend' | 'settings';
+export type UiWindowKind = 'scan' | 'ai' | 'recommend' | 'settings' | 'journals';
 
 /** 右键上下文：文献条目或收藏夹。两个上下文都提供三个入口。 */
 export type MenuContext = 'item' | 'collection';
@@ -113,6 +113,16 @@ export const WINDOW_DESCRIPTORS: Readonly<Record<UiWindowKind, WindowDescriptor>
     scriptPath: 'content/settings-window.js',
     width: 900,
     height: 720,
+    resizable: true,
+  },
+  journals: {
+    kind: 'journals',
+    id: 'pe-journals-window',
+    title: '期刊信息',
+    contentPath: 'content/journals.xhtml',
+    scriptPath: 'content/journals-window.js',
+    width: 900,
+    height: 660,
     resizable: true,
   },
 };

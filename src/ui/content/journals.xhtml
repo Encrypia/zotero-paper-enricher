@@ -1,0 +1,59 @@
+<?xml version="1.0"?>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<title>期刊信息</title>
+<style>
+:root{color-scheme:light dark}
+body{font:message-box;line-height:1.4;margin:0;padding:16px 18px 28px;color:#1f2d27;background:#f5f7f5}
+h1{font-size:1.45em;margin:0 0 6px}
+.status-line{font-weight:600;overflow-wrap:anywhere}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
+button{font:inherit;padding:6px 12px;border:1px solid #176c4f;background:#fff;color:#176c4f;border-radius:5px;cursor:pointer}
+button.primary{background:#176c4f;color:#fff}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible{outline:3px solid #2f8f6b;outline-offset:2px}
+.messages{max-height:110px;overflow:auto;margin:8px 0}
+.message{margin:2px 0;padding:4px 8px;border-radius:4px;overflow-wrap:anywhere}
+.message-info{background:#eef4f0}.message-success{background:#e6f4ec}.message-warning{background:#fdf4e3}.message-error{background:#fbeaea;color:#8a1f1f}
+table{width:100%;border-collapse:collapse;background:#fff;table-layout:fixed}
+th,td{border-bottom:1px solid #e2e9e4;padding:6px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+th{position:sticky;top:0;background:#e5eee8;z-index:1;font-weight:600}
+th:nth-child(1){width:30%}
+th:nth-child(2){width:16%}
+th:nth-child(3){width:12%}
+th:nth-child(4){width:7%}
+th:nth-child(5){width:9%}
+th:nth-child(6){width:7%}
+th:nth-child(7){width:7%}
+th:nth-child(8){width:12%}
+.title-text{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.muted{color:#5b6f64}
+.cell-empty{color:#6b7d72}
+.cell-value{color:#1f2d27}
+.cell-partial{color:#8a5a12}
+.cell-failure{color:#8a1f1f}
+.cell-empty[colspan]{text-align:center;color:#6b7d72;padding:18px}
+</style>
+</head>
+<body>
+<h1>期刊信息</h1>
+<p class="status-line" id="config-status" role="status" aria-live="polite">正在载入…</p>
+<div class="toolbar">
+<button id="btn-reload" type="button">刷新列表</button>
+<button id="btn-update-all" type="button" class="primary">更新全部期刊</button>
+<button id="btn-cancel" type="button" disabled="disabled">停止</button>
+<span class="muted" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">0/0</span>
+</div>
+<div class="messages" id="messages" role="log" aria-live="polite"></div>
+<p class="muted">同一期刊的所有文章共用这里的 IF、分区与 Top 结果；补全时会先用本地缓存，超过有效期才重新查询。</p>
+<table>
+<caption class="muted">已收录期刊（— 表示该体系未收录）</caption>
+<thead>
+<tr><th scope="col">期刊</th><th scope="col">简称 / 别名</th><th scope="col">ISSN</th><th scope="col">分区</th><th scope="col">IF</th><th scope="col">Top</th><th scope="col">指标</th><th scope="col">更新时间</th></tr>
+</thead>
+<tbody id="rows"></tbody>
+</table>
+<script src="chrome://paper-enricher/content/journals-window.js"></script>
+</body>
+</html>

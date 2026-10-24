@@ -275,6 +275,15 @@ python build.py                  → exit 0（16 条目，0.3.7 SHA256 c8b4e1d9�
   切换服务商时按该服务商查询是否已有密钥。保存后通过 `applyAiConfig` 让运行中的
   AI 服务立即改用新配置，不必重启 Zotero。
 
+- **0.3.21**：期刊别名表移除，改为「期刊信息」按钮 + 独立窗口。缓存直接复用 storage 已有的
+  `metrics` 记录（键为期刊键），新增 `src/ui/journal-catalog.ts`（`summarizeJournal()`、
+  `isJournalCacheFresh()`，纯逻辑）与 `src/app/journal-catalog.ts`（`list()` / `freshMetrics()`）。
+  扫描时先查本地缓存：命中且未超过有效期（默认 180 天）就直接用，不再打指标接口；
+  `ScannedItem.metricsFromCache` 让 `planWrites()` 跳过重复写入，并说明原因。
+  窗口列出期刊名/简称别名/ISSN/分区/IF/Top/指标条数/更新时间，带「更新全部期刊」
+  （逐期刊重新查询并写回，可停止）与「刷新列表」。已用 `tests/integration/journal-catalog.test.ts`
+  （4 项）覆盖聚合、新鲜度与列表。
+
 ## 6. mock 与真实验证的明确区分
 
 **真实执行（本地、离线）**

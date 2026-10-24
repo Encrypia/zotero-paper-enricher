@@ -33,6 +33,8 @@
 - 0.3.20：AI 区块顺序为 服务商 → 接口地址 → API Key → 模型 → 超时；
   `SettingsWindowOptions` 增加 `saveCredential` / `clearCredential` /
   `checkCredential` / `applyAiConfig`，密钥写系统凭据库、prefs 只留引用。
+- 0.3.21：移除「期刊别名表」，改为 `openJournalsWindow` 按钮；新增 `journals` 窗口
+  （`src/ui/dom/journals-window.ts`）与 `src/ui/journal-catalog.ts` 聚合逻辑。
 
 ## 导出接口与契约版本
 

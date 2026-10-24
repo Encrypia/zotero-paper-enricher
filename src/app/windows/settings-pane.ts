@@ -34,6 +34,8 @@ interface PaneApp {
   };
   /** 落库后让运行中的 AI 服务改用新配置。 */
   applyAiConfig?: () => void;
+  /** 打开「期刊信息」窗口。 */
+  openJournalsWindow?: () => void;
 }
 
 const MOUNT_FLAG = '__paperEnricherPaneMounted';
@@ -231,6 +233,7 @@ async function main(): Promise<void> {
       checkCredential: (providerId) =>
         app.aiCredential ? app.aiCredential.check(providerId) : Promise.resolve(null),
       applyAiConfig: () => app.applyAiConfig?.(),
+      openJournalsWindow: () => app.openJournalsWindow?.(),
     });
     await controller.load();
   } catch (error) {
