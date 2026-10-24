@@ -20,7 +20,7 @@ export interface UiMessage {
   scope?: MessageScope;
 }
 
-export type MessageScope = 'ai' | 'preferences';
+export type MessageScope = 'ai' | 'preferences' | 'modules';
 
 const STATUS_TEXT: Readonly<Record<OutcomeStatus, string>> = {
   not_requested: '未查询',

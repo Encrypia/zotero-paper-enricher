@@ -188,9 +188,10 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
   const doc = options.doc ?? currentDocument();
   if (!doc) return () => undefined;
   const controller = options.controller;
-  const status = requireElement(doc, 'config-status');
+  // 首选项面板顶部只保留「恢复默认设置」按钮，状态行与日志区是可选的。
+  const status = doc.getElementById('config-status');
   const root = requireElement(doc, 'sections');
-  const messages = requireElement(doc, 'messages');
+  const messages = doc.getElementById('messages');
   const resetButton = requireElement(doc, 'btn-reset');
 
   const modulesHost = createElement(doc, 'div');
@@ -199,9 +200,9 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
   root.append(modulesHost, persistent.preferences, persistent.ai);
 
   const render = (model: SettingsFormModel): void => {
-    setStatusLine(status, `${model.statusLine}${model.isDefault ? ' · 全部为默认配置' : ''}`);
+    if (status) setStatusLine(status, `${model.statusLine}${model.isDefault ? ' · 全部为默认配置' : ''}`);
     // 带归属的消息就地显示在对应区块，顶部只留全局消息（加载失败、恢复默认等）。
-    renderMessages(doc, messages, model.messages.filter((message) => !message.scope));
+    if (messages) renderMessages(doc, messages, model.messages.filter((message) => !message.scope));
     renderModules(doc, modulesHost, controller, model);
     persistent.onModel(model);
   };
@@ -231,6 +232,15 @@ function renderModules(
   model: SettingsFormModel,
 ): void {
   host.replaceChildren();
+  // 模块级提示（例如模板不合法）就地显示在模块区块最上面，不回到页面顶部。
+  const moduleMessages = model.messages.filter((message) => message.scope === 'modules').slice(-3);
+  if (moduleMessages.length) {
+    const feedback = createElement(doc, 'div', { className: 'section-feedback' });
+    for (const message of moduleMessages) {
+      feedback.append(createElement(doc, 'p', { text: message.text, className: `message message-${message.tone}` }));
+    }
+    host.append(feedback);
+  }
   for (const module of model.modules) {
     const section = createElement(doc, 'section', { className: 'section' });
     section.append(createElement(doc, 'h2', { text: module.title }));

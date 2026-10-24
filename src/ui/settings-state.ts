@@ -615,7 +615,7 @@ export function createSettingsController(options: SettingsControllerOptions): Se
     async setTemplate(moduleId, field, template) {
       const issues = validateMetricTemplate(template);
       if (issues.length) {
-        pushMessage(errorMessage(`模板不合法：${issues.join('；')}`));
+        pushMessage(scopedMessage(errorMessage(`模板不合法：${issues.join('；')}`), 'modules'));
         return notify();
       }
       const next = mutateField(moduleId, field, (current) => ({ ...current, template }));

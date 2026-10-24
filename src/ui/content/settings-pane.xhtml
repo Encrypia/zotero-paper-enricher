@@ -10,8 +10,7 @@
       .pe-pane section{border-top:1px solid rgba(127,127,127,.28);padding:8px 0 4px}
       .pe-pane section:first-of-type{border-top:0;padding-top:0}
       .pe-pane .muted{opacity:.72;font-size:.92em}
-      .pe-pane .pe-top{display:flex;align-items:center;gap:8px;margin:0 0 4px}
-      .pe-pane .pe-top .row-actions{margin-left:auto}
+      .pe-pane .pe-top{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin:0 0 4px}
       .pe-pane .field{padding-top:2px}
       .pe-pane .row{display:flex;align-items:center;gap:8px;padding:1px 0}
       .pe-pane .row-tall{align-items:flex-start}
@@ -52,12 +51,8 @@
     </html:style>
     <html:div class="pe-pane">
       <html:div class="pe-top">
-        <html:p class="status-line" id="config-status" role="status" aria-live="polite">正在加载设置…</html:p>
-        <html:div class="row-actions">
-          <html:button id="btn-reset" type="button">恢复默认</html:button>
-        </html:div>
+        <html:button id="btn-reset" type="button">恢复默认设置</html:button>
       </html:div>
-      <html:div class="messages" id="messages" role="log" aria-live="polite"></html:div>
       <html:div id="sections"></html:div>
     </html:div>
   </html:div>
