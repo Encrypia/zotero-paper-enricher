@@ -295,6 +295,8 @@ export async function scanLocalItems(
     try {
       scanned.push(await scanLocalOne(item, ctx, deps));
     } catch (error) {
+      // 读不到数据也要保留这一行：列表的条目集合不因读取失败而变化。
+      scanned.push(blankItem(item, label));
       skipped.push({ item, reason: toProviderError(error, 'scan').message });
     }
     ctx.reportProgress({

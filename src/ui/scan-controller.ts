@@ -440,11 +440,25 @@ export function createScanController(options: ScanControllerOptions): ScanContro
           localFacts: options.localFacts,
         });
         if (!ctx.signal.aborted) {
+          // 列表的条目集合保持不变：按打开窗口时的顺序对齐；读不到数据的条目沿用上一次的结果。
+          const previous = new Map(state.rows.map((row) => [itemKeyOf(row.item), row]));
+          const fresh = new Map(outcome.items.map((row) => [itemKeyOf(row.item), row]));
+          const pick = (item: ItemRef): ScannedItem | undefined => {
+            const key = itemKeyOf(item);
+            const before = previous.get(key);
+            const now = fresh.get(key);
+            if (!now) return before;
+            // identity 为 not_requested 说明这次没读到，用上次的数据而不是清空。
+            return before && now.identity.status === 'not_requested' ? before : now;
+          };
+          const ordered = state.scope.items
+            .map((item) => pick(item))
+            .filter((row): row is ScannedItem => Boolean(row));
           dispatch({
             type: 'local_loaded',
-            rows: outcome.items,
+            rows: ordered.length ? ordered : outcome.items,
             skipped: outcome.skipped,
-            label: `已载入本地状态：${outcome.items.length} 篇；正文与全文为库里现有内容。`,
+            label: `已载入本地状态：${ordered.length} 篇；正文与全文为库里现有内容。`,
           });
         }
       } catch (error) {

@@ -29,13 +29,13 @@ table{width:100%;min-width:900px;border-collapse:collapse;background:#fff;table-
 .table-wrap{overflow-x:auto}
 th,td{border-bottom:1px solid #e2e9e4;padding:6px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 th{position:sticky;top:0;background:#e5eee8;z-index:1;font-weight:600}
-/* 默认一行（省略号），点行展开显示完整内容 */
+/* 默认一行（省略号），点行展开下方详情行显示完整内容 */
 tbody tr{cursor:pointer}
 td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-tr[data-expanded="true"] td{white-space:normal;overflow:visible}
-.cell-full{display:none;white-space:pre-line}
-tr[data-expanded="true"] .cell-main{display:none}
-tr[data-expanded="true"] .cell-full{display:inline}
+tr[data-expanded="true"]{background:#eef4f0}
+.detail-row{cursor:default}
+.detail-row>td{white-space:normal;overflow:visible;background:#f7faf8;padding:6px 8px}
+.detail-line{margin:1px 0;white-space:pre-line;overflow-wrap:anywhere}
 tbody tr:hover{background:#f4f8f5}
 /* 标题列最宽，其余按内容收窄 */
 th:nth-child(1){width:52%}

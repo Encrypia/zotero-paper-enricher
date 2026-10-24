@@ -139,6 +139,34 @@ describe('补全窗口：范围 → 扫描 → 预览 → 执行', () => {
     assert.equal(mock.recorder.countOf('metrics', 'lookupJournal'), 3, '指标也要按缺失逐篇查询');
   });
 
+  it('重载本地状态时条目集合与顺序不变，读失败的那条沿用上次结果', async () => {
+    const { controller, mock } = setup();
+    let failK2 = false;
+    mock.services.storage.resolveIdentity = async (ref: ItemRef) => {
+      if (failK2 && ref.itemKey === 'K2') throw new Error('identity boom');
+      return succeeded(fixtureIdentity({ item: ref, title: `题名 ${ref.itemKey}` }), provenance);
+    };
+
+    await controller.refreshLocal();
+    assert.deepEqual(
+      controller.state.rows.map((row) => row.item.itemKey),
+      ['K1', 'K2', 'K3'],
+    );
+    const beforeK2 = controller.state.rows.find((row) => row.item.itemKey === 'K2');
+    assert.equal(beforeK2?.identity.status, 'success');
+
+    failK2 = true;
+    await controller.refreshLocal();
+    assert.deepEqual(
+      controller.state.rows.map((row) => row.item.itemKey),
+      ['K1', 'K2', 'K3'],
+      '读取失败不应让条目消失或换序',
+    );
+    const afterK2 = controller.state.rows.find((row) => row.item.itemKey === 'K2');
+    assert.equal(afterK2?.identity.status, 'success', '应沿用上一次读到的数据');
+    assert.equal(afterK2?.label, beforeK2?.label);
+  });
+
   it('打开即载入本地状态（不联网），补充缺失一次完成查询与写入', async () => {
     const { controller, mock, counters } = setup();
     mock.services.storage.resolveIdentity = async (ref: ItemRef) =>

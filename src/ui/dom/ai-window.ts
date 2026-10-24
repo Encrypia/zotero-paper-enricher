@@ -47,29 +47,48 @@ function gateText(controller: AiController): string {
   return `将处理 ${selected} 篇 · ${usage}（上限 ${limit}） · ${gate} · 新词容器 ${state.newTerms.terms.length}/${state.newTerms.capacity}${suffix}`;
 }
 
-/** 一行一个单元格：默认紧凑一行，展开后显示完整内容。 */
-function expandableCell(
-  doc: DomDocument,
-  compact: string,
-  full: string | null,
-  tone: 'value' | 'empty' | 'partial' | 'failure' = 'value',
-): DomElement {
-  const cell = createElement(doc, 'td', { className: `cell cell-${tone}` });
-  cell.append(createElement(doc, 'span', { text: compact, className: 'cell-main' }));
-  const fullText = full ?? compact;
-  if (fullText !== compact) cell.append(createElement(doc, 'span', { text: fullText, className: 'cell-full' }));
-  cell.title = fullText;
-  return cell;
+/** 紧凑表格单元：只放文本，完整内容在详情行里。 */
+function textCell(doc: DomDocument, text: string, tone: 'value' | 'empty' | 'partial' | 'failure' = 'value'): DomElement {
+  return createElement(doc, 'td', { className: `cell cell-${tone}`, text });
 }
 
-/** 点击行切换展开；点到行内控件时不切换。 */
-function attachRowExpand(tr: DomElement): void {
+/** 展开后的详情行：整行宽度显示完整内容，避免挤在窄列里。 */
+function detailRow(
+  doc: DomDocument,
+  columns: number,
+  sections: ReadonlyArray<{ label: string; text: string | null }>,
+): { row: DomElement; setOpen(open: boolean): void } {
+  const row = doc.createElement('tr');
+  row.className = 'detail-row';
+  row.hidden = true;
+  const cell = createElement(doc, 'td', { className: 'cell cell-detail' });
+  cell.setAttribute('colspan', String(columns));
+  let lines = 0;
+  for (const section of sections) {
+    const text = section.text?.trim();
+    if (!text) continue;
+    cell.append(createElement(doc, 'p', { text: `${section.label}：${text}`, className: 'detail-line' }));
+    lines += 1;
+  }
+  if (!lines) cell.append(createElement(doc, 'p', { text: '没有更多内容。', className: 'muted' }));
+  row.append(cell);
+  return {
+    row,
+    setOpen(open: boolean) {
+      row.hidden = !open;
+    },
+  };
+}
+
+/** 点击行展开/收起详情；点到行内控件时不切换。 */
+function attachRowExpand(tr: DomElement, toggle: () => void): void {
   tr.setAttribute('data-expanded', 'false');
   tr.addEventListener('click', (event) => {
     const tag = (event.target as { tagName?: string } | null)?.tagName;
     if (tag && ['INPUT', 'BUTTON', 'LABEL', 'A', 'SELECT'].includes(tag)) return;
     const expanded = tr.getAttribute('data-expanded') === 'true';
     tr.setAttribute('data-expanded', expanded ? 'false' : 'true');
+    toggle();
   });
 }
 
@@ -113,63 +132,54 @@ export function mountAiWindow(options: AiWindowOptions): () => void {
     for (const entry of state.items) {
       const tr = doc.createElement('tr');
       tr.setAttribute('data-key', itemKeyOf(entry.item));
-      attachRowExpand(tr);
 
       const title = options.resolveTitle?.(entry.item) ?? entry.label;
-      const titleCell = createElement(doc, 'td', { className: 'cell cell-title' });
-      titleCell.append(createElement(doc, 'span', { text: truncate(title, 90), className: 'cell-main' }));
-      const fullTitle = entry.notes.length ? `${title}\n${entry.notes.join('；')}` : title;
-      if (fullTitle !== title) {
-        titleCell.append(createElement(doc, 'span', { text: fullTitle, className: 'cell-full' }));
-      }
-      titleCell.title = fullTitle;
+      const titleCell = createElement(doc, 'td', { className: 'cell cell-title', text: truncate(title, 90) });
+      titleCell.title = title;
       tr.append(titleCell);
 
       const material = entry.material;
       const abstractChars = material?.abstractText?.trim().length ?? 0;
-      tr.append(
-        expandableCell(
-          doc,
-          abstractChars ? `${abstractChars} 字` : '无',
-          material?.abstractText ?? null,
-          abstractChars ? 'value' : 'empty',
-        ),
-      );
-
       const pages = material?.pageCount ?? null;
+      const keywords = entry.keywords;
+      tr.append(textCell(doc, abstractChars ? `${abstractChars} 字` : '无', abstractChars ? 'value' : 'empty'));
       tr.append(
-        expandableCell(
+        textCell(
           doc,
           !material?.hasFulltext ? '无' : pages === null ? '有' : `${pages} 页`,
-          material?.hasFulltext
+          material?.hasFulltext ? 'value' : 'empty',
+        ),
+      );
+      tr.append(
+        textCell(
+          doc,
+          entry.hasNote ? entry.noteSnippet?.trim() || '有' : '无',
+          entry.hasNote ? 'value' : 'empty',
+        ),
+      );
+      tr.append(
+        textCell(doc, keywords.length ? keywords.slice(0, 4).join('、') : '无', keywords.length ? 'value' : 'empty'),
+      );
+
+      // 详情行：整行宽度显示完整标题、摘要全文、简记全文与全部标签。
+      const detail = detailRow(doc, 5, [
+        { label: '完整标题', text: title },
+        { label: '说明', text: entry.notes.length ? entry.notes.join('；') : null },
+        { label: '原文摘要', text: material?.abstractText ?? null },
+        {
+          label: '全文',
+          text: material?.hasFulltext
             ? pages === null
               ? '本地已有可读全文（未取到页数）'
               : `本地 PDF 共 ${pages} 页`
             : null,
-          material?.hasFulltext ? 'value' : 'empty',
-        ),
-      );
+        },
+        { label: 'AI 简记', text: entry.noteFull ?? entry.noteSnippet ?? null },
+        { label: '标签', text: keywords.length ? keywords.join('、') : null },
+      ]);
+      attachRowExpand(tr, () => detail.setOpen(tr.getAttribute('data-expanded') !== 'true'));
 
-      tr.append(
-        expandableCell(
-          doc,
-          entry.hasNote ? entry.noteSnippet?.trim() || '有' : '无',
-          entry.noteFull ?? entry.noteSnippet ?? null,
-          entry.hasNote ? 'value' : 'empty',
-        ),
-      );
-
-      const keywords = entry.keywords;
-      tr.append(
-        expandableCell(
-          doc,
-          keywords.length ? keywords.slice(0, 4).join('、') : '无',
-          keywords.length ? keywords.join('、') : null,
-          keywords.length ? 'value' : 'empty',
-        ),
-      );
-
-      list.append(tr);
+      list.append(tr, detail.row);
     }
 
     newTerms.replaceChildren();

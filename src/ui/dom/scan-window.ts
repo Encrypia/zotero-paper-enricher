@@ -75,32 +75,43 @@ function fulltextCell(row: ScannedItem): CellView {
   };
 }
 
-/**
- * 一行一个单元格：默认只显示紧凑值（单行省略），行被选中时显示完整值。
- * `full` 与 `compact` 相同就不额外放节点。
- */
-function expandableCell(
+/** 展开后的详情行：整行宽度显示完整内容，避免挤在窄列里。 */
+function detailRow(
   doc: DomDocument,
-  compact: string,
-  full: string | null,
-  tone: 'value' | 'empty' | 'partial' | 'failure' = 'value',
-): DomElement {
-  const cell = createElement(doc, 'td', { className: `cell cell-${tone}` });
-  cell.append(createElement(doc, 'span', { text: compact, className: 'cell-main' }));
-  const fullText = full ?? compact;
-  if (fullText !== compact) cell.append(createElement(doc, 'span', { text: fullText, className: 'cell-full' }));
-  cell.title = fullText;
-  return cell;
+  columns: number,
+  sections: ReadonlyArray<{ label: string; text: string | null }>,
+): { row: DomElement; setOpen(open: boolean): void } {
+  const row = doc.createElement('tr');
+  row.className = 'detail-row';
+  row.hidden = true;
+  const cell = createElement(doc, 'td', { className: 'cell cell-detail' });
+  cell.setAttribute('colspan', String(columns));
+  let lines = 0;
+  for (const section of sections) {
+    const text = section.text?.trim();
+    if (!text) continue;
+    cell.append(createElement(doc, 'p', { text: `${section.label}：${text}`, className: 'detail-line' }));
+    lines += 1;
+  }
+  if (!lines) cell.append(createElement(doc, 'p', { text: '没有更多内容。', className: 'muted' }));
+  row.append(cell);
+  return {
+    row,
+    setOpen(open: boolean) {
+      row.hidden = !open;
+    },
+  };
 }
 
-/** 点击行切换展开；点到行内控件（复选框、按钮）时不切换。 */
-function attachRowExpand(tr: DomElement): void {
+/** 点击行展开/收起详情；点到行内控件（复选框、按钮）时不切换。 */
+function attachRowExpand(tr: DomElement, toggle: () => void): void {
   tr.setAttribute('data-expanded', 'false');
   tr.addEventListener('click', (event) => {
     const tag = (event.target as { tagName?: string } | null)?.tagName;
     if (tag && ['INPUT', 'BUTTON', 'LABEL', 'A', 'SELECT'].includes(tag)) return;
     const expanded = tr.getAttribute('data-expanded') === 'true';
     tr.setAttribute('data-expanded', expanded ? 'false' : 'true');
+    toggle();
   });
 }
 
@@ -147,41 +158,56 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
     for (const row of state.rows) {
       const tr = doc.createElement('tr');
       tr.setAttribute('data-key', itemKeyOf(row.item));
-      attachRowExpand(tr);
       const title = options.resolveTitle?.(row.item) ?? row.label;
       tr.append(titleCell(doc, title, row.label, [formatYear(row.year), row.journalTitle ?? '期刊未知']));
+
       const statistics = row.citations.value?.statistics ?? null;
+      const citing = statistics?.citingWorks ?? row.stored.citationCounts.citing;
+      const referenced = statistics?.referencedWorks ?? row.stored.citationCounts.referenced;
       const abstractView = abstractCell(row);
-      tr.append(
-        expandableCell(doc, abstractView.text, abstractView.hint, abstractView.tone === 'value' ? 'value' : 'empty'),
-      );
       const fulltextView = fulltextCell(row);
-      tr.append(
-        expandableCell(doc, fulltextView.text, fulltextView.hint, row.localFulltext ? 'value' : 'empty'),
-      );
-      for (const [count, kind] of [
-        [statistics?.citingWorks ?? row.stored.citationCounts.citing, 'citing'],
-        [statistics?.referencedWorks ?? row.stored.citationCounts.referenced, 'referenced'],
-      ] as const) {
-        const view = renderCitationCountCell(count, kind);
-        tr.append(
-          expandableCell(doc, view.text, count === null ? null : view.hint, count === null ? 'empty' : 'value'),
-        );
-      }
 
       // Top / 分区 / IF 用本次抓到的指标，没抓到时退回库里已保存的指标。
       const metricState = metricStateFor(row);
       const metrics = row.metrics.value ?? row.stored.metrics;
-      const extra = [
-        renderTopFromMetrics(metrics, metricState),
-        renderCountryCell(row.stored.affiliation?.institutions ?? []),
-        renderInstitutionCell(row.stored.affiliation?.institutions ?? []),
-        renderQuartileCell(metrics, metricState),
-        renderImpactFactorCell(metrics, metricState),
-      ];
-      for (const cell of extra) tr.append(cellFromView(doc, cell));
+      const topView = renderTopFromMetrics(metrics, metricState);
+      const countryView = renderCountryCell(row.stored.affiliation?.institutions ?? []);
+      const institutionView = renderInstitutionCell(row.stored.affiliation?.institutions ?? []);
+      const quartileView = renderQuartileCell(metrics, metricState);
+      const ifView = renderImpactFactorCell(metrics, metricState);
+      const citingView = renderCitationCountCell(citing, 'citing');
+      const referencedView = renderCitationCountCell(referenced, 'referenced');
 
-      rows.append(tr);
+      for (const view of [
+        abstractView,
+        fulltextView,
+        citingView,
+        referencedView,
+        topView,
+        countryView,
+        institutionView,
+        quartileView,
+        ifView,
+      ]) {
+        tr.append(cellFromView(doc, view));
+      }
+
+      // 详情行：整行宽度显示完整内容（摘要全文等不再被窄列挤住）。
+      const detail = detailRow(doc, 10, [
+        { label: '完整标题', text: title },
+        { label: '原文摘要', text: row.existingAbstract },
+        { label: '全文', text: fulltextView.hint },
+        { label: '被引', text: citing === null ? null : citingView.hint },
+        { label: '参考文献', text: referenced === null ? null : referencedView.hint },
+        { label: 'Top', text: topView.hint },
+        { label: '国家', text: countryView.hint },
+        { label: '机构', text: institutionView.hint },
+        { label: '期刊分区', text: quartileView.hint },
+        { label: 'IF', text: ifView.hint },
+      ]);
+      attachRowExpand(tr, () => detail.setOpen(tr.getAttribute('data-expanded') !== 'true'));
+
+      rows.append(tr, detail.row);
     }
   };
 

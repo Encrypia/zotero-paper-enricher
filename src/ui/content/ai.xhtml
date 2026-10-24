@@ -25,13 +25,13 @@ th:nth-child(2){width:12%}
 th:nth-child(3){width:10%}
 th:nth-child(4){width:20%}
 th:nth-child(5){width:14%}
-/* 默认一行（省略号），点行展开显示完整内容 */
+/* 默认一行（省略号），点行展开下方详情行显示完整内容 */
 tbody tr{cursor:pointer}
 td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-tr[data-expanded="true"] td{white-space:normal;overflow:visible}
-.cell-full{display:none;white-space:pre-line}
-tr[data-expanded="true"] .cell-main{display:none}
-tr[data-expanded="true"] .cell-full{display:inline}
+tr[data-expanded="true"]{background:#eef4f0}
+.detail-row{cursor:default}
+.detail-row>td{white-space:normal;overflow:visible;background:#f7faf8;padding:6px 8px}
+.detail-line{margin:1px 0;white-space:pre-line;overflow-wrap:anywhere}
 tbody tr:hover{background:#f4f8f5}
 .cell-title{font-weight:400}
 .cell-empty{color:#6b7d72}
