@@ -1,6 +1,6 @@
 # 公共契约 v1.1（已冻结）
 
-版本：`1.1.3`，见 [version.ts](version.ts) 的 `CONTRACTS_VERSION`。
+版本：`1.2.0`，见 [version.ts](version.ts) 的 `CONTRACTS_VERSION`。
 冻结后公共接口变更只能由基础任务集中处理；业务模块的诉求写入本模块 HANDOFF 的“接口变更请求”。
 
 ## 通用约定
@@ -103,6 +103,32 @@
 | 9 | `writeTags` 注释明确 `pe/` 前缀由 storage 统一拼接 | 避免 09/11 各自拼前缀 |
 
 全部为可选字段或可选能力：未提供时调用方必须降级，因此不破坏已交付的 02/09/10/11。
+
+## 契约 v1.2.0 增补（Agent 接入面，13 使用）
+
+`src/contracts/agent.ts` 定义的是**入站**能力面：外部 Agent 通过本机 HTTP / MCP 调用插件。
+它与 `ServiceMap` 方向相反（业务服务被模块消费，Agent 面消费业务服务），因此**不进入 `SERVICE_NAMES`**，
+由 12 在启动时单独接线。
+
+| # | 增补 | 用途 |
+|---|---|---|
+| 1 | `AgentCapabilities` / `AgentToolStatus` | 能力发现；未就绪能力必须列出并标不可用 |
+| 2 | `SelectionSnapshot` + `createSelectionSnapshot()` / `isSnapshotExpired()` | 固定选择快照，10 分钟过期，禁止异步处理中重读选择 |
+| 3 | `AgentEnrichmentRequest` / `AgentEnrichmentAccepted` | 补缺任务提交；`strategy` 只有 `fill_missing`，Agent 无法请求覆盖 |
+| 4 | `AgentJobView` / `AgentJobItemResult` | 任务进度、逐项结果、可重试失败数 |
+| 5 | `AuditEvent` / `OperationRecord` | 用户与 Agent 共用同一份记录；请求已受理 ≠ 写入成功 |
+| 6 | `AgentActivityQuery` / `AgentPage` / `normalizePageSize()` | 游标分页与脱敏导出 |
+| 7 | `AgentPermission` / `checkPermission()` / `DEFAULT_AGENT_PERMISSIONS` | 权限相互独立；默认只 `read` + `fill_missing` |
+| 8 | `AgentPairingCode` / `AgentCredentialRef` / `validatePairingPermissions()` | 一次性配对码 + 系统凭据库；首版禁止 `override`/`delete`/`ai_budget`/`revert` |
+| 9 | `AgentError` / `AGENT_ERROR_CODES` / `isProtocolCompatible()` | 结构化协议错误，不暴露内部堆栈 |
+| 10 | `UiContribution` / `UiMenuItemContribution` / `UiSettingsSectionContribution` | 13 只导出描述符，由 11 渲染、12 注册菜单 |
+| 11 | `agentIdempotencyKey()` / `enrichmentRequestFingerprint()` | 幂等键绑定 clientId+instanceId+requestId；同键不同内容判冲突 |
+| 12 | `Job.interruption?` + `interruptedByRestart()` | 进程重启导致的中断标 `cancelled`（原因 `process_restart`），不标 failed、不自动续跑 |
+| 13 | `isIsoDateTime()`（从 provenance 导出） | 统一拒绝 `2026` 这类只有年份的时间值 |
+
+首版工具：`get_capabilities`、`get_selection`、`search_items`、`get_items`、`start_enrichment`、
+`get_job`、`cancel_job`、`retry_failed`、`query_activity`、`get_changes`。
+`get_abstract`、`get_text_chunks`、`revert_operation` 列为未来工具，`get_capabilities` 必须标为不可用。
 
 ## 错误分类
 

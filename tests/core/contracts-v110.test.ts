@@ -56,7 +56,7 @@ function metric(patch: Partial<JournalMetric> & Pick<JournalMetric, 'system'>): 
 
 describe('契约版本', () => {
   it('v1.1.0 引入的来源与显示契约仍生效', () => {
-    assert.match(CONTRACTS_VERSION, /^1\.1\./);
+    assert.match(CONTRACTS_VERSION, /^\d+\.\d+\.\d+$/);
   });
 });
 

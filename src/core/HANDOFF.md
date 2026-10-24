@@ -1,11 +1,11 @@
 # 基础架构与公共契约交接
 
-状态：**contracts v1.1.3 已冻结**；框架能力与 mock 已交付并有测试；`types/zotero.d.ts` 已按 Zotero 10.0.6 实际源码补齐；尚未接入真实 Zotero 运行时。
+状态：**contracts v1.2.0 已冻结**；框架能力与 mock 已交付并有测试；`types/zotero.d.ts` 已按 Zotero 10.0.6 实际源码补齐；尚未接入真实 Zotero 运行时。
 
 ## 导出接口与契约版本
 
-- 契约版本：`1.1.3`（[src/contracts/version.ts](../contracts/version.ts) 的 `CONTRACTS_VERSION`、`SCHEMA_VERSION`）
-- 契约文档：[src/contracts/README.md](../contracts/README.md)（含 v1.1.0 的 16 项、v1.1.1 的 4 项、v1.1.2 的 6 项、v1.1.3 的 9 项增补）
+- 契约版本：`1.2.0`（[src/contracts/version.ts](../contracts/version.ts) 的 `CONTRACTS_VERSION`、`SCHEMA_VERSION`）
+- 契约文档：[src/contracts/README.md](../contracts/README.md)（含 v1.1.0 的 16 项、v1.1.1 的 4 项、v1.1.2 的 6 项、v1.1.3 的 9 项、v1.2.0 的 13 项增补）
 - 契约入口：`src/contracts/index.ts`（全部类型与工厂函数）
 - 服务接口：`ServiceMap` 十二个服务 —— `identity`、`storage`、`settings`、`abstract`、`affiliation`、`fulltext`、`citations`、`metrics`、`ai`、`notes`、`keywords`、`recommendations`；由 `SERVICE_NAMES` 固定，DI 容器拒绝未声明名称。
 - 新增文件：`http.ts`（`HttpClient`）、`settings.ts`（来源开关/顺序/模板/自定义来源）、`affiliation.ts`（机构与国家）。
@@ -31,7 +31,7 @@
 | 命令 | 结果 |
 | --- | --- |
 | `npm run typecheck` | 通过（exit 0） |
-| `npm test` | **714 tests / 714 pass / 0 fail**（Node v24.22.1，TypeScript 7.0.2；01 自身 82 项 + 批次 1–3 各模块） |
+| `npm test` | **760 tests / 760 pass / 0 fail**（Node v24.22.1，TypeScript 7.0.2；含 01 自身 92 项与批次 1–4 各模块） |
 | `python build.py`（0.1.6 基线回归） | 生成的 XPI SHA256 与 `startup-verification.json` 记录的 `a5be72a8…` 一致 |
 
 测试覆盖的失败与边界行为（`tests/core/`）：

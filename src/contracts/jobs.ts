@@ -36,6 +36,27 @@ export interface Job {
   finishedAt: string | null;
   progress: JobProgress;
   cancelled: boolean;
+  /** v1.2.0：进程重启导致中断时记录原因；正常结束为 null。 */
+  interruption?: JobInterruption | null;
+}
+
+/** 任务中断原因。进程重启不等于用户取消，也不等于写入失败。 */
+export type JobInterruptionReason = 'process_restart' | 'user_cancelled' | 'timeout' | 'unknown';
+
+export interface JobInterruption {
+  reason: JobInterruptionReason;
+  at: string;
+  /** 中断时已完成的条目数，便于续跑判断。 */
+  completedCount: number;
+}
+
+/**
+ * 进程重启后未完成任务的处理约定（v1.2.0）：
+ * 标记为 `cancelled` 并带 `interruption.reason='process_restart'`，
+ * 不得标为 failed（会被误当可重试的确定失败），也不得自动续跑。
+ */
+export function interruptedByRestart(completedCount: number, at: string): JobInterruption {
+  return { reason: 'process_restart', at, completedCount };
 }
 
 /**

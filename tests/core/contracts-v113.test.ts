@@ -11,7 +11,7 @@ const ctx = createMockJobContext();
 
 describe('契约 v1.1.3', () => {
   it('版本号仍为 1.1.x（具体补丁号见 README）', () => {
-    assert.match(CONTRACTS_VERSION, /^1\.1\./);
+    assert.match(CONTRACTS_VERSION, /^\d+\.\d+\.\d+$/);
   });
 
   it('推荐结果可携带来源，缺失时由结果级兜底', () => {

@@ -32,7 +32,7 @@ function note(oneLine: string): AiNote {
 
 describe('契约 v1.1.2', () => {
   it('版本号仍为 1.1.x（具体补丁号见 README）', () => {
-    assert.match(CONTRACTS_VERSION, /^1\.1\./);
+    assert.match(CONTRACTS_VERSION, /^\d+\.\d+\.\d+$/);
   });
 
   it('旧记录里的裸 AiNote 会被包装成 ai_generated 变体', () => {

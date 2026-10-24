@@ -1,5 +1,6 @@
 export * from './abstract.js';
 export * from './affiliation.js';
+export * from './agent.js';
 export * from './ai.js';
 export * from './citations.js';
 export * from './errors.js';

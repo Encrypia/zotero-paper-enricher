@@ -29,11 +29,17 @@ export interface ProvenanceInput {
 }
 
 /** 抓取时间必须是带时间的 ISO 8601 字符串，避免用“抓取年份”冒充抓取时间。 */
-const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+export const ISO_DATETIME_PATTERN =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+/** 是否为带时间的 ISO 8601 字符串（拒绝 `2026` 这类只有年份的值）。 */
+export function isIsoDateTime(value: string): boolean {
+  return ISO_DATETIME_PATTERN.test(value) && Number.isFinite(Date.parse(value));
+}
 
 /** fetchedAt 必须是可解析的 ISO 8601 时间字符串。 */
 export function createProvenance(input: ProvenanceInput): Provenance {
-  if (!ISO_DATETIME.test(input.fetchedAt) || !Number.isFinite(Date.parse(input.fetchedAt))) {
+  if (!isIsoDateTime(input.fetchedAt)) {
     throw new TypeError(`provenance.fetchedAt 必须是 ISO 8601 时间: ${input.fetchedAt}`);
   }
   return {
