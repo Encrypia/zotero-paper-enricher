@@ -46,6 +46,7 @@ const ENTRIES = [
   ['src/app/windows/ai.ts', 'content/ai-window.js', null],
   ['src/app/windows/recommend.ts', 'content/recommend-window.js', null],
   ['src/app/windows/settings.ts', 'content/settings-window.js', null],
+  ['src/app/windows/settings-pane.ts', 'content/settings-pane.js', null],
   ['src/app/windows/agent.ts', 'content/agent-window.js', null],
 ];
 

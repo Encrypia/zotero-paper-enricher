@@ -205,25 +205,53 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
     );
 
     const ai = model.preferences.ai;
+    const aiSection = doc.createElement('section');
+    aiSection.className = 'section';
+    aiSection.append(createElement(doc, 'h2', { text: 'AI 供应商（AI总结 与 关键词标签共用）' }));
+    aiSection.append(
+      createElement(doc, 'p', {
+        text:
+          '插件自己调用模型时使用这里的配置。OpenAI 兼容接口填到以 /v1 结尾的地址即可；' +
+          '密钥只以「凭据引用」保存，界面不显示密钥本体。未配置时 AI总结 与关键词标签不可用。',
+        className: 'muted',
+      }),
+    );
+
     const baseUrl = input(doc, ai.baseUrl);
+    baseUrl.setAttribute('placeholder', 'https://api.openai.com/v1');
     const modelInput = input(doc, ai.model);
+    modelInput.setAttribute('placeholder', 'gpt-4o-mini');
     const credential = input(doc, '', 'password');
     credential.setAttribute('placeholder', '凭据引用（不要粘贴密钥本体）');
-    preferences.append(
+    const timeout = input(doc, String(ai.timeoutMs), 'number');
+
+    aiSection.append(
       labelled(doc, '接口地址', baseUrl, '仅 https。'),
-      labelled(doc, '模型', modelInput),
+      labelled(doc, '模型', modelInput, '填该服务支持的具体模型名。'),
       labelled(doc, '凭据引用', credential, `当前：${ai.credentialLabel}；密钥本体不会写入配置。`),
+      labelled(doc, '超时（毫秒）', timeout, '默认 60000。'),
+    );
+
+    const aiActions = doc.createElement('div');
+    aiActions.append(
       button(doc, '保存 AI 配置', () => {
         void controller.setAiConfig({
           baseUrl: baseUrl.value.trim(),
           model: modelInput.value.trim(),
-          credentialRef: credential.value.trim() ? credential.value.trim() : ai.credentialLabel === '未配置' ? null : undefined,
+          timeoutMs: Number.parseInt(timeout.value, 10),
+          credentialRef: credential.value.trim()
+            ? credential.value.trim()
+            : ai.credentialLabel === '未配置'
+              ? null
+              : undefined,
         });
       }),
       button(doc, '测试连接', () => {
         void controller.testConnection();
       }),
     );
+    aiSection.append(aiActions);
+    root.append(aiSection);
 
     root.append(preferences);
   };

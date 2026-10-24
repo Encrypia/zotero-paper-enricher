@@ -372,6 +372,8 @@ export interface FakeZotero extends RuntimeZotero {
   readonly savedPrefs: Map<string, unknown>;
   readonly files: Map<string, string>;
   readonly windows: FakeWindow[];
+  /** 记录 PreferencePanes.register 的调用，用于断言首选项面板注册。 */
+  readonly registeredPanes: Array<Record<string, unknown>>;
   addItem(init: FakeItemInit): FakeItem;
   findItem(key: string): FakeItem | undefined;
 }
@@ -387,6 +389,7 @@ export function createFakeZotero(options: FakeZoteroOptions = {}): FakeZotero {
   const savedPrefs = new Map<string, unknown>(Object.entries(options.prefs ?? {}));
   const files = new Map<string, string>();
   const windows: FakeWindow[] = [];
+  const registeredPanes: Array<Record<string, unknown>> = [];
   let nextId = 1;
 
   const libraryOf = (libraryId: number): FakeLibrary =>
@@ -573,6 +576,13 @@ export function createFakeZotero(options: FakeZoteroOptions = {}): FakeZotero {
     DataDirectory: { dir: options.dataDirectory ?? '/fake/zotero' },
     PDFWorker: pdfWorker,
     Attachments: attachments,
+    registeredPanes,
+    PreferencePanes: {
+      register: async (options: Record<string, unknown>) => {
+        registeredPanes.push(options);
+        return String(options.id ?? 'fake-pane');
+      },
+    },
     addItem(init) {
       return createItem(init);
     },

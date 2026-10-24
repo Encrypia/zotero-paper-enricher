@@ -174,6 +174,10 @@ export interface RuntimeZotero {
   getMainWindows?(): RuntimeMainWindow[];
   getMainWindow?(): RuntimeMainWindow | null;
   initializationPromise?: Promise<void>;
+  /** 首选项面板注册（Zotero 7+）；缺失时跳过并记录。 */
+  PreferencePanes?: {
+    register(options: Record<string, unknown>): Promise<string>;
+  };
   Items?: RuntimeItemsApi;
   /** 条目构造器：`new Zotero.Item(itemType)`。 */
   Item?: new (itemType: string) => RuntimeItem;

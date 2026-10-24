@@ -32,11 +32,13 @@ REQUIRED_ENTRIES = {
     'content/ai.xhtml',
     'content/recommend.xhtml',
     'content/settings.xhtml',
+    'content/settings-pane.xhtml',
     'content/agent.xhtml',
     'content/scan-window.js',
     'content/ai-window.js',
     'content/recommend-window.js',
     'content/settings-window.js',
+    'content/settings-pane.js',
     'content/agent-window.js',
 }
 

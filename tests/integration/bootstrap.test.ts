@@ -63,7 +63,12 @@ test('bootstrap：startup 启动全部模块并注册三处菜单', async (t) =>
       menuItem(itemPopup, `${contribution.id}-item`);
       menuItem(collectionPopup, `${contribution.id}-collection`);
     }
-    menuItem(toolsPopup, 'pe-settings-menu-tools');
+    // 设置入口已迁到 Zotero 首选项，工具菜单不再有本插件的设置项。
+    assert.deepEqual(
+      toolsPopup.filter((element) => element.id === 'pe-settings-menu-tools'),
+      [],
+      '工具菜单不应再出现设置入口',
+    );
     // 每处菜单前面有分组分隔符。
     assert.ok(itemPopup.some((element) => element.id === 'pe-menu-sep-item'));
     assert.ok(collectionPopup.some((element) => element.id === 'pe-menu-sep-collection'));
@@ -218,16 +223,27 @@ test('菜单命令：收藏夹右键按收藏夹范围枚举条目', async (t) =
   assert.equal(args.collection?.collectionKey, 'COL1');
 });
 
-test('菜单命令：工具菜单打开设置窗口', async (t) => {
-  const { first } = await boot();
+test('菜单命令：设置不再走工具菜单，改由首选项面板提供', async (t) => {
+  const { zotero, first } = await boot();
   t.after(async () => {
     await shutdown();
   });
-  menuItem(first.popupChildren('menu_ToolsPopup'), 'pe-settings-menu-tools').dispatch('command');
-  await flush(10);
-  const dialog = first.openDialogs.at(-1);
-  assert.ok(dialog);
-  assert.equal(dialog.url, 'chrome://paper-enricher/content/settings.xhtml');
+
+  // 工具菜单里不应再有设置入口。
+  const toolsPopup = first.popupChildren('menu_ToolsPopup');
+  assert.deepEqual(
+    toolsPopup.filter((element) => element.id === 'pe-settings-menu-tools'),
+    [],
+    '设置入口已迁移到 Zotero 首选项',
+  );
+
+  // 首选项面板通过 PreferencePanes.register 注册，指向 settings-pane 片段。
+  const panes = zotero.registeredPanes;
+  assert.equal(panes.length, 1, '应注册一个首选项面板');
+  const pane = panes[0];
+  assert.equal(pane?.label, '论文补全');
+  assert.match(String(pane?.src ?? ''), /content\/settings-pane\.xhtml$/);
+  assert.deepEqual(pane?.scripts, ['file:///fake/addon/content/settings-pane.js']);
 });
 
 test('菜单命令：没有选中文献时给出提示而不打开窗口', async (t) => {

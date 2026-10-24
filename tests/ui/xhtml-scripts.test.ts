@@ -14,11 +14,23 @@ import { join } from 'node:path';
 const CONTENT_DIR = join(process.cwd(), 'src', 'ui', 'content');
 
 describe('窗口脚本加载顺序', () => {
-  const files = readdirSync(CONTENT_DIR).filter((name) => name.endsWith('.xhtml'));
+  const all = readdirSync(CONTENT_DIR).filter((name) => name.endsWith('.xhtml'));
+  // 首选项面板是 XHTML **片段**（默认 XUL 命名空间，脚本由 PreferencePanes 注入），
+  // 不适用"脚本在 body 之后"这条规则。
+  const files = all.filter((name) => !name.endsWith('-pane.xhtml'));
+  const panes = all.filter((name) => name.endsWith('-pane.xhtml'));
 
   it('至少存在四个窗口', () => {
     assert.ok(files.length >= 4, `窗口数量异常：${files.join(', ')}`);
   });
+
+  for (const file of panes) {
+    it(`${file}：片段由 PreferencePanes 注入脚本，不含 <script>`, () => {
+      const source = readFileSync(join(CONTENT_DIR, file), 'utf8');
+      assert.equal(/<script\b/i.test(source), false, '片段不应自带 script，脚本由注册时的 scripts 注入');
+      assert.equal(/<body\b/i.test(source), false, '片段不应包含 body');
+    });
+  }
 
   for (const file of files) {
     it(`${file}：<script> 出现在 <body> 之后`, () => {

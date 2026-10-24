@@ -49,7 +49,36 @@ export async function startup(
     zoteroVersionSupported: isSupportedZoteroVersion(zotero.version ?? null),
   };
   zotero.debug?.(`[paper-enricher] 已启动 ${info.version}（模块 ${state.started.length} 个）`);
+  registerPreferencePane(zotero, info);
   return report;
+}
+
+/**
+ * 注册「设置 → 论文补全」面板。
+ *
+ * Zotero 以 XHTML 片段方式加载（默认 XUL 命名空间），脚本通过 scripts 注入；
+ * 面板也随之在插件停用时自动注销，无需手动清理。
+ */
+function registerPreferencePane(zotero: RuntimeZotero, info: AddonInfo): void {
+  const panes = zotero.PreferencePanes;
+  if (!panes?.register) {
+    zotero.debug?.('[paper-enricher] 当前 Zotero 无 PreferencePanes API，跳过首选项面板');
+    return;
+  }
+  const base = info.rootURI ?? 'chrome://paper-enricher/';
+  void panes
+    .register({
+      pluginID: info.id,
+      id: 'paper-enricher-pane',
+      label: '论文补全',
+      src: `${base}content/settings-pane.xhtml`,
+      scripts: [`${base}content/settings-pane.js`],
+    })
+    .then((id) => zotero.debug?.(`[paper-enricher] 首选项面板已注册: ${id}`))
+    .catch((error: unknown) => {
+      zotero.logError?.(error);
+      zotero.debug?.(`[paper-enricher] 首选项面板注册失败: ${String(error)}`);
+    });
 }
 
 export async function shutdown(): Promise<void> {

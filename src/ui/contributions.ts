@@ -59,18 +59,8 @@ export function menuItemsFor(context: MenuContext): MenuContribution[] {
   return MENU_CONTRIBUTIONS.filter((item) => item.contexts.includes(context)).sort((a, b) => a.order - b.order);
 }
 
-/** 工具菜单里的设置窗口入口。 */
-export const TOOLS_MENU_CONTRIBUTIONS: readonly MenuContribution[] = [
-  {
-    id: 'pe-settings-menu',
-    label: '论文补全设置',
-    window: 'settings',
-    contexts: [],
-    order: 100,
-    scopeFrom: 'context',
-    description: '开关、来源顺序、分区模板、Top 名单、别名表、容器容量与 AI 配置；密钥只显示遮蔽后的引用。',
-  },
-];
+/** 工具菜单里的设置入口。设置已迁到 Zotero 首选项，这里不再重复。 */
+export const TOOLS_MENU_CONTRIBUTIONS: readonly MenuContribution[] = [];
 
 export interface WindowDescriptor {
   kind: UiWindowKind;
