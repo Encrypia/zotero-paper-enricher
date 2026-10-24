@@ -155,11 +155,16 @@ class GeckoConnection implements AgentConnection {  private readonly converter: 
     } catch {
       // 已关闭时忽略。
     }
-    try {
-      this.transport.close(0);
-    } catch {
-      // 已关闭时忽略。
-    }
+    // 立刻 transport.close() 会把尚未发出的数据一起丢掉：客户端看到的是
+    // "连接被关闭、没有响应"，且耗时为 0ms（实测约一半请求）。
+    // 关流后留一点时间让内核把已 flush 的数据送出去，再关传输层。
+    defer(() => {
+      try {
+        this.transport.close(0);
+      } catch {
+        // 已关闭时忽略。
+      }
+    }, 50);
   }
 }
 
@@ -246,7 +251,8 @@ export function createGeckoAgentSocketFactory(options: GeckoAgentSocketOptions =
                 }
               };
 
-              defer(() => tryOpen(0), 0);
+              // 优先同步开流：把整个回调推迟到定时器后再开，会让 Gecko 认为连接无人接管。
+              tryOpen(0);
             },
             onStopListening() {
               // 服务停止由 12 的 stop() 负责，这里不需要额外动作。

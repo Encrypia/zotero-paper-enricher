@@ -245,13 +245,14 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
    */
   const diagLines: string[] = [];
   const diag = (message: string): void => {
-    logger.warn(`[agent-socket] ${message}`);
+    logger.debug(`[agent-socket] ${message}`);
     diagLines.push(`${now()} ${message}`);
-    if (diagLines.length > 200) diagLines.shift();
+    if (diagLines.length > 300) diagLines.shift();
     if (!discoveryDirectory) return;
     const path = joinLocalPath(discoveryDirectory, 'agent-debug.log');
     try {
-      void zotero.File?.putContentsAsync?.(path, `${diagLines.join('\n')}\n`);
+      const write = zotero.File?.putContentsAsync?.(path, `${diagLines.join('\n')}\n`);
+      if (write && typeof write.then === 'function') write.then(undefined, () => undefined);
     } catch {
       // 诊断失败不影响服务。
     }
@@ -274,6 +275,7 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
     now,
     pluginVersion: options.pluginVersion,
     settings: endpointSettings,
+    diag,
   });
 
   const pairClient: AgentIntegration['pairClient'] = async (displayName) => {    const code = runtime.auth.createPairingCode();

@@ -38,6 +38,8 @@ export interface AgentEndpointOptions {
   maxHeaderBytes?: number;
   /** 注入的等待函数（Zotero 的 subscript scope 可能没有 setTimeout）。 */
   delay?: (ms: number) => Promise<void>;
+  /** 连接级诊断；由 12 写入插件数据目录，用于定位"连接被断开"这类不可见故障。 */
+  diag?: (message: string) => void;
 }
 
 export interface AgentEndpointStatus {
@@ -227,8 +229,10 @@ export function createAgentEndpoint(options: AgentEndpointOptions): AgentEndpoin
 
   const serveConnection = async (connection: AgentConnection, remoteAddress: string | null): Promise<void> => {
     connections.add(connection);
+    options.diag?.(`连接已接受 ${remoteAddress ?? '?'}`);
     try {
       const outcome = await readRequest(connection);
+      options.diag?.(`读取结束 kind=${outcome.kind}`);
       if (outcome.kind !== 'request') {
         const statusCode = outcome.kind === 'too_large' ? 413 : 400;
         const message =
@@ -247,7 +251,9 @@ export function createAgentEndpoint(options: AgentEndpointOptions): AgentEndpoin
         return;
       }
       const response = await handler({ ...outcome.request, remoteAddress });
-      connection.write(responseToWire(response));
+      const wire = responseToWire(response);
+      options.diag?.(`写入响应 status=${response.status} bytes=${utf8Length(response.body)}`);
+      connection.write(wire);
     } catch (error) {
       logger.warn('处理 Agent 请求失败', {
         error: error instanceof Error ? error.message : String(error),
