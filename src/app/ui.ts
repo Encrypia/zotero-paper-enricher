@@ -19,12 +19,6 @@ import type { PdfTextSource } from '../modules/abstract/index.js';
 export const ITEM_MENU_ID = 'zotero-itemmenu';
 export const COLLECTION_MENU_ID = 'zotero-collectionmenu';
 export const TOOLS_MENU_ID = 'menu_ToolsPopup';
-/** 工具菜单里的「开发者」子菜单（Zotero 自带）。 */
-export const DEVELOPER_MENU_ID = 'developer-menu';
-/** 外部 Agent 接入的二级菜单。 */
-export const AGENT_SUBMENU_ID = 'paper-enricher-agent-menu';
-export const AGENT_SUBMENU_POPUP_ID = 'paper-enricher-agent-menu-popup';
-export const AGENT_SUBMENU_LABEL = 'AI 接入';
 
 const WINDOW_BASE = 'chrome://paper-enricher/';
 
@@ -242,12 +236,11 @@ export function createUiBridge(options: UiBridgeOptions) {
     }
 
     // 其它集成方（13）的菜单项：同样走描述符，命令回调在这里装配。
-    // 外部 Agent 接入属于开发者选项，放在「工具 → 开发者 → AI 接入」子菜单里，
-    // 避免把三个调试性质的操作直接摊在工具菜单顶层。
+    // 「AI 接入」直接放在工具菜单一级，不再套二级子菜单。
     const extras = options.extraTools?.() ?? [];
     if (extras.length) {
-      const container = resolveDeveloperSubmenu(doc, binding);
-      if (container) {
+      const popup = doc.getElementById(TOOLS_MENU_ID);
+      if (popup) {
         for (const extra of extras) {
           const id = `${extra.id}-tools`;
           if (doc.getElementById(id)) continue;
@@ -264,50 +257,14 @@ export function createUiBridge(options: UiBridgeOptions) {
             }
           };
           menuitem.addEventListener?.('command', handler);
-          container.appendChild(menuitem);
+          popup.appendChild(menuitem);
+          binding.nodes.push(menuitem);
           binding.listeners.push({ element: menuitem, type: 'command', handler });
         }
       } else {
-        options.logger.warn('未找到开发者子菜单，Agent 菜单项未注册');
+        options.logger.warn('未找到工具菜单弹层，Agent 菜单项未注册');
       }
     }
-  };
-
-  /**
-   * 取得「工具 → 开发者」下的弹层，并在其中建立 `AI 接入` 子菜单。
-   * 返回可直接追加 menuitem 的容器；找不到开发者菜单时返回 null（不做顶层降级，
-   * 否则调试类操作会挤在工具菜单里再次出现位置错误）。
-   */
-  const resolveDeveloperSubmenu = (
-    doc: RuntimeXulDocument,
-    binding: WindowBinding,
-  ): RuntimeXulElement | null => {
-    const existing = doc.getElementById(AGENT_SUBMENU_POPUP_ID);
-    if (existing) return existing;
-    const developerMenu = doc.getElementById(DEVELOPER_MENU_ID);
-    if (!developerMenu) return null;
-    const developerPopup =
-      (developerMenu.querySelector?.('menupopup') as RuntimeXulElement | null) ??
-      (developerMenu.firstElementChild as RuntimeXulElement | null);
-    if (!developerPopup) return null;
-
-    const create = (tag: string): RuntimeXulElement =>
-      doc.createXULElement ? doc.createXULElement(tag) : doc.createElement(tag);
-
-    const separator = createSeparator(doc, 'pe-agent-menu-sep');
-    developerPopup.appendChild(separator);
-    binding.nodes.push(separator);
-
-    const submenu = create('menu');
-    submenu.setAttribute('id', AGENT_SUBMENU_ID);
-    submenu.setAttribute('label', AGENT_SUBMENU_LABEL);
-    submenu.setAttribute('data-paper-enricher', 'agent');
-    const submenuPopup = create('menupopup');
-    submenuPopup.setAttribute('id', AGENT_SUBMENU_POPUP_ID);
-    submenu.appendChild(submenuPopup);
-    developerPopup.appendChild(submenu);
-    binding.nodes.push(submenu);
-    return submenuPopup;
   };
 
   const unregisterWindow = (win: RuntimeMainWindow): void => {

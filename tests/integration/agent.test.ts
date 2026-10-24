@@ -99,7 +99,7 @@ function changesOperationId(entries: readonly { action: string; operationId: str
   return entries.find((entry) => entry.action === 'agent:operation')?.operationId ?? null;
 }
 
-test('Agent 菜单：挂在「工具 → 开发者 → AI 接入」下，不占工具菜单顶层', async (t) => {
+test('Agent 菜单：放在工具菜单一级，不再套二级子菜单', async (t) => {
   const { app, zotero } = buildAgentApp();
   t.after(async () => {
     await app.stop();
@@ -108,20 +108,20 @@ test('Agent 菜单：挂在「工具 → 开发者 → AI 接入」下，不占�
   await app.start();
   app.onMainWindowLoad?.(win);
 
-  const submenuPopup = win.document.getElementById('paper-enricher-agent-menu-popup');
-  assert.ok(submenuPopup, '开发者菜单里应有 AI 接入子菜单');
-  const submenuIds = submenuPopup.children.map((child) => child.id);
-  assert.deepEqual(submenuIds, ['agent.panel-tools']);
-
-  // 关键：这三项不能再直接挂在工具菜单弹层上（位置错误会再次出现）。
   const toolsIds = win
     .popupChildren('menu_ToolsPopup')
-    .flatMap((popup) => popup.descendantElements().map((element) => element.id));
-  assert.deepEqual(
-    toolsIds.filter((id) => id.startsWith('agent.')),
-    [],
-    'Agent 菜单项不应出现在工具菜单顶层',
+    .flatMap((child) => [child.id, ...child.descendantElements().map((element) => element.id)]);
+  assert.ok(toolsIds.includes('agent.panel-tools'), '「AI 接入」应直接出现在工具菜单里');
+
+  // 不应再产生「开发者」下的二级子菜单。
+  assert.equal(
+    win.document.getElementById('paper-enricher-agent-menu-popup'),
+    null,
+    '不应再创建二级子菜单',
   );
+  const developerPopup = win.document.getElementById('developer-menu')?.firstElementChild;
+  const developerIds = developerPopup?.descendantElements().map((element) => element.id) ?? [];
+  assert.deepEqual(developerIds.filter((id) => id.startsWith('agent.')), []);
 });
 
 test('Agent 菜单：点击「AI 接入」打开窗口，而不是弹对话框', async (t) => {

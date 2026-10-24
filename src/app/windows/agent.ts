@@ -19,6 +19,11 @@ const panel = args?.panel ?? null;
 
 const el = (id: string): DomElement | null => doc?.getElementById(id) ?? null;
 
+const READ_TIMEOUT_MS = 5000;
+
+/** 脚本加载成功的可见证据：卡住时能区分"脚本没跑"和"数据没来"。 */
+if (doc) setText('agent-state', '正在读取状态…');
+
 function setText(id: string, text: string): void {
   const node = el(id);
   if (node) node.textContent = text;
@@ -105,14 +110,33 @@ function renderState(snapshot: AgentPanelSnapshot): void {
 
 async function refresh(): Promise<void> {
   if (!panel) {
-    setText('agent-state', '缺少 Agent 接入参数，请从「工具 → 开发者 → AI 接入」再次打开。');
+    setText('agent-state', '缺少 Agent 接入参数，请从「工具 → AI 接入」再次打开。');
     return;
   }
+  setText('agent-state', '正在读取状态…');
   try {
-    renderState(await panel.readSnapshot());
+    const snapshot = await withTimeout(panel.readSnapshot(), READ_TIMEOUT_MS);
+    if (!snapshot) {
+      setText(
+        'agent-state',
+        `读取状态超时（${READ_TIMEOUT_MS / 1000} 秒）。端点在后台仍可能正常；可点「刷新」重试，或查看 Zotero 调试输出。`,
+      );
+      return;
+    }
+    renderState(snapshot);
   } catch (error) {
     setText('agent-state', `读取状态失败：${error instanceof Error ? error.message : String(error)}`);
   }
+}
+
+/** 超时兜底：绝不让窗口停在"正在读取"，否则用户无法判断是慢还是坏了。 */
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  return Promise.race([
+    promise,
+    new Promise<null>((resolve) => {
+      setTimeout(() => resolve(null), ms);
+    }),
+  ]);
 }
 
 function bind(): void {
