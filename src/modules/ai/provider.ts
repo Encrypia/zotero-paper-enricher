@@ -10,7 +10,13 @@ import type { ChatMessage } from './prompt.js';
 import { extractUsage } from './usage.js';
 
 /** 结构化输出模式：首版优先 json_schema，不支持时降级到 json_object + 严格解析。 */
-export type StructuredMode = 'json_schema' | 'json_object';
+/**
+ * 结构化输出模式：
+ * - `json_schema`：最严格，部分网关不支持；
+ * - `json_object`：仅要求 JSON；
+ * - `none`：完全不带 `response_format`，用于连通性探测（400 兜底）。
+ */
+export type StructuredMode = 'json_schema' | 'json_object' | 'none';
 
 export interface ChatTransport {
   http: HttpClient;
@@ -156,19 +162,26 @@ function buildRequestBody(input: ChatCallInput): Record<string, unknown> {
   const body: Record<string, unknown> = {
     model: input.config.model,
     messages: input.messages.map((message) => ({ role: message.role, content: message.content })),
-    temperature: 0,
   };
+  if (input.mode === 'none') {
+    // 最小请求：只带 model + messages。部分模型拒绝自定义 temperature/max_tokens，
+    // 而这里只想确认"地址+密钥+模型能不能用"，不该被这些可选参数挡住。
+    return body;
+  }
+  body.temperature = 0;
   if (input.maxOutputTokens !== null) body.max_tokens = input.maxOutputTokens;
-  body.response_format = input.mode === 'json_schema'
-    ? {
+  if (input.mode === 'json_schema') {
+    body.response_format = {
       type: 'json_schema',
       json_schema: {
         name: sanitizeSchemaName(input.schemaName),
         strict: true,
         schema: input.schema,
       },
-    }
-    : { type: 'json_object' };
+    };
+  } else {
+    body.response_format = { type: 'json_object' };
+  }
   return body;
 }
 
@@ -285,13 +298,18 @@ export async function callChatCompletion(input: ChatCallInput): Promise<ChatCall
       return { kind: 'failed', error: failure, attempts };
     }
 
-    if ((status === 400 || status === 422) && input.mode === 'json_schema' && indicatesUnsupportedStructuredOutput(bodyText)) {
+    // 400/422 且是 json_schema：先降级到 json_object（不依赖服务端错误文案，
+    // 不同网关对"不支持结构化输出"的措辞差异很大，按文案判断经常漏判）。
+    if ((status === 400 || status === 422) && input.mode === 'json_schema') {
       const failure = aiError(
         'unsupported',
-        `服务不支持 json_schema 结构化输出（HTTP ${status}），将降级为 json_object 严格解析：${bodyText}`,
+        `服务不接受 json_schema 结构化输出（HTTP ${status}），将降级为 json_object 严格解析：${bodyText}`,
         { status, provider },
       );
       attempts.push({ attempt, mode: input.mode, status, error: failure, durationMs });
+      if (indicatesUnsupportedStructuredOutput(bodyText)) {
+        input.logger.warn('ai 明确不支持 json_schema，降级为 json_object', { status });
+      }
       return { kind: 'degrade', error: failure, attempts, nextMode: 'json_object' };
     }
 
@@ -313,7 +331,10 @@ export async function callChatCompletion(input: ChatCallInput): Promise<ChatCall
       message: `AI 请求被拒绝（HTTP ${status}）：${bodyText}`,
       provider,
     });
-    const failure = classified.code === 'unknown' ? aiError('invalid_response', classified.message, { status, provider }) : classified;
+    // 4xx 是"服务不接受这次请求"，不是"响应无法解析"——用 unsupported 更准确，
+    // 具体原因在 message 里（已带服务端返回的说明）。
+    const failure =
+      classified.code === 'unknown' ? aiError('unsupported', classified.message, { status, provider }) : classified;
     attempts.push({ attempt, mode: input.mode, status, error: failure, durationMs });
     return { kind: 'failed', error: failure, attempts };
   }

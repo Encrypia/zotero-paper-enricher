@@ -10,6 +10,7 @@ import {
   type AiUsage,
 } from '../../contracts/ai.js';
 import type { JobContext } from '../../contracts/jobs.js';
+import type { ProviderError } from '../../contracts/errors.js';
 import type { JobLogger } from '../../contracts/logging.js';
 import { createProvenance } from '../../contracts/provenance.js';
 import { cancelled, failed, succeeded, type ProviderAttempt } from '../../contracts/results.js';
@@ -507,7 +508,16 @@ export function createAiService(options: AiServiceOptions): AiServiceMethods {
     };
   };
 
-  const testConnection = async (rawConfig: unknown, ctx: JobContext): Promise<AiConnectionTest> => {
+  /**
+ * 这次失败是不是"服务端因为请求内容拒绝了客户端"（400/422）。
+ * 这类错误换个更保守的请求体往往就能通过，值得用最小请求复测一次。
+ */
+function isClientRejection(error: ProviderError): boolean {
+  if (error.httpStatus === 400 || error.httpStatus === 422) return true;
+  return error.code === 'unsupported' && (error.httpStatus === 400 || error.httpStatus === 422);
+}
+
+const testConnection = async (rawConfig: unknown, ctx: JobContext): Promise<AiConnectionTest> => {
     const normalized = normalizeAiConfig(rawConfig);
     const modelLabel = normalized.config?.model ?? modelFromRaw(rawConfig);
     const config = normalized.config;
@@ -591,6 +601,19 @@ export function createAiService(options: AiServiceOptions): AiServiceMethods {
       mode = outcome.nextMode;
       structuredMode = mode;
       outcome = await callChatCompletion({ ...base, mode });
+    }
+    // 仍是 400/422：用最小请求再探一次（不带 response_format、不带 max_tokens）。
+    // 这一路成功说明地址、密钥、模型都对，只是结构化输出不被支持。
+    if (outcome.kind === 'failed' && isClientRejection(outcome.error)) {
+      logger.warn('ai 连接测试：结构化请求被拒，改用最小请求复测', {
+        status: outcome.error.httpStatus ?? null,
+      });
+      const plain = await callChatCompletion({ ...base, mode: 'none', maxOutputTokens: null });
+      if (plain.kind !== 'failed') {
+        mode = 'none';
+        structuredMode = 'json_object';
+      }
+      outcome = plain.kind === 'failed' ? outcome : plain;
     }
     const latencyMs = transport.nowMs() - startedAt;
 

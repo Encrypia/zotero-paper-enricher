@@ -587,6 +587,24 @@ describe('连接测试', () => {
     assert.equal(http.calls.length, 2);
   });
 
+  it('400 但不提结构化输出时，仍用最小请求复测（不打 max_tokens）', async () => {
+    const { http, service, ctx } = setup();
+    http.enqueueText(JSON.stringify({ error: { message: 'max_tokens is not supported, use max_completion_tokens' } }), 400);
+    http.enqueueText(JSON.stringify({ error: { message: 'max_tokens is not supported, use max_completion_tokens' } }), 400);
+    http.enqueueJson(chatCompletion('pong'));
+
+    const result = await service.testConnection(testConfig(), ctx);
+
+    assert.equal(result.ok, true, '最小请求应当成功');
+    assert.equal(result.capabilities.structuredOutput, false);
+    assert.equal(http.calls.length, 3);
+    const lastBody = http.calls.at(-1)?.body as Record<string, unknown>;
+    assert.equal(lastBody.response_format, undefined, '最小请求不带 response_format');
+    assert.equal(lastBody.max_tokens, undefined, '最小请求不带 max_tokens');
+    assert.equal(lastBody.temperature, undefined, '最小请求不带 temperature');
+    assert.equal(lastBody.model, 'test-model', '最小请求仍带模型');
+  });
+
   it('配置无效时不发请求', async () => {
     const { http, service, ctx } = setup();
     const result = await service.testConnection({ baseUrl: 'http://example.com/v1', model: '' }, ctx);

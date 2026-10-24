@@ -394,6 +394,20 @@ python build.py                  → exit 0（16 条目，0.3.7 SHA256 c8b4e1d9�
   （AI 窗口：完整标题 + AI 简记全文 + 全部标签）；**摘要始终显示字数**，点击前后不变，
   全文/被引/Top/国家/机构/分区/IF 也不进详情行。补全窗口的详情行只显示完整标题。
 
+- **0.3.39**：修「模型正确但连接测试 400 / 返回的数据无法解析」。根因是连接测试发的是
+  完整结构化请求（`response_format: json_schema` + `temperature: 0` + `max_tokens`），
+  网关只要拒收其中任一项就 400；而原逻辑仅在错误文案同时命中 `response_format`/`json_schema`
+  等关键词时才降级，措辞不同的网关一律判失败。现在：
+  - `StructuredMode` 增加 `'none'`：只发 `model` + `messages`（不带 response_format /
+    temperature / max_tokens），用于连通性探测；
+  - json_schema 收到 400/422 **一律降级**为 json_object（不再依赖错误文案）；
+  - 连接测试的兜底链：`json_schema` → `json_object` → **最小请求**；最小请求成功即报告
+    `ok: true`、`structuredOutput: false`；
+  - 其他 4xx 的错误码从 `invalid_response` 改为 `unsupported`（"数据无法解析"会误导，
+    真正原因在消息里带的服务端说明），例如「来源不支持该能力：AI 请求被拒绝（HTTP 400）：…」。
+  - 新增测试：400 且文案与结构化无关时仍用最小请求复测成功（3 次调用，末次无
+    response_format/max_tokens/temperature）。
+
 ## 6. mock 与真实验证的明确区分
 
 **真实执行（本地、离线）**
