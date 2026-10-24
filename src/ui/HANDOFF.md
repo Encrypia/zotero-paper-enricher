@@ -2,7 +2,7 @@
 
 状态：逻辑与状态机已实现并有自动化测试；DOM/XHTML 交互仅实现，尚未人工验收（见“未自动化”）。
 
-## 2026-10-24 追加（0.3.10）
+## 2026-10-24 追加（0.3.10 / 0.3.11）
 
 - 补全窗口新增 7 个展示列：`Top`、`国家`、`机构`、`期刊分区`、`IF`、`简记`、`标签`。
   数据来自 `ScannedItem.stored`（扫描阶段只读 `storage.affiliations` / `readNotes` /
@@ -15,6 +15,12 @@
   `ZoteroPane.getSelectedCollection().name` 注入，`describeScope()` 优先使用它。
 - 各窗口（scan/ai/recommend/agent/settings）字体改为 `font:message-box`，标题与提示字号
   改为 `em`，与 Zotero 内置界面一致，不再写死 `14px system-ui`。
+- 0.3.11：表格单元格只显示数值本身，`CellView.hint` 改放 `title`/`aria-label`，不再在行内
+  另起一行小字；`titleCell()` 的年份/期刊也改为提示文本。
+- 0.3.11：AI 总结窗口与补全窗口一致——列表显示每篇的**已有简记与标签**，默认只勾选
+  「缺简记或缺标签」的条目，执行时也只补齐缺口（已有简记/关键词不覆盖，给出说明）。
+  `AiWindowItem` 增加 `hasNote` / `noteSnippet` / `keywords` / `needsNote` / `needsKeywords`，
+  由 `app/windows/ai.ts` 在开窗前只读补齐。
 
 ## 导出接口与契约版本
 

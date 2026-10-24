@@ -170,6 +170,7 @@ export function createUiBridge(options: UiBridgeOptions) {
       batchSize: preferences.batchSize,
       seeds: items.map((item) => ({ item, label: titles[`${item.libraryId}/${item.itemKey}`] })),
       titles,
+      createContext: options.createContext,
       aiItems: toAiWindowItems(materials),
       ...(options.extraWindowArgs?.() ?? {}),
     };

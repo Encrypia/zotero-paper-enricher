@@ -211,6 +211,20 @@ python build.py                  → exit 0（16 条目，0.3.7 SHA256 c8b4e1d9�
 数据侧交叉核对：`E:\Zotero\paper-enricher\` 下不存在 `ai_note` 存储文件，因此
 `hasNote: false` / `index: null` 是真实状态而非读取失败；两种 AI 通道都尚未产生过内容。
 
+### 5.2 真机反馈修复（0.3.11）：条目列表自定义列、AI 只补空缺
+
+- **条目列表列**：`src/app/item-tree-columns.ts` 用 `Zotero.ItemTreeManager.registerColumn()`
+  注册 7 列（`peTop` / `peCountry` / `peInstitution` / `peQuartile` / `peImpactFactor` /
+  `peNote` / `peKeywords`），列选择器里可见（`showInColumnPicker` + 子菜单），
+  `start()` 注册、`stop()` 注销。`dataProvider` 必须同步，所以用内存缓存：
+  未命中先返回空串、后台读 storage，读到后 `refreshColumns()` 重画；TTL 30 秒后重新读取，
+  因此别的窗口写入后无需跨窗口通知。非文献条目直接返回空，不查库。
+- **AI 总结与补全一致**：列表显示每篇已有简记/标签，默认只勾选缺简记或缺标签的条目，
+  执行时只补缺口（已有内容不覆盖并说明）；`dataProvider`/`setItems` 的输入允许携带
+  `hasNote` / `keywords`，由 `src/app/windows/ai.ts` 在开窗前只读补齐。
+- **列表不再显示行内提示**：`cellFromView()`/`titleCell()` 把 `hint` 放进 `title` 与
+  `aria-label`，单元格只显示数值本身。
+
 ## 6. mock 与真实验证的明确区分
 
 **真实执行（本地、离线）**

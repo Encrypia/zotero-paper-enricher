@@ -40,7 +40,12 @@ export function createButton(
   return button;
 }
 
-/** 三态单元格：未查询时不渲染任何内容，避免“空白”被误解为无数据。 */
+/**
+ * 三态单元格：未查询时不渲染任何内容，避免"空白"被误解为无数据。
+ *
+ * 单元格只显示数值本身；说明文字（`CellView.hint`）放进 `title`/`aria-label`，
+ * 不在行内另起一行小字，避免列表被提示文字淹没。
+ */
 export function cellFromView(doc: DomDocument, view: CellView, title?: string): DomElement {
   const cell = doc.createElement('td');
   if (!isRenderable(view)) {
@@ -49,13 +54,10 @@ export function cellFromView(doc: DomDocument, view: CellView, title?: string): 
     return cell;
   }
   cell.className = `cell cell-${view.tone}`;
-  const main = createElement(doc, 'span', { text: view.text, className: 'cell-main' });
-  cell.append(main);
-  if (view.hint) {
-    cell.append(createElement(doc, 'small', { text: view.hint, className: 'cell-hint' }));
-  }
-  if (title) {
-    cell.title = title;
+  cell.append(createElement(doc, 'span', { text: view.text, className: 'cell-main' }));
+  const tooltip = [title, view.hint].filter(Boolean).join('\n');
+  if (tooltip) {
+    cell.title = tooltip;
   }
   cell.setAttribute('aria-label', view.hint ? `${view.text}（${view.hint}）` : view.text);
   return cell;
@@ -65,11 +67,9 @@ export function titleCell(doc: DomDocument, label: string, fullTitle: string | n
   const cell = doc.createElement('td');
   cell.className = 'cell cell-title';
   const title = createElement(doc, 'span', { text: truncate(label, 90), className: 'title-text' });
-  if (fullTitle) title.title = fullTitle;
+  const tooltip = [fullTitle, ...extra].filter(Boolean).join('\n');
+  if (tooltip) title.title = tooltip;
   cell.append(title);
-  if (extra.length) {
-    cell.append(createElement(doc, 'small', { text: extra.join(' · '), className: 'cell-hint' }));
-  }
   return cell;
 }
 

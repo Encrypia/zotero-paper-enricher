@@ -178,6 +178,12 @@ export interface RuntimeZotero {
   PreferencePanes?: {
     register(options: Record<string, unknown>): Promise<string>;
   };
+  /** 条目列表自定义列（Zotero 7+）；缺失时跳过并记录。 */
+  ItemTreeManager?: {
+    registerColumn?(option: Record<string, unknown>): string;
+    unregisterColumn?(dataKey: string): boolean;
+    refreshColumns?(): void;
+  };
   Items?: RuntimeItemsApi;
   /** 条目构造器：`new Zotero.Item(itemType)`。 */
   Item?: new (itemType: string) => RuntimeItem;

@@ -68,6 +68,24 @@ export interface AiWindowItem {
   material: PaperMaterial | null;
   coverage: MaterialCoverage;
   notes: string[];
+  /** 库里已有的简记（扫描时只读，用于「只补空缺」）。 */
+  hasNote: boolean;
+  noteSnippet: string | null;
+  /** 库里已有的关键词标签。 */
+  keywords: string[];
+  needsNote: boolean;
+  needsKeywords: boolean;
+}
+
+/** 列表输入：调用方可以把库里已有的简记/标签一起传进来。 */
+export interface AiWindowItemInput {
+  item: ItemRef;
+  label?: string;
+  material: PaperMaterial | null;
+  notes?: string[];
+  hasNote?: boolean;
+  noteSnippet?: string | null;
+  keywords?: string[];
 }
 
 export interface AiItemResult {
@@ -103,7 +121,7 @@ export interface AiControllerOptions {
 export interface AiController {
   readonly state: AiWindowState;
   subscribe(listener: (state: AiWindowState) => void): () => void;
-  setItems(items: readonly { item: ItemRef; label?: string; material: PaperMaterial | null; notes?: string[] }[]): void;
+  setItems(items: readonly AiWindowItemInput[]): void;
   toggleItem(key: string): void;
   setContainerCapacity(capacity: number): void;
   previewMaterials(): Promise<AiWindowState>;
@@ -218,14 +236,26 @@ export function createAiController(options: AiControllerOptions): AiController {
         preview: null,
         confirmedAt: null,
         results: [],
-        items: items.map((entry) => ({
-          item: entry.item,
-          label: entry.label ?? itemKeyOf(entry.item),
-          selected: true,
-          material: entry.material,
-          coverage: entry.material ? materialCoverage(entry.material) : 'none',
-          notes: entry.notes ?? [],
-        })),
+        items: items.map((entry) => {
+          const hasNote = entry.hasNote ?? false;
+          const keywords = entry.keywords ?? [];
+          const needsNote = !hasNote;
+          const needsKeywords = keywords.length === 0;
+          return {
+            item: entry.item,
+            label: entry.label ?? itemKeyOf(entry.item),
+            // 只补空缺：两样都有的条目不默认勾选，但仍可手动勾上。
+            selected: needsNote || needsKeywords,
+            material: entry.material,
+            coverage: entry.material ? materialCoverage(entry.material) : 'none',
+            notes: entry.notes ?? [],
+            hasNote,
+            noteSnippet: entry.noteSnippet ?? null,
+            keywords,
+            needsNote,
+            needsKeywords,
+          };
+        }),
         progress: createJobProgress(items.length),
       };
       notify();
@@ -303,7 +333,15 @@ export function createAiController(options: AiControllerOptions): AiController {
         return state;
       }
       const prefs = await loadPreferences();
-      const items = selectedItems().filter((entry) => entry.material);
+      // 只补空缺：已有简记的不再生成简记，已有标签的不再生成关键词。
+      const items = selectedItems().filter(
+        (entry) => entry.material && (entry.needsNote || entry.needsKeywords),
+      );
+      if (!items.length) {
+        push(warningMessage('所选文献的简记与标签都已存在，没有需要补充的内容。'));
+        notify();
+        return state;
+      }
       const knownTerms = new Set(state.newTerms.terms.map((term) => term.toLowerCase()));
       jobCounter += 1;
       controller = new AbortController();
@@ -330,14 +368,19 @@ export function createAiController(options: AiControllerOptions): AiController {
         let tagPlan: string | null = null;
 
         try {
-          const noteResult = await options.services.notes.buildNote(entry.material, ctx);
-          noteStatus = noteResult.status;
-          if (noteResult.value) {
-            const written = await options.services.storage.writeNote(entry.item, noteResult.value, ctx);
-            writeStatus = written.value?.status ?? 'failed';
-            if (written.value?.reason) messages.push(written.value.reason);
-          } else if (noteResult.note ?? noteResult.error?.message) {
-            messages.push(String(noteResult.note ?? noteResult.error?.message));
+          if (!entry.needsNote) {
+            noteStatus = 'not_requested';
+            messages.push('已有简记，保留原内容不覆盖。');
+          } else {
+            const noteResult = await options.services.notes.buildNote(entry.material, ctx);
+            noteStatus = noteResult.status;
+            if (noteResult.value) {
+              const written = await options.services.storage.writeNote(entry.item, noteResult.value, ctx);
+              writeStatus = written.value?.status ?? 'failed';
+              if (written.value?.reason) messages.push(written.value.reason);
+            } else if (noteResult.note ?? noteResult.error?.message) {
+              messages.push(String(noteResult.note ?? noteResult.error?.message));
+            }
           }
         } catch (error) {
           noteStatus = 'failed';
@@ -350,17 +393,22 @@ export function createAiController(options: AiControllerOptions): AiController {
         }
 
         try {
-          const keywordResult = await options.services.keywords.buildIndex(entry.material, ctx);
-          keywordStatus = keywordResult.status;
-          if (keywordResult.value) {
-            collectNewTerms(keywordResult.value, knownTerms);
-            tagPlan = describeTagPlan(keywordResult.value, prefs.writeZoteroTags);
-            if (prefs.writeZoteroTags) {
-              const tags = readerTags(keywordResult.value);
-              if (tags.length) await options.services.storage.writeTags(entry.item, tags, ctx);
+          if (!entry.needsKeywords) {
+            keywordStatus = 'not_requested';
+            messages.push('已有关键词标签，保留原内容不覆盖。');
+          } else {
+            const keywordResult = await options.services.keywords.buildIndex(entry.material, ctx);
+            keywordStatus = keywordResult.status;
+            if (keywordResult.value) {
+              collectNewTerms(keywordResult.value, knownTerms);
+              tagPlan = describeTagPlan(keywordResult.value, prefs.writeZoteroTags);
+              if (prefs.writeZoteroTags) {
+                const tags = readerTags(keywordResult.value);
+                if (tags.length) await options.services.storage.writeTags(entry.item, tags, ctx);
+              }
+            } else if (keywordResult.note ?? keywordResult.error?.message) {
+              messages.push(String(keywordResult.note ?? keywordResult.error?.message));
             }
-          } else if (keywordResult.note ?? keywordResult.error?.message) {
-            messages.push(String(keywordResult.note ?? keywordResult.error?.message));
           }
         } catch (error) {
           keywordStatus = 'failed';

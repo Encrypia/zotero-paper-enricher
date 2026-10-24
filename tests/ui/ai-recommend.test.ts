@@ -269,3 +269,48 @@ describe('推荐窗口：请求构造与状态标注', () => {
     assert.deepEqual(controller.state.importedKeys.sort(), [existing.key, external.key].sort());
   });
 });
+
+describe('AI 窗口：只补空缺', () => {
+  it('已有简记与标签的条目默认不勾选', () => {
+    const { controller } = aiSetup();
+    controller.setItems([
+      { item: fixtureItemRef({ itemKey: 'FULL' }), material: fixtureMaterial(), hasNote: true, keywords: ['甲'] },
+      { item: fixtureItemRef({ itemKey: 'EMPTY' }), material: fixtureMaterial() },
+      { item: fixtureItemRef({ itemKey: 'NOTEONLY' }), material: fixtureMaterial(), hasNote: true },
+    ]);
+    const selected = controller.state.items.map((entry) => [itemKeyOf(entry.item).split('/')[1], entry.selected]);
+    assert.deepEqual(selected, [
+      ['FULL', false],
+      ['EMPTY', true],
+      ['NOTEONLY', true],
+    ]);
+  });
+
+  it('只生成缺少的部分，已有简记不覆盖', async () => {
+    const { controller, mock } = aiSetup();
+    controller.setItems([
+      { item: fixtureItemRef({ itemKey: 'N1' }), material: fixtureMaterial(), hasNote: true },
+    ]);
+    await controller.previewMaterials();
+    controller.confirmSend();
+    await controller.run();
+    assert.equal(mock.recorder.countOf('notes', 'buildNote'), 0, '已有简记不再生成');
+    assert.equal(mock.recorder.countOf('keywords', 'buildIndex'), 1, '缺标签仍要生成');
+    assert.equal(mock.recorder.countOf('storage', 'writeNote'), 0);
+  });
+
+  it('简记与标签都齐全时不发起任何生成', async () => {
+    const { controller, mock } = aiSetup();
+    const item = fixtureItemRef({ itemKey: 'N2' });
+    controller.setItems([{ item, material: fixtureMaterial(), hasNote: true, keywords: ['甲'] }]);
+    // 用户手动勾上（默认因已齐备而不勾），此时应当提示"无需补充"
+    controller.toggleItem(itemKeyOf(item));
+    await controller.previewMaterials();
+    controller.confirmSend();
+    await controller.run();
+    assert.equal(mock.recorder.countOf('notes', 'buildNote'), 0);
+    assert.equal(mock.recorder.countOf('keywords', 'buildIndex'), 0);
+    assert.match(controller.state.messages.at(-1)?.text ?? '', /都已存在/);
+  });
+});
+

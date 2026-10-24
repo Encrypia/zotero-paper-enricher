@@ -66,6 +66,7 @@ import {
 import type { PromptService } from './adapters/prompt-service.js';
 import { createJobContextFactory } from './job-context.js';
 import { createAppLogger } from './logger.js';
+import { createItemTreeColumns, type ItemTreeColumnHandle } from './item-tree-columns.js';
 import { assertRuntimeCapabilities, type RuntimeMainWindow, type RuntimeScope, type RuntimeZotero } from './runtime.js';
 import { createUiBridge } from './ui.js';
 import { CONTRACTS_VERSION } from '../contracts/version.js';
@@ -83,8 +84,10 @@ export interface CompositionOptions extends RuntimeScope {
   logLevel?: LogLevel;
   now?: () => string;
   fileBackend?: FileBackendOptions;
-  /*  * 插件版本；缺省 `0.3.7`（与 manifest 一致）。 */
+  /*  * 插件版本；缺省 `0.3.11`（与 manifest 一致）。 */
   pluginVersion?: string;
+  /** 插件 ID，注册条目列时由 Zotero 记录归属。 */
+  pluginID?: string;
   /** Agent 接入的测试注入点。 */
   agent?: {
     socketFactory?: AgentSocketFactory | null;
@@ -104,6 +107,8 @@ export interface PaperEnricherApp {
   readonly logger: JobLogger;
   readonly services: ServiceMap;
   readonly ui: ReturnType<typeof createUiBridge>;
+  /** 条目列表自定义列（Top/国家/机构/分区/IF/简记/标签）。 */
+  readonly itemColumns: ItemTreeColumnHandle;
   /** 13 的接入面；被 `disabledModules` 关闭时为 null。 */
   readonly agent: AgentIntegration | null;
   /** 本地 PDF 文本源（不发网络请求），供窗口脚本与测试复用。 */
@@ -498,6 +503,14 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   const createJobContext = createJobContextFactory({ logger, events, now });
   const queue = createJobQueue({ logger: logger.child('queue'), events, now });
 
+  const itemColumns = createItemTreeColumns({
+    zotero,
+    services,
+    logger: logger.child('item-columns'),
+    pluginID: options.pluginID ?? 'paper-enricher@local.research',
+    createContext: (jobId: string) => createJobContext(jobId, new AbortController().signal),
+  });
+
   const disabled = new Set(options.disabledModules ?? []);
   if (options.agent?.settings) writeAgentSettings(prefs, options.agent.settings);
   const agentIntegration: AgentIntegration | null = disabled.has('agent')
@@ -510,7 +523,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
         prefs,
         backend,
         credentialStore: credentials,
-        pluginVersion: options.pluginVersion ?? '0.3.10',
+        pluginVersion: options.pluginVersion ?? '0.3.11',
         contractsVersion: CONTRACTS_VERSION,
         now,
         socketFactory: options.agent?.socketFactory,
@@ -566,6 +579,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     logger,
     services,
     ui,
+    itemColumns,
     agent: agentIntegration,
     pdfText,
     createJobContext: (jobId, signal) => createJobContext(jobId, signal),
@@ -573,11 +587,13 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       if (started) return;
       await Promise.resolve(zotero.initializationPromise);
       await registry.startAll({ services: container, logger });
+      itemColumns.register();
       started = true;
     },
     async stop() {
       // 先取消在跑的任务，再注销界面，最后逆序停止模块。
       queue.cancelAll('插件正在停用');
+      itemColumns.unregister();
       ui.unregisterAllWindows();
       await registry.stopAll({ services: container, logger });
       events.clear();

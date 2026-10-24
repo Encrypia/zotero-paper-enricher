@@ -16,6 +16,9 @@ export interface AiWindowItemInput {
   label?: string;
   material: PaperMaterial | null;
   notes?: string[];
+  hasNote?: boolean;
+  noteSnippet?: string | null;
+  keywords?: string[];
 }
 
 export interface AiWindowOptions {
@@ -81,15 +84,28 @@ export function mountAiWindow(options: AiWindowOptions): () => void {
       const titleCellElement = doc.createElement('td');
       titleCellElement.className = 'cell cell-title';
       const title = options.resolveTitle?.(entry.item) ?? entry.label;
-      titleCellElement.append(createElement(doc, 'span', { text: truncate(title, 90) }));
-      if (entry.notes.length) {
-        titleCellElement.append(createElement(doc, 'small', { text: entry.notes.join('；'), className: 'cell-hint' }));
-      }
+      const titleText = createElement(doc, 'span', { text: truncate(title, 90), className: 'title-text' });
+      if (entry.notes.length) titleText.title = entry.notes.join('；');
+      titleCellElement.append(titleText);
       tr.append(titleCellElement);
 
       const coverageCell = doc.createElement('td');
       coverageCell.textContent = renderCoverage(entry.coverage);
       tr.append(coverageCell);
+
+      const noteCell = doc.createElement('td');
+      noteCell.textContent = entry.hasNote ? (entry.noteSnippet?.trim() || '有') : '无';
+      if (entry.hasNote && entry.noteSnippet) noteCell.title = entry.noteSnippet;
+      noteCell.className = entry.hasNote ? 'cell cell-value' : 'cell cell-empty';
+      tr.append(noteCell);
+
+      const keywordCell = doc.createElement('td');
+      keywordCell.textContent = entry.keywords.length ? entry.keywords.slice(0, 3).join('、') : '无';
+      if (entry.keywords.length > 3) keywordCell.textContent += ` 等 ${entry.keywords.length} 个`;
+      if (entry.keywords.length) keywordCell.title = entry.keywords.join('、');
+      keywordCell.className = entry.keywords.length ? 'cell cell-value' : 'cell cell-empty';
+      tr.append(keywordCell);
+
       list.append(tr);
     }
 
