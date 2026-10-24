@@ -46,8 +46,6 @@ export interface SettingsWindowOptions {
   openTopJournalsWindow?: () => void;
 }
 
-const MODEL_LIST_ID = 'pe-model-options';
-
 function sectionDescription(moduleId: string): string {
   return SETTINGS_SECTIONS.find((section) => section.moduleId === moduleId)?.description ?? '';
 }
@@ -138,6 +136,52 @@ function onEnter(element: DomElement, action: () => void): void {  element.addEv
     event.preventDefault();
     action();
   });
+}
+
+/**
+ * 模型选择用的 ▾ 菜单按钮。
+ *
+ * Zotero 的首选项文档是 XUL 文档，`<datalist>` 不会渲染下拉，所以这里用 XUL 的
+ * `button[type=menu]` + `menupopup`：点开列出模型，选中后写回文本框（框仍可手改）。
+ * 缺少 `createXULElement`（测试或非 chrome 环境）时返回 null，界面退化为纯手填。
+ */
+function createModelPicker(
+  doc: DomDocument,
+  readModels: () => readonly string[],
+  onPick: (model: string) => void,
+): { element: DomElement } | null {
+  if (!doc.createXULElement) return null;
+  const button = doc.createXULElement('button');
+  button.setAttribute('type', 'menu');
+  button.setAttribute('label', '▾');
+  button.setAttribute('class', 'model-picker');
+  button.setAttribute('aria-label', '选择模型');
+  button.setAttribute('tooltiptext', '选择模型');
+  const popup = doc.createXULElement('menupopup');
+  button.append(popup);
+
+  // 每次展开前重建，读取的是最新一次拉取结果。
+  popup.addEventListener('popupshowing', () => {
+    popup.replaceChildren();
+    const models = readModels();
+    if (!models.length) {
+      const item = doc.createXULElement?.('menuitem');
+      if (!item) return;
+      item.setAttribute('label', '还没有可用模型，请先点「获取模型列表」');
+      item.setAttribute('disabled', 'true');
+      popup.append(item);
+      return;
+    }
+    for (const model of models) {
+      const item = doc.createXULElement?.('menuitem');
+      if (!item) return;
+      item.setAttribute('label', model);
+      item.addEventListener('command', () => onPick(model));
+      popup.append(item);
+    }
+  });
+
+  return { element: button };
 }
 
 export function mountSettingsWindow(options: SettingsWindowOptions): () => void {
@@ -389,15 +433,21 @@ function createPersistentSections(
   apiKey.setAttribute('aria-label', 'API Key');
   const keyHint = createElement(doc, 'small', { text: '', className: 'cell-hint' });
 
-  // 模型：只有一个可编辑文本框；下拉建议直接填进这个框。
+  // 模型：只有一个可编辑文本框；▾ 打开原生菜单直接把模型名填进这个框。
+  // （Zotero 的 XHTML 文档里 `datalist` 不渲染，所以用 XUL 菜单按钮。）
   const modelInput = input(doc, '');
   modelInput.setAttribute('placeholder', '模型名，例如 gpt-4o-mini');
   modelInput.setAttribute('aria-label', '模型');
-  modelInput.setAttribute('list', MODEL_LIST_ID);
-  const modelList = createElement(doc, 'datalist');
-  modelList.setAttribute('id', MODEL_LIST_ID);
   const modelControls = createElement(doc, 'div', { className: 'model-controls' });
-  modelControls.append(modelInput, modelList);
+  modelControls.append(modelInput);
+
+  let models: string[] = [];
+  const modelPicker = createModelPicker(doc, () => models, (chosen) => {
+    modelInput.value = chosen;
+    void persistAi();
+  });
+  if (modelPicker) modelControls.append(modelPicker.element);
+
   const modelHint = createElement(doc, 'small', { text: '', className: 'cell-hint' });
 
   const timeout = input(doc, '', 'number');
@@ -419,19 +469,6 @@ function createPersistentSections(
     options.applyAiConfig?.();
   };
 
-  const fillModelOptions = (models: readonly string[]): void => {
-    modelList.replaceChildren();
-    for (const id of models) {
-      const option = createElement(doc, 'option');
-      option.setAttribute('value', id);
-      modelList.append(option);
-    }
-  };
-
-  /**
-   * 点「获取模型列表」= 保存当前 AI 配置（含刚粘贴的密钥）+ 读取可用模型。
-   * 读到的模型填进模型文本框（空则取第一个），用户仍可手改。
-   */
   const fetchModels = async (): Promise<void> => {
     const url = baseUrl.value.trim();
     if (!url) {
@@ -467,12 +504,13 @@ function createPersistentSections(
     try {
       const result = await options.listModels(url, credentialRef);
       if (!result.ok) {
+        models = [];
         modelHint.textContent = result.note ?? '没有取到模型列表，可直接手填模型名。';
         return;
       }
-      fillModelOptions(result.models);
-      if (!modelInput.value.trim() && result.models[0]) modelInput.value = result.models[0];
-      modelHint.textContent = `已获取 ${result.models.length} 个模型（可下拉选择或直接修改）。`;
+      models = [...result.models];
+      if (!modelInput.value.trim() && models[0]) modelInput.value = models[0];
+      modelHint.textContent = `已获取 ${models.length} 个模型（点 ▾ 选择，或直接修改）。`;
       await persistAi();
     } catch (error) {
       modelHint.textContent = `获取模型列表失败：${error instanceof Error ? error.message : String(error)}`;

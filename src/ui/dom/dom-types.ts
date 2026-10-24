@@ -51,6 +51,8 @@ export interface DomDocument {
   createElement(tag: string): DomElement;
   /** 在 XHTML 命名空间建元素（Zotero 首选项文档的默认命名空间是 XUL）。 */
   createElementNS?(namespaceURI: string, qualifiedName: string): DomElement;
+  /** 建 XUL 元素（菜单按钮、menupopup 等只有 XUL 版才有）。 */
+  createXULElement?(tag: string): DomElement;
 }
 
 export const XHTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
