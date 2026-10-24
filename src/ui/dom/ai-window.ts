@@ -164,7 +164,7 @@ export function mountAiWindow(options: AiWindowOptions): () => void {
       // 详情行：只把标题、简记、标签展开成完整内容；摘要/全文等保持原样（摘要始终显示字数）。
       const detail = detailRow(doc, 5, [
         { label: '完整标题', text: title },
-        { label: 'AI 简记', text: entry.noteFull ?? entry.noteSnippet ?? null },
+        { label: '简记', text: entry.noteFull ?? entry.noteSnippet ?? null },
         { label: '标签', text: keywords.length ? keywords.join('、') : null },
       ]);
       attachRowExpand(tr, () => detail.setOpen(tr.getAttribute('data-expanded') !== 'true'));

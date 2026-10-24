@@ -1,8 +1,6 @@
-import type { ItemRef } from '../../contracts/identity.js';
 import type { JobContext } from '../../contracts/jobs.js';
 import type { ServiceMap } from '../../contracts/services.js';
-import { normalizeNoteVariants } from '../../contracts/storage.js';
-import { describeNoteText } from '../../ui/display.js';
+import { enrichAiItems } from '../material.js';
 import { createAiController } from '../../ui/ai-controller.js';
 import { mountAiWindow, type AiWindowItemInput } from '../../ui/dom/ai-window.js';
 import { currentWindow } from '../../ui/dom/dom-types.js';
@@ -35,31 +33,7 @@ if (!args?.services) {
   async function withStoredFacts(items: readonly AiWindowItemInput[]): Promise<AiWindowItemInput[]> {
     const ctx = args?.createContext?.('window-ai-read') ?? null;
     if (!ctx) return [...items];
-    const enriched: AiWindowItemInput[] = [];
-    for (const entry of items) {
-      const result: AiWindowItemInput = { ...entry };
-      try {
-        const notes = await services.storage.readNotes(entry.item as ItemRef, ctx);
-        if ((notes.status === 'success' || notes.status === 'partial') && notes.value) {
-          const variants = normalizeNoteVariants(notes.value.variants);
-          result.hasNote = variants.length > 0;
-          const latest = variants[variants.length - 1];
-          result.noteSnippet = latest?.note?.oneLine ?? latest?.note?.problem ?? null;
-          result.noteFull = describeNoteText(latest?.note ?? null);
-        }
-      } catch {
-        // 读不到按"没有简记"处理，交给用户手动勾选。
-      }
-      try {
-        const keywords = await services.storage.keywords?.readItemIndex(entry.item as ItemRef, ctx);
-        const index = keywords && keywords.status === 'success' ? keywords.value : null;
-        if (index) result.keywords = index.topics.map((term) => term.term);
-      } catch {
-        // 同上
-      }
-      enriched.push(result);
-    }
-    return enriched;
+    return enrichAiItems(items, services, ctx);
   }
 
   void withStoredFacts(inputs).then((items) => {

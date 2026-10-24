@@ -2,9 +2,12 @@ import type { ItemRef } from '../contracts/identity.js';
 import type { JobContext } from '../contracts/jobs.js';
 import type { PaperMaterial } from '../contracts/material.js';
 import type { ServiceMap } from '../contracts/services.js';
+import { normalizeNoteVariants } from '../contracts/storage.js';
 import type { PdfTextSource } from '../modules/abstract/index.js';
+import { describeNoteText } from '../ui/display.js';
 import { buildMaterial } from '../ui/index.js';
 import type { AiWindowItemInput } from '../ui/dom/ai-window.js';
+import { inheritRemark } from './adapters/remark.js';
 
 export interface CollectLocalMaterialsOptions {
   services: ServiceMap;
@@ -72,6 +75,54 @@ export function toAiWindowItems(entries: readonly LocalMaterialResult[]): AiWind
     material: entry.material,
     notes: entry.notes,
   }));
+}
+
+/**
+ * 补上库里已有的简记与标签，供「只补空缺」判断与列表展示。
+ *
+ * 简记优先取插件自己生成的版本；没有时继承 `extra` 的 `remark:` 行——这一行
+ * 与其他插件（Ethereal Style、Zotero Style）共用，别的插件写过的简记因此能直接显示。
+ */
+export async function enrichAiItems(
+  items: readonly AiWindowItemInput[],
+  services: ServiceMap,
+  ctx: JobContext,
+): Promise<AiWindowItemInput[]> {
+  const enriched: AiWindowItemInput[] = [];
+  for (const entry of items) {
+    const result: AiWindowItemInput = { ...entry };
+    try {
+      const notes = await services.storage.readNotes(entry.item, ctx);
+      if ((notes.status === 'success' || notes.status === 'partial') && notes.value) {
+        const variants = normalizeNoteVariants(notes.value.variants);
+        const latest = variants[variants.length - 1];
+        if (latest) {
+          result.hasNote = true;
+          result.noteSnippet = latest.note?.oneLine ?? latest.note?.problem ?? null;
+          result.noteFull = describeNoteText(latest.note ?? null);
+        }
+      }
+    } catch {
+      // 读不到按“没有简记”处理，交给用户手动勾选。
+    }
+    if (!result.hasNote) {
+      const inherited = await inheritRemark(services.storage.extra, entry.item, ctx);
+      if (inherited) {
+        result.hasNote = true;
+        result.noteSnippet = inherited;
+        result.noteFull = inherited;
+      }
+    }
+    try {
+      const keywords = await services.storage.keywords?.readItemIndex(entry.item, ctx);
+      const index = keywords && keywords.status === 'success' ? keywords.value : null;
+      if (index) result.keywords = index.topics.map((term) => term.term);
+    } catch {
+      // 同上
+    }
+    enriched.push(result);
+  }
+  return enriched;
 }
 
 /** `libraryId/itemKey → 标题` 映射，窗口脚本用它显示标题而不必再解析身份。 */

@@ -414,6 +414,13 @@ python build.py                  → exit 0（16 条目，0.3.7 SHA256 c8b4e1d9�
   （`keyMask`），没输入就离开会自动恢复遮蔽文本，保存成功后也会回填。摘要判定不受影响：
   `fetchModels()` 明确排除"输入框里只是遮蔽文本"的情况，不会把遮蔽文本当成密钥保存。
 
+- **0.3.41**：**简记自动继承其他插件写下的 `remark:` 行**。此前"简记"只读插件自己的存储，
+  Style（zoterostyle）/ Ethereal Style 已经写过的简记在列表里一律显示为「无」。现在
+  `enrichAiItems()`（`app/material.ts`）与条目列 `peNote` 都按同一顺序取值：
+  插件自己的 AI 简记优先，没有时读 `extra` 的 `remark:` 行（与 Style 共用的那一行，全角冒号也认）。
+  继承来的简记同样算「已有简记」，批量生成时按「只补空缺」跳过，不会覆盖别人写的内容。
+  共用读取逻辑收在 `app/adapters/remark.ts` 的 `inheritRemark()`（读不到、没有 extra 通道都返回 null）。
+
 ## 6. mock 与真实验证的明确区分
 
 **真实执行（本地、离线）**

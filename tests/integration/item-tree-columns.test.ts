@@ -114,6 +114,30 @@ describe('条目列表自定义列', () => {
     assert.equal(noteColumn.dataProvider(target, 'peNote'), '一句话结论');
   });
 
+  it('自己没有简记时继承 extra 的 remark 行', async () => {
+    const { handle, columns, mock } = setup();
+    handle.register();
+    const noteColumn = columns.get('peNote');
+    assert.ok(noteColumn);
+
+    mock.services.storage.readNotes = async () =>
+      succeeded(
+        { item: fixtureItemRef({ itemKey: 'AAAA1111' }), variants: [], schemaVersion: '1.0.0' } as never,
+        fixtureProvenance({ provider: 'storage' }),
+      );
+    mock.services.storage.extra = {
+      readExtra: async () => succeeded('DOI: 10.1/x\nremark: 其他插件写的简记', fixtureProvenance({ provider: 'storage' })),
+      writeExtraLine: async () => {
+        throw new Error('测试不写入');
+      },
+    };
+
+    const target = item('AAAA1111');
+    assert.equal(noteColumn.dataProvider(target, 'peNote'), '', '首次取用先返回空，后台读取');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(noteColumn.dataProvider(target, 'peNote'), '其他插件写的简记');
+  });
+
   it('非文献条目不查库，直接返回空', () => {
     const { handle, columns } = setup();
     handle.register();

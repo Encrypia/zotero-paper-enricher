@@ -4,6 +4,7 @@ import type { JobLogger } from '../contracts/logging.js';
 import type { JournalMetric } from '../contracts/metrics.js';
 import type { ServiceMap } from '../contracts/services.js';
 import { normalizeNoteVariants } from '../contracts/storage.js';
+import { inheritRemark } from './adapters/remark.js';
 import {
   renderCountryCell,
   renderInstitutionCell,
@@ -164,6 +165,10 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
       }
     } catch {
       // 同上
+    }
+    // 自己没生成过简记时继承 `extra` 的 `remark:` 行（其他插件写的那一行）。
+    if (!values.note) {
+      values.note = (await inheritRemark(services.storage.extra, item, ctx)) ?? '';
     }
 
     try {
