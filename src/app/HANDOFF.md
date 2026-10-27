@@ -915,3 +915,27 @@ affiliation实例接入withSourceCredentials，对OpenAlex/Crossref使用安全�
 
 验证：`tsc` 通过；全量 **1253/1253**；打包 `0.3.93`（28 条目，SHA256 a06636a3…c6b0，两次一致），
 解包确认 `app.js` 内已不含指标数据行、改为引用 `content/public-metrics-data.js`（6.9 MB 独立文件）。
+
+## 2026-10-27 撤销快照/审计日志加保留期（0.3.94）
+
+用户问「撤销历史是什么」。实测 `store.json` 31 MB 的构成：
+
+| 部分 | 大小 | 内容 |
+| --- | --- | --- |
+| `records` | 14.0 MB | 业务数据（引文关系 12.8 MB、指标 0.6 MB、摘要/简记/关键词…） |
+| `undo` | **17.9 MB / 3171 条** | 撤销快照：每次写入存一份「写入前/后」**完整记录副本**（引文 291 次＝9.78 MB，指标 2711 次＝7.35 MB） |
+| `history` | 1.02 MB / 3354 条 | 审计日志：时间、动作、字段、actor、requestId，**不含内容本体** |
+
+`auditRetentionDays`（默认 90 天）此前只是设置项，**没有任何清理代码**，所以两块一直增长。
+
+改动：
+
+- `StorageBackend` 增加可选 `pruneHistory({ undoBefore, historyBefore })`：内存后端与文件后端都实现，
+  只删 `undo`/`history`，**`records`（含引文关系）一条不动**；文件后端一次 clone + 一次落盘。
+- 新增 `app/store-retention.ts`：`pruneExpiredHistory()`，默认**撤销快照保留 7 天、审计日志保留 90 天**
+  （`UNDO_RETENTION_DAYS` / `HISTORY_RETENTION_DAYS`），失败只记警告。
+- `app.start()` 在界面起来 **3 秒后**执行一次清理（不占启动路径），有删除时写一条 debug 日志。
+- 未擅自删除用户现有数据：现有 3171 条快照都在 7 天内，按默认策略不会被动。
+
+验证：新增 `tests/integration/store-retention.test.ts`（过期 undo/审计被删、近期保留、业务记录保留、
+后端不支持时安全跳过、文件后端同样生效）；全量 **1258/1258**。

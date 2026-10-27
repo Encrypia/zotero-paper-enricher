@@ -196,6 +196,26 @@ export function createZoteroFileBackend(
       return present.length;
     },
 
+    /** 只清理撤销快照与审计日志，业务记录（含引文关系）一律不动。 */
+    async pruneHistory(options) {
+      const current = await load();
+      const expiredUndo = Object.keys(current.undo).filter((token) => (current.undo[token]?.createdAt ?? '') < options.undoBefore);
+      let expiredHistory = 0;
+      for (const entries of Object.values(current.history)) {
+        expiredHistory += entries.filter((entry) => entry.at < options.historyBefore).length;
+      }
+      if (!expiredUndo.length && !expiredHistory) return { undo: 0, history: 0 };
+      await mutate((next) => {
+        for (const token of expiredUndo) delete next.undo[token];
+        for (const [scope, entries] of Object.entries(next.history)) {
+          const kept = entries.filter((entry) => entry.at >= options.historyBefore);
+          if (kept.length) next.history[scope] = kept;
+          else delete next.history[scope];
+        }
+      });
+      return { undo: expiredUndo.length, history: expiredHistory };
+    },
+
     async listRecords(kind) {
       const current = await load();
       return Object.values(current.records)

@@ -67,6 +67,13 @@ export interface StorageBackend {
   putRecord(record: StoredRecordEnvelope): Promise<void>;
   deleteRecord(kind: StorageRecordKind, key: string): Promise<boolean>;
   /**
+   * 清理过期的撤销快照与审计日志（**不动** `records` 里的业务数据）。
+   *
+   * `undo` 每条都带一份完整记录副本，`citations` 的一次写入就是整份引文图；
+   * 不清理的话 store 会一直涨，最终拖慢每次读写与启动。返回删除条数。
+   */
+  pruneHistory?(options: { undoBefore: string; historyBefore: string }): Promise<{ undo: number; history: number }>;
+  /**
    * 批量删除同一类型的多条记录，返回实际删除条数。
    *
    * 存在的意义是「一次落盘」：文件后端每次 `deleteRecord` 都要重写整份 store，
@@ -160,6 +167,20 @@ export function createMemoryStorageBackend(options: MemoryBackendOptions = {}): 
       for (const key of keys) if (records.delete(recordMapKey(kind, key))) removed += 1;
       if (removed && kind === 'metrics') metricsRevision++;
       return removed;
+    },
+    async pruneHistory(options) {
+      let undoRemoved = 0;
+      for (const [token, record] of [...undoRecords]) {
+        if (record.createdAt < options.undoBefore) { undoRecords.delete(token); undoRemoved += 1; }
+      }
+      let historyRemoved = 0;
+      for (const [scope, entries] of [...history]) {
+        const kept = entries.filter((entry) => entry.at >= options.historyBefore);
+        historyRemoved += entries.length - kept.length;
+        if (kept.length) history.set(scope, kept);
+        else history.delete(scope);
+      }
+      return { undo: undoRemoved, history: historyRemoved };
     },
     async listRecords(kind) {
       const all = [...records.values()];

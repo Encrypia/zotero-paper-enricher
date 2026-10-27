@@ -77,6 +77,7 @@ import { createJournalCatalog } from './journal-catalog.js';
 import { builtinTopLists } from './top-lists.js';
 import { reapplyTopFlags as reapplyTopFlagsToStorage } from './top-reapply.js';
 import { createJournalMaintenance } from './journal-maintenance.js';
+import { pruneExpiredHistory } from './store-retention.js';
 import { createItemTreeColumns, type ItemTreeColumnHandle } from './item-tree-columns.js';
 import { assertRuntimeCapabilities, type RuntimeMainWindow, type RuntimeScope, type RuntimeZotero } from './runtime.js';
 import { createUiBridge } from './ui.js';
@@ -707,7 +708,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
         prefs,
         backend,
         credentialStore: credentials,
-        pluginVersion: options.pluginVersion ?? '0.3.93',
+        pluginVersion: options.pluginVersion ?? '0.3.94',
         contractsVersion: CONTRACTS_VERSION,
         pdfText,
         now,
@@ -875,6 +876,12 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
         columnsMs: clock() - tModules,
         totalMs: clock() - t0,
       });
+      // 撤销快照/审计日志清理放到界面起来之后再做：它要整份读写 store，不能挤在启动路径上。
+      if (typeof setTimeout === 'function') {
+        setTimeout(() => {
+          void pruneExpiredHistory({ backend, now, logger: logger.child('retention') });
+        }, 3000).unref?.();
+      }
     },
     async stop() {
       await cloudSync?.stop();
