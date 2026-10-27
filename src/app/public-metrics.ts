@@ -2,7 +2,7 @@ import type { MetricSystem } from '../contracts/metrics.js';
 import { createProvenance } from '../contracts/provenance.js';
 import type { MetricsProvider, MetricDraft } from '../modules/metrics/index.js';
 import { normalizeJournalTitle } from '../modules/metrics/index.js';
-import { loadPublicMetricsData } from './public-metrics-data.js';
+import type { RuntimeServices } from './runtime.js';
 
 type Division = [Extract<MetricSystem, 'jcr_quartile' | 'cas_major' | 'cas_minor'>, string, string];
 type Row = [string, string[], number | null, Division[]];
@@ -11,9 +11,34 @@ export interface PublicMetricsData {
   datasets: Array<{ id: string; year: number; url: string; sha256: string; rows: Row[] }>;
 }
 export const PUBLIC_METRICS_ID = 'public_annual_snapshot';
+/** 内置年度指标数据（6.5 MB 静态表）单独打包；启动时不加载。 */
+export const PUBLIC_METRICS_SCRIPT = 'chrome://paper-enricher/content/public-metrics-data.js';
+
+/**
+ * 从独立脚本里同步取内置年度指标。
+ *
+ * 为什么拆开：这份数据是 6.5 MB 的对象字面量，随 `app.js` 一起加载时，每次启动 Zotero 都要
+ * 同步解析 7.3 MB 的脚本（实测占启动脚本体积的 89%）。拆成 `content/public-metrics-data.js`
+ * 后，只有第一次真正查询指标时才 `loadSubScript` 一次，启动路径只剩约 0.8 MB。
+ */
+export function createScriptPublicMetricsLoader(services: RuntimeServices | null | undefined) {
+  return (): PublicMetricsData => {
+    const loader = services?.scriptloader?.loadSubScript;
+    if (typeof loader !== 'function') {
+      throw new Error('内置年度指标需要 Zotero 的 scriptloader，当前环境不可用');
+    }
+    const scope: Record<string, unknown> = {};
+    loader(PUBLIC_METRICS_SCRIPT, scope);
+    const loaded = scope.PaperEnricherPublicMetrics as { loadPublicMetricsData?: () => PublicMetricsData } | undefined;
+    if (typeof loaded?.loadPublicMetricsData !== 'function') {
+      throw new Error(`${PUBLIC_METRICS_SCRIPT} 没有导出 loadPublicMetricsData`);
+    }
+    return loaded.loadPublicMetricsData();
+  };
+}
 
 /** Indexed once, queried locally; identifiers are checksum-validated at generation time. */
-export function createPublicMetricsProvider(load: () => PublicMetricsData = loadPublicMetricsData): MetricsProvider {
+export function createPublicMetricsProvider(load: () => PublicMetricsData): MetricsProvider {
   let data: PublicMetricsData | null = null;
   let indexes: Array<{ ids: Map<string, Set<Row>>; titles: Map<string, Set<Row>> }> = [];
   const add = (map: Map<string, Set<Row>>, key: string, row: Row) => {

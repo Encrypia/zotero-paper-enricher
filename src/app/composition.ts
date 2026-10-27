@@ -3,7 +3,7 @@ import { createKeywordCatalog } from './keyword-catalog.js';
 import { SERVICE_NAMES, type ServiceMap } from '../contracts/index.js';
 import { withSavedCitationGraphs } from './citation-cache.js';
 import { createLiveMetrics } from './live-metrics.js';
-import { createPublicMetricsProvider } from './public-metrics.js';
+import { createPublicMetricsProvider, createScriptPublicMetricsLoader } from './public-metrics.js';
 import { createTermLibrary, TERM_ALIASES_KEY } from './term-library.js';
 import { createProvenance } from '../contracts/provenance.js';
 import type { HttpClient } from '../contracts/http.js';
@@ -334,6 +334,14 @@ function readWeights(prefs: PrefAccess): Partial<Record<RecommendationScoreName,
 }
 
 /** 组装全部服务与模块；构造阶段不联网、不写库。 */
+/**
+ * 启动时等待云同步的上限。
+ *
+ * 云同步会把整份记录打包上传/下载，网盘慢或不可达时可能几十秒；启动路径不能一直等它，
+ * 否则菜单、列、设置面板都迟迟不出现。超时后界面照常启动，同步继续在后台进行。
+ */
+const STARTUP_SYNC_LIMIT_MS = 4000;
+
 export function createPaperEnricherApp(options: CompositionOptions): PaperEnricherApp {
   const zotero = options.zotero;
   assertRuntimeCapabilities(zotero);
@@ -442,7 +450,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   const metrics =
     options.overrides?.metrics ??
     createLiveMetrics({
-      fallback: createPublicMetricsProvider(),
+      fallback: createPublicMetricsProvider(createScriptPublicMetricsLoader(options.services)),
       cache: createJournalCatalog({ backend }),
       storage,
       sources: field => customSources.list(field),
@@ -699,7 +707,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
         prefs,
         backend,
         credentialStore: credentials,
-        pluginVersion: options.pluginVersion ?? '0.3.92',
+        pluginVersion: options.pluginVersion ?? '0.3.93',
         contractsVersion: CONTRACTS_VERSION,
         pdfText,
         now,
@@ -825,13 +833,48 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     async start() {
       if (started) return;
       await Promise.resolve(zotero.initializationPromise);
+      // 启动各阶段耗时写进调试日志：卡顿时可直接看出是存储、云同步还是模块启动慢。
+      const clock = (): number => Date.now();
+      const t0 = clock();
       // Pull before mounting UI, including installation into an already running Zotero.
-      if (!options.inMemory) await cloudSync?.start();
+      // 但不能无限等：云同步会把整份记录打包上传，网盘慢或不可达时会让插件迟迟不出现。
+      // 超过 STARTUP_SYNC_LIMIT_MS 就先放行界面，同步继续在后台跑。
+      if (!options.inMemory && cloudSync) {
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        const timeout = new Promise<'timeout'>((resolve) => {
+          timer = setTimeout(() => resolve('timeout'), STARTUP_SYNC_LIMIT_MS);
+          (timer as { unref?: () => void }).unref?.();
+        });
+        const result = await Promise.race([
+          cloudSync
+            .start()
+            .then(() => 'done' as const)
+            .catch((error: unknown) => {
+              logger.warn('云同步启动失败，界面照常启动', {
+                error: error instanceof Error ? error.message : String(error),
+              });
+              return 'failed' as const;
+            }),
+          timeout,
+        ]);
+        if (timer) clearTimeout(timer);
+        if (result === 'timeout') {
+          logger.warn('云同步未在启动时限内完成，界面先启动，同步在后台继续', { limitMs: STARTUP_SYNC_LIMIT_MS });
+        }
+      }
+      const tCloud = clock();
       await registry.startAll({ services: container, logger });
+      const tModules = clock();
       itemColumns.register();
       // 启动时已经打开的主窗口不会收到 onMainWindowLoad，这里补挂。
       for (const window of zotero.getMainWindows?.() ?? []) bindColumnPicker(window);
       started = true;
+      logger.debug('启动耗时', {
+        cloudSyncMs: tCloud - t0,
+        modulesMs: tModules - tCloud,
+        columnsMs: clock() - tModules,
+        totalMs: clock() - t0,
+      });
     },
     async stop() {
       await cloudSync?.stop();

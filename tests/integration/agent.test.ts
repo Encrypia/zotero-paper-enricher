@@ -639,7 +639,13 @@ test('Agent 重启恢复：上次 running 的任务在启动后标为 cancelled 
 
   await app.start();
 
-  const recovered = await agent.runtime.jobs.get('job-restart-1');
+  // 回收改为启动之后在空闲时做（启动路径不再同步读整份存储），这里等它完成。
+  const read = () => agent.runtime.jobs.get('job-restart-1');
+  let recovered = await read();
+  for (let attempt = 0; attempt < 100 && recovered?.status !== 'cancelled'; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    recovered = await read();
+  }
   assert.ok(recovered);
   assert.equal(recovered.status, 'cancelled');
   assert.equal(recovered.interruption?.reason, 'process_restart');

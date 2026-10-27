@@ -887,3 +887,31 @@ affiliation实例接入withSourceCredentials，对OpenAlex/Crossref使用安全�
   Top 标识同步、移出后记录与 IF 保留、全程不联网）；`tests/integration/top-list-save.test.ts` 增加
   「打开窗口不自动导入、名单为空」断言；`journal-cache-flow.test.ts` 的默认导入用例改写为
   「不再自动导入」；`journals-window.test.ts` 操作列断言改为两个按钮。全量 **1253/1253**。
+
+## 2026-10-27 启动卡顿：拆出 6.5 MB 指标包、云同步限时、Agent 回收延后（0.3.93）
+
+真实环境测量（用户 profile + 插件数据目录）：
+
+- `content/app.js` 打包体积 **7.3 MB**，其中 `public-metrics-data.ts`（内置 JCR/CAS 年度表）占
+  **6.9 MB**，随插件在 Zotero 启动时被 `loadSubScript` 同步解析。
+- `store.json` **31 MB**：`citations` 记录 12.8 MB、**history 3354 条约 17 MB**、metrics 0.6 MB。
+  文件后端任何一次读写都要整份 parse/clone/序列化。
+- `store.json` 里配了坚果云 WebDAV（`cloudSync.checkpoint`），而 `app.start()` 是
+  `await cloudSync.start()` **且要等它完成**才注册 UI —— 网盘慢/不可达时菜单与设置面板迟迟不出现。
+
+改动：
+
+1. **指标数据独立成包**：`scripts/build.mjs` 新增入口
+   `src/app/public-metrics-data.ts → content/public-metrics-data.js`（全局 `PaperEnricherPublicMetrics`）；
+   `public-metrics.ts` 增加 `createScriptPublicMetricsLoader(services)`，只有第一次真正查指标时才
+   `Services.scriptloader.loadSubScript` 加载它。启动脚本 **7.3 MB → 0.95 MB**（−87%）。
+   `build.py` 的 `REQUIRED_ENTRIES` 增加该文件，测试改为显式注入 `loadPublicMetricsData`。
+2. **云同步限时 4 秒**（`STARTUP_SYNC_LIMIT_MS`）：超时就先注册 UI，同步继续在后台跑；失败/超时
+   只写警告日志，不影响启动。既有「注册 UI 前恢复云端」的顺序在同步能及时完成时保持不变。
+3. **Agent 中断任务回收延后 500ms**：它原本 `await` 在启动路径上，第一次就读整份 31 MB 存储；
+   现在改为空闲时执行（`stopped` 后不再跑），语义不变（仍标 cancelled + process_restart）。
+4. **启动耗时日志**：`app.start()` 记录 `cloudSyncMs / modulesMs / columnsMs / totalMs`，
+   卡顿时可直接定位是云同步、模块启动还是列注册。
+
+验证：`tsc` 通过；全量 **1253/1253**；打包 `0.3.93`（28 条目，SHA256 a06636a3…c6b0，两次一致），
+解包确认 `app.js` 内已不含指标数据行、改为引用 `content/public-metrics-data.js`（6.9 MB 独立文件）。

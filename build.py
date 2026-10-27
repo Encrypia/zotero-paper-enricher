@@ -41,6 +41,7 @@ REQUIRED_ENTRIES = {
     'content/settings-window.js',
     'content/settings-pane.js',
     'content/agent-window.js',
+    'content/public-metrics-data.js',
 }
 
 # 13（Agent 接入面）随 content/app.js 一起发布；缺这些标记说明打包漏了接线代码。

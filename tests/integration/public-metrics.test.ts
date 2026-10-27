@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPublicMetricsProvider } from '../../src/app/public-metrics.js';
+import { loadPublicMetricsData } from '../../src/app/public-metrics-data.js';
 import { createLiveMetrics } from '../../src/app/live-metrics.js';
 import { createTopResolver } from '../../src/modules/metrics/index.js';
 import { createMockServices, createMockJobContext } from '../../src/contracts/mocks/index.js';
 
 test('默认年度表按电子 ISSN 命中 IF 和多学科分区，明确版本及来源', async () => {
-  const provider = createPublicMetricsProvider();
+  const provider = createPublicMetricsProvider(loadPublicMetricsData);
   const outcome = await provider.lookup({ journal: { title: 'Molecular Cell', issn: '1097-4164', issnL: null, aliases: [] }, years: [], ctx: createMockJobContext() });
   assert.equal(outcome.status, 'ok');
   assert.equal(outcome.drafts.find(metric => metric.system === 'jif')?.value, 16);
@@ -20,7 +21,7 @@ test('默认年度表按电子 ISSN 命中 IF 和多学科分区，明确版本�
 });
 
 test('已知标识不匹配时不按同名强行匹配；名称回退明确不确定', async () => {
-  const provider = createPublicMetricsProvider();
+  const provider = createPublicMetricsProvider(loadPublicMetricsData);
   const query = { journal: { title: 'Molecular Cell', issn: '1234-5679', issnL: null, aliases: [] }, years: [], ctx: createMockJobContext() };
   assert.equal((await provider.lookup(query)).drafts.length, 0);
   const name = await provider.lookup({ ...query, journal: { ...query.journal, issn: null } });
@@ -31,7 +32,7 @@ test('已知标识不匹配时不按同名强行匹配；名称回退明确不�
 
 test('运行时无自定义接口也能查询默认表；字段关闭后不偷查该字段', async () => {
   const { services } = createMockServices(); let writes = 0;
-  const metrics = createLiveMetrics({ fallback: createPublicMetricsProvider(), sources: () => [], settings: services.settings, top: createTopResolver(), resolveCredential: async () => { throw new Error('本地表不应读密钥'); },
+  const metrics = createLiveMetrics({ fallback: createPublicMetricsProvider(loadPublicMetricsData), sources: () => [], settings: services.settings, top: createTopResolver(), resolveCredential: async () => { throw new Error('本地表不应读密钥'); },
     http: { request: async () => { throw new Error('本地表不应联网'); }, getJson: async () => { throw new Error('本地表不应联网'); } },
     storage: { ...services.storage, writeMetrics: async (...args) => { writes++; return services.storage.writeMetrics(...args); } },
   });

@@ -165,6 +165,8 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
   const logger = options.logger.child('agent');
   const settings = readAgentSettings(prefs);
   const prompts: PromptService = options.promptService ?? createGeckoPromptService();
+  /** 延后执行的中断任务回收不能在 stop() 之后继续跑。 */
+  let stopped = false;
 
   const instanceId = options.instanceId ?? readJsonPref<string | null>(prefs, AGENT_INSTANCE_KEY, null) ?? (() => {
     const generated = randomInstanceId();
@@ -429,13 +431,29 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
     settings,
     menuItems,
     panel,
-    async start() {
-      // 先回收上次未结束的任务：标 cancelled + interruption.reason='process_restart'，不自动续跑。
-      const recovered = await runtime.recoverInterruptedJobs();
-      if (recovered.length) logger.warn('已把上次未结束的 Agent 任务标记为中断', { count: recovered.length });
+    async start() {      /**
+       * 回收上次未结束的任务：标 cancelled + interruption.reason='process_restart'，不自动续跑。
+       *
+       * 这一步要读整份插件存储（真实使用中几十 MB），放在启动路径里会让 Zotero 启动明显卡顿，
+       * 所以延后几秒在空闲时做；失败只记日志，不影响 Agent 接入面。
+       */
+      const recover = (): void => {
+        if (stopped) return;
+        void runtime
+          .recoverInterruptedJobs()
+          .then((recovered) => {
+            if (recovered.length) logger.warn('已把上次未结束的 Agent 任务标记为中断', { count: recovered.length });
+          })
+          .catch((error: unknown) => {
+            logger.warn('回收中断任务失败', { error: error instanceof Error ? error.message : String(error) });
+          });
+      };
+      if (typeof setTimeout === 'function') setTimeout(recover, 500);
+      else recover();
       return endpoint.start();
     },
     async stop() {
+      stopped = true;
       await endpoint.stop();
       // 等待在跑任务收尾（app 关闭时队列已先 cancelAll）。
       try {
