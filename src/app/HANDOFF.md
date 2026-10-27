@@ -837,3 +837,38 @@ withSourceCredentials扩展abstract模块的abstract字段，不改affiliation�
 affiliation实例接入withSourceCredentials，对OpenAlex/Crossref使用安全槽pe-source.*；机构请求复用requestSourceJson，无Key匿名。修复UI独立affiliation配置与服务旧abstract字段读取错位：运行时优先独立设置，兼容旧字段和默认；来源开关/顺序保留，清除引用覆盖这两处。UI的pdf_first_page标识兼容local_pdf，但本次原生测试明确禁用且阻断PDF读取。无新依赖或public contracts变更。
 
 4个直接相关文件32/32及类型检查通过。0.3.88真实安装；仅LQSXYTDZ（10.1021/nl500485n）缺国家机构条目，OpenAlex携Key200/Crossref匿名200且DOI一致，存储written并读回一致，列显示3国/5条机构名称（含跨来源别名）。原条目metadata不变、摘要仍1672字符，全文读取及尝试0、AI0。详见docs/release/0.3.88-affiliation-source-keys.md。
+
+## 2026-10-27 内置 Top 名单去掉中科院、Nature Index 置首（0.3.90）
+
+`src/ui/top-lists/` 删除 `cas_top.json`（1789 条中科院 2025 TOP），`index.json` 同步移除并把
+`nature_index` 排第一；其余 CCF A / FT50 / UTD24 不变。`scripts/gen-top-lists.mjs` 增加显式顺序
+`LIST_ORDER = ['nature_index','ccf','ft50','utd24']`，内置名单不再按中文标签排序，
+`builtinTopLists()[0]` 恒为 Nature Index ——「Top 期刊名单」窗口默认选中它，首次打开设置时
+`importDefaultTopList()` 导入的也是它（177 条，原为 1789 条）。中科院分区仍作为指标使用
+（`cas_major`/`cas_minor` 与 public-metrics 数据不受影响），只是不再作为内置 Top 名单。
+
+验证：重新生成 `top-lists-data.ts` 后打包，解包逐条比对——`content/app.js` 含 4 个 scheme 与全部
+288 条期刊名（missing=0），`cas_top`、「中科院 2025 年 TOP」字样消失；XPI 内没有任何名单 JSON，
+`getContentsFromURL` 调用为 0（构建期内联，不运行时读文件）。`top-lists.test.ts`、
+`journal-cache-flow.test.ts`（默认导入断言改为 177 条 Nature Index）、`top-journals-window.test.ts`
+共 25 个用例通过；全量 1247/1251（4 个失败为既有的引文续抓/Top 注册/写入预览遗留项）。
+
+## 2026-10-27 保存 Top 名单时写入期刊信息目录（0.3.91）
+
+用户要求「保存 top 名单的时候需要把 top 名单输入到期刊列表中」。链路已具备一半：`top-reapply.ts`
+支持 `topTitles`（为尚无记录的期刊建立指标记录），`composition.ts` 也已把当前名单传进去；缺口在
+窗口与验证：
+
+- `app/windows/top-journals.ts` 的保存结果现在明确报告两件事：`新加入期刊信息 N 个` /
+  `更新 M 个期刊的 Top 标识` / `期刊信息无变化`；`applyTopList` 的类型补上 `added`。
+  保存后顺序为：写偏好 → `applyTopList()`（补建记录 + 重算标识）→ 重读目录 → 重画表格。
+- 新增端到端测试 `tests/integration/top-list-save.test.ts`：跑真实窗口脚本，模拟用户在批量编辑里
+  改名单后点「保存名单」，断言（1）名单里的期刊进入期刊信息目录且带 TOP、不伪造 IF/分区；
+  （2）重复保存不重复添加（状态行显示「期刊信息无变化」）；（3）从名单移除后期刊记录保留、TOP
+  标识清除；（4）全程 `zotero.httpCalls` 为 0（不联网）。
+- 顺手让两个既有测试与当前语义对齐（都是断言过时，非行为变更）：
+  `tests/integration/top-journal-registration.test.ts` 原先没建主窗口（`zotero.windows[0]` 为
+  undefined），改用 `addMainWindow`；`tests/ui/write-plan.test.ts` 的跳过文案改为
+  「所选方向引文来源已抓完，无需重复抓取」；`tests/integration/scenarios.test.ts` 的 429 场景按
+  0.3.80 断点续抓语义改为 `partial` + note 含 rate_limited（不再整体 failed）。
+- 验证：全量 **1252/1252 通过**（此前 4 个失败全部消解）。

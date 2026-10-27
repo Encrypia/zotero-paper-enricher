@@ -348,8 +348,11 @@ test('场景 · 限流：429 记为 rate_limited 并在本批次跳过该来源'
   const work = identity.value as WorkIdentity;
 
   const first = await app.services.citations.fetchEdges(work, 'citations', { depth: 1, maxEdges: 50 }, ctx);
-  assert.equal(first.status, 'failed');
-  assert.equal(first.error?.code, 'rate_limited');
+  // 断点续抓语义（0.3.80 起）：单一来源 429 不再让整体判失败——另一来源 404 已明确没有记录，
+  // 结果是 partial，并在 note 里说明 rate_limited；限流来源会被标记为本次任务内跳过。
+  assert.equal(first.status, 'partial');
+  assert.match(String(first.note ?? ''), /rate_limited/);
+  assert.equal(first.error, null);
 
   const openAlexCalls = zotero.httpCalls.filter((call) => call.url.startsWith('https://api.openalex.org/')).length;
   const second = await app.services.citations.fetchEdges(work, 'citations', { depth: 1, maxEdges: 50 }, ctx);

@@ -29,13 +29,15 @@ test('每刊每体系仅留最新年度，同年度多个学科保留，未知�
   assert.notEqual(filled[0]?.provenance.fetchedAt, blank.provenance.fetchedAt, '补入字段使用实际更新日期');
 });
 
-test('默认1789条Top名单独立保存，不凭空进入期刊表，后续清空名单不自动导入', async () => {
+test('默认第一份内置Top名单独立保存，不凭空进入期刊表，后续清空名单不自动导入', async () => {
   const prefs = createMemoryPrefAccess();
   const store = createPrefsUiPreferenceStore(prefs);
   const lists = builtinTopLists();
   const added = await importDefaultTopList(prefs, store, lists);
   assert.equal(added, lists[0]!.journals.length);
-  assert.equal(added, 1789);
+  // 默认导入的是第一份内置名单（现在是 Nature Index 收录期刊，不是 1789 条的中科院表）。
+  assert.equal(lists[0]!.scheme, 'nature_index');
+  assert.equal(added, 177);
   const catalog = createJournalCatalog({ backend: { listRecords: async () => [], getRecord: async () => null }, knownJournals: async () => (await store.read()).topJournalList, topJournals: async () => (await store.read()).topJournalList });
   assert.equal((await catalog.list()).length, 0);
   assert.equal(await importDefaultTopList(prefs, store, lists), 0);

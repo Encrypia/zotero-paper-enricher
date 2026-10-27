@@ -2,6 +2,14 @@
  "schemaVersion": "1.0",
  "lists": [
   {
+   "scheme": "nature_index",
+   "label": "Nature Index 收录期刊",
+   "edition": "2026 年 6 月扩充名单；当前网页快照",
+   "editionYear": 2026,
+   "journalCount": 177,
+   "file": "nature_index.json"
+  },
+  {
    "scheme": "ccf",
    "label": "CCF A 类期刊",
    "edition": "2026 年目录（第七版；镜像 PDF 修订日期未核实）",
@@ -18,28 +26,12 @@
    "file": "ft50.json"
   },
   {
-   "scheme": "nature_index",
-   "label": "Nature Index 收录期刊",
-   "edition": "2026 年 6 月扩充名单；当前网页快照",
-   "editionYear": 2026,
-   "journalCount": 177,
-   "file": "nature_index.json"
-  },
-  {
    "scheme": "utd24",
    "label": "UTD24 商科研究期刊名单",
    "edition": "官网当前名单快照；未提供独立年度版本",
    "editionYear": null,
    "journalCount": 24,
    "file": "utd24.json"
-  },
-  {
-   "scheme": "cas_top",
-   "label": "中科院 2025 年 TOP（高校公开表核对版）",
-   "edition": "2025 年升级版；高校公开转载与详细数据交叉核对",
-   "editionYear": 2025,
-   "journalCount": 1789,
-   "file": "cas_top.json"
   }
  ]
 }

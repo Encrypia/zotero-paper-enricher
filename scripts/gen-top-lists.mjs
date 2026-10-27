@@ -38,7 +38,18 @@ for (const file of files.sort()) {
   });
 }
 
-lists.sort((left, right) => left.label.localeCompare(right.label, 'zh-CN'));
+/**
+ * 内置名单的固定顺序：Nature Index 放第一个（默认名单、首次导入用的就是它），
+ * 其余按名单方案名排。新增名单时把 scheme 加进这个数组即可控制位置。
+ */
+const LIST_ORDER = ['nature_index', 'ccf', 'ft50', 'utd24'];
+
+const orderOf = (scheme) => {
+  const index = LIST_ORDER.indexOf(scheme);
+  return index < 0 ? LIST_ORDER.length : index;
+};
+
+lists.sort((left, right) => orderOf(left.scheme) - orderOf(right.scheme) || left.label.localeCompare(right.label, 'zh-CN'));
 
 const quote = (value) => JSON.stringify(value);
 const body = lists

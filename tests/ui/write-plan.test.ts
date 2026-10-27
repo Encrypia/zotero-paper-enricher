@@ -59,7 +59,7 @@ describe('写入预览：只读扫描与写入分离', () => {
     assert.equal(plan.writes.length, 0);
     const reasons = plan.skipped.map((entry) => entry.reason);
     assert.ok(reasons.includes('已有摘要，不覆盖'));
-    assert.ok(reasons.includes('引文图已缓存，无需重复抓取'));
+    assert.ok(reasons.includes('所选方向引文来源已抓完，无需重复抓取'));
     assert.ok(reasons.includes('已查询，但没有指标数据'));
   });
 

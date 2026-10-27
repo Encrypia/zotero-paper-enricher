@@ -5,7 +5,7 @@ import { builtinTopLists, mergeTopJournals } from '../../src/app/top-lists.js';
 describe('内置 Top 名单', () => {
   it('随 bundle 内联，中文标签与期刊条目都完好', () => {
     const lists = builtinTopLists();
-    assert.ok(lists.length >= 5, `内置名单数量异常：${lists.length}`);
+    assert.ok(lists.length >= 4, `内置名单数量异常：${lists.length}`);
     for (const list of lists) {
       assert.ok(list.scheme.length > 0);
       assert.ok(list.label.length > 0);
@@ -19,9 +19,12 @@ describe('内置 Top 名单', () => {
       );
     }
     const schemes = lists.map((list) => list.scheme);
-    for (const expected of ['ccf', 'ft50', 'utd24', 'nature_index', 'cas_top']) {
+    for (const expected of ['nature_index', 'ccf', 'ft50', 'utd24']) {
       assert.ok(schemes.includes(expected), `缺少内置名单 ${expected}`);
     }
+    // 中科院名单已按用户要求移除；它仍在指标（分区）里使用，但不作为内置 Top 名单。
+    assert.equal(schemes.includes('cas_top'), false, '不应再内置中科院 TOP 名单');
+    assert.equal(schemes[0], 'nature_index', 'Nature Index 必须排第一（默认名单）');
   });
 
   it('返回副本，改动不会污染常量', () => {

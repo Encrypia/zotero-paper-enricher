@@ -14,8 +14,8 @@ interface JournalCatalogLookup {
 
 interface TopJournalsArgs {
   importDefaultTopList?: () => Promise<number>;
-  /** 保存名单后按新名单重算已保存指标的 Top 标识。 */
-  applyTopList?: () => Promise<{ updated: number; total: number }>;
+  /** 保存名单后把名单写进期刊信息目录：新期刊补记录，已有期刊重算 Top 标识。 */
+  applyTopList?: () => Promise<{ added: number; updated: number; total: number }>;
   services: ServiceMap;
   preferences?: UiPreferences;
   preferenceStore?: UiPreferenceStore;
@@ -75,14 +75,18 @@ if (!args?.services || !doc) {
       void (async () => {
         try {
           await controller.updatePreferences({ topJournalList: list });
-          // 保存名单只改偏好；已存指标的 Top 标识要按新名单重算才会跟着变（如删掉的期刊取消 TOP）。
+          // 保存名单会同时把名单里的期刊写进「期刊信息」目录（没有记录的补一条，已有的只重算 Top 标识）。
           let tail = '';
           if (args.applyTopList) {
             try {
               const outcome = await args.applyTopList();
-              tail = `；更新了 ${outcome.updated} 个期刊的 Top 标识`;
+              const parts = [
+                outcome.added > 0 ? `新加入期刊信息 ${outcome.added} 个` : '',
+                outcome.updated > 0 ? `更新 ${outcome.updated} 个期刊的 Top 标识` : '',
+              ].filter(Boolean);
+              tail = parts.length ? `；${parts.join('，')}` : '；期刊信息无变化';
             } catch (error) {
-              tail = `；Top 标识更新失败：${error instanceof Error ? error.message : String(error)}`;
+              tail = `；期刊信息同步失败：${error instanceof Error ? error.message : String(error)}`;
             }
           }
           view.setStatus(`已保存名单：共 ${list.length} 条${tail}。`);
