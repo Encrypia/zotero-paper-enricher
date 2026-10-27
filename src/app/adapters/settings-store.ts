@@ -7,7 +7,7 @@ import { readJsonPref, writeJsonPref, type PrefAccess } from './prefs.js';
  *
  * 键名：`settings.<moduleId>`。写入前统一归一化途径顺序，避免出现重复序号。
  */
-export function createPrefsSettingsStore(prefs: PrefAccess): SettingsStore {
+export function createPrefsSettingsStore(prefs: PrefAccess, onChanged?: (moduleId: string) => void): SettingsStore {
   const keyOf = (moduleId: string): string => `settings.${moduleId}`;
 
   const normalize = (settings: ModuleSettings): ModuleSettings => ({
@@ -29,6 +29,7 @@ export function createPrefsSettingsStore(prefs: PrefAccess): SettingsStore {
     async writeModule(settings) {
       if (!settings.moduleId.trim()) throw new Error('moduleId 不能为空');
       writeJsonPref(prefs, keyOf(settings.moduleId), normalize(settings));
+      onChanged?.(settings.moduleId);
     },
     async listModules() {
       const raw = prefs.get('settings.index');
@@ -44,6 +45,7 @@ export function createPrefsSettingsStore(prefs: PrefAccess): SettingsStore {
     },
     async resetModule(moduleId) {
       writeJsonPref(prefs, keyOf(moduleId), null);
+      onChanged?.(moduleId);
       const index = await this.listModules();
       const next = index.filter((id) => id !== moduleId);
       writeJsonPref(prefs, 'settings.index', next);

@@ -9,6 +9,7 @@ import type { JobContext } from './jobs.js';
 import type { KeywordIndexResult, KeywordQuery, KeywordSearchResult, KeywordTerm } from './keywords.js';
 import type { PaperMaterial } from './material.js';
 import type { JournalMetricResult } from './metrics.js';
+import type { MetricSystem } from './metrics.js';
 import type { AiNoteResult } from './notes.js';
 import type { ProviderResult } from './results.js';
 import type { RecommendationRequest, RecommendationResult } from './recommendations.js';
@@ -64,6 +65,7 @@ export interface MetricsService {
     journal: JournalIdentity,
     years: number[],
     ctx: JobContext,
+    options?: { systems?: readonly MetricSystem[]; forceRefresh?: boolean },
   ): Promise<JournalMetricResult>;
 }
 

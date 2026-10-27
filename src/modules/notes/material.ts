@@ -64,6 +64,8 @@ function nonEmptyText(value: string | null | undefined): string | null {
  */
 export function resolveNoteMaterial(material: PaperMaterial, useFulltext: boolean): ResolvedNoteMaterial | null {
   const abstractText = nonEmptyText(material.abstractText);
+  const title = nonEmptyText(material.identity.title);
+  const withTitle = (text: string): string => title ? `论文标题：${title}\n\n${text}` : text;
   const fragments = material.locatedText?.fragments ?? [];
   const usableFragments = fragments.filter((fragment) => nonEmptyText(fragment.text) !== null && fragment.fragmentId.trim());
   const warnings: string[] = [];
@@ -85,7 +87,7 @@ export function resolveNoteMaterial(material: PaperMaterial, useFulltext: boolea
       usableFragments.map((fragment) => ({
         materialId: fragment.fragmentId,
         kind: 'fulltext',
-        text: fragment.text.trim(),
+        text: withTitle(fragment.text.trim()),
       })),
     );
     const evidenceIds = [...new Set(materials.map((item) => item.materialId))];
@@ -114,7 +116,7 @@ export function resolveNoteMaterial(material: PaperMaterial, useFulltext: boolea
 
   if (abstractText === null) return null;
 
-  const materials = withKeywords([{ materialId: ABSTRACT_EVIDENCE_ID, kind: 'abstract', text: abstractText }]);
+  const materials = withKeywords([{ materialId: ABSTRACT_EVIDENCE_ID, kind: 'abstract', text: withTitle(abstractText) }]);
   const evidenceIds = [ABSTRACT_EVIDENCE_ID, ...(keywordMaterial ? [AUTHOR_KEYWORDS_EVIDENCE_ID] : [])];
   const corpus = materials.map((item) => item.text).join('\n');
   return {

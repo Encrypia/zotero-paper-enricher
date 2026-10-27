@@ -17,16 +17,22 @@ export function describeReasonFact(fact: RecommendationReasonFact): string {
   switch (fact.kind) {
     case 'cited_by_collection_item':
       return fact.direction === 'citations'
-        ? `它引用了收藏夹内 ${count} 篇文献`
-        : `被收藏夹内 ${count} 篇文献引用`;
+        ? `它引用了选中 ${count} 篇文献`
+        : `被选中 ${count} 篇文献引用`;
     case 'co_cited':
-      return `与收藏夹内文献共同被引 ${count} 次（按引用它的来源文献计）`;
+      return `与选中文献共同被引 ${count} 次（按引用它的来源文献计）`;
     case 'shares_references':
-      return `与收藏夹内文献共享 ${count} 篇参考文献`;
+      return `与选中文献共享 ${count} 篇参考文献`;
     case 'topic_overlap':
-      return `命中收藏夹关键词索引中的 ${count} 个术语`;
+      return `命中所选文献关键词索引中的 ${count} 个术语`;
     case 'method_overlap':
       return `方法术语命中 ${count} 个`;
+    case 'high_cumulative_citations':
+      return `累计高被引（${count}次，门槛100次）`;
+    case 'high_recent_citations':
+      return `近期高被引（${fact.years?.join('、') ?? '最近两个完整年份'}年均${count}次，门槛20次/年）`;
+    case 'top_journal':
+      return '🔥Top期刊';
   }
 }
 

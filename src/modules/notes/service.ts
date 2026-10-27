@@ -20,6 +20,7 @@ import type { NoteBuildOptions, NotesService } from '../../contracts/services.js
 import type { WriteOutcome, WriteStatus } from '../../contracts/storage.js';
 import { normalizeNoteVariants } from '../../contracts/storage.js';
 import { isAborted } from '../../core/cancellation.js';
+import { fulltextBudget, packNoteMaterials, summarizeHierarchically } from './hierarchical.js';
 import {
   evaluateNoteBudget,
   resolveNoteMaterial,
@@ -107,6 +108,7 @@ function succeededWithNote<T>(
 }
 
 interface PreviewEntry {
+  hierarchical: boolean;
   request: AiStructuredRequest;
   aiPreviewId: string;
   resolved: ResolvedNoteMaterial;
@@ -132,6 +134,10 @@ export function createNotesService(options: NotesServiceOptions): NotesServiceMe
     if (explicitContextLimit !== null) return explicitContextLimit;
     const config = options.ai.readConfig?.() ?? null;
     return config?.contextLimitTokens ?? null;
+  };
+  const budgetFor = (resolved: ResolvedNoteMaterial) => {
+    const input = { contextLimitTokens: readContextLimit(), maxInputCharacters, maxOutputTokens };
+    return resolved.usedFulltext ? fulltextBudget(input) : input;
   };
   const previews = new Map<string, PreviewEntry>();
   let previewCounter = 0;
@@ -192,11 +198,9 @@ export function createNotesService(options: NotesServiceOptions): NotesServiceMe
 
     const budget = evaluateNoteBudget({
       materials: resolved.materials,
-      contextLimitTokens: readContextLimit(),
-      maxInputCharacters,
-      maxOutputTokens,
+      ...budgetFor(resolved),
     });
-    if (!budget.ok) {
+    if (!budget.ok && !resolved.usedFulltext) {
       logger.warn('简记材料超出预算，已拒绝', {
         characters: budget.totalCharacters,
         estimatedInputTokens: budget.estimatedInputTokens,
@@ -205,6 +209,15 @@ export function createNotesService(options: NotesServiceOptions): NotesServiceMe
     }
 
     const structured = buildStructuredRequest(resolved);
+    const hierarchical = !budget.ok && resolved.usedFulltext;
+    let segmentCount = 1;
+    if (hierarchical) {
+      try {
+        const groups = packNoteMaterials(resolved.materials, budgetFor(resolved));
+        segmentCount = groups.length;
+        structured.materials = groups[0] ?? [];
+      } catch { return failed<NoteGenerationPreview>(noteError('unsupported', '上下文不足以容纳文本与输出预留，无法开始分段总结')); }
+    }
     let aiPreviewId: string;
     try {
       const preview = await options.ai.previewMaterials(structured, ctx);
@@ -219,7 +232,7 @@ export function createNotesService(options: NotesServiceOptions): NotesServiceMe
     const existingEntry = item ? registry.read(item) : null;
     const warnings = [...resolved.warnings];
     if (useFulltext) {
-      warnings.push('已选择使用全文：消耗大量 token，可能超出上下文；超限会直接拒绝，不会自动截断。');
+      warnings.push(`已选择完整全文：${hierarchical ? `将分 ${segmentCount} 段总结并合并整篇结果` : '单次请求可容纳'}，会消耗额外 token，不丢弃超限段落。`);
     }
     if (!request.material.hasFulltext) {
       warnings.push('该条目没有可用全文，简记只能基于摘要。');
@@ -228,6 +241,7 @@ export function createNotesService(options: NotesServiceOptions): NotesServiceMe
     previewCounter += 1;
     const previewId = `note-preview-${previewCounter}-${resolved.materialHash.slice(0, 8)}`;
     rememberPreview(previewId, {
+      hierarchical,
       request: structured,
       aiPreviewId,
       resolved,
@@ -267,11 +281,9 @@ export function createNotesService(options: NotesServiceOptions): NotesServiceMe
 
     const budget = evaluateNoteBudget({
       materials: resolved.materials,
-      contextLimitTokens: readContextLimit(),
-      maxInputCharacters,
-      maxOutputTokens,
+      ...budgetFor(resolved),
     });
-    if (!budget.ok) {
+    if (!budget.ok && !resolved.usedFulltext) {
       logger.warn('简记材料超出预算，已拒绝', { characters: budget.totalCharacters });
       return failed<AiNote>(noteError('unsupported', budget.message ?? '超出输入预算'));
     }
@@ -314,7 +326,9 @@ export function createNotesService(options: NotesServiceOptions): NotesServiceMe
 
     let result: AiStructuredResult<unknown>;
     try {
-      result = await options.ai.generateStructured<unknown>(confirmedRequest, ctx);
+      result = preview.hierarchical || !budget.ok
+        ? await summarizeHierarchically(resolved, { ai: options.ai, ...budgetFor(resolved) }, ctx)
+        : await options.ai.generateStructured<unknown>(confirmedRequest, ctx);
     } catch (error) {
       return failed<AiNote>(
         noteError('unknown', `AI 请求异常：${error instanceof Error ? error.message : String(error)}`),

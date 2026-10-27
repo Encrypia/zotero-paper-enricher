@@ -1,6 +1,6 @@
-# Agent 接入协议草案（v1.0.0）
+# Agent 接入协议（v1.1.0）
 
-状态：**草案 + 已实现的服务端语义**。协议版本 `1.0.0`，公共契约 `1.2.0`，MCP 传输版本 `2025-06-18`。
+状态：**已实现的服务端语义**。插件 `0.3.45`，协议版本 `1.1.0`，公共契约 `1.3.1`，MCP 传输版本 `2025-06-18`。材料读取的参数上限、返回语义与实测见 [0.3.45 增补](0.3.45-validation.md)。
 本文不承诺任何尚未实现的能力；`get_capabilities` 是唯一的权威能力清单。
 
 ## 1. 传输
@@ -97,7 +97,7 @@ JSON-RPC `error.data` 是结构化 `AgentError`：
 
 ### 3.2 `tools/list`
 
-只列出**首版已实现**的 10 个工具（未来工具不在其中，`get_capabilities` 里才列出并标 `available:false`）。
+列出已实现的 14 个工具；可选端口是否接线由 get_capabilities 表达。未来工具不在 tools/list 中，get_capabilities 里标为 available:false。
 
 ### 3.3 `tools/call`
 
@@ -121,6 +121,8 @@ JSON-RPC `error.data` 是结构化 `AgentError`：
 | `get_items` | `read` | `items: ItemRef[]`（≤100） | `AgentPage<{item,title,doi}>` |
 | `get_note` | `read` | `items: ItemRef[]`（≤100） | `AgentPage<AgentNoteView>`（`variants`、`remark`、`hasNote`） |
 | `get_keywords` | `read` | `items: ItemRef[]`（≤100） | `AgentPage<AgentKeywordView>`（`index` 可为 `null`） |
+| `get_abstract` | `read` | `item`、`maxCharacters?` | `AbstractView`（原摘要与来源、字符数、截断标记） |
+| `get_text_chunks` | `read` | `item`、`maxPages?`、`startFragment?`、`maxFragments?`、`maxCharacters?` | `TextChunkView`（片段与 locator、续读偏移、来源不完整标记） |
 | `start_enrichment` | `read` + `fill_missing` | `requestId`、`snapshotId`/`items`、`fields`、`dryRun?` | `AgentEnrichmentAccepted` |
 | `get_job` | `read` | `jobId` | `AgentJobView` |
 | `cancel_job` | `read` | `jobId` | `AgentJobView` |
@@ -128,7 +130,7 @@ JSON-RPC `error.data` 是结构化 `AgentError`：
 | `query_activity` | `read` | `jobId?`、`operationId?`、`item?`、`since?`、`until?`、`kinds?`、`limit?`、`cursor?` | `AgentPage<AuditEvent>` |
 | `get_changes` | `read` | 同上（无 `kinds` 意义） | `AgentPage<OperationRecord>` |
 
-未来工具：`get_abstract`、`get_text_chunks`、`revert_operation`（`available:false`，调用返回 `not_ready`）。
+未来工具：`revert_operation`（`available:false`，调用返回 `not_ready`）。材料读取通道未接线时同样返回 not_ready。
 
 `get_note` 与 `get_keywords` 是**只读**的：它们读取插件已经生成的内容，
 不会触发任何模型调用。生成走插件自己的 AI Key（设置 → 论文补全 → AI 供应商），

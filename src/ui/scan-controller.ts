@@ -1,3 +1,6 @@
+import type { HeaderSelectionStore } from './header-selection.js';
+import { SCAN_COLUMNS, columnEnabled, type ScanColumn } from './types.js';
+import { selectedMetrics, selectedAffiliation } from './scan-columns.js';
 import { CONTRACTS_VERSION } from '../contracts/version.js';
 import type { CitationDirection, CitationBudget } from '../contracts/citations.js';
 import type { JobContext, JobProgress } from '../contracts/jobs.js';
@@ -8,6 +11,8 @@ import type { JournalMetric } from '../contracts/metrics.js';
 import { createProvenance } from '../contracts/provenance.js';
 import type { ServiceMap } from '../contracts/services.js';
 import type { AbstractWriteRequest, StoredCitationGraph, WriteOutcome } from '../contracts/storage.js';
+import { citationRecord } from '../contracts/storage.js';
+import { mergeJournalMetrics } from '../contracts/journal-cache.js';
 import { scanItems, scanLocalItems } from './scan.js';
 import {
   canFill,
@@ -25,6 +30,7 @@ import {
   createFieldSelection,
   createScopeSelection,
   itemKeyOf,
+  SCAN_FIELD_LABELS,
   type FieldSelection,
   type ScanField,
   type ScannedItem,
@@ -42,6 +48,8 @@ import { sanitizeForUser } from './messages.js';
  * - 重试只处理失败或未执行的条目。
  */
 export interface ScanControllerOptions {
+  headerSelections?: HeaderSelectionStore;
+  supportsItem?: (item: ItemRef) => Promise<boolean>;
   services: ServiceMap;
   label?: (item: ItemRef) => string;
   now?: () => string;
@@ -49,7 +57,11 @@ export interface ScanControllerOptions {
   initialScope?: ScopeSelection;
   initialFields?: FieldSelection;
   /** 打开窗口时收集的本地事实（`libraryId/itemKey` → 是否有全文）。 */
-  localFacts?: Record<string, { hasFulltext: boolean }>;
+  localFacts?: Record<string, {
+    hasFulltext: boolean;
+    unsupportedReason?: string | null;
+    journalTitle?: string | null;
+  }>;
   /** 本地期刊信息目录：命中缓存就不再查指标接口。 */
   journalCache?: { freshMetrics(journalKey: string): Promise<JournalMetric[] | null> };
   /** 测试注入；缺省用内部实现。 */
@@ -66,6 +78,7 @@ export interface ScanController {
   subscribe(listener: (state: ScanWindowState) => void): () => void;
   setScope(scope: ScopeSelection): void;
   toggleField(field: ScanField, enabled: boolean): void;
+  toggleColumn(column: ScanColumn, enabled: boolean): void;
   /** 恢复默认字段选择（界面顶部的“恢复默认”）。 */
   resetOptions(): void;
   confirmReview(key: string): void;
@@ -112,7 +125,7 @@ export function validateManualAbstract(text: string, hasExisting: boolean): stri
   return null;
 }
 
-const CITATION_BUDGET: CitationBudget = { depth: 1, maxEdges: 100 };
+const CITATION_BUDGET: CitationBudget = { depth: 1, maxEdges: Number.MAX_SAFE_INTEGER };
 
 function tallyWrites(writes: { status: string }[]): { written: number; skipped: number; failed: number } {
   let written = 0;
@@ -132,17 +145,44 @@ function summarize(outcomes: RunItemOutcome[], pending: number, cancelledCount: 
     total: outcomes.length,
     written: totals.written,
     skipped: totals.skipped,
-    failed: totals.failed,
+    failed: totals.failed + outcomes.filter(outcome => outcome.status === 'failed' && !outcome.writes.some(write => write.status === 'failed' || write.status === 'denied')).length,
     cancelledCount,
     pending,
     items: outcomes,
   };
 }
 
-export function createScanController(options: ScanControllerOptions): ScanController {
-  let state = createScanState({
+/**
+ * 判断跳过原因是否只是"没有变化"。
+ *
+ * 「期刊缓存未变化」「内容相同」这类原因只说明没必要写入，显示在字段下面会让
+ * 用户以为补全失败；真正的跳过原因（少于最低字符、未确认、保留手动编辑）仍要显示。
+ */
+export function isQuietSkipReason(reason: string): boolean {
+  const text = reason.trim();
+  if (!text) return true;
+  // 带问题信号的一律照常显示，避免把失败信息误当成"没有变化"藏起来。
+  if (/失败|错误|无法|不可用|未配置|拒绝|超出|少于|不足/.test(text)) return false;
+  return /未变化$|内容相同|相同，?无需写入|无需重复写入|相同.{0,8}已存在|期刊缓存|标签已存在/.test(text);
+}
+
+/**
+ * 「被引 / 参考文献」列只显示数字：各来源的限流、覆盖、报告总量属于"来源"层面的过程信息，
+ * 写在列里只是噪声。用户明确要求这两列不再显示来源，所以这类说明一律不落到字段提示上；
+ * 真正的配置或请求失败原因（未配置引文来源、请求失败…）仍然显示，便于判断为什么是「无」。
+ */
+const CITATION_SOURCE_CHATTER = /限流|跳过该来源|报告总量|本次仅取|覆盖|来源\s|\{?来源\}|处于[^，。]*状态/;
+
+export function fieldMessageFor(field: ScanField, reason: string | null | undefined): string | null {
+  const text = (reason ?? '').trim();
+  if (!text) return null;
+  if (field === 'citations' && CITATION_SOURCE_CHATTER.test(text)) return null;
+  return text;
+}
+
+export function createScanController(options: ScanControllerOptions): ScanController {  let state = createScanState({
     scope: createScopeSelection(options.initialScope),
-    fields: createFieldSelection(options.initialFields),
+    fields: createFieldSelection(options.initialFields ?? options.headerSelections?.readScan()),
   });
   const listeners = new Set<(state: ScanWindowState) => void>();
   const logger = options.logger ?? createNullLogger();
@@ -151,6 +191,9 @@ export function createScanController(options: ScanControllerOptions): ScanContro
   let currentJobId: string | null = null;
   let jobCounter = 0;
   let disposed = false;
+  const pausedCitationDirections = new Set<CitationDirection>();
+  const citationPauseNotice = '所有可用引文接口本次已停用，请隔一会再尝试抓取。已抓取的数据和断点已保存。';
+  const allCitationsPaused = () => (['references','citations'] as const).filter(direction=>columnEnabled(state.fields,direction==='references'?'referenced':'citing')).every(direction=>pausedCitationDirections.has(direction));
 
   const notify = (): void => {
     for (const listener of [...listeners]) listener(state);
@@ -160,6 +203,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
     const next = reduceScan(state, action);
     if (next === state) return;
     state = next;
+    if (action.type === 'field_toggled' || action.type === 'options_reset') options.headerSelections?.writeScan(state.fields);
     notify();
   };
 
@@ -223,56 +267,96 @@ export function createScanController(options: ScanControllerOptions): ScanContro
         used: 0,
       };
     }
-    const counts = scanned.citations.value?.statistics?.perSource ?? [];
-    const directions: CitationDirection[] = ['references', 'citations'];
+    const statistics = scanned.citations.value?.statistics;
+    const directions: CitationDirection[] = (['references', 'citations'] as const).filter(direction => direction === 'references'
+      ? columnEnabled(state.fields, 'referenced') && (scanned.stored.citationCounts.referenced === null || scanned.stored.citationPending?.referenced) : columnEnabled(state.fields, 'citing') && (scanned.stored.citationCounts.citing === null || scanned.stored.citationPending?.citing));
     let last: WriteOutcome | 'cancelled' = 'cancelled';
+    let failure: WriteOutcome | null = null;
     let used = 0;
     for (const direction of directions) {
+      if(pausedCitationDirections.has(direction))continue;
       if (ctx.signal.aborted) return { outcome: 'cancelled', used };
-      const page = await options.services.citations.fetchEdges(identity, direction, CITATION_BUDGET, ctx);
-      used += 1;
-      if (!page.value) {
-        last = {
-          status: 'failed',
-          writtenFields: [],
-          reason: page.error?.message ?? page.note ?? '未取到引文数据',
-          conflictPreview: null,
-          undoToken: null,
-        };
+      const saved = await options.services.storage.readCitationGraph(identity, direction, ctx);
+      if (saved.status === 'failed') {
+        failure = { status: 'failed', writtenFields: [], reason: saved.error?.message ?? '已有引文读取失败，未覆盖', conflictPreview: null, undoToken: null };
         continue;
       }
+      const existing = saved.value;
+      if (existing && citationRecord(existing).count !== null && !(direction==='references'?scanned.stored.citationPending?.referenced:scanned.stored.citationPending?.citing)) continue;
+      const beforeGraph = JSON.stringify(existing);
+      const count = direction === 'references' ? statistics?.referencedWorks : statistics?.citingWorks;
+      const knownCount = (!existing || citationRecord(existing).count===null) && Boolean(statistics?.preferredSource) && count !== null && count !== undefined;
       const graph: StoredCitationGraph = {
         identity,
         direction,
-        edges: page.value.edges,
-        counts,
-        coverage: page.value.coverage,
+        edges: existing?.edges ?? [],
+        counts: knownCount ? [{ provider: statistics!.preferredSource!, count: count!, fetchedAt: ctx.now() }] : existing?.counts ?? [],
+        coverage: existing?.coverage ?? [],
         schemaVersion: CONTRACTS_VERSION,
       };
+      // 计数先独立保存；空关系、关系来源失败或慢请求均不应丢失明确的零/总数。
       if (ctx.signal.aborted) return { outcome: 'cancelled', used };
+      if (knownCount) {
+        const written = await options.services.storage.writeCitationGraph(graph, ctx);
+        used++;
+        last = written.value ?? { status: 'failed', writtenFields: [], reason: written.error?.message ?? '计数写入没有返回结果', conflictPreview: null, undoToken: null };
+        if (!['written','skipped'].includes(last.status)) { failure = last; continue; }
+        if (count === 0) continue;
+      }
+      let page;
+      try { page = await options.services.citations.fetchEdges(identity, direction, CITATION_BUDGET, ctx); }
+      catch (error) {
+        if (ctx.signal.aborted) return { outcome: 'cancelled', used };
+        page = { value: null, note: sanitizeForUser(String(error)), error: null };
+      }
+      used++;
+      if (ctx.signal.aborted) return { outcome: 'cancelled', used };
+      if (!page.value) {
+        const reason = page.error?.message ?? page.note ?? '未取到引文关系';
+        if (knownCount && last !== 'cancelled') last = { ...last, reason: `计数已保存；引用关系未更新：${reason}` };
+        else failure = { status: 'failed', writtenFields: [], reason, conflictPreview: null, undoToken: null };
+        continue;
+      }
+      if(page.value.sourcesPaused)pausedCitationDirections.add(direction);
+      // 服务已逐页保存断点；回读后合并，避免旧快照覆盖新计数或游标。
+      const current = await options.services.storage.readCitationGraph(identity,direction,ctx);
+      if(current.status==='failed') throw new Error(current.error?.message??'断点回读失败');
+      if(current.value){graph.edges=current.value.edges;graph.coverage=current.value.coverage;graph.counts=current.value.counts;}
+      const edgeKey = (edge: StoredCitationGraph['edges'][number]) => JSON.stringify([edge.citingWork.doi ?? edge.citingWork.openAlexId ?? edge.citingWork.semanticScholarId ?? edge.citingWork.title, edge.citedWork.doi ?? edge.citedWork.openAlexId ?? edge.citedWork.semanticScholarId ?? edge.citedWork.title, edge.provenance.provider, edge.unresolvedLabel]);
+      const keys = new Set(graph.edges.map(edgeKey));
+      graph.edges = [...graph.edges, ...page.value.edges.filter(edge => { const key = edgeKey(edge); if (keys.has(key)) return false; keys.add(key); return true; })];
+      const coverage = new Map(graph.coverage.map(value => [value.provider, value]));
+      for (const value of page.value.coverage) {
+        const before = coverage.get(value.provider);
+        if (!before || value.exhausted || value.fetched >= before.fetched) coverage.set(value.provider, value);
+      }
+      graph.coverage = [...coverage.values()];
       const written = await options.services.storage.writeCitationGraph(graph, ctx);
-      used += 1;
-      last = written.value ?? {
-        status: 'failed',
-        writtenFields: [],
-        reason: written.error?.message ?? '引文图写入没有返回结果',
-        conflictPreview: null,
-        undoToken: null,
-      };
+      used++;
+      let outcome = written.value ?? { status: 'failed' as const, writtenFields: [], reason: written.error?.message ?? '引文关系写入失败', conflictPreview: null, undoToken: null };
+      // 断点续抓时写入常被判为「未变化」，但内容确实变了：仍计入已写入，只是不再额外提示。
+      if(outcome.status==='skipped' && beforeGraph!==JSON.stringify(graph))outcome={...outcome,status:'written',reason:null};
+      if(page.status==='partial' && page.note && ['written','skipped'].includes(outcome.status))outcome={...outcome,reason:`已保存进度，仍待续抓：${page.note}`};
+      if (!['written','skipped'].includes(outcome.status)) failure = outcome;
+      else last = outcome;
     }
-    return { outcome: last, used };
+    return { outcome: failure ?? (last === 'cancelled' && !ctx.signal.aborted ? { status: 'skipped', writtenFields: [], reason: '计数已由其他任务补齐', conflictPreview: null, undoToken: null } : last), used };
   }
 
   async function executeMetrics(scanned: ScannedItem, ctx: JobContext): Promise<WriteOutcome | 'cancelled'> {
-    const metrics = scanned.metrics.value;
+    const metrics = scanned.metrics.value ? selectedMetrics(scanned.metrics.value, state.fields) : null;
     if (!metrics || !metrics.length) {
       return { status: 'skipped', writtenFields: [], reason: '没有可写入的指标', conflictPreview: null, undoToken: null };
     }
     const journal = scanned.identity.value?.journal;
     const journalKey = journal?.issn ?? journal?.issnL ?? journal?.title ?? itemKeyOf(scanned.item);
+    const stored = await options.services.storage.metrics?.readMetrics(journalKey, ctx);
+    if (stored?.status === 'failed') return { status: 'failed', writtenFields: [], reason: stored.error?.message ?? '已有指标读取失败，未覆盖', conflictPreview: null, undoToken: null };
+    const existing = stored?.value ?? [];
+    const merged = mergeJournalMetrics(existing, metrics);
     if (ctx.signal.aborted) return 'cancelled';
     const result = await options.services.storage.writeMetrics(
-      { journalKey, metrics, schemaVersion: CONTRACTS_VERSION },
+      { journalKey, journal, metrics: merged, schemaVersion: CONTRACTS_VERSION },
       ctx,
     );
     if (!result.value) {
@@ -306,9 +390,21 @@ export function createScanController(options: ScanControllerOptions): ScanContro
       }
       try {
         let outcome: WriteOutcome | 'cancelled';
+        dispatch({ type: 'fields_active', fields: [write.kind] });
         if (write.kind === 'abstract') outcome = await executeAbstract(scanned, ctx);
         else if (write.kind === 'citations') outcome = (await executeCitations(scanned, ctx)).outcome;
-        else outcome = await executeMetrics(scanned, ctx);
+        else if (write.kind === 'metrics') outcome = await executeMetrics(scanned, ctx);
+        else {
+          const store = options.services.storage.affiliations;
+          const found = scanned.affiliation?.value;
+          const current = store ? (await store.readAffiliation(scanned.item, ctx)).value : null;
+          if (!store || !found || current?.manualEdited) {
+            outcome = { status: 'skipped', writtenFields: [], reason: '机构写入通道不可用或已有手动编辑', conflictPreview: null, undoToken: null };
+          } else {
+            if (ctx.signal.aborted) outcome = 'cancelled';
+            else outcome = (await store.writeAffiliation(scanned.item, selectedAffiliation(found, current, state.fields), ctx)).value ?? { status: 'failed', writtenFields: [], reason: '机构写入未返回结果', conflictPreview: null, undoToken: null };
+          }
+        }
         if (outcome === 'cancelled') {
           cancelled = true;
           pending = writes.length - index;
@@ -316,7 +412,10 @@ export function createScanController(options: ScanControllerOptions): ScanContro
           break;
         }
         results.push({ kind: write.kind, status: outcome.status, reason: outcome.reason });
-        if (outcome.reason) messages.push(outcome.reason);
+        // 「未变化」类跳过不当作提示；其余跳过原因照常显示。
+        if (outcome.reason && !(outcome.status === 'skipped' && isQuietSkipReason(outcome.reason))) {
+          messages.push(outcome.reason);
+        }
       } catch (error) {
         results.push({ kind: write.kind, status: 'failed', reason: sanitizeForUser(String(error)) });
         messages.push(sanitizeForUser(String(error)));
@@ -328,6 +427,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
         break;
       }
     }
+    dispatch({ type: 'fields_active', fields: [] });
 
     const totals = tallyWrites(results);
     const status = cancelled
@@ -360,6 +460,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
     const totalWrites = planned.reduce((sum, entry) => sum + entry.plan.writes.length, 0);
 
     jobCounter += 1;
+    pausedCitationDirections.clear();
     currentJobId = `pe-ui-run-${jobCounter}`;
     controller = new AbortController();
     const ctx = makeContext(currentJobId, controller.signal);
@@ -405,6 +506,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
     const summary = summarize(outcomes, pending, cancelledCount);
     if (stopped) dispatch({ type: 'run_cancelled', summary });
     else dispatch({ type: 'run_completed', summary });
+    if(!ctx.signal.aborted&&pausedCitationDirections.size&&allCitationsPaused())dispatch({type:'citation_sources_paused',message:citationPauseNotice});
     currentJobId = null;
     controller = null;
     return state;
@@ -429,6 +531,13 @@ export function createScanController(options: ScanControllerOptions): ScanContro
     toggleField(field, enabled) {
       dispatch({ type: 'field_toggled', field, enabled });
     },
+    toggleColumn(column, enabled) {
+      const group = SCAN_COLUMNS.find(def => def.key === column)!.group;
+      const columns = Object.fromEntries(SCAN_COLUMNS.map(def => [def.key, columnEnabled(state.fields, def.key)]));
+      columns[column] = enabled;
+      const groupEnabled = SCAN_COLUMNS.some(def => def.group === group && columns[def.key]);
+      dispatch({ type: 'options_reset', fields: createFieldSelection({ ...state.fields, columns, [group]: groupEnabled }) });
+    },
     resetOptions() {
       dispatch({ type: 'options_reset', fields: createFieldSelection() });
     },
@@ -446,7 +555,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
         const outcome = await scanItems(state.scope.items, state.fields, ctx, {
           services: options.services,
           resolveLabel: options.label,
-          localFacts: options.localFacts,
+          localFacts: options.localFacts, supportsItem: options.supportsItem,
           journalCache: options.journalCache,
         });
         if (outcome.cancelled || ctx.signal.aborted) dispatch({ type: 'scan_cancelled' });
@@ -464,15 +573,16 @@ export function createScanController(options: ScanControllerOptions): ScanContro
       if (state.phase === 'scanning' || state.phase === 'running' || state.phase === 'cancelling') return state;
       jobCounter += 1;
       currentJobId = `pe-ui-local-${jobCounter}`;
-      controller = new AbortController();
-      const ctx = makeContext(currentJobId, controller.signal);
+      const localController = new AbortController();
+      controller = localController;
+      const ctx = makeContext(currentJobId, localController.signal);
       try {
         const outcome = await scanLocalItems(state.scope.items, ctx, {
           services: options.services,
           resolveLabel: options.label,
-          localFacts: options.localFacts,
+          localFacts: options.localFacts, supportsItem: options.supportsItem,
         });
-        if (!ctx.signal.aborted) {
+        if (!ctx.signal.aborted && controller === localController) {
           // 列表的条目集合保持不变：按打开窗口时的顺序对齐；读不到数据的条目沿用上一次的结果。
           const previous = new Map(state.rows.map((row) => [itemKeyOf(row.item), row]));
           const fresh = new Map(outcome.items.map((row) => [itemKeyOf(row.item), row]));
@@ -497,16 +607,126 @@ export function createScanController(options: ScanControllerOptions): ScanContro
       } catch (error) {
         dispatch({ type: 'local_failed', message: `载入本地状态失败：${String(error)}` });
       } finally {
-        currentJobId = null;
-        controller = null;
+        if (controller === localController) {
+          currentJobId = null;
+          controller = null;
+        }
       }
       return state;
     },
     async fillGaps() {
       if (disposed || !canFill(state)) return state;
-      await this.scan();
-      if (state.phase === 'preview' && canRun(state)) await run();
-      await this.refreshLocal();
+      const refs = [...state.scope.items];
+      const fields = { ...state.fields };
+      jobCounter += 1;
+      pausedCitationDirections.clear();
+      currentJobId = `pe-ui-fill-${jobCounter}`;
+      controller?.abort();
+      controller = new AbortController();
+      const ctx = makeContext(currentJobId, controller.signal);
+      // 子服务的进度不能把整个列表的分母改为单篇或单字段数。
+      const itemCtx = { ...ctx, reportProgress: () => undefined };
+      const outcomes: RunItemOutcome[] = [];
+      dispatch({ type: 'fill_started', total: refs.length });
+      try {
+        for (const [index, item] of refs.entries()) {
+          if (ctx.signal.aborted) break;
+          if(pausedCitationDirections.size&&allCitationsPaused()&&!fields.abstract&&!fields.fulltext&&!fields.metrics&&!fields.affiliation)break;
+          const key = itemKeyOf(item);
+          dispatch({ type: 'item_started', key, label: options.label?.(item) ?? key });
+          try {
+            let currentRow = state.rows.find(row => itemKeyOf(row.item) === key);
+            const writes: RunItemOutcome['writes'] = [];
+            const messages: string[] = [];
+            let queryFailed = false;
+            const update = (incoming: ScannedItem, field: ScanField): ScannedItem => {
+              currentRow = { ...incoming,
+                abstract: field === 'abstract' ? incoming.abstract : currentRow?.abstract ?? incoming.abstract,
+                fulltext: field === 'fulltext' ? incoming.fulltext : currentRow?.fulltext ?? incoming.fulltext,
+                citations: field === 'citations' ? incoming.citations : currentRow?.citations ?? incoming.citations,
+                metrics: field === 'metrics' ? incoming.metrics : currentRow?.metrics ?? incoming.metrics,
+                affiliation: field === 'affiliation' ? incoming.affiliation : currentRow?.affiliation ?? incoming.affiliation,
+                fieldMessages: { ...currentRow?.fieldMessages },
+              };
+              dispatch({ type: 'item_updated', row: currentRow });
+              return currentRow;
+            };
+            // 每个字段完成查询、写入和回读后再处理下一个；慢全文放最后。
+            for (const field of ['citations', 'affiliation', 'metrics', 'abstract', 'fulltext'] as const) {
+              if (ctx.signal.aborted) break;
+              if (fields[field] === false) continue;
+              if(field==='citations'&&pausedCitationDirections.size&&allCitationsPaused())continue;
+              const only = createFieldSelection({ abstract: false, fulltext: false, citations: false, metrics: false, affiliation: false, columns: fields.columns, [field]: true });
+              dispatch({ type: 'run_progress', progress: { currentLabel: `${options.label?.(item) ?? currentRow?.label ?? key} · ${SCAN_FIELD_LABELS[field]}` } });
+              try {
+                const scanned = await scanItems([item], only, itemCtx, {
+                  services: options.services, resolveLabel: options.label,
+                  localFacts: options.localFacts, supportsItem: options.supportsItem, journalCache: options.journalCache,
+                  onField: (row, _field, running) => {
+                    const merged = update(row, field);
+                    if (running) delete merged.fieldMessages![field];
+                    dispatch({ type: 'fields_active', fields: running ? [field] : [] });
+                  },
+                });
+                if (ctx.signal.aborted) break;
+                const found = scanned.items[0];
+                if (!found) continue;
+                const row = update(found, field);
+                const plan = planWrites([row], { fields: only, confirmedKeys: new Set(state.confirmedKeys) });
+                const result = await executeItem(row, plan.writes, itemCtx);
+                writes.push(...result.outcome.writes);
+                messages.push(...result.outcome.messages);
+                const source = row[field];
+                const explanation = result.outcome.messages.join('；') || source?.error?.message || row.identity.error?.message || source?.note;
+                const fieldNote = fieldMessageFor(field, explanation);
+                if (fieldNote && !isQuietSkipReason(fieldNote)) row.fieldMessages![field] = sanitizeForUser(fieldNote).slice(0, 400);
+                if (source?.status === 'failed' || row.identity.status === 'failed') {
+                  queryFailed = true;
+                  messages.push(`${SCAN_FIELD_LABELS[field]}：${sanitizeForUser(source?.error?.message ?? row.identity.error?.message ?? '查询失败')}`);
+                }
+                if (ctx.signal.aborted) break;
+                const local = await scanLocalItems([item], itemCtx, { services: options.services, resolveLabel: options.label, localFacts: options.localFacts, supportsItem: options.supportsItem });
+                const fresh = local.items[0];
+                currentRow = fresh && fresh.identity.status !== 'not_requested'
+                  ? { ...row, ...fresh, abstract: row.abstract, fulltext: row.fulltext, metrics: row.metrics, citations: row.citations, affiliation: row.affiliation, fieldMessages: row.fieldMessages,
+                      // 本地事实可能是打开窗口时的旧快照：已知期刊名别被清空。
+                      journalName: fresh.journalName ?? row.journalName ?? null }
+                  : row;
+                dispatch({ type: 'item_updated', row: currentRow });
+              } catch (error) {
+                if (ctx.signal.aborted) break;
+                queryFailed = true;
+                const message = sanitizeForUser(String(error));
+                messages.push(`${SCAN_FIELD_LABELS[field]}：${message}`);
+                if (currentRow) {
+                  currentRow = { ...currentRow, fieldMessages: { ...currentRow.fieldMessages, [field]: message.slice(0, 400) } };
+                  dispatch({ type: 'item_updated', row: currentRow });
+                }
+              } finally { dispatch({ type: 'fields_active', fields: [] }); }
+            }
+            const totals = tallyWrites(writes);
+            outcomes.push({ item, label: currentRow?.label ?? key, writes, messages, status: ctx.signal.aborted ? 'cancelled' : queryFailed || totals.failed ? 'failed' : totals.written ? 'success' : 'partial' });
+            if (ctx.signal.aborted) break;
+          } catch (error) {
+            outcomes.push({ item, label: options.label?.(item) ?? key, status: 'failed', writes: [], messages: [sanitizeForUser(String(error))] });
+          }
+          dispatch({ type: 'run_progress', progress: {
+            total: refs.length, completed: index + 1,
+            succeeded: outcomes.filter(outcome => outcome.status === 'success').length,
+            failed: outcomes.filter(outcome => outcome.status === 'failed').length,
+            currentLabel: options.label?.(item) ?? key,
+          } });
+        }
+        const summary = summarize(outcomes, Math.max(0, refs.length - outcomes.length), ctx.signal.aborted ? Math.max(0, refs.length - outcomes.length) : 0);
+        dispatch({ type: ctx.signal.aborted ? 'run_cancelled' : 'run_completed', summary });
+        if(!ctx.signal.aborted&&pausedCitationDirections.size&&allCitationsPaused())dispatch({type:'citation_sources_paused',message:citationPauseNotice});
+      } catch (error) {
+        dispatch({ type: 'run_failed', message: sanitizeForUser(String(error)) });
+      } finally {
+        dispatch({ type: 'fields_active', fields: [] });
+        currentJobId = null;
+        controller = null;
+      }
       return state;
     },
     async run() {

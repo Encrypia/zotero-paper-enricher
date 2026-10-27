@@ -1,6 +1,7 @@
 import { MIN_ABSTRACT_CHARACTERS } from '../../../contracts/abstract.js';
 import { fieldLocator } from '../../../contracts/evidence.js';
-import { ProviderIdentityMismatchError, invalidResponseError, ProviderRequestError, requestJson } from '../http.js';
+import { ProviderIdentityMismatchError, invalidResponseError, ProviderRequestError } from '../http.js';
+import { requestSourceJson } from './source-auth.js';
 import { asRecord } from '../json.js';
 import { cleanMarkup, normalizeDoi } from '../text.js';
 import type { AbstractProvider } from './types.js';
@@ -12,11 +13,11 @@ export const crossrefProvider: AbstractProvider = {
   id: ID,
   label: 'Crossref',
   runnableWithoutDoi: false,
-  async find({ identity, ctx, http, retry }) {
+  async find({ identity, ctx, http, retry, credential }) {
     const doi = normalizeDoi(identity.doi);
     if (!doi) return { status: 'skipped', reason: '缺少 DOI' };
     const url = `${BASE}${encodeURIComponent(doi)}`;
-    const { data } = await requestJson(http, url, { provider: ID }, ctx, retry);
+    const { data } = await requestSourceJson(http,url,ID,credential,ctx,retry);
     const message = asRecord(asRecord(data)?.message);
     if (!message) throw new ProviderRequestError(invalidResponseError(ID, 'Crossref 响应缺少 message'));
     const returned = normalizeDoi(message.DOI);

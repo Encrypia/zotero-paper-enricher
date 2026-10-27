@@ -10,6 +10,7 @@ import {
 } from '../../../contracts/settings.js';
 import { TaskCancelledError, sleepWithSignal } from '../../../core/cancellation.js';
 import { englishCountryName } from '../country.js';
+import { requestSourceJson } from '../providers/source-auth.js';
 import type { PdfTextSource, RetryOptions } from '../deps.js';
 import {
   invalidResponseError,
@@ -149,10 +150,10 @@ export function openAlexAffiliationRecords(
 export const openAlexAffiliationProvider: AffiliationProvider = {
   id: 'openalex',
   label: 'OpenAlex',
-  async find({ identity, ctx, http, retry }) {
+  async find({ identity, ctx, http, retry, credential }) {
     const url = openAlexWorkUrl(identity, 'id,doi,authorships');
     if (!url) return { status: 'skipped', reason: '缺少 DOI 与 OpenAlex 标识' };
-    const { data } = await requestJson(http, url, { provider: 'openalex' }, ctx, retry);
+    const { data } = await requestSourceJson(http,url,'openalex',credential,ctx,retry);
     const work = asRecord(data);
     if (!work) throw new ProviderRequestError(invalidResponseError('openalex', 'OpenAlex 响应不是对象'));
     const expected = normalizeDoi(identity.doi);
@@ -204,11 +205,11 @@ export function crossrefAffiliationRecords(
 export const crossrefAffiliationProvider: AffiliationProvider = {
   id: 'crossref',
   label: 'Crossref',
-  async find({ identity, ctx, http, retry }) {
+  async find({ identity, ctx, http, retry, credential }) {
     const doi = normalizeDoi(identity.doi);
     if (!doi) return { status: 'skipped', reason: '缺少 DOI' };
     const url = `https://api.crossref.org/works/${encodeURIComponent(doi)}`;
-    const { data } = await requestJson(http, url, { provider: 'crossref' }, ctx, retry);
+    const { data } = await requestSourceJson(http,url,'crossref',credential,ctx,retry);
     const message = asRecord(asRecord(data)?.message);
     if (!message) throw new ProviderRequestError(invalidResponseError('crossref', 'Crossref 响应缺少 message'));
     const returned = normalizeDoi(message.DOI);
@@ -328,7 +329,8 @@ const BUILTIN: readonly AffiliationProvider[] = [
 ];
 
 export function findAffiliationProvider(id: string): AffiliationProvider | null {
-  return BUILTIN.find((provider) => provider.id === id) ?? null;
+  const canonical=id==='pdf_first_page'?'local_pdf':id;
+  return BUILTIN.find((provider) => provider.id === canonical) ?? null;
 }
 
 /**

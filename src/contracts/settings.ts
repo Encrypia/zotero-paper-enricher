@@ -1,4 +1,5 @@
 import { validateCustomSourceUrl } from './http.js';
+import type { MetricSystem } from './metrics.js';
 
 /**
  * 设置契约：模块 → 字段 → 途径（开关 + 顺序 [+ 模板]）。
@@ -119,6 +120,8 @@ export function shouldAnnotateSource(selectedId: string | null, orderedEnabledId
  * 响应字段用零依赖路径解析（`a.b[0].c`），不执行任意代码。
  */
 export interface CustomHttpSource {
+  /** 指标来源支持的体系；未指定的通用接口可返回多个体系。 */
+  metricSystems?: MetricSystem[];
   id: string;
   label: string;
   moduleId: string;

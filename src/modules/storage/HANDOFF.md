@@ -1,5 +1,17 @@
 # 身份匹配、持久化与统一写入交接
 
+## 2026-10-26：0.3.80 引文断点
+
+writeCitationGraph增加可选checkpoint写入：关系和游标同一记录持久化，写轻量checkpoint_citations历史，无逐页整图undo快照；相同记录跳过写入。普通写入保留原有审计/撤销。相关存储测试与引文断点失败恢复测试通过；真实对照原关系丢失0、计数改变0、其他记录改变0。契约1.3.6，详见docs/release/0.3.80-citation-resume.md。
+
+## 2026-10-25：0.3.49 期刊缓存
+
+StoredMetricSet 可带 journal 身份，writeMetrics 按 ISSN/ISSN-L/题名匹配同刊，在一条期刊记录下合并体系子记录，只保留各体系最新有效年度及其学科。不将未知/无数值新结果替代已有有效结果；同名 ISSN 冲突拒绝。全部变更走原 persistRecord 历史/撤销，无新增依赖，契约 1.3.3。1058/1058 全量及三篇同刊/年份/冲突集成测试通过；用户授权的 1856 Top 缓存已备份原子写回，原有 63 记录保留。见 docs/release/0.3.49.md。
+
+## 2026-10-25：0.3.48 跨模块修复授权增补
+
+contracts 1.3.2 新增 affiliation / StoredAffiliation；createStorageService 正式提供 affiliations，可跨服务/文件后端重启读取，走统一历史/导出/安全撤销。自动写入合并缺失国家/机构、保留已有值，手动结果优先；校验条目/权限/取消/来源，国家列表从最终机构生成。无新增依赖，旧记录不重写。tests/modules/storage/affiliation.test.ts 与 tests/integration/affiliation-persistence.test.ts 验证；npm test 1053/1053，类型/导入通过。真实新版本落库尚待安装验收，见 docs/release/0.3.48.md。
+
 状态：已实现（离线 + 内存后端验证；真实 Zotero 绑定与落盘后端待 12 集成）。
 
 ## 导出接口与契约版本
@@ -169,3 +181,15 @@ fail 1
 6. `StorageService.writeTags` 的命名空间约定（`pe/`）建议写入契约注释，避免 09/11 自行拼接前缀。
 
 
+
+## 2026-10-25：0.3.49 实机确认与 0.3.50 期刊缓存修复
+
+用户重新安装后 health、MCP 与扩展登记均确认 0.3.49 active，安装包哈希匹配。真实缓存 1856 条 Top、两个实库样本匹配、原文献及引用记录保持一致；0.3.49 安装 bundle 在隔离数据副本中读取两篇 Top 列回调成功。未使用 computer use。
+
+0.3.50 修复重复复制/扫描全表，目录和存储匹配增加按指标修订失效的快照、ISSN/名称索引，指标存储复用目录；窗口每十条让出事件循环。StorageBackend 新增内部可选 metricsRevision，仅成功指标提交递增；不支持的后端继续重新读取。公开契约 1.3.3、存储格式 1.0.0，无新依赖，无业务有效期。
+
+验证：npm test 1062/1062；typecheck、check:imports 通过；新增 tests/integration/journal-cache-performance.test.ts 覆盖并发、副本隔离、提交失效、磁盘失败、无变化写入与停止响应。真实数据副本的 1856 条窗口更新失败 0，外部请求 0；不是原生 Zotero UI 测试。IF/分区未配置，全部待补，未伪造。详见 docs/release/0.3.50.md。新包待用户从文件安装，未替换运行中的插件。
+
+## 2026-10-26：独立国家列保存
+
+为界面表头逐列选择，writeAffiliation 在仅国家集合（institutions 为空）写入时保留该 countries 集合；后补机构保留已存国家。正常带机构的来源结果仍以保留的机构字段为准，不混入被拒绝覆盖的来源国家。公共 WorkAffiliation 结构未改。新增仅国家→仅机构的真实存储服务回归用例，旧的不覆盖国家用例仍通过；见 docs/release/0.3.59-validation.md。本轮原生验证不改真实机构/国家记录。

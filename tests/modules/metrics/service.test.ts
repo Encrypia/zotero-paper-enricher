@@ -61,7 +61,7 @@ describe('指标服务：记录维度', () => {
     const service = localService(SAMPLE_CSV);
     const rows = records(await service.lookupJournal(journalQuery(), [2022, 2023], testContext()));
     const fields = buildMetricDisplayFields(rows);
-    assert.equal(fields.impactFactor, 'IF 6.1');
+    assert.equal(fields.impactFactor, '6.1');
     assert.equal(fields.partition, '1区，2区，JCR Q1');
     assert.equal(fields.top, '?');
     assert.equal(rows.filter((row) => row.system === 'jif').length, 2);
@@ -87,7 +87,7 @@ describe('指标服务：记录维度', () => {
     assert.ok(unknown);
     assert.equal(unknown.uncertain, true);
     assert.equal(unknown.value, 7.5);
-    assert.equal(buildMetricDisplayFields(rows).impactFactor, 'IF 6.1');
+    assert.equal(buildMetricDisplayFields(rows).impactFactor, '6.1');
     assert.equal(comparableMetrics(rows).length, 1);
     assert.ok(comparableMetrics(rows).every((row) => row.metricYear !== null));
   });
@@ -109,7 +109,7 @@ describe('指标服务：记录维度', () => {
     const service = createMetricsService({ providers: [createLocalTableProvider({ table })] });
     const rows = records(await service.lookupJournal(journalQuery(), [2023], testContext()));
     assert.equal(rows[0]?.value, 0);
-    assert.equal(buildMetricDisplayFields(rows).impactFactor, 'IF 0.0');
+    assert.equal(buildMetricDisplayFields(rows).impactFactor, '0.0');
   });
 
   it('结果只含契约指标字段，不写 libraryCatalog/callNumber', async () => {

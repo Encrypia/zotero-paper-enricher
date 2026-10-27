@@ -1,72 +1,72 @@
 <?xml version="1.0"?>
-<html xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
+<html class="pe-plugin-window" xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
 <head>
 <meta charset="utf-8"/>
 <title>条目信息补全</title>
 <style>
 :root{color-scheme:light dark}
-body{font:message-box;line-height:1.4;margin:0;padding:16px 18px 28px;color:#1f2d27;background:#f5f7f5}
+body{font:message-box;line-height:1.4;margin:0;padding:16px 18px 28px;color:CanvasText;background:Canvas}
 h1{font-size:1.45em;margin:0 0 6px}
 h2{font-size:1.1em;margin:14px 0 6px}
 p{margin:6px 0}
-.top{position:sticky;top:0;z-index:2;background:#f5f7f5;padding-bottom:8px;border-bottom:1px solid #dbe4dd}
-.status-line{font-weight:600;overflow-wrap:anywhere}
+.top{position:sticky;top:0;z-index:2;background:Canvas;padding-bottom:8px;border-bottom:1px solid color-mix(in srgb, CanvasText 20%, Canvas)}
+.status-line{font-weight:400;overflow-wrap:anywhere}
 .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
 button,select,input{font:inherit}
-button{padding:7px 13px;border:1px solid #176c4f;background:#fff;color:#176c4f;border-radius:5px;cursor:pointer}
-button.primary{background:#176c4f;color:#fff}
+button{padding:7px 13px;border:1px solid CanvasText;background:Canvas;color:CanvasText;border-radius:5px;cursor:pointer}
+button.primary{background:CanvasText;color:Canvas}
 button:disabled{opacity:.45;cursor:default}
-button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #2f8f6b;outline-offset:2px}
-.fieldset{display:flex;flex-wrap:wrap;gap:8px 18px;padding:10px 14px;background:#fff;border:1px solid #d7e0d9;border-radius:8px}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid CanvasText;outline-offset:2px}
+.fieldset{display:flex;flex-wrap:wrap;gap:8px 18px;padding:10px 14px;background:Canvas;border:1px solid color-mix(in srgb, CanvasText 20%, Canvas);border-radius:8px}
 .fieldset label{display:inline-flex;gap:6px;align-items:center}
-.progress{font-variant-numeric:tabular-nums;color:#41604f}
+.progress{font-variant-numeric:tabular-nums;color:GrayText}
 .message{margin:2px 0;padding:4px 8px;border-radius:4px;overflow-wrap:anywhere}
-.message-info{background:#eef4f0}
-.message-success{background:#e6f4ec}
-.message-warning{background:#fdf4e3}
-.message-error{background:#fbeaea;color:#8a1f1f}
-table{width:100%;min-width:900px;border-collapse:collapse;background:#fff;table-layout:fixed}
-.table-wrap{overflow-x:auto}
-th,td{border-bottom:1px solid #e2e9e4;padding:6px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
-th{position:sticky;top:0;background:#e5eee8;z-index:1;font-weight:600}
+.message-info{background:color-mix(in srgb, CanvasText 6%, Canvas)}
+.message-success{background:color-mix(in srgb, CanvasText 6%, Canvas)}
+.message-warning{background:color-mix(in srgb, CanvasText 6%, Canvas)}
+.message-error{background:color-mix(in srgb, CanvasText 6%, Canvas);color:CanvasText}
+table{width:100%;min-width:0;border-collapse:collapse;background:Canvas;table-layout:fixed}
+.table-wrap{overflow-y:auto;overflow-x:hidden;max-height:65vh;min-height:160px;overscroll-behavior:contain}
+th,td{border-bottom:1px solid color-mix(in srgb, CanvasText 20%, Canvas);padding:6px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+th{position:sticky;top:0;background:color-mix(in srgb, CanvasText 6%, Canvas);z-index:1;font-weight:400}
 /* 默认一行（省略号），点行展开下方详情行显示完整内容 */
 tbody tr{cursor:pointer}
 td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-tr[data-expanded="true"]{background:#eef4f0}
+tr[data-expanded="true"]{background:color-mix(in srgb, CanvasText 6%, Canvas)}
+tr[data-expanded="true"] .title-text{white-space:normal;overflow:visible;text-overflow:clip}
+/* 展开后整行都不再省略：标题、国家、机构、期刊名称、分区都要看全 */
+tr[data-expanded="true"] td{white-space:normal;overflow:visible;text-overflow:clip}
+.cell-progress{display:block;color:CanvasText;font-weight:400}
+.cell-message{display:block;font-size:11px;color:GrayText;margin-top:4px;overflow-wrap:anywhere}
 .detail-row{cursor:default}
-.detail-row>td{white-space:normal;overflow:visible;background:#f7faf8;padding:6px 8px}
+.detail-row>td{white-space:normal;overflow:visible;background:Canvas;padding:6px 8px}
 .detail-line{margin:1px 0;white-space:pre-line;overflow-wrap:anywhere}
-tbody tr:hover{background:#f4f8f5}
+tbody tr:hover{background:Canvas}
 /* 标题列最宽，其余按内容收窄 */
-th:nth-child(1){width:52%}
-th:nth-child(2){width:84px}
-th:nth-child(3){width:60px}
-th:nth-child(4){width:54px}
-th:nth-child(5){width:74px}
-th:nth-child(6){width:48px}
-th:nth-child(7){width:98px}
-th:nth-child(8){width:56px}
-th:nth-child(9){width:66px}
-th:nth-child(10){width:52px}
 .cell-title{width:auto}
 .title-text{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cell-main{overflow-wrap:anywhere}
-.cell-hint{display:block;color:#5b6f64;font-size:.85em;margin-top:2px;overflow-wrap:anywhere}
-.cell-unqueried{background:#fafbfa}
-.cell-empty{color:#6b7d72}
-.cell-failure{color:#8a1f1f}
-.cell-partial{color:#8a5a12}
+.cell-hint{display:block;color:GrayText;font-size:.85em;margin-top:2px;overflow-wrap:anywhere}
+.cell-unqueried{background:Canvas}
+.cell-empty{color:GrayText}
+.cell-failure{color:CanvasText}
+.cell-partial{color:CanvasText}
 .cell-plan{font-size:.85em;overflow-wrap:anywhere}
 .cell-review{font-size:.85em}
-.cell-empty[colspan]{text-align:center;color:#6b7d72;padding:18px}
+.cell-empty[colspan]{text-align:center;color:GrayText;padding:18px}
 button.mini{padding:1px 6px;font-size:.85em;margin-left:6px;border-radius:4px;vertical-align:middle}
-.manual-box{margin-top:6px;padding:6px 8px;background:#fff;border:1px solid #c9d6ce;border-radius:5px}
-.manual-hint{margin:0 0 6px;color:#5b6f64}
+.manual-box{margin-top:6px;padding:6px 8px;background:Canvas;border:1px solid color-mix(in srgb, CanvasText 20%, Canvas);border-radius:5px}
+.manual-hint{margin:0 0 6px;color:GrayText}
 .manual-actions{display:flex;gap:8px;align-items:center;margin:4px 0}
-.manual-input{width:100%;box-sizing:border-box;min-height:88px;font:inherit;padding:6px;border:1px solid #c9d6ce;border-radius:4px}
-.manual-message{margin:4px 0 0;color:#5b6f64;overflow-wrap:anywhere}
-.muted{color:#5b6f64}
+.manual-input{width:100%;box-sizing:border-box;min-height:88px;font:inherit;padding:6px;border:1px solid color-mix(in srgb, CanvasText 20%, Canvas);border-radius:4px}
+.manual-message{margin:4px 0 0;color:GrayText;overflow-wrap:anywhere}
+.muted{color:GrayText}
+h1,h2,h3,h4,strong,b,th,label,select,option{font-weight:400}
+a{color:inherit}
+input{accent-color:auto}
+thead label{display:inline-flex;align-items:center;gap:4px}
 </style>
+<link rel="stylesheet" href="chrome://paper-enricher/content/controls.css"/>
 </head>
 <body>
 <div class="top">
@@ -76,21 +76,14 @@ button.mini{padding:1px 6px;font-size:.85em;margin-left:6px;border-radius:4px;ve
 <button id="btn-fill" type="button" class="primary">信息补全</button>
 <button id="btn-cancel" type="button" disabled="disabled">停止</button>
 <button id="btn-reset-options" type="button">恢复默认选项</button>
+<progress id="progress-meter" value="0" max="1" aria-label="信息补全进度"></progress>
 <span class="progress" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">0/0</span>
 </div>
-<div class="fieldset" role="group" aria-label="处理字段">
-<label><input id="field-abstract" type="checkbox" checked="checked"/>原文摘要</label>
-<label><input id="field-fulltext" type="checkbox" checked="checked"/>全文</label>
-<label><input id="field-citations" type="checkbox" checked="checked"/>引用与被引</label>
-<label><input id="field-metrics" type="checkbox" checked="checked"/>期刊指标</label>
-</div>
-<p class="muted">列表先显示库里现有内容；点“补充缺失”按缺失项逐项查询并写入，已有的值不覆盖。全文列反映 Zotero 里已有的附件，本窗口不代下载附件。</p>
 </div>
 <div class="table-wrap">
-<table>
-<caption class="muted">已收录内容（点某一行展开完整内容；— 表示已查询但没有数据；0 是真实零值）</caption>
+<table class="header-fit-table" aria-label="文献信息">
 <thead>
-<tr><th scope="col">文献</th><th scope="col">原文摘要</th><th scope="col">全文</th><th scope="col">被引</th><th scope="col">参考文献</th><th scope="col">Top</th><th scope="col">国家</th><th scope="col">机构</th><th scope="col">期刊分区</th><th scope="col">IF</th></tr>
+<tr><th scope="col">文献</th><th scope="col"><label><input id="field-abstract" type="checkbox" checked="checked"/>原文摘要</label></th><th scope="col"><label><input id="field-fulltext" type="checkbox" checked="checked"/>全文</label></th><th scope="col"><label><input id="field-citations" type="checkbox" checked="checked"/>被引</label></th><th scope="col"><label><input id="field-referenced" type="checkbox" checked="checked"/>参考文献</label></th><th scope="col"><label><input id="field-top" type="checkbox" checked="checked"/>Top</label></th><th scope="col"><label><input id="field-country" type="checkbox" checked="checked"/>国家</label></th><th scope="col"><label><input id="field-affiliation" type="checkbox" checked="checked"/>机构</label></th><th scope="col"><label><input id="field-journalName" type="checkbox" checked="checked"/>期刊名称</label></th><th scope="col"><label><input id="field-metrics" type="checkbox" checked="checked"/>分区</label></th><th scope="col"><label><input id="field-impactFactor" type="checkbox" checked="checked"/>IF</label></th></tr>
 </thead>
 <tbody id="rows"></tbody>
 </table>

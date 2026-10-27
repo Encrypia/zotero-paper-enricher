@@ -1,6 +1,7 @@
 import { MIN_ABSTRACT_CHARACTERS } from '../../../contracts/abstract.js';
 import { fieldLocator } from '../../../contracts/evidence.js';
-import { invalidResponseError, ProviderIdentityMismatchError, ProviderRequestError, requestJson } from '../http.js';
+import { invalidResponseError, ProviderIdentityMismatchError, ProviderRequestError } from '../http.js';
+import { requestSourceJson } from './source-auth.js';
 import { asRecord, asString } from '../json.js';
 import { cleanMarkup, normalizeDoi } from '../text.js';
 import type { AbstractProvider } from './types.js';
@@ -11,13 +12,13 @@ export const semanticScholarProvider: AbstractProvider = {
   id: ID,
   label: 'Semantic Scholar',
   runnableWithoutDoi: false,
-  async find({ identity, ctx, http, retry }) {
+  async find({ identity, ctx, http, retry, credential }) {
     const doi = normalizeDoi(identity.doi);
     if (!doi) return { status: 'skipped', reason: '缺少 DOI' };
     const url =
       `https://api.semanticscholar.org/graph/v1/paper/DOI:${encodeURIComponent(doi)}` +
       '?fields=title,abstract,externalIds,url';
-    const { data } = await requestJson(http, url, { provider: ID }, ctx, retry);
+    const { data } = await requestSourceJson(http,url,ID,credential,ctx,retry);
     const record = asRecord(data);
     if (!record) throw new ProviderRequestError(invalidResponseError(ID, 'Semantic Scholar 响应不是对象'));
     const returned = normalizeDoi(asRecord(record.externalIds)?.DOI);

@@ -1,35 +1,35 @@
 <?xml version="1.0"?>
-<html xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
+<html class="pe-plugin-window" xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
 <head>
 <meta charset="utf-8"/>
 <title>论文补全设置</title>
 <style>
 :root{color-scheme:light dark}
-body{font:message-box;line-height:1.4;margin:0;padding:16px 18px 28px;color:#1f2d27;background:#f5f7f5}
+body{font:message-box;line-height:1.4;margin:0;padding:16px 18px 28px;color:CanvasText;background:Canvas}
 h1{font-size:1.45em;margin:0 0 6px}h2{font-size:1.1em;margin:0 0 6px}
-.top{position:sticky;top:0;z-index:2;background:#f5f7f5;padding-bottom:8px;border-bottom:1px solid #dbe4dd}
-.status-line{font-weight:600;overflow-wrap:anywhere}
+.top{position:sticky;top:0;z-index:2;background:Canvas;padding-bottom:8px;border-bottom:1px solid color-mix(in srgb, CanvasText 20%, Canvas)}
+.status-line{font-weight:400;overflow-wrap:anywhere}
 .toolbar{display:flex;gap:10px;align-items:center;margin:10px 0}
 button,input,textarea,select{font:inherit}
-button{padding:6px 12px;border:1px solid #176c4f;background:#fff;color:#176c4f;border-radius:5px;cursor:pointer;margin-right:6px}
+button{padding:6px 12px;border:1px solid CanvasText;background:Canvas;color:CanvasText;border-radius:5px;cursor:pointer;margin-right:6px}
 button:disabled{opacity:.45;cursor:default}
-button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #2f8f6b;outline-offset:2px}
-.section{background:#fff;border:1px solid #d7e0d9;border-radius:8px;padding:10px 12px;margin:10px 0}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid CanvasText;outline-offset:2px}
+.section{background:Canvas;border:1px solid color-mix(in srgb, CanvasText 20%, Canvas);border-radius:8px;padding:10px 12px;margin:10px 0}
 .field{padding-top:2px}
-.provider-list{list-style:none;margin:3px 0 0;padding:0;border:1px solid #c9d6ce;border-radius:4px;background:#fff;color:#1f2d27}
-.provider-list li{display:flex;align-items:center;gap:6px;margin:0;padding:0 6px;line-height:1.7;border-top:1px solid #e2e9e4;overflow-wrap:anywhere}
+.provider-list{list-style:none;margin:3px 0 0;padding:0;border:1px solid color-mix(in srgb, CanvasText 20%, Canvas);border-radius:4px;background:Canvas;color:CanvasText}
+.provider-list li{display:flex;align-items:center;gap:6px;margin:0;padding:0 6px;line-height:1.7;border-top:1px solid color-mix(in srgb, CanvasText 20%, Canvas);overflow-wrap:anywhere}
 .provider-list li:first-child{border-top:0}
 .provider-list li>label{display:inline-flex;align-items:center;margin:0;font-weight:400;white-space:nowrap}
 .provider-list li>label input[type=checkbox]{margin:0}
-.provider-list .provider-index{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 3px;border-radius:3px;background:#e5eee8;color:#176c4f;font-size:.78em;font-variant-numeric:tabular-nums}
+.provider-list .provider-index{display:inline-block;min-width:1ch;padding:0;border:0;border-radius:0;background:transparent;color:inherit;font:inherit;font-variant-numeric:tabular-nums}
 .provider-list .provider-label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .provider-list li .row-actions{margin-left:auto;gap:2px}
 .provider-list li .cell-hint{flex:0 0 auto;font-size:.82em}
 button.icon-button{padding:0;width:18px;height:18px;line-height:1;font-size:.95em;display:inline-flex;align-items:center;justify-content:center}
-.provider-select{min-width:180px}
+.provider-select{appearance:auto;font:inherit;min-width:140px;max-width:240px;margin:0;padding:0;min-height:22px}
 .model-controls{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;flex:1 1 auto;min-width:0}
 .model-controls input[type=text]{flex:1 1 160px}
-.model-picker{flex:0 0 auto;min-width:22px;padding:0 4px;font:inherit;line-height:1;border:1px solid #c9d6ce;border-radius:4px;background:transparent;color:inherit;cursor:pointer}
+.model-picker{flex:0 0 auto;min-width:22px;padding:0 4px;font:inherit;line-height:1;border:1px solid color-mix(in srgb, CanvasText 20%, Canvas);border-radius:4px;background:transparent;color:inherit;cursor:pointer}
 .row{display:flex;align-items:center;gap:8px;padding:1px 0}
 .row-tall{align-items:flex-start}
 .row-body{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;flex:1 1 auto;min-width:0}
@@ -37,22 +37,30 @@ button.icon-button{padding:0;width:18px;height:18px;line-height:1;font-size:.95e
 .row-actions{display:flex;flex:0 0 auto;gap:4px}
 .row-actions{margin-left:auto}
 .control{margin:2px 0}
-.control label{font-weight:600}
-.row input[type=text],.row input[type=password],.row input[type=number],.row textarea{flex:1 1 120px;min-width:80px;width:auto;box-sizing:border-box;padding:2px 4px;border:1px solid #c9d6ce;border-radius:4px}
+.control label{font-weight:400}
+.row input[type=text],.row input[type=password],.row input[type=number],.row textarea{flex:1 1 120px;min-width:80px;width:auto;box-sizing:border-box;padding:2px 4px;border:1px solid color-mix(in srgb, CanvasText 20%, Canvas);border-radius:4px}
 .row textarea{flex:1 1 100%;min-height:52px}
 textarea{min-height:52px}
 .messages{max-height:110px;overflow:auto;margin:6px 0}
 .section-feedback{margin:2px 0 4px}
 .section-feedback .message{margin:2px 0}
 .message{margin:2px 0;padding:4px 8px;border-radius:4px;overflow-wrap:anywhere}
-.message-info{background:#eef4f0}.message-success{background:#e6f4ec}.message-warning{background:#fdf4e3}.message-error{background:#fbeaea;color:#8a1f1f}
-.cell-hint{flex:1 1 100%;color:#5b6f64;font-size:.85em;margin:0;overflow-wrap:anywhere}
-.muted{color:#5b6f64}
+.message-info{background:color-mix(in srgb, CanvasText 6%, Canvas)}.message-success{background:color-mix(in srgb, CanvasText 6%, Canvas)}.message-warning{background:color-mix(in srgb, CanvasText 6%, Canvas)}.message-error{background:color-mix(in srgb, CanvasText 6%, Canvas);color:CanvasText}
+.cell-hint{flex:1 1 100%;color:GrayText;font-size:.85em;margin:0;overflow-wrap:anywhere}
+.muted{color:GrayText}
 @media (prefers-color-scheme: dark){
-  .provider-list{background:#2f2f2f;color:inherit;border-color:rgba(255,255,255,.28)}
-  .provider-list .provider-index{background:#2f8f6b;color:#fff}
+  .provider-list{background:Canvas;color:inherit;border-color:rgba(255,255,255,.28)}
+  .provider-list .provider-index{display:inline-block;min-width:1ch;padding:0;border:0;border-radius:0;background:transparent;color:inherit;font:inherit;font-variant-numeric:tabular-nums}
 }
+h1,h2,h3,h4,strong,b,th,label,select,option{font-weight:400}
+a{color:inherit}
+input{accent-color:auto}
+.provider-select::part(label-box),
+.provider-select::part(label),
+.provider-select menuitem,
+.provider-select menuitem::part(label){font-weight:400 !important}
 </style>
+<link rel="stylesheet" href="chrome://paper-enricher/content/controls.css"/>
 </head>
 <body>
 <div class="top">

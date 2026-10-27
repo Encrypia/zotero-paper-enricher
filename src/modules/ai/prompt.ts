@@ -47,7 +47,8 @@ export function buildUserMessage(materials: readonly AiMaterialInput[]): string 
 
 export function buildMessages(request: AiStructuredRequest): ChatMessage[] {
   return [
-    { role: 'system', content: buildSystemMessage(request.systemPrompt) },
+    // json_schema 不可用时会降级为 json_object；结构仍须在模型可见的提示中保留。
+    { role: 'system', content: `${buildSystemMessage(request.systemPrompt)}\n\n输出必须满足以下 JSON Schema（必填字段不可省略，类型不可改变）：\n${JSON.stringify(request.schema)}` },
     { role: 'user', content: buildUserMessage(request.materials) },
   ];
 }

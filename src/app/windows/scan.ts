@@ -1,18 +1,25 @@
+import type { HeaderSelectionStore } from '../../ui/header-selection.js';
 import type { JobContext, JobProgress } from '../../contracts/jobs.js';
 import type { ServiceMap } from '../../contracts/services.js';
 import { createScanController } from '../../ui/scan-controller.js';
 import { mountScanWindow } from '../../ui/dom/scan-window.js';
 import { currentWindow } from '../../ui/dom/dom-types.js';
-import type { ItemRef } from '../../contracts/identity.js';
-
-interface ScanArgs {
+import type { ItemRef } from '../../contracts/identity.js';interface ScanArgs {
+  headerSelections?: HeaderSelectionStore;
+  supportsItem?: (item: ItemRef) => Promise<boolean>;
   services: ServiceMap;
   items?: ItemRef[];
   collection?: { libraryId: number; collectionKey: string } | null;
   collectionName?: string | null;
   mode?: 'selected_items' | 'collection' | 'collection_recursive';
   titles?: Record<string, string>;
-  localFacts?: Record<string, { hasFulltext: boolean; hasAbstract: boolean; abstractChars: number; fulltextPages?: number | null }>;
+  localFacts?: Record<string, {
+    hasFulltext: boolean;
+    hasAbstract: boolean;
+    abstractChars: number;
+    fulltextPages?: number | null;
+    journalTitle?: string | null;
+  }>;
   /** 本地期刊信息目录（读取缓存指标）。 */
   catalog?: { freshMetrics(journalKey: string): Promise<unknown[] | null> };
   /** 主窗口提供的「在系统浏览器打开链接」；返回 false 表示打不开。 */
@@ -37,6 +44,7 @@ if (!services) {
 } else {
   const titles = args?.titles ?? {};
   const controller = createScanController({
+    headerSelections: args?.headerSelections,
     services,
     label: (item: ItemRef) => titles[`${item.libraryId}/${item.itemKey}`] ?? `${item.libraryId}/${item.itemKey}`,
     initialScope: {
@@ -49,13 +57,16 @@ if (!services) {
       ? (jobId, signal, onProgress) => args.createContext!(jobId, signal, onProgress)
       : undefined,
     localFacts: args?.localFacts,
+    supportsItem: args?.supportsItem,
     journalCache: args?.catalog
       ? { freshMetrics: (key: string) => args!.catalog!.freshMetrics(key) as Promise<never[] | null> }
       : undefined,
   });
-  mountScanWindow({
+  const dispose = mountScanWindow({
     controller,
+    readMetricTemplate: async () => (await services.settings.readModule('metrics'))?.fields.find(field => field.field === 'partition')?.template ?? null,
     resolveTitle: (item) => titles[`${item.libraryId}/${item.itemKey}`] ?? null,
     openExternal: args?.openExternal ?? null,
   });
+  currentWindow()?.addEventListener('unload',dispose);
 }

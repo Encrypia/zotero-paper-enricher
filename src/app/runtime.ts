@@ -126,10 +126,24 @@ export interface RuntimeAttachmentsApi {
   ): Promise<RuntimeItem | null>;
 }
 
+/**
+ * 条目列表视图（`ZoteroPane.itemsView`）。
+ *
+ * 只声明"轻量重画"用到的两个成员：清行缓存 + 重画可见行。用它代替
+ * `ItemTreeManager.refreshColumns()` 可以避免重新载入列表（那会把滚动位置拉回选中项）。
+ */
+export interface RuntimeItemTreeView {
+  /** 清行缓存：`ids` 为条目 ID 数组，`true` 表示全部。 */
+  invalidateRowCache?(ids: number[] | true): void;
+  /** 只重画可见行；不改选中，也不改滚动位置。 */
+  tree?: { invalidate?(): void };
+}
+
 export interface RuntimeZoteroPane {
   getSelectedItems?(): RuntimeItem[];
   getSelectedCollection?(asID?: boolean): RuntimeCollection | number | false | null;
   selectItem?(itemID: number): Promise<unknown>;
+  itemsView?: RuntimeItemTreeView;
 }
 
 export interface RuntimeXulDocument {
@@ -211,6 +225,7 @@ export interface RuntimeZotero {
   File?: RuntimeFileApi;
   DataDirectory?: { dir: string };
   PDFWorker?: RuntimePdfWorkerApi;
+  Fulltext?: { getPages(itemID: number): Promise<{ total?: number; indexedPages?: number } | false | null> };
   Attachments?: RuntimeAttachmentsApi;
   Promise?: { delay(ms: number): Promise<void> };
   /** 已核对：`Zotero.launchURL(url)` 用系统浏览器打开链接。 */

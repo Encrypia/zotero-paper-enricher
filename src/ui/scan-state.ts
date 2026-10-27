@@ -60,6 +60,8 @@ export interface SkippedRow {
 }
 
 export interface ScanWindowState {
+  activeItemKey: string | null;
+  activeFields: ScanField[];
   phase: ScanPhase;
   scope: ScopeSelection;
   fields: FieldSelection;
@@ -74,6 +76,11 @@ export interface ScanWindowState {
 }
 
 export type ScanAction =
+  | { type: 'citation_sources_paused'; message: string }
+  | { type: 'fields_active'; fields: ScanField[] }
+  | { type: 'fill_started'; total: number }
+  | { type: 'item_started'; key: string; label: string }
+  | { type: 'item_updated'; row: ScannedItem }
   | { type: 'scope_changed'; scope: ScopeSelection }
   | { type: 'field_toggled'; field: ScanField; enabled: boolean }
   | { type: 'options_reset'; fields: FieldSelection }
@@ -98,6 +105,8 @@ const MAX_MESSAGES = 20;
 
 export function createScanState(patch: Partial<ScanWindowState> = {}): ScanWindowState {
   return {
+    activeItemKey: null,
+    activeFields: [],
     phase: patch.phase ?? 'idle',
     scope: createScopeSelection(patch.scope),
     fields: createFieldSelection(patch.fields),
@@ -130,8 +139,8 @@ function invalidate(state: ScanWindowState): ScanWindowState {
   return {
     ...state,
     phase: 'idle',
-    rows: [],
-    skipped: [],
+    rows: state.rows,
+    skipped: state.skipped,
     summary: null,
     retryKeys: [],
     progress: createJobProgress(0),
@@ -145,9 +154,19 @@ function busy(state: ScanWindowState): boolean {
 
 export function reduceScan(state: ScanWindowState, action: ScanAction): ScanWindowState {
   switch (action.type) {
+    case 'fields_active': return { ...state, activeFields: action.fields };
+    case 'fill_started':
+      return { ...state, phase: 'running', activeItemKey: null, summary: null, progress: createJobProgress(action.total) };
+    case 'item_started':
+      return { ...state, activeItemKey: action.key, progress: { ...state.progress, currentLabel: action.label } };
+    case 'item_updated': {
+      const key = itemKeyOf(action.row.item);
+      const exists = state.rows.some(row => itemKeyOf(row.item) === key);
+      return { ...state, rows: exists ? state.rows.map(row => itemKeyOf(row.item) === key ? action.row : row) : [...state.rows, action.row] };
+    }
     case 'scope_changed': {
       if (busy(state)) return state;
-      return invalidate({ ...state, scope: createScopeSelection(action.scope) });
+      return invalidate({ ...state, rows: [], skipped: [], scope: createScopeSelection(action.scope) });
     }
     case 'field_toggled': {
       if (busy(state)) return state;
@@ -176,14 +195,14 @@ export function reduceScan(state: ScanWindowState, action: ScanAction): ScanWind
     }
     case 'local_failed': {
       if (busy(state)) return state;
-      return { ...state, phase: 'failed', messages: withMessage(state, errorMessage(action.message)) };
+      return { ...state, phase: 'failed', activeItemKey: null, messages: withMessage(state, errorMessage(action.message)) };
     }
     case 'scan_started': {
       if (!canScan(state)) return state;
       return {
         ...state,
         phase: 'scanning',
-        rows: [],
+        rows: state.rows,
         skipped: [],
         summary: null,
         retryKeys: [],
@@ -265,6 +284,7 @@ export function reduceScan(state: ScanWindowState, action: ScanAction): ScanWind
       return {
         ...state,
         phase: 'completed',
+        activeItemKey: null,
         summary: action.summary,
         retryKeys: [],
         progress: { ...state.progress, currentLabel: null },
@@ -279,6 +299,7 @@ export function reduceScan(state: ScanWindowState, action: ScanAction): ScanWind
       return {
         ...state,
         phase: 'cancelled',
+        activeItemKey: null,
         summary: action.summary,
         retryKeys: [],
         progress: { ...state.progress, currentLabel: null },
@@ -287,6 +308,9 @@ export function reduceScan(state: ScanWindowState, action: ScanAction): ScanWind
           text: `已取消：完成 ${action.summary.written + action.summary.skipped} 篇，未执行 ${action.summary.pending} 项写入。`,
         }),
       };
+    }
+    case 'citation_sources_paused': {
+      return {...state,phase:'failed',activeItemKey:null,messages:withMessage(state,warningMessage(action.message))};
     }
     case 'run_failed': {
       if (state.phase !== 'running' && state.phase !== 'cancelling') return state;
@@ -344,18 +368,15 @@ export function canPreviewAgain(state: ScanWindowState): boolean {
   return !busy(state) && validateScope(state.scope).length === 0 && state.scope.items.length > 0;
 }
 
-/** 顶部的当前状态行：只报条目数与待补数，范围由打开方式决定，不在界面上改。 */
+/** 顶部只显示运行结果和异常；所选、待处理数量由进度控件表达。 */
 export function statusLine(state: ScanWindowState): string {
-  const todo = state.rows.filter(
-    (row) => (state.fields.abstract && !row.existingAbstract) || (state.fields.fulltext && !row.localFulltext),
-  ).length;
   switch (state.phase) {
     case 'idle':
       return '正在读取本地状态…';
     case 'scanning':
       return `正在查询缺失信息…（${state.progress.completed}/${state.progress.total}）`;
     case 'preview':
-      return `已选 ${state.rows.length} 篇 · 待补 ${todo} 篇`;
+      return '';
     case 'running':
     case 'cancelling':
       return `正在写入…（${state.progress.completed}/${state.progress.total}）${
@@ -372,7 +393,7 @@ export function statusLine(state: ScanWindowState): string {
     case 'failed':
       return state.messages.at(-1)?.text ?? '执行失败';
     default:
-      return `已选 ${state.rows.length} 篇`;
+      return '';
   }
 }
 

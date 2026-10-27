@@ -2,6 +2,23 @@
 
 状态：逻辑与状态机已实现并有自动化测试；DOM/XHTML 交互仅实现，尚未人工验收（见“未自动化”）。
 
+## 2026-10-27：0.3.89 补全不再提示「断点与引文关系已保存」
+
+- 断点续抓时，`writeCitationGraph` 常被判为「未变化」（`skipped`），但实际内容已更新；
+  `scan-controller` 原本把它升级成 `written` 并附原因「断点与引文关系已保存」，于是这一行
+  的「被引 / 参考文献」列下面每次补全都会多出一句与用户无关的提示。现在**保留计入已写入的
+  语义、去掉提示文案**（`reason: null`）。真正的异常（计数已保存但关系未更新、来源暂停）照旧显示。
+- 验证：`tests/ui/scan-metadata.test.ts` 新增「断点续抓写入被判未变化时不再提示」；
+  本模块相关 42 个用例通过（scan-flow / scan-window / scan-metadata / journal-maintenance）。
+
+## 2026-10-25：0.3.46 用户 Bug 列表
+
+- 修复 Top 名单 XHTML 裸 hidden；普通点击在原行换行展开标题，手动摘要入口独立保留。
+- 补全按篇查询/写入/读取本地/更新行，列表与展开状态保留，当前行显示补全中，原生进度条按篇更新，停止后不再处理后续项。
+- AI 窗口新增 `startSummary(useFulltext?)` 一键流程，默认仅摘要；显式全文才延迟读取本地 PDF，提示额外 token 和前 20 页范围。移除用户可见的材料预览、确认和批量按钮，内部保留预算与服务确认契约。结果逐篇回填且不覆盖已有简记。
+- `npm test` 1027/1027，定向 UI+AI+凭据测试 199/199，typecheck/imports 通过；8 份源/打包 XHTML 均通过真正 XML 解析。DOM 为 fake DOM 自动化证据，未做 GUI 或目视验收。
+- 必要 app/AI/版本文件由本对话用户授权跨模块修改；完整行为、API 参数、真实远端连接结果和安装状态见 [0.3.46 发布交接](../../docs/release/0.3.46.md)。
+
 ## 2026-10-24 追加（0.3.10 – 0.3.14）
 
 - 补全窗口新增 7 个展示列：`Top`、`国家`、`机构`、`期刊分区`、`IF`、`简记`、`标签`。
@@ -157,3 +174,253 @@ node --test "work/tsc/m11/tests/ui/*.test.js"             → tests 61 / suites 
 4. **引文计数归属**：`fetchEdges()` 不返回计数，`StoredCitationGraph.counts` 只能复用 `statistics().perSource`。请求在 `CitationGraphPage` 增加 `counts` 或说明两方向计数来源。
 5. **AI 预览与简记的关系**：`NotesService.buildNote()` 不接受 `AiStructuredRequest.confirmation`，界面只能在批量层面做“预览+确认”闸门。请求让 notes 内部复用 `ai.previewMaterials` 的确认凭据，或在契约里明确批量确认语义。
 6. **全文附件写入**：界面无法预览“附件变更”，因为 `StorageService` 没有附件写入接口。若将来支持下载附件，请提供计划与执行分离的接口。
+# 2026-10-25 增补：0.3.47
+
+## 后续 0.3.49：一刊一行、分体系最新结果
+
+期刊窗口按钮“更新期刊信息”，一行展开各体系/学科/最新年度/更新日期；缓存无有效期，指标补缺不按论文年份筛选。字段独立补缺，按体系复用；每条期刊完成后刷新原行，进度变化复用其余行。Top 首次打开导入默认名单，后续尊重用户清空，不重复覆盖。1058/1058、类型/导入、XML 通过；数据服务验证及真实数据写回见 docs/release/0.3.49.md。原生新版目视/按钮验收仍待安装，禁止 computer use。
+
+## 后续 0.3.48 修复
+
+fillGaps 改为每篇按引文/机构/指标/摘要/全文逐字段查询、提交和回读，错误按字段显示并继续，取消保留已完成数据。计数先保存且明确零不抓空关系，新增边与覆盖合并；原数据读取失败拒绝覆盖。机构合并移入 storage。fieldMessages 是内部可选字段；缺 IF/分区源在单元格与设置说明。1053/1053 全量、类型/导入及 XML 通过；slow-fulltext/cancel/failure 与 fake DOM 见 tests/ui/scan-{metadata,window}.test.ts。安装/原生效果待验证，见 docs/release/0.3.48.md。
+
+待补缺口增加被引/参考、机构/国家、分区，确知零值保留；补全逐字段显示忙状态，已有 IF/手动机构与已知计数保留。AI log 移到设置栏底部，删除旧指引；完整 PDF 自动分段流程保持一键逐条。DOI/保存摘要同一行，8 个窗口采用共享原生紧凑按钮样式。UI 新增 affiliation 可选字段，兼容旧四字段调用。
+
+验证：npm test 1043/1043（含 UI fake DOM），typecheck/imports 通过。详见 docs/release/0.3.47.md。禁止 computer-use，原生目视验收和新版运行尚未完成；无真实文库写入与付费批量 AI 请求。
+
+## 2026-10-25：0.3.51 AI 字段与设置修复
+
+本次用户要求及交付详见 `docs/release/0.3.51.md`。新增 AI 关键词生成适配器（摘要 → 预览凭据 → 模型术语），调用 storage.keywords.writeItemIndex 保存独立 AI 标签，所有类别中的 model 术语进入 AI 标签列；不使用普通 Zotero tags 判定已有 AI 标签，也不在总结时写普通 tags。简记列表/展开仅展示 oneLine，保留既有结构化存储。保存后回调主窗口使该条目的列缓存失效。
+
+全文存在性只查 PDF 附件元数据及文件存在性；打开 AI 和补全窗口不读取 PDF。journalArticle 之外的普通条目在两个窗口保留“不支持非期刊论文”行并跳过抓取/生成。两个列表采用内部滚动和 sticky 表头。设置服务商改原生 menulist、预设 URL 固定、修正异步默认 custom 初始化与切换保存，避免跨服务商回填旧凭据。
+
+编译通过，全量 1,067/1,067 测试通过；追加原生下拉断言与保存回调后针对性测试 19/19、34/34、17/17 通过；导入边界检查、构建和 ZIP 校验通过。版本 0.3.51，产物 release/paper-enricher-0.3.51.xpi。没有真实 AI 请求、真实文库操作或安装；原生控件视觉与实际滚动布局仍待真机验收。所有已有工作区改动保留，未提交或推送。
+
+## 2026-10-25：0.3.53 默认指标表与新词管理
+
+已打包未安装，详见 docs/release/0.3.53.md。默认本地 provider 内联 JCR 2025 指标年公开表（原 22,643 行，22,215 条有可用 IF/分区记录，其中数值 JIF 21,975 条）与 CAS 2025 表（21,772 行），保留源 URL/SHA256/年份/学科/版本。自定义来源优先、年度表补缺；字段关闭继续生效。严格标识优先、冲突拒绝；无标识时唯一刊名回退标不确定，不推算缺失值。快照不是官方实时接口。
+
+新词管理在 AI 总结的独立子窗口，可编辑、删除、加入持久词表、检测字面相似候选并人工确认合并；词表使用既有 storage.keywords，显式别名与待处理队列通过独立 prefs 键持久化，未复用期刊别名。合并更新当前 AI 列表索引及后续生成，不批量改写其它文献或普通标签。统一 NFKC/英文大小写/空白识别。生成与显示跨所有类别最多 10 个 AI 标签，既有底层索引不直接删除。
+
+验证：编译、全量 1,075/1,075、最后相关专项 27/27、导入边界、构建/ZIP 校验通过。release/paper-enricher-0.3.53.xpi，SHA256 8def8dfc2af84c2fbf7768a67bf90859b452123c7a978867b7c2c163accceb48。当前 Zotero 有打开的 AI 总结窗口，本轮未安装、未关闭窗口、未发真实 AI 请求、未操作真实文库，也未提交/推送 Git；原生窗口和实库指标写回尚未验证，不能表述为已完成。
+
+## 2026-10-26：0.3.54 黑白灰界面与实机收尾
+
+已安装并正常重启。窗口和设置取消彩色、额外加粗及排序数字底框；原生 computed style 确认字重 400、数字透明背景和零边框。修复 item-tree-columns 指标对象覆盖简记/标签的问题，仅合并三个指标字段，加入联合列回归用例。三篇期刊 IF、CAS/JCR、AI 标签 10/8/10 及新词编辑、加入、大小写去重、显式别名合并、重开/重启保存均通过。全文读取 0、AI 请求 0。编译、36/36 专项、导入边界、构建及 ZIP 校验通过；调试配置已清理。详见 docs/release/0.3.54-validation.md。公共契约未改，未提交/推送。
+
+## 2026-10-26：0.3.55 原生控件与提示精简
+
+恢复输入控件原生 accent-color:auto；修正服务商 XUL 下拉内部 label-box/label 的字重，避免只改宿主仍显示加粗。展开菜单后五个服务商与内部选中文字均实测 400。删除信息补全窗口两段静态说明，保留无障碍表格名称。已打包安装，编译/36 项专项/ZIP 校验通过；全文读取及 AI 请求均为 0，详见 docs/release/0.3.55-validation.md。无契约或业务存储变更。
+
+## 2026-10-26：0.3.56 AI 窗口精简
+
+删除三处冗余说明和初始材料/用量/容器状态文本，保留篇数、运行状态和失败提示。开始/停止按钮在左，全文复选框靠右，提示为“模型用量大”；未改用量和新词容量限制。已安装并原生核对同一行位置及默认未勾选状态。编译、49 项专项、构建/ZIP 验证通过，全文读取/AI 请求均为 0。详见 docs/release/0.3.56-validation.md。
+
+## 2026-10-26：0.3.57 统一进度条与取消篇数注释
+
+AI 使用与信息补全相同的原生 progress 控件，随 completed/total 更新。取消将处理/已选/待补篇数、材料/用量/容器重复状态；空状态行隐藏，AI 错误和警告仍显示。已安装并原生核实两个窗口进度条和状态行，全文与 AI 请求均为 0。编译、52/52 专项、构建/ZIP 校验通过，详见 docs/release/0.3.57-validation.md。
+
+## 2026-10-26：0.3.59 表头逐列选择、设置和列表统一
+
+已安装。抓取九列独立开关，AI 简记/标签独立，全文选项移入表头；未勾不补写，指标自动缓存同样遵守列选择（内部 JobContext 的 paperEnricherColumns 提示仅用于窗口接线，公共契约未变）。国家支持独立 countries 集合，后补机构不丢失。设置移除重复字段标题/总开关/小字提示，保留来源启用与排序；旧关闭总开关加载时迁移为启用。所有插件列表共用紧凑白灰行，详情底色同属主行；Top 文本编辑器按行着色。分区默认宽 130px，表头不换行。构建为共享 CSS URL 加内容哈希。实机交互和样式验证通过，PDF/AI 调用均 0，文库业务记录未变化。验证阶段及日志详见 docs/release/0.3.59-validation.md，未提交/推送。
+
+
+## 2026-10-26：0.3.61
+
+表头选择和 AI 素材来源持久化，抓取/AI 无横向溢出；简记加宽、关键词计数、页数缓存与推荐种子五列。期刊三按钮加原生进度条，七列、Top 火焰、数值 IF 与统一分区模板。设置标题和分区预览字段调整。原生窗口、关闭重开和完整重启通过。
+
+验证：全量 1091/1091，追加期刊专项 10/10；原生窗口 PDF 抽取和 AI 生成均 0。依赖无新增，详情见 docs/release/0.3.61-validation.md。未提交或推送。
+
+## 2026-10-27：0.3.64 展开显示国家/期刊分区、手动输入不被刷新关掉、去掉「期刊缓存未变化」
+
+- **不再显示无变化跳过**：`scan-controller` 新增 `isQuietSkipReason()`，`skipped` 且原因只是
+  「期刊缓存未变化」「内容相同」这类时，既不进字段提示也不进消息列表；带问题信号
+  （失败/无法/未配置/少于…）的原因照常显示，避免把真实问题一起藏掉。
+- **点行展开显示完整内容**：`scan-window` 的详情行现在固定补上「完整标题 / 国家 / 机构 /
+  期刊分区」四行（原来只有手动摘要输入框），同时 `scan.xhtml` 让展开行的 `td` 取消省略号，
+  国家、机构、期刊分区在单元格里也不再被截断。
+- **手动粘贴输入区不再被刷新关掉**：展开状态改为按条目键记在 `expandedKeys`（原变量只影响
+  行高亮，详情行每次重画都会重新隐藏），并记录 `focusedManualKey`，重画后把焦点与光标还给
+  输入框；草稿仍按条目键保留，所以补全过程中重新渲染不会丢已粘贴的内容。
+- 验证：`tsc` 通过；新增/更新 `tests/ui/scan-window.test.ts`（展开详情、国家与分区完整显示、
+  刷新后输入区仍打开且草稿/焦点保留、缓存未变化不提示）；全量 1099/1099。
+
+## 2026-10-27：0.3.65 列表不再弹回选中项、收藏夹范围跟随「显示子收藏夹」
+
+- **下滚列表被弹回选中条目**：根因是 `item-tree-columns` 在数据到位后调
+  `ItemTreeManager.refreshColumns()`——Zotero 收到 `itemtree/refresh` 会走
+  `ItemTree#refreshAndMaintainSelection()`（重新查询整份列表再"恢复选中"），恢复选中把滚动
+  位置拉回选中项。滚动时新行进入视口 → 触发行缓存未命中 → 加载完就 refresh → 弹回，如此往复。
+  改为清行缓存 + `itemsView.tree.invalidate()`：只重画可见行，选中/滚动/排序都不动；拿不到
+  列表视图时宁可不刷新，也不再用 `refreshColumns()` 换取一次跳动。`unregister()` 里那次多余
+  的 refresh 也删掉（`unregisterColumn` 自己会通知）。
+- **收藏夹范围含子收藏夹**：收藏夹右键枚举条目时读 Zotero 的「显示子收藏夹中的条目」开关
+  （pref `recursiveCollections`，`Zotero.Prefs` 自动补 `extensions.zotero.`）；开着就把
+  `includeSubcollections` 传下去且 `mode` 记为 `collection_recursive`，条目数与右侧列表一致，
+  窗口范围文案也显示「含子收藏夹」。适配器本来就会递归子收藏夹，之前只是被硬编码成 false；
+  `zotero-library.listCollectionItems` 顺带按条目 ID 去重（同一篇同时在父、子收藏夹时 Zotero
+  只显示一次，插件也不能算两次）。
+- 验证：`tsc` 通过；`item-tree-columns.test.ts` 新增「只重画不 refreshColumns」「没有列表视图
+  也不回退」；`bootstrap.test.ts` 新增「递归收藏夹枚举父+子条目且重复成员只算一次」；
+  全量 1102/1102。
+
+## 2026-10-27：0.3.66 被引 / 参考文献列不再显示来源
+
+- `scan-controller` 新增 `fieldMessageFor(field, reason)`：`citations` 字段的来源类过程说明
+  （「X 报告总量 N，本次仅取 M 条」「X 命中限流（429），当前批次跳过该来源」「来源 x 未实现」等）
+  不再落到字段提示，被引与参考文献列下面只剩数字；真正的配置/失败原因（「未配置引文来源」
+  「字段已在设置中关闭」「X 请求失败：网络超时」）仍然显示，用来解释为什么是「无」。
+- 验证：`tests/ui/scan-window.test.ts` 新增「被引与参考文献列不显示来源说明」「来源类说明被过滤、
+  配置与失败原因保留」两例；全量 1104/1104。
+
+## 2026-10-27：0.3.67 保存 Top 名单后重算 Top 标识、新增「期刊简称」列与补全
+
+- **Top 名单改动后重算存量标识**（回应「从名单里删掉期刊后条目还显示 TOP」）：`app/top-reapply.ts`
+  按新名单遍历已保存的期刊指标，只重写判定变化的期刊（删掉 → 所有指标 `topJournal=false` 且移除
+  Top 伪指标；新增 → 补上 Top 伪指标）。`composition.ts` 把它作为 `applyTopList` 传给「Top 期刊名单」
+  窗口，保存后立即重算并刷新条目列，状态行显示「更新了 N 个期刊的 Top 标识」。
+- **期刊简称列**：`SCAN_COLUMNS` 新增「期刊简称」（与 Top/分区/IF 同属期刊组），列显示条目里
+  `journalAbbreviation` 的现状（无 → 「无」），展开详情行也列出完整简称。
+- **期刊名称 vs 期刊简称**：Zotero 里是两个不同字段——`publicationTitle`（期刊名，标题下方那一行）
+  与 `journalAbbreviation`（期刊简称）。此前本插件只把简称当**匹配别名**读（`docs/…`），从不写入。
+  本次新增的补全只针对简称；期刊名仍由 Zotero/其他插件负责，插件不做写入。
+- **简称来源（不联网）**：`app/journal-abbreviations.ts` 读 Zotero 自带缩写表——优先数据目录的
+  `abbreviations.json`（用户装过 Medline/WoS 列表时），否则 `resource://zotero/schema/abbreviations.json`
+  （内置 MEDLINE + Title Word，约 2700 条整刊名）；只按整刊名精确匹配（归一化规则同
+  `Zotero.Cite.getAbbreviation` 的 `normalizeKey`），不拼逐词缩写，查不到就不填。
+- **写入规则**：只填空值、不覆盖已有写法、不写空串；失败原因写在对应字段提示上。当前由接线层用
+  `Zotero.Item#setField + saveTx` 完成（见下方接口变更请求），完成写回后同步本地事实，避免同一窗口
+  再点补全时又显示「无」。
+- 验证：`tests/integration/journal-abbreviations.test.ts`（归一化、表解析、用户表优先、内置表回退、
+  查不到不编造、写入只填空值）+ `tests/integration/top-reapply.test.ts`（删/增/不变/未知/批量统计）
+  + `tests/ui/scan-window.test.ts`（简称列显示「无」→补全后显示、已有值不重复写）；全量 1119/1119。
+
+### 接口变更请求（转 02-storage / 基础任务）
+
+`journalAbbreviation` 的写入目前落在接线层，绕过了 storage 的字段归属与审计/撤销。建议在契约
+下一版给 `StorageService` 增加可选能力：
+
+```ts
+/** v1.x 可选：写单个条目字段；实现方必须校验字段白名单与"只填空值"策略。 */
+writeItemField?(
+  item: ItemRef,
+  field: 'journalAbbreviation',
+  value: string,
+  ctx: JobContext,
+): Promise<ProviderResult<WriteOutcome>>;
+```
+
+接线层已把调用收在一处（`writeJournalAbbreviation()`），契约提供后替换实现即可，界面无需改动。
+
+> 0.3.69 已按用户要求把该列换成「期刊名称」（只显示），缩写表读取与临时写入全部删除，
+> 上面的 `writeItemField` 请求随之作废。
+
+## 2026-10-27：0.3.73 一键清除变快：整批一次落盘 + 进度条
+
+- **为什么原来慢**：清除本身只删插件自己的 `metrics` 记录（不动任何条目），但文件后端**每删一条**
+  都会 clone 整份 store、序列化、落盘并写备份——store 里还有摘要、引文图、关键词索引，所以删 N 个
+  期刊 = 重写 N 次整份 store，几百个期刊要等很久。
+- **改法**：`StorageBackend` 新增可选 `deleteRecords(kind, keys)`（[backend.ts](file:///E:/data/Zotero-paper-enricher/src/modules/storage/backend.ts)），
+  文件后端与内存后端都实现为「一次 clone + 一次落盘」；`journal-maintenance.clear()` 优先走批量，
+  后端没有批量能力时才逐条删。
+- **进度**：「一键清除」期间状态行显示「正在清除 x/y 个期刊记录…」，右上角进度条与 `x/y` 数字随
+  清除推进（每次回调 `onProgress(done,total)` 就重画）；`JournalsViewModel.cancellable=false` 时
+  「停止」禁用（这是不可中断的批量删除），结束后照旧重新载入列表。
+- 验证：`journal-maintenance.test.ts` 新增「走批量只删一次、进度 0→total→total」「后端没有批量能力
+  时逐条删并逐条回报」；`journals-window.test.ts` 新增「清除中不能点停止、进度数字与进度条同步」；
+  全量 1146/1146。
+
+## 2026-10-27：0.3.72 AI 自动加入词表；词表一键查找相似词条并选主词条
+
+- **AI 窗口新增选项「自动加入词表」**（[ai.xhtml](file:///E:/data/Zotero-paper-enricher/src/ui/content/ai.xhtml) 的
+  `#auto-accept-terms`）：勾上后新词不进临时容器，`collectNewTerms()` 直接 `termLibrary.add(term.term)`
+  写进最终词表（保留原始大小写；单个词加入失败只记一条提示，不打断整批）。选择随表头偏好一起
+  持久化（`AiHeaderSelection.autoAcceptTerms`）。未勾选时行为与之前完全一致。
+- **词表新增「查找相似词条」**：`groupSimilarTerms()`（并查集 + 现有的 `similarTerms` 阈值）把相似词
+  聚成组，单个词不成组；面板里每组给出「主词条」下拉 +「合并」，合并对组内其它词逐个调用
+  `library.merge(副词条, 主词条)` —— 会改写条目关键词、并把副词条记成主词条的**别名**
+  （`term-library` 既有逻辑），随后 `applyKeywordAliases()` 重新折算。
+- **以后 AI 生成同组词条会被自动换成主词条**：`canonicalize()` 已经按别名表折算，AI 结果在写入前
+  就会替换成主词条，无需额外逻辑；副词条在词表里作为别名显示。
+- 验证：新增 `tests/ui/keyword-autogroup.test.ts`（分组纯净性；自动模式进词表且容器为空、保留大小写；
+  手动模式仍进容器；分组后选主词条合并 → 副词条变别名且不再是独立词条；无相似词时给提示）；
+  全量 1144/1144。
+
+## 2026-10-27：0.3.71 期刊信息可删除单刊、一键清除（带二次确认）
+
+- 表尾新增 **操作** 列：每行一个「删除」，只删该期刊在插件存储里的 `metrics` 记录，不动条目字段；
+  更新进行中按钮禁用，避免与写入交叉。
+- 工具栏新增 **一键清除**：点击先弹确认框，文案为「这会完全清除本地期刊的信息，以后需要重新查询。」
+  （`CLEAR_JOURNALS_CONFIRM`，见 `journals-window.ts`），取消则不做任何事；没有期刊时按钮禁用。
+- 装配层新增 [journal-maintenance.ts](file:///E:/data/Zotero-paper-enricher/src/app/journal-maintenance.ts)：
+  `remove(key)` / `clear()` 直接删后端的 `metrics` 记录（`deleteRecord` 会递增 `metricsRevision`，
+  期刊目录缓存随之失效），有变化时回调刷新条目列。删除后窗口重新载入，状态行显示删除/清除结果。
+- 验证：`journals-window.test.ts` 新增「每行删除」「一键清除先确认、取消不执行、确认才执行」
+  「更新中禁用、空列表禁用」；`journal-maintenance.test.ts` 新增「只删目标期刊」「不动摘要等其它记录」
+  「无记录不触发通知」；全量 1138/1138。
+
+## 2026-10-27：0.3.70 排序表头改为无框标签、Top 名单表补齐期刊信息的列
+
+- **排序表头不再有框**：共享 `controls.css` 给 `button` 加了 `!important` 的边框/底色，所以
+  `table-sort.ts` 改为生成 `<span role="button" tabindex="0">`（支持点击与 Enter/Space），
+  三处窗口的 `.sort-header` 样式简化为「手型 + 悬停下划线 + 键盘焦点圈」。
+- **Top 名单表与期刊信息对齐**（去掉 Top 列）：列改为 期刊 / 简称·别名 / ISSN / 分区 / IF /
+  更新时间 / 操作，每列都可点击三态排序。数据来自本地期刊目录（`app/windows/top-journals.ts`
+  用 `args.catalog.list()` 建「刊名·别名 → 信息」索引），目录里没有的期刊只显示刊名；保存名单并
+  重算 Top 标识后会重新读一次目录再画表。
+- 验证：`tests/ui/table-sort.test.ts` 断言排序标签是 `span`（不会出现按钮框）；`top-journals-window.test.ts`
+  新增「7 列内容来自期刊信息」「按 IF / ISSN 表头排序并三态循环」「目录缺失时只显示刊名」；全量 1133/1133。
+
+## 2026-10-27：0.3.69 「期刊简称」列改为「期刊名称」、分区列改名、期刊信息滚动不再乱跳
+
+- **列替换**：`SCAN_COLUMNS` 去掉「期刊简称」，改为「期刊名称」（`journalName`，取自条目
+  `publicationTitle`），并放在**机构与分区之间**；该列只显示、不补写（期刊名几乎每个期刊论文都有）。
+  随之删除 `app/journal-abbreviations.ts`（Zotero 缩写表读取 + 只填空值的写入）与其测试，
+  0.3.67 提出的 `writeItemField` 接口变更请求也因此作废——条目字段写入回到只有 `abstractNote`。
+- **列名简化**：所有「期刊分区」列改名为「分区」（补全窗口表头与展开详情、条目列表列的 `label`）。
+- **期刊信息窗口滚动乱跳**：三条一起改
+  1. 表格放进固定高度滚动容器 `#scroller`（`.table-wrap`），窗口本身不再滚动；
+  2. 状态行固定一行（`white-space:nowrap` + 省略号），更新时文字长短变化不会把表格顶来顶去；
+  3. 行改为**就绪更新**：按内容签名决定是否重画，重画只改单元格文本（不再 `tr.replaceChildren()`），
+     顺序变化用 `append` 搬运已有节点而不是清空重建；每次 render 前后保存/恢复 `scrollTop`。
+- 验证：`tests/ui/journals-window.test.ts` 新增「更新期间滚动位置不变、行与单元格复用」；
+  `tests/ui/scan-window.test.ts` 改为断言「期刊名称列位于机构与分区之间」与「详情行含期刊名称」；
+  全量 1131/1131。
+
+## 2026-10-27：0.3.68 关键词删除不再锁窗、三张表支持表头排序、期刊列表去掉多余注释
+
+- **关键词删除慢 / 卡住**：
+  - 慢的主因在 `app/keyword-catalog.ts` 的 `rewrite()`：每删一个词，原本要为**全库每个条目**
+    再 `readItemIndex()` 读一次存储记录。改用 `listRecords('keyword_index')` 已有快照判断，
+    读取从 N 次降为 0 次（写入次数不变）。
+  - 卡住的主因在窗口里的全局 `busy` 锁：所有按钮都走 `run()`，一个删除没结束其它按钮全部无效。
+    现在改为**按词条**记录处理中状态（`keyword-catalog-window.ts`），只禁用被点的那一行，
+    其它行的删除/合并、搜索、刷新照常可用，多个操作可同时排队（底层写入仍串行，安全）。
+    新词容器窗口（`terms-window.ts`）同样去掉了全局锁。
+  - 长操作会回报进度：「正在处理「X」…已更新 N 篇」；全部结束后再统一重载列表。
+- **表头排序（正序 → 倒序 → 取消）**：新增 `ui/dom/table-sort.ts`（`nextSortState` / `applySort` /
+  `attachSortableHeaders`），空值无论正倒序恒排最后。已接入三处：
+  关键词列表（关键词/文献数/别名）、Top 期刊名单（期刊名）、期刊信息（期刊/简称·别名/ISSN/分区/IF/Top/更新时间）。
+- **去注释**：期刊信息窗口表格上方的「已收录期刊（— 表示该体系未收录）」说明删除。
+- 验证：`tests/ui/table-sort.test.ts`（三态循环、指示符、数字/字符串比较、空值置后、表头按钮回传）、
+  `tests/ui/keyword-catalog-window.test.ts`（并行删除、去重、进度文案、表头排序生效）、
+  `tests/integration/keyword-catalog.test.ts` 新增「删除不再逐篇重读索引并回报进度」；全量 1130/1130。
+# 0.3.74 按需下一批（2026-10-26）
+
+0.3.80：StoredFacts.citationPending区分总数与清单；已有次数仍可续抓所选方向，取消后复用断点。补全不再限100条，回读服务断点再合并防旧快照覆盖。sourcesPaused按方向暂停，全部所选方向停用时提示隔一会再试；摘要字数列最小72px，原生84px且六位数字可完整显示。实际测试已按用户要求缩为单篇；相关检查见release说明。
+
+0.3.77：期刊列表成员减少时移除旧DOM行，不仅删除内部映射；保留未删除节点和滚动位置。4个相关测试文件21项通过，原生隔离窗口单删/清空/重开验证通过；以后遵守根AGENTS的针对性测试规则。
+
+0.3.76：理由增加累计高被引、近期高被引、🔥Top期刊。渲染只使用服务生成的事实；原生窗口验证完整与年度缺失两个场景，1155/1155。
+
+0.3.75：引用理由区分“被x篇选中文献引用”和“引用了x篇选中文献”；方向未知保留中性表述。删除候选表格的一次一批提示，未修改分页行为；1150/1150 测试通过。
+
+- 推荐窗口沿用每批条数偏好（默认五条）；点击下一批才请求后续结果，累计显示并按标识去重。
+- 运行期间禁止重复触发；末批保留已有结果。修复设置读取失败或未选种子后无法重新启动的问题。
+- `recommend-details.test.ts` 验证空闲不预取、下一批才请求、末批保留结果；全量 1147/1147。
+
+0.3.83：设置顶部三来源密码输入框只保留标题和用户指定共享注释。保存后清空明文、以placeholder显示掩码，控件持久节点不随模块重画丢失输入；source-credentials与既有settings UI回归通过，实际原生面板与隔离窗口重开/清除验证通过。来源凭据port由app注入，详见release/0.3.83-source-keys.md。
+
+0.3.85：API Key区块标题/唯一注释按用户指定修改，移除保存/清除按钮，回车保存并调用validate；同一行最右侧显示√/x/?/…，悬停解释，重开不自动请求，已有掩码不重存。ui/source-credentials及settings回归、原生三种状态与同一行坐标检查通过；HTTP认证分类见app handoff。
+
+0.3.86：三个来源Key标签改为可点击的官方申请链接，黑白灰下划线普通字重；RowOptions支持labelNode，其他行不变。openExternal由app注入，原生pane/独立window通过系统浏览器路由打开；source-credentials/settings共19个相关测试通过，原生6次路由核验通过。申请页无自动提交。

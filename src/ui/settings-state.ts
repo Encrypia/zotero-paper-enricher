@@ -16,7 +16,7 @@ import {
   type SettingsStore,
 } from '../contracts/settings.js';
 import { errorMessage, successMessage, warningMessage, describeError, scopedMessage, type UiMessage } from './messages.js';
-import { guessProviderId } from './ai-providers.js';
+import { aiProviderPreset, guessProviderId } from './ai-providers.js';
 import { previewMetricTemplate } from './display.js';
 
 /**
@@ -116,8 +116,9 @@ export const DEFAULT_MODULE_FIELDS: Readonly<Record<UiModuleId, readonly Default
     {
       field: 'partition',
       label: '分区显示',
-      hint: '占位符只允许六项；空槽显示 —。',
+      hint: '默认内置 2025 JCR／中科院公开转载年度表，无需密钥；缺失仍显示 —。',
       providers: [
+        { id: 'public_annual_snapshot', label: '内置 2025 年度表（公开转载）' },
         { id: 'jcr', label: 'JCR' },
         { id: 'cas', label: '中科院分区' },
       ],
@@ -126,8 +127,8 @@ export const DEFAULT_MODULE_FIELDS: Readonly<Record<UiModuleId, readonly Default
     {
       field: 'if',
       label: '影响因子',
-      hint: 'IF 是独立字段，取 1 位小数。',
-      providers: [{ id: 'jcr_if', label: 'JCR IF' }],
+      hint: '默认查询内置 2025 JIF 年度表；IF 独立显示，保留指标年份及来源。',
+      providers: [{ id: 'public_annual_snapshot', label: '内置 2025 年度表（公开转载）' }, { id: 'jcr_if', label: 'JCR IF（自定义来源）' }],
     },
   ],
   affiliation: [
@@ -564,7 +565,9 @@ export function createSettingsController(options: SettingsControllerOptions): Se
       for (const id of moduleIds) {
         const stored = await options.settings.readModule(id);
         if (stored) {
-          preferred.set(id, stored);
+          const normalized = stored.fields.some(field => !field.enabled || (id === 'metrics' && field.field === 'partition' && field.providers.some(provider => !provider.enabled))) ? { ...stored, fields: stored.fields.map(field => ({ ...field, enabled: true, providers: id === 'metrics' && field.field === 'partition' ? field.providers.map(provider => ({ ...provider, enabled: true })) : field.providers })), updatedAt: now() } : stored;
+          if (normalized !== stored) await options.settings.writeModule(normalized);
+          preferred.set(id, normalized);
         } else {
           preferred.set(id, buildDefaultModuleSettings(id, now()));
           defaultIds.add(id);
@@ -656,6 +659,8 @@ export function createSettingsController(options: SettingsControllerOptions): Se
       return notify();
     },
     async setAiConfig(patch) {
+      const fixedProvider = aiProviderPreset(patch.providerId ?? preferences.aiConfig.providerId);
+      if (fixedProvider?.baseUrl) patch = { ...patch, baseUrl: fixedProvider.baseUrl };
       const issues = validateAiConfigPatch(patch);
       if (issues.length) {
         pushMessage(scopedMessage(errorMessage(issues.join('；')), 'ai'));

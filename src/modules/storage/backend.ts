@@ -61,9 +61,18 @@ export interface UndoRecord {
 
 export interface StorageBackend {
   readonly id: string;
+  /** 仅指标记录提交成功时递增；供内存读索引失效使用，不是业务有效期。 */
+  readonly metricsRevision?: number;
   getRecord(kind: StorageRecordKind, key: string): Promise<StoredRecordEnvelope | null>;
   putRecord(record: StoredRecordEnvelope): Promise<void>;
   deleteRecord(kind: StorageRecordKind, key: string): Promise<boolean>;
+  /**
+   * 批量删除同一类型的多条记录，返回实际删除条数。
+   *
+   * 存在的意义是「一次落盘」：文件后端每次 `deleteRecord` 都要重写整份 store，
+   * 逐条删除几百个期刊会慢到无法接受；一键清除走这个方法只写一次。
+   */
+  deleteRecords?(kind: StorageRecordKind, keys: readonly string[]): Promise<number>;
   listRecords(kind?: StorageRecordKind): Promise<StoredRecordEnvelope[]>;
   appendHistory(scope: string, entry: HistoryEntry): Promise<void>;
   listHistory(scope: string): Promise<HistoryEntry[]>;
@@ -124,6 +133,7 @@ export function createMemoryStorageBackend(options: MemoryBackendOptions = {}): 
   const history = new Map<string, HistoryEntry[]>();
   const undoRecords = new Map<string, UndoRecord>();
   let schemaVersion: string | null = options.schemaVersion ?? null;
+  let metricsRevision = 0;
 
   for (const record of options.records ?? []) {
     records.set(recordMapKey(record.kind, record.key), cloneValue(record));
@@ -131,15 +141,25 @@ export function createMemoryStorageBackend(options: MemoryBackendOptions = {}): 
 
   return {
     id: options.id ?? 'memory',
+    get metricsRevision() { return metricsRevision; },
     async getRecord(kind, key) {
       const found = records.get(recordMapKey(kind, key));
       return found ? cloneValue(found) : null;
     },
     async putRecord(record) {
       records.set(recordMapKey(record.kind, record.key), cloneValue(record));
+      if (record.kind === 'metrics') metricsRevision++;
     },
     async deleteRecord(kind, key) {
-      return records.delete(recordMapKey(kind, key));
+      const deleted = records.delete(recordMapKey(kind, key));
+      if (deleted && kind === 'metrics') metricsRevision++;
+      return deleted;
+    },
+    async deleteRecords(kind, keys) {
+      let removed = 0;
+      for (const key of keys) if (records.delete(recordMapKey(kind, key))) removed += 1;
+      if (removed && kind === 'metrics') metricsRevision++;
+      return removed;
     },
     async listRecords(kind) {
       const all = [...records.values()];

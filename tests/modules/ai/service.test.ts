@@ -53,6 +53,17 @@ function setup(options: SetupOptions = {}) {
 
 const OK_CONTENT = JSON.stringify({ oneLine: '一句话概括' });
 
+it('DeepSeek 正式结构化请求也关闭思考，降级到 json_object 时保留设置', async () => {
+  const { http, service, ctx } = setup({ config: { providerId: 'opencode-go', baseUrl: 'https://opencode.ai/zen/go/v1', model: 'deepseek-v4.1-flash' } });
+  http.enqueueJson({ error: { message: 'response_format json_schema unsupported' } }, 400);
+  http.enqueueJson(chatCompletion(OK_CONTENT));
+  const result = await service.generateStructured(await confirmRequest(service, structuredRequest(), ctx), ctx);
+  assert.equal(result.status, 'success');
+  assert.equal(http.calls.length, 2);
+  for (const call of http.calls) assert.deepEqual((call.body as { thinking: unknown }).thinking, { type: 'disabled' });
+  for (const call of http.calls) assert.ok(readChatBody(call).messages?.[0]?.content.includes('"oneLine"'), '降级后系统提示仍保留结构字段');
+});
+
 describe('发送前确认', () => {
   it('未确认预览时不发请求', async () => {
     const { http, service, ctx } = setup();
@@ -134,7 +145,7 @@ describe('结构化生成', () => {
     assert.deepEqual(result.value?.value.findings, ['结论一']);
     assert.equal('extra' in (result.value?.value ?? {}), false);
     assert.equal(result.value?.cached, false);
-    assert.equal(result.value?.promptVersion, 'ai.structured.v1');
+    assert.equal(result.value?.promptVersion, 'ai.structured.v2');
     assert.equal(result.value?.usage.inputTokens, 120);
     assert.equal(result.value?.usage.outputTokens, 30);
     assert.equal(result.value?.usage.estimatedCost, null);
@@ -548,6 +559,29 @@ describe('结构降级', () => {
 });
 
 describe('连接测试', () => {
+  it('Go 请求使用插件真实身份及稳定会话；DeepSeek 探测禁用思考并限制输出', async () => {
+    const { http, service, ctx } = setup();
+    const config = testConfig({ providerId: 'opencode-go', baseUrl: 'https://opencode.ai/zen/go/v1', model: 'deepseek-v4.1-flash' });
+    http.enqueueJson(chatCompletion('{"ok":true}'));
+    http.enqueueJson(chatCompletion('{"ok":true}'));
+    assert.equal((await service.testConnection(config, ctx)).ok, true);
+    assert.equal((await service.testConnection(config, ctx)).ok, true);
+    const first = http.calls[0]!;
+    const second = http.calls[1]!;
+    assert.match(first.options?.headers?.['user-agent'] ?? '', /^zotero-paper-enricher\//);
+    assert.ok(first.options?.headers?.['x-opencode-session']);
+    assert.equal(first.options?.headers?.['x-opencode-session'], second.options?.headers?.['x-opencode-session']);
+    const body = first.body as { max_tokens: number; thinking: { type: string } };
+    assert.equal(body.max_tokens, 128);
+    assert.equal(body.thinking.type, 'disabled');
+  });
+
+  it('普通兼容接口不发送 Go 路由头', async () => {
+    const { http, service, ctx } = setup();
+    http.enqueueJson(chatCompletion('{"ok":true}'));
+    await service.testConnection(testConfig(), ctx);
+    assert.equal(http.calls[0]?.options?.headers?.['x-opencode-session'], undefined);
+  });
   it('不自动发起，只在显式调用时请求', async () => {
     const { http, service, ctx } = setup();
     assert.equal(http.calls.length, 0);
@@ -600,7 +634,7 @@ describe('连接测试', () => {
     assert.equal(http.calls.length, 3);
     const lastBody = http.calls.at(-1)?.body as Record<string, unknown>;
     assert.equal(lastBody.response_format, undefined, '最小请求不带 response_format');
-    assert.equal(lastBody.max_tokens, undefined, '最小请求不带 max_tokens');
+    assert.equal(lastBody.max_tokens, 128, '连接探测的最小请求也保留输出上限');
     assert.equal(lastBody.temperature, undefined, '最小请求不带 temperature');
     assert.equal(lastBody.model, 'test-model', '最小请求仍带模型');
   });

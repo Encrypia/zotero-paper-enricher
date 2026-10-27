@@ -1,11 +1,18 @@
+import { wantedMetricSystems, selectedMetrics } from './scan-columns.js';
+import { citationGraphPending, type CitationDirection } from '../contracts/citations.js';
+import { enabledProviders } from '../contracts/settings.js';
+import { columnEnabled } from './types.js';
 import type { AbstractCandidate } from '../contracts/abstract.js';
 import type { WorkAffiliation } from '../contracts/affiliation.js';
-import type { CitationScanValue, FieldSelection, ScannedItem, StoredFacts } from './types.js';
+import type { CitationScanValue, FieldSelection, ScanField, ScannedItem, StoredFacts } from './types.js';
+import { missingInformation } from './scan-needs.js';
+import { mergeJournalMetrics, missingJournalSystems } from '../contracts/journal-cache.js';
 import type { FulltextCandidate } from '../contracts/fulltext.js';
 import type { ItemRef, WorkIdentity } from '../contracts/identity.js';
 import type { JournalMetric } from '../contracts/metrics.js';
 import type { JobContext } from '../contracts/jobs.js';
 import type { ProviderError } from '../contracts/errors.js';
+import { citationRecord, type StoredCitationGraph } from '../contracts/storage.js';
 import { toProviderError } from '../contracts/errors.js';
 import type { ServiceMap } from '../contracts/services.js';
 import { emptyStoredFacts, fromResult, itemKeyOf, itemLabel, notQueried } from './types.js';
@@ -18,11 +25,18 @@ import { emptyStoredFacts, fromResult, itemKeyOf, itemLabel, notQueried } from '
  * 扫描结果被“执行”复用，避免重复抓取。
  */
 export interface ScanDeps {
+  supportsItem?: (item: ItemRef) => Promise<boolean>;
+  onField?: (row: ScannedItem, field: ScanField, running: boolean) => void;
   services: ServiceMap;
   /** 题名解析由接线层提供；缺省回退到条目键。 */
   resolveLabel?: (item: ItemRef) => string | null;
   /** 打开窗口时收集的本地事实（键为 `libraryId/itemKey`）。 */
-  localFacts?: Record<string, { hasFulltext: boolean; fulltextPages?: number | null }>;
+  localFacts?: Record<string, {
+    hasFulltext: boolean;
+    fulltextPages?: number | null;
+    unsupportedReason?: string | null;
+    journalTitle?: string | null;
+  }>;
   /** 期刊信息缓存：命中则不必再查指标接口。 */
   journalCache?: { freshMetrics(journalKey: string): Promise<JournalMetric[] | null> };
 }
@@ -44,17 +58,25 @@ function blankItem(item: ItemRef, label: string): ScannedItem {
     label,
     year: null,
     journalTitle: null,
+    journalName: null,
     identity: { ...notQueried<WorkIdentity>() },
     existingAbstract: null,
     abstract: { ...notQueried<AbstractCandidate>() },
     fulltext: { ...notQueried<FulltextCandidate>() },
     citations: { ...notQueried<CitationScanValue>() },
     metrics: { ...notQueried<JournalMetric[]>() },
+    affiliation: { ...notQueried<WorkAffiliation>() },
     stored: emptyStoredFacts(),
     localFulltext: false,
     localFulltextPages: null,
     metricsFromCache: false,
   };
+}
+
+async function unsupportedItem(item: ItemRef, deps: ScanDeps): Promise<ScannedItem | null> {
+  const reason = deps.localFacts?.[itemKeyOf(item)]?.unsupportedReason
+    ?? (deps.supportsItem && !await deps.supportsItem(item) ? '不支持非期刊论文' : null);
+  return reason ? { ...blankItem(item, deps.resolveLabel?.(item) ?? itemLabel(item)), unsupportedReason: reason } : null;
 }
 
 function failedItem(item: ItemRef, label: string, error: ProviderError): ScannedItem {
@@ -72,9 +94,11 @@ async function scanCitations(
 ): Promise<ScannedItem['citations']> {
   const citing = await services.storage.readCitationGraph(identity, 'citations', ctx);
   const referenced = await services.storage.readCitationGraph(identity, 'references', ctx);
-  const statistics = await services.citations.statistics(identity, ctx);
-  const cachedCiting = citing.status === 'success' || citing.status === 'partial';
-  const cachedReferenced = referenced.status === 'success' || referenced.status === 'partial';
+  const statistics = graphCount(citing) !== null && graphCount(referenced) !== null
+    ? {status:'success' as const,value:null,error:null,note:null}
+    : await services.citations.statistics(identity, ctx);
+  const cachedCiting = graphCount(citing) !== null && !citationGraphPending(citing.value,await citationProviders(services,'citations'));
+  const cachedReferenced = graphCount(referenced) !== null && !citationGraphPending(referenced.value,await citationProviders(services,'references'));
   const status = statistics.status === 'not_requested' ? 'not_found' : statistics.status;
   return {
     status,
@@ -88,11 +112,25 @@ async function scanCitations(
   };
 }
 
+async function citationProviders(services:ServiceMap,direction:CitationDirection):Promise<string[]> {
+  const settings=await services.settings.readModule('citations').catch(()=>null);
+  const field=settings?.fields.find(value=>value.field==='citations');
+  const providers=field ? field.enabled ? enabledProviders(field).map(value=>value.id) : [] : ['openalex','semantic_scholar','crossref'];
+  return providers.filter(id=>['openalex','semantic_scholar','crossref'].includes(id)&&(direction==='references'||id!=='crossref'));
+}
+
+/** 保留单来源计数；抓到的关系数量不等于来源报告的总计数。 */
+function graphCount(result: { status: string; value: StoredCitationGraph | null }): number | null {
+  if (!['success', 'partial'].includes(result.status) || !result.value) return null;
+  return citationRecord(result.value).count;
+}
+
 async function scanMetrics(
   item: ItemRef,
-  identity: WorkIdentity,
+  _identity: WorkIdentity,
   ctx: JobContext,
   deps: ScanDeps,
+  fields: FieldSelection,
 ): Promise<{ state: ScannedItem['metrics']; fromCache: boolean }> {
   const services = deps.services;
   const journal = await services.identity.resolveJournal(item, ctx);
@@ -103,28 +141,22 @@ async function scanMetrics(
     };
   }
   const journalKey = journal.value.issn ?? journal.value.issnL ?? journal.value.title ?? itemKeyOf(item);
-  // 先看本地期刊目录：同一期刊缓存在有效期内就不再打接口。
+  let cached: JournalMetric[] = [];
   if (deps.journalCache) {
     try {
-      const cached = await deps.journalCache.freshMetrics(journalKey);
-      if (cached?.length) {
-        return {
-          state: {
-            status: 'success',
-            value: cached,
-            error: null,
-            note: '来自本地期刊缓存（未重复查询）',
-          },
-          fromCache: true,
-        };
-      }
+      cached = await deps.journalCache.freshMetrics(journalKey) ?? [];
     } catch {
       // 缓存读不到就照常查询
     }
   }
-  const years = identity.year === null ? [] : [identity.year];
-  const result = await services.metrics.lookupJournal(journal.value, years, ctx);
-  return { state: fromResult(result), fromCache: false };
+  const needed = missingJournalSystems(cached, wantedMetricSystems(fields));
+  if (fields.columns && columnEnabled(fields, 'top') && !cached.some(m => m.topJournal !== null) && !needed.includes('cas_major')) needed.push('cas_major');
+  if (cached.length && !needed.length) return { state: { status: 'success', value: cached, error: null, note: '来自本地期刊缓存，未查询' }, fromCache: true };
+  const result = await services.metrics.lookupJournal(journal.value, [], fields.columns ? { ...ctx, paperEnricherColumns: fields } as JobContext : ctx, { systems: needed });
+  const merged = selectedMetrics(mergeJournalMetrics(cached, result.value ?? []), fields);
+  return { state: merged.length && ['success', 'partial', 'not_found'].includes(result.status)
+    ? { ...fromResult(result), status: result.status === 'not_found' ? 'partial' : result.status, value: merged }
+    : fromResult(result), fromCache: false };
 }
 
 /** 与写入侧保持同一 key，才能读到已保存的指标。 */
@@ -165,9 +197,8 @@ async function readStoredFacts(
       services.storage.readCitationGraph(identity, 'citations', ctx),
       services.storage.readCitationGraph(identity, 'references', ctx),
     ]);
-    const count = (result: { status: string; value: { edges: unknown[] } | null }): number | null =>
-      result.status === 'success' || result.status === 'partial' ? (result.value?.edges.length ?? 0) : null;
-    facts.citationCounts = { citing: count(citing), referenced: count(referenced) };
+    facts.citationCounts = { citing: graphCount(citing), referenced: graphCount(referenced) };
+    facts.citationPending = {citing:citationGraphPending(citing.value,await citationProviders(services,'citations')),referenced:citationGraphPending(referenced.value,await citationProviders(services,'references'))};
   }
 
   return facts;
@@ -207,25 +238,39 @@ async function scanOne(
     return scanned;
   }
 
-  if (fields.abstract && !existingAbstract) {
+  const missing = new Set(missingInformation(scanned, fields));
+  if (missing.has('abstract')) {
+    deps.onField?.(scanned, 'abstract', true);
     scanned.abstract = fromResult(await services.abstract.findAbstract(identity, ctx));
+    deps.onField?.(scanned, 'abstract', false);
   }
   if (isAborted(ctx)) return scanned;
 
-  if (fields.fulltext) {
+  if (missing.has('fulltext')) {
+    deps.onField?.(scanned, 'fulltext', true);
     scanned.fulltext = fromResult(await services.fulltext.findFulltext(identity, ctx));
+    deps.onField?.(scanned, 'fulltext', false);
   }
   if (isAborted(ctx)) return scanned;
 
-  if (fields.citations) {
+  if (missing.has('citations')) {
+    deps.onField?.(scanned, 'citations', true);
     scanned.citations = await scanCitations(identity, ctx, services);
+    deps.onField?.(scanned, 'citations', false);
   }
   if (isAborted(ctx)) return scanned;
 
-  if (fields.metrics) {
-    const metrics = await scanMetrics(item, identity, ctx, deps);
+  if (missing.has('metrics')) {
+    deps.onField?.(scanned, 'metrics', true);
+    const metrics = await scanMetrics(item, identity, ctx, deps, fields);
     scanned.metrics = metrics.state;
     scanned.metricsFromCache = metrics.fromCache;
+    deps.onField?.(scanned, 'metrics', false);
+  }
+  if (!isAborted(ctx) && missing.has('affiliation') && !scanned.stored.affiliation?.manualEdited) {
+    deps.onField?.(scanned, 'affiliation', true);
+    scanned.affiliation = fromResult(await services.affiliation.findAffiliation(identity, ctx));
+    deps.onField?.(scanned, 'affiliation', false);
   }
   return scanned;
 }
@@ -240,6 +285,7 @@ async function scanLocalOne(item: ItemRef, ctx: JobContext, deps: ScanDeps): Pro
   const itemKey = itemKeyOf(item);
   const localFulltext = deps.localFacts?.[itemKey]?.hasFulltext ?? false;
   const localFulltextPages = deps.localFacts?.[itemKey]?.fulltextPages ?? null;
+  const localJournalTitle = deps.localFacts?.[itemKey]?.journalTitle ?? null;
 
   const identityResult = await services.storage.resolveIdentity(item, ctx);
   const identity = identityResult.value;
@@ -256,7 +302,8 @@ async function scanLocalOne(item: ItemRef, ctx: JobContext, deps: ScanDeps): Pro
   const scanned: ScannedItem = {
     ...empty,
     year: identity?.year ?? null,
-    journalTitle: identity?.journal.title ?? null,
+    journalTitle: identity?.journal.title ?? localJournalTitle,
+    journalName: identity?.journal.title ?? localJournalTitle,
     identity: fromResult(identityResult),
     existingAbstract,
     localFulltext,
@@ -265,8 +312,8 @@ async function scanLocalOne(item: ItemRef, ctx: JobContext, deps: ScanDeps): Pro
   };
 
   // 引用列用同一批缓存图：有任一方向就视为已缓存。
-  const cachedCiting = facts.citationCounts.citing !== null;
-  const cachedReferenced = facts.citationCounts.referenced !== null;
+  const cachedCiting = facts.citationCounts.citing !== null && !facts.citationPending?.citing;
+  const cachedReferenced = facts.citationCounts.referenced !== null && !facts.citationPending?.referenced;
   scanned.citations = {
     status: cachedCiting || cachedReferenced ? 'success' : 'not_found',
     value: { statistics: null, cachedCiting, cachedReferenced },
@@ -293,7 +340,7 @@ export async function scanLocalItems(
     }
     const label = deps.resolveLabel?.(item) ?? itemLabel(item);
     try {
-      scanned.push(await scanLocalOne(item, ctx, deps));
+      scanned.push(await unsupportedItem(item, deps) ?? await scanLocalOne(item, ctx, deps));
     } catch (error) {
       // 读不到数据也要保留这一行：列表的条目集合不因读取失败而变化。
       scanned.push(blankItem(item, label));
@@ -340,7 +387,7 @@ export async function scanItems(  items: readonly ItemRef[],
     const label = deps.resolveLabel?.(item) ?? itemLabel(item);
     let scannedItem: ScannedItem;
     try {
-      scannedItem = await scanOne(item, fields, ctx, deps);
+      scannedItem = await unsupportedItem(item, deps) ?? await scanOne(item, fields, ctx, deps);
     } catch (error) {
       scannedItem = failedItem(item, label, toProviderError(error, 'scan'));
     }

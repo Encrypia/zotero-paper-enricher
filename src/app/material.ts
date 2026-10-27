@@ -1,22 +1,37 @@
-import type { ItemRef } from '../contracts/identity.js';
+import type { ItemRef, WorkIdentity } from '../contracts/identity.js';
 import type { JobContext } from '../contracts/jobs.js';
 import type { PaperMaterial } from '../contracts/material.js';
 import type { ServiceMap } from '../contracts/services.js';
 import { normalizeNoteVariants } from '../contracts/storage.js';
 import type { PdfTextSource } from '../modules/abstract/index.js';
-import { describeNoteText } from '../ui/display.js';
+import { aiTagTerms } from '../ui/display.js';
 import { buildMaterial } from '../ui/index.js';
 import type { AiWindowItemInput } from '../ui/dom/ai-window.js';
 import { inheritRemark } from './adapters/remark.js';
 
 export interface CollectLocalMaterialsOptions {
+  inspectItem?: (item: ItemRef) => Promise<{
+    itemType: string;
+    hasFulltext: boolean;
+    fulltextPages?: number | null;
+    title?: string;
+    journalTitle?: string | null;
+  }>;
   services: ServiceMap;
-  pdfText: PdfTextSource;
+  pdfText: PdfTextSource & Partial<Pick<import('./adapters/fulltext-gateway.js').CompletePdfTextSource, 'readAllPages'>>;
   /** 每篇最多抽取的页数；null 表示不限。 */
   maxPages?: number | null;
+  includeFulltext?: boolean;
 }
 
 export interface LocalMaterialResult {
+  identity?: WorkIdentity | null;
+  abstractCharacters?: number;
+  fulltextPages?: number | null;
+  hasFulltext?: boolean;
+  unsupportedReason?: string | null;
+  /** 条目里的期刊名称原文（`publicationTitle`）；只有显示用途。 */
+  journalTitle?: string | null;
   item: ItemRef;
   label: string | null;
   material: PaperMaterial | null;
@@ -37,6 +52,11 @@ export async function collectLocalMaterials(
   const results: LocalMaterialResult[] = [];
   for (const ref of refs) {
     const notes: string[] = [];
+    const local = await options.inspectItem?.(ref);
+    if (local && local.itemType !== 'journalArticle') {
+      results.push({ item: ref, label: local.title ?? null, material: null, hasFulltext: local.hasFulltext, unsupportedReason: '不支持非期刊论文', notes: ['不支持非期刊论文'] });
+      continue;
+    }
     const identity = await options.services.identity.resolve(ref, ctx);
     if (identity.status !== 'success' || !identity.value) {
       results.push({ item: ref, label: null, material: null, notes: ['无法解析条目身份'] });
@@ -49,9 +69,14 @@ export async function collectLocalMaterials(
 
     let locatedText = null;
     try {
-      const extracted = await options.pdfText.readFirstPages(ref, options.maxPages ?? 3, ctx);
-      locatedText = extracted.value ?? null;
-      if (!locatedText) notes.push(extracted.note ?? '没有可用的本地全文');
+      if (options.includeFulltext !== false) {
+        if (options.maxPages === null && !options.pdfText.readAllPages) throw new Error('完整 PDF 读取通道未接线');
+        const extracted = options.maxPages === null
+          ? await options.pdfText.readAllPages!(ref, ctx)
+          : await options.pdfText.readFirstPages(ref, options.maxPages ?? 3, ctx);
+        locatedText = extracted.value ?? null;
+        if (!locatedText) notes.push(extracted.note ?? '没有可用的本地全文');
+      }
     } catch (error) {
       notes.push(`文本抽取失败：${error instanceof Error ? error.message : String(error)}`);
     }
@@ -59,6 +84,11 @@ export async function collectLocalMaterials(
     const material = buildMaterial(identity.value, abstractText, locatedText);
     results.push({
       item: ref,
+      identity: identity.value,
+      abstractCharacters: abstractText?.trim().length ?? 0,
+      hasFulltext: local?.hasFulltext ?? material.hasFulltext,
+      fulltextPages: local?.fulltextPages ?? material.pageCount,
+      journalTitle: local?.journalTitle ?? identity.value.journal.title ?? null,
       label: identity.value.title,
       material: material.hasAbstract || material.hasFulltext ? material : null,
       notes,
@@ -71,6 +101,9 @@ export async function collectLocalMaterials(
 export function toAiWindowItems(entries: readonly LocalMaterialResult[]): AiWindowItemInput[] {
   return entries.map((entry) => ({
     item: entry.item,
+    hasFulltext: entry.hasFulltext,
+    fulltextPages: entry.fulltextPages,
+    unsupportedReason: entry.unsupportedReason,
     label: entry.label ?? undefined,
     material: entry.material,
     notes: entry.notes,
@@ -91,6 +124,7 @@ export async function enrichAiItems(
   const enriched: AiWindowItemInput[] = [];
   for (const entry of items) {
     const result: AiWindowItemInput = { ...entry };
+    if (entry.unsupportedReason) { enriched.push(result); continue; }
     try {
       const notes = await services.storage.readNotes(entry.item, ctx);
       if ((notes.status === 'success' || notes.status === 'partial') && notes.value) {
@@ -98,8 +132,8 @@ export async function enrichAiItems(
         const latest = variants[variants.length - 1];
         if (latest) {
           result.hasNote = true;
-          result.noteSnippet = latest.note?.oneLine ?? latest.note?.problem ?? null;
-          result.noteFull = describeNoteText(latest.note ?? null);
+          result.noteSnippet = latest.note?.oneLine ?? null;
+          result.noteFull = latest.note?.oneLine ?? null;
         }
       }
     } catch {
@@ -116,7 +150,7 @@ export async function enrichAiItems(
     try {
       const keywords = await services.storage.keywords?.readItemIndex(entry.item, ctx);
       const index = keywords && keywords.status === 'success' ? keywords.value : null;
-      if (index) result.keywords = index.topics.map((term) => term.term);
+      if (index) result.keywords = aiTagTerms(index);
     } catch {
       // 同上
     }

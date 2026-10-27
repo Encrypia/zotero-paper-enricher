@@ -322,7 +322,12 @@ export function createCollectionQuery(zotero: RuntimeZotero): CollectionItemQuer
         }
       }
       const refs: ItemRef[] = [];
+      // 同一篇可能同时属于父收藏夹和子收藏夹：Zotero 列表只显示一次，这里也要去重，
+      // 否则「含子收藏夹」时插件列出的条数会多于右侧实际条目数。
+      const seenItems = new Set<number>();
       for (const id of itemIds) {
+        if (seenItems.has(id)) continue;
+        seenItems.add(id);
         const ready = await itemsApi.getAsync(id);
         const item = Array.isArray(ready) ? ready[0] : ready;
         if (!item || item.deleted) continue;

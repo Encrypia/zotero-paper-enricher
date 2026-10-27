@@ -1,0 +1,76 @@
+{
+  "schemaVersion": "1.0",
+  "generatedOn": "2026-10-24",
+  "purpose": "独立期刊名单数据，尚未接入插件；不是公共 contracts 的已冻结结构。",
+  "matchingPolicy": {
+    "prefer": "verified_issn_or_issn_l",
+    "fallback": "exact_normalized_title_with_evidence",
+    "fuzzyMatching": "disabled",
+    "missingIdentifiers": "Every record has >=1 verified ISSN; unverified ISSN-L remains null. Only use issns/issnL for matching, never candidateIdentitySource or historicalIdentifiers.",
+    "crossSchemeMerge": "禁止合并为单一 isTop；必须返回 scheme + edition + membership + evidence"
+  },
+  "datasets": [
+    {
+      "file": "top-journals-nature-index-2026.json",
+      "scheme": "nature_index",
+      "status": "verified_official_source",
+      "journalCount": 177,
+      "recordsWithISSN": 177,
+      "recordsWithISSNL": 168,
+      "sha256": "9f5029e8d82a5546ddaccb772e835c8ed81613d320c5fc712968c34f01b71414"
+    },
+    {
+      "file": "top-journals-ccf-a-2026.json",
+      "scheme": "ccf",
+      "status": "verified_against_retrieved_document",
+      "journalCount": 37,
+      "recordsWithISSN": 37,
+      "recordsWithISSNL": 37,
+      "sha256": "50ca40974c2bcc4ec6ad824c87b0d9da7706a800a94f3b1cba9ffa97c379954e"
+    },
+    {
+      "file": "top-journals-utd24.json",
+      "scheme": "utd24",
+      "status": "verified_official_source",
+      "journalCount": 24,
+      "recordsWithISSN": 24,
+      "recordsWithISSNL": 23,
+      "sha256": "d081a802a459d0b6a61693b8f3666bf638e54b6f0371e9bec864e0e4f20c3b9e"
+    },
+    {
+      "file": "top-journals-ft50-2026.json",
+      "scheme": "ft50",
+      "status": "verified_university_reproduction",
+      "journalCount": 50,
+      "recordsWithISSN": 50,
+      "recordsWithISSNL": 50,
+      "sha256": "a1f05000917d96a57120b90b978358efd27a3f04a114af6fba5d149efc902e65"
+    },
+    {
+      "file": "top-journals-cas-2025.json",
+      "scheme": "cas_top",
+      "status": "verified_university_reproduction_crosschecked",
+      "journalCount": 1789,
+      "recordsWithISSN": 1789,
+      "recordsWithISSNL": 1734,
+      "sha256": "ce354d63caf9b799e8462f7d05f90e2b5f7906e81a8d825562cac6441f34d456"
+    }
+  ],
+  "updatedOn": "2026-10-24",
+  "deprecatedFiles": [
+    {
+      "file": "top-journals-cas-2025.template.json",
+      "status": "superseded",
+      "replacedBy": "top-journals-cas-2025.json"
+    }
+  ],
+  "verificationReport": {
+    "file": "top-journals-ISSN-review.json",
+    "sha256": "50d11b5f66bbad4a3162ff69ff1b15f240a7001979a2a242f91f400ad77dcec5"
+  },
+  "csv": {
+    "file": "top-journals.csv",
+    "membershipRecordCount": 2077,
+    "sha256": "9f1560048341a6fa96f8cfa2bfcb6b3361dc765ab7502e69591d624e83db9363"
+  }
+}

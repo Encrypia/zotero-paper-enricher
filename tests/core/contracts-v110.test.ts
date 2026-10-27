@@ -186,8 +186,8 @@ describe('指标显示', () => {
   });
 
   it('IF 独立显示一位小数，缺失为 —', () => {
-    assert.equal(renderImpactFactor(metric({ system: 'jif', value: 12.34 })), 'IF 12.3');
-    assert.equal(renderImpactFactor(metric({ system: 'jif', value: 0 })), 'IF 0.0');
+    assert.equal(renderImpactFactor(metric({ system: 'jif', value: 12.34 })), '12.3');
+    assert.equal(renderImpactFactor(metric({ system: 'jif', value: 0 })), '0.0');
     assert.equal(renderImpactFactor(metric({ system: 'jif', value: null })), '—');
     assert.equal(renderImpactFactor(null), '—');
   });

@@ -81,7 +81,7 @@ export function describeScope(scope: ScopeSelection): string {
 }
 
 /** 补全窗口可选的字段。缺省全开，关闭后不查询、不渲染。 */
-export const SCAN_FIELDS = ['abstract', 'fulltext', 'citations', 'metrics'] as const;
+export const SCAN_FIELDS = ['abstract', 'fulltext', 'citations', 'metrics', 'affiliation'] as const;
 
 export type ScanField = (typeof SCAN_FIELDS)[number];
 
@@ -90,6 +90,7 @@ export const SCAN_FIELD_LABELS: Readonly<Record<ScanField, string>> = {
   fulltext: '全文',
   citations: '引用与被引',
   metrics: '期刊指标',
+  affiliation: '机构与国家',
 };
 
 export const SCAN_FIELD_HINTS: Readonly<Record<ScanField, string>> = {
@@ -97,17 +98,39 @@ export const SCAN_FIELD_HINTS: Readonly<Record<ScanField, string>> = {
   fulltext: '查找可访问版本；附件仍由 Zotero 管理',
   citations: '一跳有向边：参考文献与被引',
   metrics: '按期刊 ISSN 与论文年份查询',
+  affiliation: '补全缺失机构与国家，保留已有信息',
 };
 
-export type FieldSelection = Record<ScanField, boolean>;
+export const SCAN_COLUMNS = [
+  { key: 'abstract', group: 'abstract', id: 'field-abstract', label: '原文摘要' },
+  { key: 'fulltext', group: 'fulltext', id: 'field-fulltext', label: '全文' },
+  { key: 'citing', group: 'citations', id: 'field-citations', label: '被引' },
+  { key: 'referenced', group: 'citations', id: 'field-referenced', label: '参考文献' },
+  { key: 'top', group: 'metrics', id: 'field-top', label: 'Top' },
+  { key: 'country', group: 'affiliation', id: 'field-country', label: '国家' },
+  { key: 'institution', group: 'affiliation', id: 'field-affiliation', label: '机构' },
+  // 期刊名称（publicationTitle）每个期刊论文条目都有，比期刊简称可靠；它本身不补写。
+  { key: 'journalName', group: 'metrics', id: 'field-journalName', label: '期刊名称' },
+  { key: 'quartile', group: 'metrics', id: 'field-metrics', label: '分区' },
+  { key: 'impactFactor', group: 'metrics', id: 'field-impactFactor', label: 'IF' },
+] as const;
+export type ScanColumn = (typeof SCAN_COLUMNS)[number]['key'];
+export function columnEnabled(fields: FieldSelection, column: ScanColumn): boolean {
+  const group = SCAN_COLUMNS.find(def => def.key === column)!.group;
+  return fields[group] !== false && fields.columns?.[column] !== false;
+}
+
+export type FieldSelection = Record<Exclude<ScanField, 'affiliation'>, boolean> & { affiliation?: boolean; columns?: Partial<Record<ScanColumn, boolean>> };
 
 export function createFieldSelection(patch: Partial<FieldSelection> = {}): FieldSelection {
   return {
+    ...(patch.columns ? { columns: { ...patch.columns } } : {}),
     abstract: patch.abstract ?? true,
     fulltext: patch.fulltext ?? true,
     // 默认开启：引用/被引数量要抓一次才有数据。
     citations: patch.citations ?? true,
     metrics: patch.metrics ?? true,
+    affiliation: patch.affiliation ?? true,
   };
 }
 
@@ -159,6 +182,8 @@ export interface StoredFacts {
   metrics: JournalMetric[];
   /** 已缓存的一跳引文数量：citing=被引（别人引用本文），referenced=参考文献。 */
   citationCounts: { citing: number | null; referenced: number | null };
+  /** 总次数已知也可能仍需继续抓取文献关系；旧调用方可不提供。 */
+  citationPending?: { citing: boolean; referenced: boolean };
 }
 
 export function emptyStoredFacts(): StoredFacts {
@@ -170,10 +195,14 @@ export function emptyStoredFacts(): StoredFacts {
 }
 
 export interface ScannedItem {
+  unsupportedReason?: string | null;
+  fieldMessages?: Partial<Record<ScanField, string>>;
   item: ItemRef;
   label: string;
   year: number | null;
   journalTitle: string | null;
+  /** 期刊名称（`publicationTitle`）；与期刊简称是两个字段，几乎每个期刊论文都有。 */
+  journalName: string | null;
   identity: FieldState<WorkIdentity>;
   /** 条目当前已存的摘要正文；null 表示空。 */
   existingAbstract: string | null;
@@ -181,6 +210,7 @@ export interface ScannedItem {
   fulltext: FieldState<FulltextCandidate>;
   citations: FieldState<CitationScanValue>;
   metrics: FieldState<JournalMetric[]>;
+  affiliation?: FieldState<WorkAffiliation>;
   stored: StoredFacts;
   /** 本地是否已有可读全文（打开窗口时由材料收集结果给出）。 */
   localFulltext: boolean;

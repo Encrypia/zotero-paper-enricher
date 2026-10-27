@@ -22,11 +22,13 @@ class El {
     return this.attributes.get(name) ?? null;
   }
   appendChild(child: El): El {
+    child.remove();
     child.parentNode = this;
     this.children.push(child);
     return child;
   }
   insertBefore(child: El, reference: El | null): El {
+    child.remove();
     child.parentNode = this;
     const index = reference ? this.children.indexOf(reference) : -1;
     if (index < 0) this.children.push(child);
@@ -79,6 +81,7 @@ function buildPicker(ourIndexes: number[], otherIndexes: number[]) {
   for (const index of otherIndexes) {
     const item = popup.appendChild(new El('menuitem'));
     item.setAttribute('colindex', String(index));
+    item.setAttribute('type', 'checkbox');
     item.setAttribute('label', `内置列 ${index}`);
   }
   // Zotero 会把 columnPickerSubMenu 的列移进「更多列」。
@@ -89,15 +92,22 @@ function buildPicker(ourIndexes: number[], otherIndexes: number[]) {
   for (const index of ourIndexes) {
     const item = morePopup.appendChild(new El('menuitem'));
     item.setAttribute('colindex', String(index));
+    item.setAttribute('type', 'checkbox');
     item.setAttribute('label', `插件列 ${index}`);
   }
   return { doc, popup, more };
 }
 
-function setup(options: { ourIndexes?: number[] } = {}) {
+function setup(options: { ourIndexes?: number[]; contextOnly?: boolean } = {}) {
   // Zotero 里 menuitem 的 colindex 就是 getColumns() 数组下标，测试数据必须一致。
   const ourIndexes = options.ourIndexes ?? [3, 4, 5];
   const { doc, popup, more } = buildPicker(ourIndexes, [0, 1, 2]);
+  if (options.contextOnly) {
+    popup.remove();
+    doc.children[0]?.remove();
+    popup.setAttribute('id', 'zotero-column-picker');
+    doc.appendChild(popup);
+  }
   const columns = [
     { dataKey: 'title', pluginID: undefined },
     { dataKey: 'date', pluginID: undefined },
@@ -107,7 +117,7 @@ function setup(options: { ourIndexes?: number[] } = {}) {
 
   const documentStub = Object.assign(doc, {
     createXULElement: (tag: string) => new El(tag),
-    getElementById: (id: string) => doc.querySelectorAll(`menu#${id}`)[0] ?? null,
+    getElementById: (id: string) => doc.querySelectorAll(`menupopup#${id}`)[0] ?? doc.querySelectorAll(`menu#${id}`)[0] ?? null,
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
   });
@@ -132,6 +142,23 @@ function setup(options: { ourIndexes?: number[] } = {}) {
 }
 
 describe('列选择器分组', () => {
+  it('右键表头的动态列列表也显示同级分组，保留复选状态且不搬走移动列命令', () => {
+    const { handle, window, popup, more } = setup({ contextOnly: true });
+    const original = more.querySelector('menupopup')!.children[0]!;
+    original.setAttribute('checked', 'true');
+    const moveItem = popup.appendChild(new El('menuitem'));
+    moveItem.setAttribute('colindex', '3');
+    const detach = handle.attachWindow(window);
+    const menu = popup.querySelectorAll('menu').find(el => el.getAttribute('anonid') === 'pe-column-picker-menu');
+    assert.ok(menu);
+    assert.equal(menu.parentNode, more.parentNode);
+    assert.equal(menu.querySelector('menupopup')!.children[0], original);
+    assert.equal(original.getAttribute('checked'), 'true');
+    assert.equal(moveItem.parentNode, popup);
+    assert.equal(more.querySelector('menupopup')!.children.length, 0);
+    detach();
+  });
+
   it('把本插件的列收进「列（Paper Enricher）」，并排在「更多列」前', () => {
     const { handle, window, popup, more } = setup();
     const detach = handle.attachWindow(window);

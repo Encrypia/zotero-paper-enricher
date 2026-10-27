@@ -1,0 +1,21 @@
+{
+  "schemaVersion": "1.0",
+  "scheme": "cas_top",
+  "displayLabel": "中科院期刊分区表官方 TOP",
+  "editionYear": 2025,
+  "status": "superseded",
+  "completeness": "template_only_do_not_import",
+  "membershipDefault": "unknown",
+  "journalCount": 0,
+  "journals": [],
+  "source": {
+    "authority": "中国科学院文献情报中心期刊分区表",
+    "url": "https://www.fenqubiao.com/",
+    "apiInformation": "https://webapi.fenqubiao.com/"
+  },
+  "notes": [
+    "此空模板已由 top-journals-cas-2025.json 的 1789 条高校公开表核对记录取代；请加载新文件。",
+    "本文件不是期刊名单，不应参与判断。"
+  ],
+  "replacedBy": "top-journals-cas-2025.json"
+}

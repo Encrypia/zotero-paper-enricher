@@ -1,10 +1,12 @@
 import type { JournalMetric, MetricSystem } from '../contracts/metrics.js';
+import type { JournalIdentity } from '../contracts/identity.js';
+import { latestJournalMetrics } from '../contracts/journal-cache.js';
 
 /**
  * 期刊信息目录的展示模型与纯逻辑。
  *
  * 同一期刊的所有文章共用一份指标（IF / 分区 / Top），没必要每篇都重新查。
- * 这里只做聚合与新鲜度判断，读写在 `src/app/journal-catalog.ts`。
+ * 一刊一行，聚合各体系最新有效年度；不按更新时间使缓存失效。
  */
 export interface JournalCatalogEntry {
   journalKey: string;
@@ -22,6 +24,7 @@ export interface JournalCatalogEntry {
   /** 最近一次抓取时间（ISO 8601）。 */
   updatedAt: string | null;
   metricCount: number;
+  systemMetrics?: JournalMetric[];
 }
 
 function latestByYear(metrics: readonly JournalMetric[]): JournalMetric | null {
@@ -59,8 +62,9 @@ export function latestFetchedAt(metrics: readonly JournalMetric[]): string | nul
 }
 
 /** 把一组指标聚合成列表里的一行。 */
-export function summarizeJournal(journalKey: string, metrics: readonly JournalMetric[]): JournalCatalogEntry {
-  const journal = metrics[0]?.journal ?? null;
+export function summarizeJournal(journalKey: string, input: readonly JournalMetric[], identity?: JournalIdentity): JournalCatalogEntry {
+  const metrics = latestJournalMetrics(input);
+  const journal = identity ?? metrics[0]?.journal ?? null;
   const quartile = pickQuartileMetric(metrics);
   const impact = pickImpactFactorMetric(metrics);
   return {
@@ -77,19 +81,6 @@ export function summarizeJournal(journalKey: string, metrics: readonly JournalMe
     subject: quartile?.subject ?? null,
     updatedAt: latestFetchedAt(metrics),
     metricCount: metrics.length,
+    systemMetrics: metrics,
   };
-}
-
-export const DEFAULT_JOURNAL_MAX_AGE_DAYS = 180;
-
-/** 缓存是否仍然新鲜；没有时间戳一律视为过期。 */
-export function isJournalCacheFresh(
-  updatedAt: string | null,
-  nowMs: number,
-  maxAgeDays: number = DEFAULT_JOURNAL_MAX_AGE_DAYS,
-): boolean {
-  if (!updatedAt) return false;
-  const age = nowMs - Date.parse(updatedAt);
-  if (!Number.isFinite(age)) return false;
-  return age <= maxAgeDays * 24 * 60 * 60 * 1000;
 }

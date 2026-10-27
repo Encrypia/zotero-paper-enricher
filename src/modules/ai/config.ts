@@ -5,7 +5,7 @@ import type { AiPricing } from './types.js';
 /**
  * 首版提示词版本。改动系统固定说明或材料边界时递增，缓存键随之失效。
  */
-export const AI_PROMPT_VERSION = 'ai.structured.v1';
+export const AI_PROMPT_VERSION = 'ai.structured.v2';
 
 /** 未配置上下文上限时的字符兜底：超出直接拒绝，不截断（D1）。 */
 export const AI_DEFAULT_MAX_INPUT_CHARACTERS = 60_000;

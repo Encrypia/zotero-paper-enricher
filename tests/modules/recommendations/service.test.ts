@@ -118,7 +118,7 @@ describe('收藏夹模式（not_in_collection）', () => {
     assert.equal(citedPart?.rawValue, 40, '被引次数必须来自引文统计而不是推测');
 
     const text = world.service.explain(p2);
-    assert.match(text, /被收藏夹内 2 篇文献引用/);
+    assert.match(text, /被选中 2 篇文献引用/);
     assert.match(text, /被引次数 40/);
   });
 
@@ -186,7 +186,7 @@ describe('收藏夹模式（not_in_collection）', () => {
     const weightSum = result.value?.[0]?.scoreParts.reduce((sum, part) => sum + part.weight, 0) ?? 0;
     assert.ok(Math.abs(weightSum - 1) < 1e-9, '分项权重之和必须为 1');
     for (const item of result.value ?? []) {
-      assert.equal(item.algorithmVersion, 'recommendations/1.0.0');
+      assert.equal(item.algorithmVersion, 'recommendations/1.1.0');
       assert.equal(item.scoreParts.length, 5);
       assert.ok(item.work.doi, '每条推荐都要带可核对的标识符');
       assert.ok(item.coverageNotes.some((note) => note.includes('depth=1')));

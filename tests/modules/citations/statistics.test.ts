@@ -13,6 +13,18 @@ import {
 import { createFakeHttp, createStubProvider, edgeFor, otherIdentity, seedIdentity, settingsStore } from './helpers.js';
 
 describe('每来源计数', () => {
+  it('年度来源与累计首选来源分别保存，不跨来源相加，保留十年覆盖与抓取时间',async()=>{
+    const other=createStubProvider({id:'other',counts:()=>({citingWorks:300,referencedWorks:10,sourceUrl:null})});
+    const oa=createStubProvider({id:'openalex',counts:()=>({citingWorks:250,referencedWorks:10,sourceUrl:null,citingWorksByYear:[{year:2010,count:99},{year:2025,count:20},{year:2027,count:99}]})});
+    const service=createCitationsService({settings:settingsStore([{id:'other'},{id:'openalex'}]),http:createFakeHttp(()=>({body:{}})).client,providers:[other,oa]});
+    const ctx=createMockJobContext();const result=await service.statistics(seedIdentity(),ctx);
+    assert.equal(result.value?.citingWorks,300);
+    assert.equal(result.value?.annualCitations?.provider,'openalex');
+    assert.equal(result.value?.annualCitations?.fetchedAt,ctx.now());
+    assert.equal(result.value?.annualCitations?.throughYear,2026);
+    assert.equal(result.value?.annualCitations?.fromYear,2017);
+    assert.deepEqual(result.value?.annualCitations?.counts,[{year:2025,count:20}]);
+  });
   it('不同来源计数各自保留、不相加；顶层只取首选来源', async () => {
     const a = createStubProvider({
       id: 'a',

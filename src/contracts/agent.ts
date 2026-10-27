@@ -2,6 +2,8 @@ import type { CollectionRef, ItemRef } from './identity.js';
 import type { JobProgress } from './jobs.js';
 import type { KeywordIndex } from './keywords.js';
 import type { NoteVariant } from './notes.js';
+import type { LocatedText } from './fulltext.js';
+import type { StoredAbstract } from './storage.js';
 import type { ProviderError } from './errors.js';
 import { isIsoDateTime } from './provenance.js';
 import type { ProviderResult } from './results.js';
@@ -35,6 +37,8 @@ export const AGENT_TOOL_NAMES = [
   'get_items',
   'get_note',
   'get_keywords',
+  'get_abstract',
+  'get_text_chunks',
   'start_enrichment',
   'get_job',
   'cancel_job',
@@ -47,8 +51,6 @@ export type AgentToolName = (typeof AGENT_TOOL_NAMES)[number];
 
 /** 后续版本预留；首版必须在 get_capabilities 里标为不可用。 */
 export const AGENT_FUTURE_TOOL_NAMES = [
-  'get_abstract',
-  'get_text_chunks',
   'revert_operation',
 ] as const;
 
@@ -78,6 +80,10 @@ export interface AgentKeywordView {
 
 /** 由 12 注入的读取端口；实现只读，不得写入。 */
 export interface AgentContentReader {
+  /** 只读现有摘要；不得调用生成或补全服务。未接线时能力不可用。 */
+  readAbstract?(item: ItemRef, ctx: import('./jobs.js').JobContext): Promise<ProviderResult<StoredAbstract>>;
+  /** 只读取已有本地 PDF，不查找、下载附件或调用 AI。页码未知时保留片段定位。 */
+  readText?(item: ItemRef, maxPages: number, ctx: import('./jobs.js').JobContext): Promise<ProviderResult<LocatedText>>;
   readNote(
     item: ItemRef,
     ctx: import('./jobs.js').JobContext,

@@ -3,7 +3,7 @@ import type { JobContext } from '../contracts/jobs.js';
 import type { JobLogger } from '../contracts/logging.js';
 import type { JournalMetric } from '../contracts/metrics.js';
 import type { ServiceMap } from '../contracts/services.js';
-import { normalizeNoteVariants } from '../contracts/storage.js';
+import { citationRecord, normalizeNoteVariants, type StoredCitationGraph } from '../contracts/storage.js';
 import { inheritRemark } from './adapters/remark.js';
 import {
   renderCountryCell,
@@ -13,6 +13,7 @@ import {
   renderNoteCell,
   renderQuartileCell,
   renderTopFromMetrics,
+  aiTagTerms,
 } from '../ui/display.js';
 import type { RuntimeItem, RuntimeMainWindow, RuntimeXulElement, RuntimeZotero } from './runtime.js';
 
@@ -64,10 +65,10 @@ const COLUMN_DEFINITIONS: ReadonlyArray<{ key: ColumnKey; dataKey: string; label
   { key: 'referenced', dataKey: 'peReferenced', label: '参考文献', width: 80 },
   { key: 'country', dataKey: 'peCountry', label: '国家', width: 110 },
   { key: 'institution', dataKey: 'peInstitution', label: '机构', width: 64 },
-  { key: 'quartile', dataKey: 'peQuartile', label: '期刊分区', width: 76 },
+  { key: 'quartile', dataKey: 'peQuartile', label: '分区', width: 130 },
   { key: 'impactFactor', dataKey: 'peImpactFactor', label: 'IF', width: 56 },
   { key: 'note', dataKey: 'peNote', label: '简记', width: 160 },
-  { key: 'keywords', dataKey: 'peKeywords', label: '标签', width: 160 },
+  { key: 'keywords', dataKey: 'peKeywords', label: 'AI 标签', width: 160 },
 ];
 
 /** 列选择器里本插件专属的子菜单标题。 */
@@ -102,13 +103,12 @@ function journalKeyOf(journal: WorkIdentity['journal'] | null, item: ItemRef): s
 }
 
 /** storage 里的指标是"已保存"的记录；和扫描窗口的处理保持一致。 */
-function metricText(metrics: readonly JournalMetric[]): ColumnValues {
+function metricText(metrics: readonly JournalMetric[], template?: string | null): Pick<ColumnValues, 'top' | 'quartile' | 'impactFactor'> {
   const state = { status: 'success' as const, error: null, note: null };
   const top = renderTopFromMetrics(metrics, state);
-  const quartile = renderQuartileCell(metrics, state);
+  const quartile = renderQuartileCell(metrics, state, template);
   const impact = renderImpactFactorCell(metrics, state);
   return {
-    ...EMPTY_VALUES,
     top: top.tone === 'value' ? top.text : '',
     quartile: quartile.tone === 'value' ? quartile.text : '',
     impactFactor: impact.tone === 'value' ? impact.text : '',
@@ -126,12 +126,38 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
     if (disposed || refreshTimer) return;
     refreshTimer = setTimeout(() => {
       refreshTimer = null;
-      try {
-        options.zotero.ItemTreeManager?.refreshColumns?.();
-      } catch (error) {
-        options.logger.warn('刷新条目列失败', { error: error instanceof Error ? error.message : String(error) });
-      }
+      repaintRows();
     }, 300);
+  };
+
+  /**
+   * 只重画条目列表，不重新载入列表。
+   *
+   * **不能**用 `ItemTreeManager.refreshColumns()`：它经 notifier 的 `itemtree/refresh`
+   * 进入 `ItemTree#refreshAndMaintainSelection()`，会重新查询整份列表并"恢复选中"——
+   * 恢复选中会把滚动位置拉回选中的条目，于是用户往下滚时列表就反复弹回去。
+   *
+   * 这里改成清掉行缓存（让单元格重新取数，取到的是本文件缓存的值）再 `tree.invalidate()`
+   * 重画可见行：选中、滚动位置、排序都不动。
+   */
+  const repaintRows = (): void => {
+    const windows = options.zotero.getMainWindows?.() ?? [];
+    let repainted = false;
+    for (const win of windows) {
+      const view = win.ZoteroPane?.itemsView;
+      if (!view?.tree?.invalidate) continue;
+      try {
+        view.invalidateRowCache?.(true);
+        view.tree.invalidate();
+        repainted = true;
+      } catch (error) {
+        options.logger.warn('重画条目列表失败', {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+    // 拿不到列表视图时不必回退到 refreshColumns：那会用滚动弹回去换一次刷新，不如等下次自然重画。
+    if (!repainted) options.logger.warn('没有可用的条目列表视图，跳过本次列重画');
   };
 
   async function loadValues(item: ItemRef): Promise<ColumnValues> {
@@ -147,7 +173,7 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
         affiliation && (affiliation.status === 'success' || affiliation.status === 'partial')
           ? (affiliation.value?.institutions ?? [])
           : [];
-      const country = renderCountryCell(records);
+      const country = renderCountryCell(records, affiliation?.value?.countries ?? []);
       const institution = renderInstitutionCell(records);
       values.country = country.tone === 'value' ? country.text : '';
       values.institution = institution.tone === 'value' ? institution.text : '';
@@ -175,12 +201,12 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
       const keywordStore = services.storage.keywords;
       if (keywordStore) {
         const index = await keywordStore.readItemIndex(item, ctx);
-        const terms = index.status === 'success' && index.value ? index.value.topics.map((term) => term.term) : [];
+        const terms = index.status === 'success' && index.value ? aiTagTerms(index.value) : [];
         const cell = renderKeywordsCell(terms);
         values.keywords = cell.tone === 'value' ? terms.join('、') : '';
       }
-    } catch {
-      // 同上
+    } catch (error) {
+      options.logger.warn('读取 AI 标签列失败', { error: error instanceof Error ? error.message : String(error) });
     }
 
     try {
@@ -190,7 +216,8 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
         const key = journalKeyOf(journal.value ?? null, item);
         const saved = await metricsStore.readMetrics(key, ctx);
         if (saved.status === 'success' && saved.value) {
-          Object.assign(values, metricText(saved.value));
+          const settings = await services.settings.readModule('metrics').catch(() => null);
+          Object.assign(values, metricText(saved.value, settings?.fields.find(field => field.field === 'partition')?.template));
         }
       }
     } catch {
@@ -204,8 +231,10 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
           services.storage.readCitationGraph(identity.value, 'citations', ctx),
           services.storage.readCitationGraph(identity.value, 'references', ctx),
         ]);
-        const count = (result: { status: string; value: { edges: unknown[] } | null }): string =>
-          result.status === 'success' || result.status === 'partial' ? String(result.value?.edges.length ?? 0) : '';
+        const count = (result: { status: string; value: StoredCitationGraph | null }): string => {
+          const value = ['success', 'partial'].includes(result.status) && result.value ? citationRecord(result.value).count : null;
+          return value === null ? '' : String(value);
+        };
         values.citing = count(citing);
         values.referenced = count(referenced);
       }
@@ -303,11 +332,7 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
         }
       }
       registered.length = 0;
-      try {
-        manager?.refreshColumns?.();
-      } catch {
-        // 忽略
-      }
+      // unregisterColumn 自己会通知列表重载；这里不再额外 refreshColumns（那会多一次滚动复位）。
     },
     invalidate(items) {
       if (!items?.length) {
@@ -341,6 +366,7 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
       };
 
       const observers: Array<{ disconnect(): void }> = [];
+      const observedPopups = new Set<RuntimeXulElement>();
       const timers: unknown[] = [];
       let disposed = false;
       /** 诊断日志的串行队列（必须在任何 logDiagnostic 调用之前初始化）。 */
@@ -351,6 +377,9 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
       /** Zotero 的列选择器：视图 → 列，`#column-picker-submenu` 里的匿名 menupopup。 */
       function pickerPopups(): RuntimeXulElement[] {
         const found: RuntimeXulElement[] = [];
+        // 右键表头创建的弹层每次关闭即销毁，不属于菜单栏的 submenu。
+        const contextPopup = doc.getElementById('zotero-column-picker');
+        if (contextPopup) found.push(contextPopup);
         const menus = doc.querySelectorAll?.('menu#column-picker-submenu') ?? [];
         for (const menu of menus) {
           const popup = menu.querySelector?.('menupopup');
@@ -392,28 +421,15 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
         // 在整个弹层里找本插件的菜单项（不限定「更多列」：Zotero 版本差异时也能分组）。
         const moving: RuntimeXulElement[] = [];
         for (const item of popup.querySelectorAll?.('menuitem') ?? []) {
+          // 排序与移动列菜单也有 colindex，只搬原生列显隐复选项。
+          if (item.getAttribute?.('type') !== 'checkbox') continue;
           const raw = item.getAttribute?.('colindex');
           if (!raw) continue;
           const index = Number.parseInt(raw, 10);
           if (!Number.isFinite(index) || !indexes.has(index)) continue;
           moving.push(item);
         }
-        // 拿不到下标时的兜底：按列名唯一匹配（同名列出现多次就不动，避免搬走别人的列）。
-        if (!moving.length) {
-          const labels = new Set(COLUMN_DEFINITIONS.map((column) => column.label));
-          const candidates = (popup.querySelectorAll?.('menuitem') ?? []).filter((item) =>
-            labels.has(item.getAttribute?.('label') ?? ''),
-          );
-          const counts = new Map<string, number>();
-          for (const item of candidates) {
-            const label = item.getAttribute?.('label') ?? '';
-            counts.set(label, (counts.get(label) ?? 0) + 1);
-          }
-          for (const item of candidates) {
-            const label = item.getAttribute?.('label') ?? '';
-            if ((counts.get(label) ?? 0) === 1) moving.push(item);
-          }
-        }
+        // 下标不可核实时保留 Zotero 原菜单，避免误搬其他插件的同名列。
         logDiagnostic(
           `装饰：列下标 ${indexes.size} 个，命中菜单项 ${moving.length} 个，更多列=${moreMenu ? '有' : '无'}`,
         );
@@ -445,8 +461,9 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
         if (!popups.length) return false;
         const Observer = win.MutationObserver;
         if (!Observer) return true;
-        if (observers.length >= popups.length) return true;
-        for (const popup of popups.slice(observers.length)) {
+        // 临时右键弹层无需长期观察；popupshowing 时内容已由 Zotero 构建完毕。
+        for (const popup of popups) {
+          if (popup === doc.getElementById('zotero-column-picker') || observedPopups.has(popup)) continue;
           const observer = new Observer(() => {
             try {
               decorate(popup);
@@ -456,6 +473,7 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
           });
           observer.observe(popup, { childList: true, subtree: false });
           observers.push(observer);
+          observedPopups.add(popup);
         }
         return true;
       };

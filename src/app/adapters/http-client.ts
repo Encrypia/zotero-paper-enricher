@@ -26,7 +26,7 @@ function headerRecord(response: {
 }): Record<string, string> {
   if (!response.getResponseHeader) return {};
   const headers: Record<string, string> = {};
-  for (const name of ['content-type', 'content-length', 'retry-after', 'location']) {
+  for (const name of ['content-type', 'content-length', 'retry-after', 'location', 'x-api-pool']) {
     try {
       const value = response.getResponseHeader(name);
       if (value) headers[name] = value;

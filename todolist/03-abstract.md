@@ -63,3 +63,9 @@
   - `npx tsc -p tsconfig.test.json --outDir work/tsc/m03` → exit 0
   - `node --test "work/tsc/m03/tests/modules/abstract/*.test.js"` → tests 62 / pass 62 / fail 0
 - 未解决事项：见 HANDOFF.md「已知限制」「待集成事项」「接口变更请求」。
+
+## 2026-10-27 用户授权增补（0.3.88）
+
+- [x] OpenAlex/Crossref机构抓取共用学术数据索引Key，无Key匿名；来源专属请求头及凭据脱敏。
+- [x] 集成接入独立机构设置并兼容旧abstract配置，保留开关顺序；相关32项测试通过。
+- [x] 用户授权安装0.3.88，真实仅1篇缺国家机构条目完成抓取/保存/列显示，3国、5条名称记录（含别名）；无全文读取。见docs/release/0.3.88-affiliation-source-keys.md。

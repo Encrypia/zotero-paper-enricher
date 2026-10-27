@@ -31,6 +31,9 @@ import {
 } from '../../contracts/identity.js';
 import type { JobContext } from '../../contracts/jobs.js';
 import type { KeywordIndex } from '../../contracts/keywords.js';
+import type { WorkAffiliation } from '../../contracts/affiliation.js';
+import { mergeJournalMetrics, sameJournal } from '../../contracts/journal-cache.js';
+import type { AffiliationStore, StoredAffiliation } from '../../contracts/storage.js';
 import type { NoteVariant } from '../../contracts/notes.js';
 import { createProvenance, type Provenance } from '../../contracts/provenance.js';
 import { cancelled, failed, notFound, partial, succeeded, type ProviderResult } from '../../contracts/results.js';
@@ -84,6 +87,15 @@ export interface AuditIdentity {
   actor: HistoryEntry['actor'];
   clientId: string | null;
   requestId: string | null;
+}
+
+function assertAffiliation(value: WorkAffiliation): void {
+  if (!value || !Array.isArray(value.institutions) || !Array.isArray(value.countries) || !Array.isArray(value.evidence) || typeof value.manualEdited !== 'boolean') throw new TypeError('机构记录结构无效');
+  for (const record of value.institutions) {
+    if (!record || typeof record.institutionName !== 'string' || !record.institutionName.trim()) throw new TypeError('机构名称缺失');
+    assertProvenance(record.provenance, '机构');
+  }
+  if (!value.countries.every(country => typeof country === 'string')) throw new TypeError('国家记录结构无效');
 }
 
 export interface StorageServiceOptions {
@@ -288,6 +300,30 @@ function creatorsFromAuthors(authors: readonly string[]): Array<{
 
 export function createStorageService(options: StorageServiceOptions): StorageService {
   const { reader, writer, backend } = options;
+  const journalTokens = (journal: JournalIdentity): string[] => [
+    ...[journal.issn, journal.issnL].filter((value): value is string => Boolean(value)).map(value => value.replace(/[^0-9X]/gi, '').toUpperCase()).filter(value => /^\d{7}[\dX]$/.test(value)).map(value => `i:${value}`),
+    ...[journal.title, ...journal.aliases].filter((value): value is string => Boolean(value?.trim())).map(value => `n:${value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()}`),
+  ];
+  let metricSnapshot: { revision: number | undefined; records: StoredRecordEnvelope[]; index: Map<string, Set<number>> } | undefined;
+  const metricRecords = async (key: string, journal: JournalIdentity | undefined): Promise<StoredRecordEnvelope[]> => {
+    const revision = backend.metricsRevision;
+    let snapshot = metricSnapshot;
+    if (!snapshot || revision === undefined || snapshot.revision !== revision) {
+      const records = await backend.listRecords('metrics');
+      const index = new Map<string, Set<number>>();
+      records.forEach((record, position) => {
+        const value = record.payload as StoredMetricSet;
+        const identity = value.journal ?? value.metrics?.[0]?.journal;
+        for (const token of [`k:${record.key}`, ...(identity ? journalTokens(identity) : [])]) {
+          const positions = index.get(token) ?? new Set<number>(); positions.add(position); index.set(token, positions);
+        }
+      });
+      snapshot = { revision, records, index };
+      if (revision !== undefined && backend.metricsRevision === revision) metricSnapshot = snapshot;
+    }
+    const keys = [`k:${key}`, ...(journal ? journalTokens(journal) : [])];
+    return [...new Set(keys.flatMap(token => [...(snapshot.index.get(token) ?? [])]))].sort((a, b) => a - b).map(position => snapshot.records[position]!);
+  };
   const aliasTable = options.aliasTable;
   const abstractField = options.abstractField ?? FIELD_OWNERSHIP.abstract;
   if (abstractField !== FIELD_OWNERSHIP.abstract) {
@@ -679,7 +715,7 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
       });
     },
 
-    async writeCitationGraph(graph, ctx) {
+    async writeCitationGraph(graph, ctx, options) {
       return run('storage', ctx, async () => {
         assertNoForbiddenFields(graph, '引文图', [FIELD_OWNERSHIP.abstract]);
         for (const edge of graph.edges) assertProvenance(edge.provenance, '引文边');
@@ -690,6 +726,13 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
         const key = graphRecordKey(graph.identity, graph.direction);
         if (!key) return succeeded(skippedOutcome('身份不足（缺少强标识与题名），未保存引文图'), localProvenance(ctx, 'write-citations'));
         const identity = auditFor(ctx);
+        const previous = await backend.getRecord('citations', key);
+        if (previous && JSON.stringify(previous.payload) === JSON.stringify(graph)) return succeeded(skippedOutcome('引文记录未变化'), localProvenance(ctx, 'write-citations'));
+        if (options?.checkpoint) {
+          await backend.putRecord({kind:'citations',key,payload:graph,schemaVersion:RECORD_SCHEMA_VERSION,updatedAt:ctx.now()});
+          await backend.appendHistory(recordScope('citations',key),historyEntry(ctx,identity,'checkpoint_citations','citations',null,String(graph.edges.length),null));
+          return succeeded(writtenOutcome([], null), localProvenance(ctx,'checkpoint-citations'));
+        }
         const undoToken = await persistRecord({
           kind: 'citations',
           key,
@@ -712,11 +755,28 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
           );
         }
         for (const metric of metrics.metrics) assertProvenance(metric.provenance, '期刊指标');
+        const journal = metrics.journal ?? metrics.metrics[0]?.journal;
+        const records = await metricRecords(journalKey, journal);
+        const matches = records.filter(record => {
+          const value = record.payload as StoredMetricSet;
+          const known = value.journal ?? value.metrics?.[0]?.journal;
+          if (record.key === journalKey && journal && known && (journal.issn || journal.issnL) && (known.issn || known.issnL) && !sameJournal(journal, known)) throw new TypeError('期刊 ISSN 与已有条目冲突，未合并');
+          return record.key === journalKey || Boolean(journal && known && sameJournal(journal, known));
+        });
+        const identified = matches.map(record => { const payload = record.payload as StoredMetricSet; return payload.journal ?? payload.metrics[0]?.journal; }).filter((value): value is JournalIdentity => Boolean(value?.issn || value?.issnL));
+        if (identified.some(left => identified.some(right => !sameJournal(left, right)))) throw new TypeError('同名期刊存在不同 ISSN，无法唯一匹配，未合并');
+        const key = matches.find(record => record.key === journalKey)?.key ?? matches[0]?.key ?? journalKey;
+        const merged = mergeJournalMetrics(matches.flatMap(record => (record.payload as StoredMetricSet).metrics), metrics.metrics, true);
+        const oldJournal = matches.map(record => (record.payload as StoredMetricSet).journal ?? (record.payload as StoredMetricSet).metrics[0]?.journal).find(Boolean);
+        const resolved = journal ? { ...journal, issn: journal.issn ?? oldJournal?.issn ?? null, issnL: journal.issnL ?? oldJournal?.issnL ?? null, title: journal.title ?? oldJournal?.title ?? null, aliases: [...new Set([...(oldJournal?.aliases ?? []), ...journal.aliases])] } : oldJournal;
+        const payload: StoredMetricSet = { journalKey: key, ...(resolved ? { journal: resolved } : {}), metrics: merged, schemaVersion: RECORD_SCHEMA_VERSION };
+        const previous = matches.find(record => record.key === key);
+        if (previous && JSON.stringify(previous.payload) === JSON.stringify(payload)) return succeeded(skippedOutcome('期刊缓存未变化'), localProvenance(ctx, 'write-metrics'));
         const identity = auditFor(ctx);
         const undoToken = await persistRecord({
           kind: 'metrics',
-          key: journalKey,
-          payload: { ...metrics, journalKey, schemaVersion: RECORD_SCHEMA_VERSION } satisfies StoredMetricSet,
+          key,
+          payload,
           ctx,
           identity,
           action: 'write_metrics',
@@ -1261,6 +1321,51 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
     },
   };
 
+  const affiliationStore: AffiliationStore = {
+    async readAffiliation(ref, ctx) {
+      return run('storage', ctx, async () => {
+        const key = itemRefKey(ref);
+        if (!key || !(await reader.getItem(ref))) return notFound<WorkAffiliation | null>([], '条目不在库中');
+        const stored = await backend.getRecord('affiliation', key);
+        if (!stored) return succeeded(null, localProvenance(ctx, 'read-affiliation'));
+        const value = (stored.payload as StoredAffiliation).affiliation;
+        assertAffiliation(value);
+        return succeeded(value, localProvenance(ctx, 'read-affiliation'));
+      });
+    },
+    async writeAffiliation(ref, affiliation, ctx) {
+      return run('storage', ctx, async () => {
+        const provenance = localProvenance(ctx, 'write-affiliation');
+        const key = itemRefKey(ref);
+        if (!key || !(await reader.getItem(ref))) return notFound<WriteOutcome>([], '条目不在库中');
+        if (await reader.isReadOnly(ref.libraryId)) return succeeded(deniedOutcome('文库为只读，未保存机构'), provenance);
+        assertAffiliation(affiliation);
+        const previous = await backend.getRecord('affiliation', key);
+        const current = previous ? (previous.payload as StoredAffiliation).affiliation : null;
+        if (current) assertAffiliation(current);
+        if (current?.manualEdited && !affiliation.manualEdited) return succeeded(skippedOutcome('保留用户手动编辑的机构与国家'), provenance);
+        let next = affiliation;
+        if (current && !affiliation.manualEdited) {
+          const institutions = current.institutions.map(value => ({ ...value }));
+          const known = (value: string | null) => Boolean(value?.trim() && !/^(?:无|未知|unknown|n\/a|[-—–]+)$/i.test(value.trim()));
+          for (const value of affiliation.institutions) {
+            const index = institutions.findIndex(old => old.institutionName.trim().toLowerCase() === value.institutionName.trim().toLowerCase());
+            if (index < 0) institutions.push(value);
+            else {
+              const old = institutions[index]!;
+              institutions[index] = { ...value, ...old, countryCode: known(old.countryCode) ? old.countryCode : value.countryCode, countryName: known(old.countryName) ? old.countryName : value.countryName, rorId: old.rorId ?? value.rorId };
+            }
+          }
+          next = { ...affiliation, institutions, countries: [...new Set([...current.countries, ...(affiliation.institutions.length ? [] : affiliation.countries), ...institutions.flatMap(record => known(record.countryCode) ? [record.countryCode!] : known(record.countryName) ? [record.countryName!] : [])])], evidence: [...current.evidence, ...affiliation.evidence] };
+        }
+        if (JSON.stringify(current) === JSON.stringify(next)) return succeeded(skippedOutcome('机构与国家内容相同'), provenance);
+        if (ctx.signal.aborted) return cancelled();
+        const undoToken = await persistRecord({ kind: 'affiliation', key, payload: { item: ref, affiliation: next, schemaVersion: RECORD_SCHEMA_VERSION } satisfies StoredAffiliation, ctx, identity: auditFor(ctx), action: 'write_affiliation', field: 'affiliation' });
+        return succeeded(writtenOutcome(['affiliation'], undoToken), provenance);
+      });
+    },
+  };
+
   const extraStore: ExtraFieldStore = {
     async readExtra(ref, ctx) {
       return run('storage', ctx, async () => {
@@ -1401,6 +1506,7 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
   };
 
   service.extra = extraStore;
+  service.affiliations = affiliationStore;
   service.keywords = keywordStore;
 
   return service;

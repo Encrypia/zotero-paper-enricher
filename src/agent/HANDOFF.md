@@ -1,7 +1,17 @@
 # 13-agent 交接（Agent 接入面）
 
-状态：已实现并通过离线测试；**未做真实联调**（未在真实 Zotero 里起端口、未用真实 MCP 客户端连接、未装插件、未触碰真实文库）。
-公共契约与 `src/core` 只读，本模块未修改 `src/contracts/**`、`src/core/**`、`src/app/**`、`src/ui/**`、`src/modules/**` 与任何根配置。
+状态：已实现；2026-10-25 经用户授权完成真实 MCP 读取、材料读取与审计持久化验证。新增交付见文末“0.3.45 实机调试”；早期章节的“未做真实联调”属于历史记录。
+本次用户明确允许修改必要契约、集成文件、构建版本并备份更新插件；未修改兄弟业务模块和其他对话的改动。
+
+## 2026-10-25：0.3.45 实机调试
+
+- 插件 0.3.45、contracts 1.3.1、Agent 协议 1.1.0、MCP 2025-06-18；未增加依赖。
+- 新增 `AgentRuntimeSurface.getAbstract/getTextChunks`，`AgentContentReader.readAbstract?/readText?`，导出 `AbstractView/TextChunkQuery/TextChunkView`。材料读取复用 storage 与已有本地 PDF 适配器；权限、数量/字符上限、来源不完整与无可靠页码明确表达。
+- 修复 app 文件后端的 structuredClone 依赖与落盘失败被吞问题；失败向调用方传播，提交成功后才发布内存状态。
+- 验证：`npm run typecheck` 通过；`npm run check:imports` 通过；`npm test` **1016/1016 通过**；`python build.py` 生成并校验 0.3.45 XPI。新增 10 项材料测试、4 项持久化测试及 1 项集成接线测试。
+- 真实验证：14 个工具；摘要 1218 字符、100 字符截断 partial；本地 PDF 定位片段和续读正常；审计已持久化；非法页数拒绝。目标文献已有摘要/PDF，fill_missing 安全跳过，未生成 jobId；摘要保持不变、变更记录为零。真实缺失摘要写入和 PDF 下载未触发，不算已验证。
+- 用户手动安装构建包，已核对安装包哈希一致；后续不再使用 computer-use。备份、协议参数、官方文档与限制详见 [验证记录](../../docs/agent/0.3.45-validation.md)。正文有片段定位；OCR、可靠逐页定位和受控撤销仍未实现。
+- 早期章节“官方文档未复核”“真实端点未接线”“get_abstract/get_text_chunks 未实现”已由本节更新；其余未验证项不自动视为完成。
 
 ## 1. 版本
 

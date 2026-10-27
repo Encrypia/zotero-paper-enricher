@@ -165,4 +165,5 @@ export {
 } from './types.js';
 
 export { hashText, itemKeyOf, randomId, randomSecret } from './ids.js';
+export { type AbstractView, type TextChunkQuery, type TextChunkView } from './material.js';
 export { redactAuditDetails, redactAuditSummary } from './redact.js';

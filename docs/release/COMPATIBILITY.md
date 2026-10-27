@@ -7,7 +7,7 @@
 
 | 面 | 0.3.5 的做法 | 冲突风险 |
 | --- | --- | --- |
-| 条目字段 | 只写 `abstractNote`（空值才写，非空需用户确认）、`extra` 的 `remark:` / `keywords:` 行、`tags` 的 `pe/` 命名空间 | 低；见下文 Linter 一条 |
+| 条目字段 | 只写 `abstractNote`（空值才写，非空需用户确认）、`extra` 的 `remark:` / `keywords:` 行、`tags` 的 `pe/` 命名空间；v0.3.67 起在「条目补全」里**只填空值**地写 `journalAbbreviation`（期刊简称，来自 Zotero 自带缩写表） | 低；见下文 Linter 一条 |
 | 条目字段（只读拒绝） | 从不写 `libraryCatalog` / `callNumber`（storage 有 `FieldOwnershipError` 守卫） | 无 |
 | 收藏夹 | 只读枚举（`getChildItems` / `getChildCollections`），写入只在用户确认“加入收藏夹”时发生 | 低 |
 | 附件 | 不创建、不删除、不重命名附件；全文只读取本地 PDF 文本层 | 无 |

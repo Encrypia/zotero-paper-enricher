@@ -1,0 +1,130 @@
+/* 与 Zotero 设置区一致的紧凑原生按钮，统一用于所有插件窗口。 */
+button {
+  appearance: auto !important;
+  font: inherit !important;
+  padding: 1px 8px !important;
+  border: 1px solid ButtonBorder !important;
+  border-radius: 2px !important;
+  background: ButtonFace !important;
+  color: ButtonText !important;
+  box-shadow: none !important;
+  min-height: 22px;
+}
+button:disabled { opacity: .5; }
+
+/* Scope plugin lists without changing Zotero's own settings or item tree. */
+html.pe-plugin-window table {
+  font: inherit;
+  border-collapse: collapse;
+  background: Canvas;
+  color: CanvasText;
+}
+html.pe-plugin-window table :is(th,td) {
+  padding: 3px 6px;
+  line-height: 1.4;
+  font-weight: normal;
+  border-bottom: 0;
+}
+html.pe-plugin-window table th {
+  background: color-mix(in srgb, CanvasText 6%, Canvas);
+  border-bottom: 1px solid color-mix(in srgb, CanvasText 20%, Canvas);
+}
+html.pe-plugin-window table tbody tr:not([data-row-parity]) > td,
+html.pe-plugin-window table tbody tr[data-row-parity="even"] > td {
+  background: Canvas;
+}
+html.pe-plugin-window table tbody tr:nth-child(even):not([data-row-parity]) > td,
+html.pe-plugin-window table tbody tr[data-row-parity="odd"] > td {
+  background: color-mix(in srgb, CanvasText 4%, Canvas);
+}
+html.pe-plugin-window table tbody tr:hover > td {
+  background: color-mix(in srgb, CanvasText 8%, Canvas);
+}
+#paper-enricher-pane-root .pe-pane .provider-list,
+html.pe-plugin-window .provider-list {
+  border: 0;
+  border-radius: 0;
+}
+#paper-enricher-pane-root .pe-pane .provider-list li,
+html.pe-plugin-window .provider-list li {
+  min-height: 22px;
+  padding: 2px 6px;
+  line-height: 1.4;
+  border: 0;
+  border-radius: 0;
+  background: Canvas;
+}
+#paper-enricher-pane-root .pe-pane .provider-list li:nth-child(even),
+html.pe-plugin-window .provider-list li:nth-child(even),
+html.pe-plugin-window .picker-item:nth-child(even),
+html.pe-plugin-window .clients li:nth-child(even) {
+  background: color-mix(in srgb, CanvasText 4%, Canvas);
+}
+#paper-enricher-pane-root .pe-pane .template-sample,
+html.pe-plugin-window .template-sample {
+  font: inherit;
+  color: inherit;
+  margin: 4px 0;
+}
+html.pe-plugin-window textarea#list {
+  font: inherit;
+  line-height: 22px;
+  padding: 0 6px;
+  border-radius: 0;
+  border: 1px solid color-mix(in srgb, CanvasText 20%, Canvas);
+  background: repeating-linear-gradient(to bottom, Canvas 0, Canvas 22px, color-mix(in srgb, CanvasText 4%, Canvas) 22px, color-mix(in srgb, CanvasText 4%, Canvas) 44px);
+  background-attachment: local;
+}
+html.pe-plugin-window table td input[type="text"] {
+  font: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 0;
+}
+html.pe-plugin-window table td input[type="text"]:focus {
+  border-color: GrayText;
+}
+html.pe-plugin-window table tbody tr:not(.detail-row) > td {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html.pe-plugin-window table tbody tr:not(.detail-row) > td > div {
+  display: inline;
+}
+html.pe-plugin-window table tbody tr:not(.detail-row) > td > div + div::before {
+  content: " · ";
+}
+html.pe-plugin-window table small { font: inherit; }
+html.pe-plugin-window table .detail-row > td {
+  white-space: normal;
+  overflow: visible;
+}
+#paper-enricher-pane-root .pe-pane .provider-list li,
+html.pe-plugin-window .provider-list li { box-sizing: border-box; }
+html.pe-plugin-window table thead th,
+html.pe-plugin-window table thead label {
+  white-space: nowrap;
+}
+
+/* Settings section headings use one size step; controls keep their own weight. */
+#paper-enricher-pane-root .pe-pane h2,
+html.pe-plugin-window:has(#sections) h2 {
+  font-size: 1.15em;
+  font-weight: 600;
+}
+
+html.pe-plugin-window table.header-fit-table { width: 100%; min-width: 0; }
+html.pe-plugin-window table.header-fit-table thead :is(label,.column-heading) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: max-content;
+  white-space: nowrap;
+}
+#paper-enricher-pane-root .pe-pane .template-preview-row,
+html.pe-plugin-window .template-preview-row { display:flex; align-items:center; gap:16px; flex-wrap:wrap; margin:4px 0; }
+#paper-enricher-pane-root .pe-pane .template-preview-box,
+html.pe-plugin-window .template-preview-box { border:1px solid GrayText; padding:4px 8px; margin:0; }
+#paper-enricher-pane-root .pe-pane .template-fields,
+html.pe-plugin-window .template-fields { display:flex; flex-direction:column; gap:2px; font:inherit; color:inherit; }

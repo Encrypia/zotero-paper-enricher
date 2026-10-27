@@ -10,6 +10,7 @@ export * from './http.js';
 export * from './identity.js';
 export * from './jobs.js';
 export * from './keywords.js';
+export * from './journal-cache.js';
 export * from './logging.js';
 export * from './material.js';
 export * from './metrics.js';

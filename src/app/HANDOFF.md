@@ -1,5 +1,17 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-10-25：0.3.46 设置/列表/AI 总结修复
+
+凭据显示改为固定圆点加末四位；模型列表补充官方 Go 所需路由头；AI 窗口默认只读取摘要，显式全文选项通过 loadAiMaterial 延迟读取 PDF。版本与构建 0.3.46，contracts 不变 1.3.1，无新依赖。全量测试 1027/1027、定向 199/199、类型与导入检查、XPI 两次可重现打包通过。真实 DS Flash 服务连接 HTTP 200；GUI 流程未作目视验收。旧 XPI 已备份；直接替换后 Zotero 仍登记旧版本，正在通过插件管理器确认新版，详见 [发布交接](../../docs/release/0.3.46.md)。
+
+最终安装确认：用户通过插件管理器安装后，登记版本和真实 `/health` 均为 0.3.46，active/ok 均为 true，安装文件与发布包哈希一致。新版运行确认完成；GUI 展示仍未作为自动化验收证据。
+
+## 2026-10-25：0.3.45 Agent 材料读取与审计修复
+
+用户授权本次必要跨模块调试与备份更新安装。`AgentIntegrationOptions.pdfText` 接线已有本地 PDF 读取器，content.readAbstract 复用 storage.readAbstract；新增材料读取工具共计 14 个 MCP 工具。文件后端不再依赖沙箱缺失的 structuredClone，落盘失败向上传递且不提交内存，后续写队列可恢复。contracts 1.3.1、插件 0.3.45，无新增依赖。
+
+验证：typecheck/imports/build 通过，npm test 1016/1016。真实插件已安装并验证摘要/片段读取、分页与限额、审计落盘；原条目摘要/PDF 均已存在，因此补缺返回无待处理项且未创建 jobId、无实际变更。回退备份与完整限制见 [0.3.45 验证记录](../../docs/agent/0.3.45-validation.md)。下文早期“真实端口未验证”等描述为历史状态；本次不将真实缺失字段写入、附件下载或撤销标为已验证。
+
 状态：装配、构建与打包已完成并有自动化证据（含 13 Agent 接入面的接线）；**真实 Zotero 安装、
 真实端口与实机共存未验证**（按约束不执行）。
 
@@ -600,3 +612,228 @@ todolist/12-integration.md
 - 当前涵盖 9 列：Top、被引、参考文献、国家、机构、期刊分区、IF、简记、标签。
 - 验证：`npx tsc -p tsconfig.test.json` 通过；`node --test dist-test/tests/integration/column-picker.test.js dist-test/tests/integration/item-tree-columns.test.js` 7/7 通过。新增测试覆盖动态右键弹层、同级位置、原节点及复选状态保留、排除移动列命令；修正测试 DOM 的节点移动行为以符合真实 DOM。
 - 未安装插件、未操作真实文库；真实 Zotero 展示与列设置持久化仍待验证。本次未修改现有其他工作区改动。
+# 2026-10-25 增补：0.3.47
+
+## 后续 0.3.49：期刊缓存与真实 Top 验证
+
+按用户更正，一刊一条、各体系只留最新有效年度及其学科和来源更新日期，取消有效期；lookupJournal 支持 systems/forceRefresh，补全不按论文年份过滤，已有字段不重复查。期刊目录按 ISSN/别名匹配、冲突拒绝，并支持只有身份/Top 的记录。默认 Top 首次打开合并并保存，按钮改为“更新期刊信息”，逐条更新对应行。contracts 1.3.3，无新增依赖。
+
+1058/1058、类型/导入、25 条目/8 XML 通过。用户退出后备份并写回真实缓存：1856 个 Top 期刊，原有 63 记录及所有引文不变；两篇真实文献期刊匹配/缓存读取通过，真实 MCP 再核 DOI。无外部指标或付费 AI 请求、无 computer use。当前原生仍 0.3.47；0.3.49 待插件管理器安装。完整备份、实际/隔离边界和命令见 docs/release/0.3.49.md。
+
+## 后续 0.3.48 修复
+
+用户要求按顺序实现诊断结论。实际 storage 新增正式 affiliations，composition 将 abstract 的机构存储端口接入；createLiveMetrics 每次读配置/开关/凭据，缺 IF/分区接口直接说明。UI 计数独立保存、逐字段提交刷新，全文后置，失败保留说明。契约 1.3.2，插件 0.3.48，无新增依赖。1053/1053 最终全量、typecheck/imports、25 条目打包/8 XML 通过；新 bundle 隔离复测指定文章得到 20 被引/0 参考，机构来源缺失与指标未配置如实显示。0.3.47 已备份，0.3.48 待用户插件管理器安装；未做 GUI 或新版本真实文库写入验收。见 docs/release/0.3.48.md。
+
+用户随后授权修复历史计数：先备份并等待其退出 Zotero，8 条 references 从 OpenAlex/Crossref 重查后原子落盘；所有 DOI/边/coverage/citations 计数与其他 55 记录保持，重启后 17 图逐项比较通过。指定文章 DOI 10.3788/co.20191206.1195 的来源实际返回 20 被引/0 参考、无机构字段，未配置自定义指标源；另复现空图导致明确零计数不保存、真实 composition 缺 affiliations 接线、全文等待阻塞后续字段。仅完成授权缓存修复及分析，代码缺陷待修；无 computer use 或付费 AI 请求。见 docs/release/0.3.47-citation-repair.md。
+
+安装后更新：真实 /health、MCP capabilities 与 extensions.json 均为 0.3.47、active/ready/ok=true，安装 SHA256 与发布包一致。摘要/PDF 分页只读验证通过，当前无选中条目，使用先前目标文献验证；真实变更 0。安装 bundle 隔离模拟 159 页/199 片段、17 次分段+1 次合并成功，定向回归 204/204。发现历史 8 对引文图的两方向 counts 相同，旧 references 曾复用被引数；新写入虽修正，旧缓存未迁移。没有真实 AI 调用、业务缓存修改或 GUI 验收。详见 docs/release/0.3.47-validation.md。
+
+用户授权必要跨模块调试，禁止 computer-use。完整 PDF 通道新增 CompletePdfTextSource.readAllPages（PDFWorker maxPages=null，取消片段上限）；AI 窗口在显式全文开始时加载。Top 名单保存同步登记已知期刊，独立于指标数据，不产生假指标。全部窗口打包共享 controls.css。
+
+引文保留两个方向的来源计数及关系图。citationRecord 的 count/doiList 读模型将显示总数与后台去重 DOI 分开；主列表纠正 edges.length 冒充计数的问题。推荐注入 withSavedCitationGraphs，优先复用本地关系，保留覆盖不完整及读取预算。契约仍 1.3.1，无新增依赖。
+
+验证：npm run typecheck、npm run check:imports；npm test 1043/1043；python build.py，25 个条目。新增测试位于 tests/integration/{complete-pdf,citation-cache,journal-catalog,item-tree-columns}.test.ts。完整行为、安装/备份与未验项目见 docs/release/0.3.47.md。0.3.47 尚待用户插件管理器安装；未发起真实全文 AI 批量任务，未做 GUI 验收。
+
+## 2026-10-25：0.3.49 实机确认与 0.3.50 期刊缓存修复
+
+用户重新安装后 health、MCP 与扩展登记均确认 0.3.49 active，安装包哈希匹配。真实缓存 1856 条 Top、两个实库样本匹配、原文献及引用记录保持一致；0.3.49 安装 bundle 在隔离数据副本中读取两篇 Top 列回调成功。未使用 computer use。
+
+0.3.50 修复重复复制/扫描全表，目录和存储匹配增加按指标修订失效的快照、ISSN/名称索引，指标存储复用目录；窗口每十条让出事件循环。StorageBackend 新增内部可选 metricsRevision，仅成功指标提交递增；不支持的后端继续重新读取。公开契约 1.3.3、存储格式 1.0.0，无新依赖，无业务有效期。
+
+验证：npm test 1062/1062；typecheck、check:imports 通过；新增 tests/integration/journal-cache-performance.test.ts 覆盖并发、副本隔离、提交失效、磁盘失败、无变化写入与停止响应。真实数据副本的 1856 条窗口更新失败 0，外部请求 0；不是原生 Zotero UI 测试。IF/分区未配置，全部待补，未伪造。详见 docs/release/0.3.50.md。新包待用户从文件安装，未替换运行中的插件。
+
+最终构建补证：期刊专项 8/8，1856 条隔离更新 27.393 秒、失败 0、远端请求及虚拟写入 0；XPI 25 条目、8 个 XHTML 校验通过，SHA256 902c5364fe96941a7e024169e4247882dba2e7a8113531d34a9f0b1833397050。当前 0.3.49 插件备份在 E:\Zotero\paper-enricher\backups\pre-0.3.50-20261025-170021，未替换运行文件。
+
+## 2026-10-25：0.3.50 安装后验证
+登记、安装包哈希、health 和已认证 MCP 均确认 0.3.50 active/ready，契约 1.3.3。实库 1856 条 Top 与两个文献匹配通过，原文献及引用记录不变。实际安装 bundle + 真实数据副本隔离测试：第 10 条响应停止，请求后无新增查询，可重新开始；随后 1856/1856、失败 0、38.516 秒，外部请求和虚拟写入均 0。两篇 Top 列回调成功。IF/分区缺少来源仍待补。未使用 computer use；原生期刊窗口点击/绘制未直接验证，证据分层见 docs/release/0.3.50-validation.md。本轮没有修改插件源码或安装文件。
+
+## 2026-10-25：0.3.51 AI 字段与设置修复
+
+本次用户要求及交付详见 `docs/release/0.3.51.md`。新增 AI 关键词生成适配器（摘要 → 预览凭据 → 模型术语），调用 storage.keywords.writeItemIndex 保存独立 AI 标签，所有类别中的 model 术语进入 AI 标签列；不使用普通 Zotero tags 判定已有 AI 标签，也不在总结时写普通 tags。简记列表/展开仅展示 oneLine，保留既有结构化存储。保存后回调主窗口使该条目的列缓存失效。
+
+全文存在性只查 PDF 附件元数据及文件存在性；打开 AI 和补全窗口不读取 PDF。journalArticle 之外的普通条目在两个窗口保留“不支持非期刊论文”行并跳过抓取/生成。两个列表采用内部滚动和 sticky 表头。设置服务商改原生 menulist、预设 URL 固定、修正异步默认 custom 初始化与切换保存，避免跨服务商回填旧凭据。
+
+编译通过，全量 1,067/1,067 测试通过；追加原生下拉断言与保存回调后针对性测试 19/19、34/34、17/17 通过；导入边界检查、构建和 ZIP 校验通过。版本 0.3.51，产物 release/paper-enricher-0.3.51.xpi。没有真实 AI 请求、真实文库操作或安装；原生控件视觉与实际滚动布局仍待真机验收。所有已有工作区改动保留，未提交或推送。
+
+## 2026-10-25：0.3.52 原生实测兼容修复
+
+用户明确授权安装 0.3.51 并使用实库单篇进行真实 AI 生成/写回；又明确选择保留 OpenCode Go + DeepSeek 模型。0.3.51 原生实测发现思考输出截断，修复为 0.3.52；继续实测发现 json_schema 降级时系统提示缺少结构定义，已在同一修订版完善并递增 AI_PROMPT_VERSION 至 ai.structured.v2。DeepSeek v4/Flash 正式结构化请求与连接探测均发送 thinking.type=disabled；json_object 降级仍可在系统提示看到完整 JSON Schema。74/74 AI 测试及全量 1,068/1,068 通过。
+
+最终通过真实 Zotero 菜单/按钮验证单篇 VBDWEVBF：一句话简记、12 个独立 AI 标签保存并重开显示；主条目列表原生列回调也能回读。普通标签、摘要及 extra 未变，PDF 读取计数 0，全部原有插件业务记录原样保留，只新增该条目的 ai_note 和 keyword_index。原生设置重开及正常重启后保持 opencode-go / deepseek-v4.1-flash。没有混用 DeepSeek 官方槽位凭据，没有批量生成或删除数据。
+
+已安装 0.3.52（SHA256 5a2982bbbb79734510f1bc15d5611880056058726764a429bb1198963f6f15d9），原生登记 active=true，正常重启 health 正常。临时本机回环调试端口关闭，调试偏好及启动配置已恢复。详见 docs/release/0.3.52-validation.md；备份 backups/0.3.51-install-20261025；脱敏证据 work/0.3.52-native-validation.json、0.3.52-persistence-check.json、0.3.52-normal-restart.json。无 Git 提交、推送或外部消息发送。
+
+## 2026-10-25：0.3.53 默认指标表与新词管理
+
+已打包未安装，详见 docs/release/0.3.53.md。默认本地 provider 内联 JCR 2025 指标年公开表（原 22,643 行，22,215 条有可用 IF/分区记录，其中数值 JIF 21,975 条）与 CAS 2025 表（21,772 行），保留源 URL/SHA256/年份/学科/版本。自定义来源优先、年度表补缺；字段关闭继续生效。严格标识优先、冲突拒绝；无标识时唯一刊名回退标不确定，不推算缺失值。快照不是官方实时接口。
+
+新词管理在 AI 总结的独立子窗口，可编辑、删除、加入持久词表、检测字面相似候选并人工确认合并；词表使用既有 storage.keywords，显式别名与待处理队列通过独立 prefs 键持久化，未复用期刊别名。合并更新当前 AI 列表索引及后续生成，不批量改写其它文献或普通标签。统一 NFKC/英文大小写/空白识别。生成与显示跨所有类别最多 10 个 AI 标签，既有底层索引不直接删除。
+
+验证：编译、全量 1,075/1,075、最后相关专项 27/27、导入边界、构建/ZIP 校验通过。release/paper-enricher-0.3.53.xpi，SHA256 8def8dfc2af84c2fbf7768a67bf90859b452123c7a978867b7c2c163accceb48。当前 Zotero 有打开的 AI 总结窗口，本轮未安装、未关闭窗口、未发真实 AI 请求、未操作真实文库，也未提交/推送 Git；原生窗口和实库指标写回尚未验证，不能表述为已完成。
+
+## 2026-10-26：0.3.54 黑白灰界面与实机收尾
+
+已安装并正常重启。窗口和设置取消彩色、额外加粗及排序数字底框；原生 computed style 确认字重 400、数字透明背景和零边框。修复 item-tree-columns 指标对象覆盖简记/标签的问题，仅合并三个指标字段，加入联合列回归用例。三篇期刊 IF、CAS/JCR、AI 标签 10/8/10 及新词编辑、加入、大小写去重、显式别名合并、重开/重启保存均通过。全文读取 0、AI 请求 0。编译、36/36 专项、导入边界、构建及 ZIP 校验通过；调试配置已清理。详见 docs/release/0.3.54-validation.md。公共契约未改，未提交/推送。
+
+## 2026-10-26：0.3.55 原生控件与提示精简
+
+恢复输入控件原生 accent-color:auto；修正服务商 XUL 下拉内部 label-box/label 的字重，避免只改宿主仍显示加粗。展开菜单后五个服务商与内部选中文字均实测 400。删除信息补全窗口两段静态说明，保留无障碍表格名称。已打包安装，编译/36 项专项/ZIP 校验通过；全文读取及 AI 请求均为 0，详见 docs/release/0.3.55-validation.md。无契约或业务存储变更。
+
+## 2026-10-26：0.3.56 AI 窗口精简
+
+删除三处冗余说明和初始材料/用量/容器状态文本，保留篇数、运行状态和失败提示。开始/停止按钮在左，全文复选框靠右，提示为“模型用量大”；未改用量和新词容量限制。已安装并原生核对同一行位置及默认未勾选状态。编译、49 项专项、构建/ZIP 验证通过，全文读取/AI 请求均为 0。详见 docs/release/0.3.56-validation.md。
+
+## 2026-10-26：0.3.57 统一进度条与取消篇数注释
+
+AI 使用与信息补全相同的原生 progress 控件，随 completed/total 更新。取消将处理/已选/待补篇数、材料/用量/容器重复状态；空状态行隐藏，AI 错误和警告仍显示。已安装并原生核实两个窗口进度条和状态行，全文与 AI 请求均为 0。编译、52/52 专项、构建/ZIP 校验通过，详见 docs/release/0.3.57-validation.md。
+
+## 2026-10-26：0.3.59 表头逐列选择、设置和列表统一
+
+已安装。抓取九列独立开关，AI 简记/标签独立，全文选项移入表头；未勾不补写，指标自动缓存同样遵守列选择（内部 JobContext 的 paperEnricherColumns 提示仅用于窗口接线，公共契约未变）。国家支持独立 countries 集合，后补机构不丢失。设置移除重复字段标题/总开关/小字提示，保留来源启用与排序；旧关闭总开关加载时迁移为启用。所有插件列表共用紧凑白灰行，详情底色同属主行；Top 文本编辑器按行着色。分区默认宽 130px，表头不换行。构建为共享 CSS URL 加内容哈希。实机交互和样式验证通过，PDF/AI 调用均 0，文库业务记录未变化。验证阶段及日志详见 docs/release/0.3.59-validation.md，未提交/推送。
+
+
+## 2026-10-26：0.3.61
+
+接线独立 header-selection 偏好；Fulltext.getPages 仅取缓存页数；推荐复用本地引用及关键词缓存；期刊补缺按缺失体系请求且保留已有值，全部更新 forceRefresh，取消与完成进度保留。真实 0.3.61 安装、哈希、正常重启和调试清理通过。
+
+验证：全量 1091/1091，追加期刊专项 10/10；原生窗口 PDF 抽取和 AI 生成均 0。依赖无新增，详情见 docs/release/0.3.61-validation.md。未提交或推送。
+
+## 2026-10-27：0.3.65 条目列只重画不重载、收藏夹范围跟随子收藏夹开关
+
+- `item-tree-columns`：数据到位后的刷新从 `ItemTreeManager.refreshColumns()` 改为
+  `itemsView.invalidateRowCache(true)` + `itemsView.tree.invalidate()`。前者经 notifier
+  `itemtree/refresh` 进入 `ItemTree#refreshAndMaintainSelection()`（重新查询列表 + 恢复选中），
+  恢复选中会把滚动位置拉回选中条目；后者只重画可见行，选中/滚动/排序都不动。拿不到
+  `itemsView` 时不再回退到 refreshColumns（宁可不刷新，也不让列表跳动）；`unregister()` 里多余
+  的一次 refresh 一并删除（`unregisterColumn` 内部已通知）。（`runtime.ts` 新增
+  `RuntimeItemTreeView` 与 `RuntimeZoteroPane.itemsView`。）
+- `ui.ts`：收藏夹右键枚举条目时读 Zotero 的 `recursiveCollections`（即列表上的「显示子收藏夹中
+  的条目」），开着时 `includeSubcollections: true` 且 `mode: 'collection_recursive'`，条目数与
+  右侧列表一致；适配器本来就支持递归，之前被硬编码成 false；`zotero-library.listCollectionItems`
+  顺带按条目 ID 去重（同一篇同时在父、子收藏夹时 Zotero 只显示一次）。
+- 验证：全量 1102/1102（新增「只重画不 refreshColumns」「无列表视图也不回退」「递归收藏夹枚举
+  父+子条目」三例）。
+
+## 2026-10-27：0.3.66–0.3.67 Top 名单重算与期刊简称补全（接线层）
+
+- `top-reapply.ts`：保存「Top 期刊名单」后按新名单重算已存指标的 `topJournal`（含 Top 伪指标增删），
+  只写变化过的期刊；`composition.ts` 以 `applyTopList` 传给该窗口，有更新时刷新条目列，状态行显示
+  「更新了 N 个期刊的 Top 标识」。解决「名单里删掉期刊后条目仍显示 TOP」。
+- `journal-abbreviations.ts`：读 Zotero 自带缩写表（数据目录 `abbreviations.json` 优先，回退内置
+  `resource://zotero/schema/abbreviations.json`），按整刊名精确匹配（归一化同
+  `Zotero.Cite.getAbbreviation`）；`writeJournalAbbreviation()` 只填空值、不覆盖。
+  `local-item-facts.ts` 一并返回 `journalTitle` / `journalAbbreviation`，经 `material.ts` →
+  `ui.ts` 的 `localFacts` 传给补全窗口。
+- 已知偏差：条目字段写入本应只由 storage 执行；期刊简称暂在接线层写（已在 `src/ui/HANDOFF.md`
+  提接口变更请求 `StorageService.writeItemField`），调用点只有 `writeJournalAbbreviation()` 一处。
+- 验证：全量 1119/1119。
+
+## 2026-10-27：0.3.68 关键词删除去掉逐篇重读并支持并行操作
+
+- `keyword-catalog.ts` 的 `rewrite()`：删/合并关键词时不再为每个条目 `readItemIndex()`，
+  直接用 `listRecords('keyword_index')` 的快照判断，写入次数不变、读取降为 0；
+  新增可选 `onProgress(updated)` 让窗口显示「已更新 N 篇」。
+- `ui/keyword-catalog.ts` 的 `remove/merge` 增加可选进度回调参数（内部窗口适配器，非公共契约）。
+- 窗口侧（`keyword-catalog-window.ts` / `terms-window.ts`）去掉全局 busy 锁，改为按词条记录
+  处理中状态，删除进行中仍可操作其它词条；长操作结束才重载列表。
+- 验证：全量 1130/1130（含「删除不再逐篇重读索引并回报进度」）。
+
+## 2026-10-27：0.3.69 期刊信息滚动稳定、期刊名称列（回退简称写入）
+
+- `journals-window`：行改为按内容签名就地更新（不再 `tr.replaceChildren()`），顺序变化用 `append`
+  搬运节点，并在每次 render 前后保存/恢复表格容器的 `scrollTop`；`journals.xhtml` 加固定高度滚动
+  容器 `#scroller`、状态行固定一行。修正「更新期刊信息时滚动条乱跳」。
+- 回退「期刊简称」相关接线：删除 `app/journal-abbreviations.ts`（缩写表读取 + 写入）与
+  `local-item-facts` / `material` / `ui.ts` / `windows/scan.ts` 中的简称字段与 `applyTopList` 之外的
+  相关参数；条目补全改显示 `publicationTitle`（期刊名称），不再写条目字段。
+- 验证：全量 1131/1131。
+
+## 2026-10-27：0.3.70 Top 名单窗口补齐期刊信息列
+
+- `windows/top-journals.ts`：读 `args.catalog.list()` 建「刊名/别名 → 简称、ISSN、分区、IF、
+  更新时间」索引，传给窗口；保存名单（含重算 Top 标识）后刷新目录再重画。
+- 验证：全量 1133/1133。
+
+## 2026-10-27：0.3.71 期刊记录删除与一键清除
+
+- 新增 `app/journal-maintenance.ts`：`remove(journalKey)` / `clear()` 删后端 `metrics` 记录，
+  有变化时回调（装配层接到「刷新条目列」）。只动插件自己的期刊记录，摘要等其它记录不受影响。
+- `composition.ts` 通过 `extraWindowArgs` 把 `journalMaintenance` 交给「期刊信息」窗口；
+  窗口脚本负责删除后重新载入并把结果写到状态行。
+- 验证：全量 1138/1138。
+
+## 2026-10-27：0.3.72 AI 自动加入词表（偏好持久化）
+
+- `adapters/header-selection.ts`：`readAi/writeAi` 增加 `autoAcceptTerms`（默认 false，与 note/keywords/
+  useFulltext 同一份偏好）。
+- 验证：全量 1144/1144。
+
+## 2026-10-27：0.3.73 期刊一键清除改为整批删除
+
+- `adapters/file-backend.ts` + `modules/storage/backend.ts`：新增 `deleteRecords(kind, keys)`（一次
+  clone + 一次落盘）；`journal-maintenance.clear(onProgress)` 优先用它，逐条删仅作兜底并回报进度。
+- 一键清除期间窗口显示「正在清除 x/y 个期刊记录…」并禁用「停止」。
+- 验证：全量 1146/1146。
+# 0.3.74 推荐分页接线（2026-10-26）
+
+0.3.80：引文服务注入storage执行断点续抓；关闭补全窗口会dispose并取消网络，保存已取得页面。OpenAlex基础分页/Bearer兼容已验证；推荐摘要字数列加宽。仅相关测试，原生单篇停止/续抓及限流/宽度验证通过，批量按用户要求停止。见docs/release/0.3.80-citation-resume.md。
+
+0.3.77：期刊目录只列已存储记录，不再从Top/历史名称重建空行；同刊多键单删一并移除。按用户要求后续只测受影响部分，本次4文件21项通过。原生真实空列表及隔离窗口单删/清空/重开通过，见 docs/release/0.3.77-validation.md。
+
+0.3.76：接通 OpenAlex 年度引用与推荐40/60子项，Top总权重15%。契约1.3.4增加可选序列、理由和评分证据，旧记录兼容；已安装插件在线实测引用统计和Top，原生窗口回放核对标签。1155/1155，详见 docs/release/0.3.76-validation.md。
+
+0.3.75：更新推荐引用方向文案、限定选中文献关键词范围并删除候选表格提示；类型、导入边界与 1150 项测试通过，实机记录见 `docs/release/0.3.75-validation.md`。
+
+- 推荐窗口独立持有 `createSession` 会话；重新开始会重置，下一批复用图缓存及已显示标识。
+- 保持旧推荐调用兼容，未修改公共 contracts。类型检查、导入边界检查通过，全量测试 1147/1147。
+- 实机验证见 `docs/release/0.3.74-validation.md`。
+
+## 2026-10-26：0.3.81 设置与词库 WebDAV 同步
+
+新增 app 内部 createCloudSync / createCloudSyncData、WebDAV 复用适配器和两个设置入口的同步区块；TermLibrary 增加集成专用 withExclusive，共享词库编辑队列，不改公共契约。复用 Zotero 10 WebDAV 配置和异步 getPassword，独立插件目录。启动及热安装先拉取、首次远端优先恢复、空云端只手动首次上传，三方合并与显式冲突处理，条件请求防并发覆盖，密钥/全文/Agent/自定义认证来源不上传。
+
+无新依赖，contracts 不变。测试仅本次 6 文件共 62 个不同测试通过：最终 cloud-sync / cloud-sync-adapters / cloud-sync-settings 27/27，复用同批已通过的 term-library / bootstrap / ui/settings 35/35。tsc test 编译与导入边界通过；python build.py 与 --skip-build 同哈希；27 ZIP 条目、9 XHTML 与包内同步引擎/两个设置入口标记校验通过。0.3.81 XPI SHA256 fbc461ffd06517a8f9d721b6857d0241827b5cdea860e7d48550f1a8d1b814da。
+
+未安装、未访问真实坚果云或文库；真实双机/坚果云条件头兼容与原生 UI 待验收。服务缺强 ETag 或忽略条件头则拒绝上传；旧设置表单在恢复后禁用，需重开。首次恢复前本机无凭据备份保存在 cloudSync.backup。完整范围、限制、官方文档依据和双机首次步骤见 docs/release/0.3.81-cloud-sync.md。保留已有 0.3.80 包及工作区改动，未提交/推送。
+
+## 2026-10-27：0.3.82 坚果云真实同步修复与安装
+
+用户明确授权安装、复用真实坚果云首次上传及回读，不改文献，并禁止 computer use。本轮未使用 computer use；经临时 localhost 调试接口调用 AddonManager 先安装0.3.81，真实发现目录不存在GET409、If-None-Match被忽略及不带引号的ETag。修复为0.3.82并安装：首次采用唯一暂存文件+MOVE Overwrite:F，更新采用服务器原样ETag+If-Match；先用独立文件验证旧ETag412、已有目标MOVE409/412及内容保全，不取消覆盖保护。上传后回读核对再提交基线。无新依赖/公共契约变化。
+
+本轮4文件33个不同测试通过，最后受影响24/24复测，其他9项复用；类型/导入边界通过。真实首次上传ok，回读HTTP200、9370字节/29键，与本机checkpoint完全一致；17词条、1别名、177 Top名单。隔离内存模拟新电脑访问真实云端：1GET/0写入恢复成功，非第二台物理电脑验证。14张文献相关表指纹全部一致、2731 items行保留，插件store.json逐字节不变。调试/自动同步偏好恢复、临时user.js移除、调试端口关闭；正常health0.3.82/ok=true，安装XPI与发布包相同。旧0.3.81包保留。
+
+发布包SHA256 ee5bd61217f00c208a6b8ecce1fd746a929a6f0c4ea4fc1c20178172bf987d5a。详细项目列表、真实请求结果、备份/脱敏证据路径和限制见docs/release/0.3.82-cloud-sync-validation.md。尚未进行第二台真实电脑联调，原生设置页视觉未验收。未提交/推送。
+
+## 2026-10-27 来源 API Key（0.3.83）
+
+新增 createSourceCredentialManager / withSourceCredentials（src/app/source-credentials.ts）及可注入的 SourceCredentialAccess UI port。pe-source.* 独立存储，运行时为 citations 来源配置注入引用；不混用 AI 凭据、不把明文写入设置。设置原生面板与独立窗口均接线，Crossref Plus 请求头生效。无依赖/公共契约变更。四个相关测试文件27/27、类型检查、打包通过；原生顶部字段、单注释、内存凭据保存/重开/清除通过，实际Key及文献未改。详见 docs/release/0.3.83-source-keys.md。
+
+## 2026-10-27：0.3.84 四类插件数据云同步
+
+新增 app 内部 cloud-record-model / cloud-sync-records / cloud-sync-state：createCloudRecordData、createSyncLibraryMapping、combineSyncData、mergeExpandedSync，app-only SyncRecordBackend.applySyncRecords 批量 CAS；无公共 contracts 或兄弟模块变更，无新依赖（沿用 esbuild/TypeScript）。仅同步 ai_note、条目 keyword_index、citations、metrics 及既有安全设置/词库；白名单去掉密钥/任务/全文/历史，用户/群组账户身份映射本地 libraryID。三方合并不同记录/版本/词/边/指标，来源计数不相加，分页游标与进度整体选取，冲突归档双方完整副本，删除/编辑保留编辑内容。未知文库暂存 carry 后再与本机合并。
+
+采用独立 data-v2.json，首次不存在时继承旧 settings-v1.json 安全设置及本机记录，保留 v1 文件。新电脑已有云端时默认设置不入上传路径；checkpoint/backup/carry 独立原子文件。设置删除全部同步说明/按钮/状态，仅默认勾选「开启云同步」，启动与热安装同步，后台每两分钟尝试；上传依 UTF-8 大小延长时限，v2 GET 120秒，CAS/MOVE 保护沿用0.3.82。
+
+仅本次7相关文件66不同测试通过；命令 node node_modules/typescript/bin/tsc -p tsconfig.test.json 后 node --test 逐个指定 cloud-sync、cloud-sync-adapters、cloud-sync-settings、cloud-webdav-atomic、cloud-sync-records、bootstrap、agent-file-backend 编译后的测试路径。最终时限变更仅重跑适配器/原子写15/15；其余复用同批结果，无全量测试。源码类型/导入检查、27 ZIP/9 XHTML/包内仅复选框标记及可重现打包通过。
+
+遵循用户授权无computer-use安装0.3.84并真实复用坚果云上传：210键/11869523字节，14简记、13索引、154引文缓存、17词条及1别名，与本机checkpoint一致，无私密字段或数字libraryID。真实期刊缓存当前0份，其合并仅夹具验证。隔离内存新电脑读取真实云端1GET/0写恢复210项；实际定时轮次成功，无变化0写入。14文献表/2731items行指纹及插件store.json字节保全；安装包哈希一致，临时调试/自动同步配置恢复，user.js移除，正常health0.3.84/ok且调试端口关闭。第二台物理电脑和实际同时冲突、原生设置视觉尚未验证。SHA256 fec3e6c9ce328a1e06a71cdcd3efcb3fcf18f4ebd7633be7298e2ade40cc41b2。范围/首次双机步骤/备份/证据见 docs/release/0.3.84-cloud-sync.md。未提交/推送。
+
+## 2026-10-27 来源Key回车验证（0.3.85）
+
+SourceCredentialAccess新增validate(providerId):Promise<SourceKeyValidation>，app/source-key-validation.ts负责轻量HTTP验证；source-credentials manager从安全存储取值，未新增public contracts或依赖。HTTP适配器读取x-api-pool以确认Crossref Plus。设置移除按钮、改标题/注释、回车保存后验证，行末√/x/?/…及悬停原因；网络和限流不误判为认证失败。四个相关测试文件34/34、类型检查通过，原生设置与独立模拟验证窗口通过，无真实Key写入/文献操作/全文读取。真实有效Key认证尚未测试。详见docs/release/0.3.85-source-key-validation.md。
+
+## 2026-10-27 来源Key申请链接（0.3.86）
+
+SOURCE_CREDENTIAL_FIELDS增加官方signupUrl；UI标签使用a元素，openExternal可选UI port由app facade和extraWindowArgs接入原生pane及独立settings窗口，调用Zotero.launchURL。只修改链接表现及打开路由，未扩展来源Key使用范围（目前citations模块，摘要尚未接入）。无public contracts/依赖变更。类型检查、2个相关UI文件19/19通过；原生两种设置窗口6次拦截路由核验通过，原函数已恢复，无浏览器注册提交/密钥写入/全文读取。详见docs/release/0.3.86-source-key-links.md。
+
+## 2026-10-27 摘要来源共享Key（0.3.87）
+
+withSourceCredentials扩展abstract模块的abstract字段，不改affiliation字段；补齐缺省/空来源列表的凭据注入，clear解除citations及abstract的相应引用。abstract实例接入该运行时settings，3内置摘要适配器通过requestSourceJson使用对应认证头，无Key匿名，错误回显Key脱敏。无依赖/public contracts变化。相关27项与类型检查通过。真实仅一篇NTIFNB57：OpenAlex携Key200、Crossref匿名200且DOI一致，但无摘要；S2匿名429，因此未写回。不能将真实写回列为通过。未读全文/调用AI/改Key。详见docs/release/0.3.87-abstract-source-keys.md。
+
+0.3.87后续单篇真实写回：用户另授权换一篇，仅测试LQSXYTDZ（10.1021/nl500485n，Nano Letters）。OpenAlex携真实Key200、DOI一致、摘要1672字符，storage写入written；字段/数据库/插件存储三处读回一致，仅摘要和dateModified变化。全文读取及尝试均0、AI调用0；未测试第二篇、未修改源码/Key/持久来源设置。真实正向写回证据已取得，见docs/release/0.3.87-single-abstract-write.md和work/0.3.87-single-native-validation.json。
+
+## 2026-10-27 国家机构来源共享Key（0.3.88）
+
+affiliation实例接入withSourceCredentials，对OpenAlex/Crossref使用安全槽pe-source.*；机构请求复用requestSourceJson，无Key匿名。修复UI独立affiliation配置与服务旧abstract字段读取错位：运行时优先独立设置，兼容旧字段和默认；来源开关/顺序保留，清除引用覆盖这两处。UI的pdf_first_page标识兼容local_pdf，但本次原生测试明确禁用且阻断PDF读取。无新依赖或public contracts变更。
+
+4个直接相关文件32/32及类型检查通过。0.3.88真实安装；仅LQSXYTDZ（10.1021/nl500485n）缺国家机构条目，OpenAlex携Key200/Crossref匿名200且DOI一致，存储written并读回一致，列显示3国/5条机构名称（含跨来源别名）。原条目metadata不变、摘要仍1672字符，全文读取及尝试0、AI0。详见docs/release/0.3.88-affiliation-source-keys.md。

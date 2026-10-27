@@ -19,7 +19,7 @@
 - [x] 优先全文；只有摘要时显著记录 abstract_only，缺少证据的字段返回未知，不能补写猜测的实验细节。
   - 按已确认决策改为**默认只用摘要、全文需显式勾选**；`abstractOnly` / `coverage='abstract_only'` 显式记录，依赖全文的空字段进 `unknownFields`，摘要中找不到表述的细节被清空并记入 `unknownFields`。
 - [x] 全文分段提取后汇总，所有关键结果指向输入证据片段；页码缺失时使用章节/片段定位，不伪造页码。
-  - 按已确认决策**单次调用、不做两段式汇总**；证据 id 直接使用 04 的 `fragmentId`，摘要用 `abstract`，模块不生成页码。
+  - 2026-10-25 用户新要求：完整 PDF 超限时逐段总结并分层合并，证据 id 保持原 fragmentId；全部完成后只保存最终结果。hierarchical.test.ts 离线验证，真实长 PDF 远端总结尚未验证。
 - [x] 校验证据 ID 必须来自输入，数值结论有对应文本；不能仅以模型自报置信度判定事实成立。
   - `validateNote` + `findUnsupportedNumbers`（NFKC/千分位/百分号归一化）+ 关键发现必须有证据；失败整条拒绝且不写库。
 - [x] 保存模型、promptVersion、生成时间、材料哈希、覆盖范围和 schemaVersion；材料变化时标记旧结果。

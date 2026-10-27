@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { createJournalCatalog } from '../../src/app/journal-catalog.js';
-import { isJournalCacheFresh, summarizeJournal } from '../../src/ui/journal-catalog.js';
+import { summarizeJournal } from '../../src/ui/journal-catalog.js';
 import { fixtureProvenance } from '../../src/contracts/mocks/fixtures.js';
 import { metric } from './../ui/helpers.js';
+import { createMemoryPrefAccess, readJsonPref } from '../../src/app/adapters/prefs.js';
+import { createPrefsUiPreferenceStore, KNOWN_JOURNALS_KEY } from '../../src/app/adapters/ui-prefs.js';
 
-const NOW = Date.parse('2026-06-01T00:00:00.000Z');
 
 function record(key: string, metrics: unknown[]) {
   return { key, payload: { journalKey: key, metrics, schemaVersion: '1.0.0' } };
@@ -31,6 +32,21 @@ function journalMetric(system: Parameters<typeof metric>[0], quartile: string | 
 }
 
 describe('期刊信息目录', () => {
+  it('Top 名单和历史期刊名不生成空白期刊条目', async () => {
+    const prefs = createMemoryPrefAccess();
+    const store = createPrefsUiPreferenceStore(prefs);
+    await store.write({ ...(await store.read()), topJournalList: ['Nature', 'Science', 'nature'] });
+    const catalog = createJournalCatalog({ backend: backend([]),
+      knownJournals: async () => readJsonPref<string[]>(prefs, KNOWN_JOURNALS_KEY, []),
+      topJournals: async () => (await store.read()).topJournalList,
+    });
+    let journals = await catalog.list();
+    assert.equal(journals.length, 0);
+    assert.equal(await catalog.freshMetrics('Nature'), null);
+    await store.write({ ...(await store.read()), topJournalList: [] });
+    journals = await catalog.list();
+    assert.equal(journals.length, 0);
+  });
   it('聚合分区、IF 与 Top，优先中科院大类', () => {
     const entry = summarizeJournal('1234-5678', [
       journalMetric('jcr_quartile', 'Q1'),
@@ -44,12 +60,6 @@ describe('期刊信息目录', () => {
     assert.equal(entry.updatedAt, '2026-05-01T00:00:00.000Z');
   });
 
-  it('缓存新鲜度：超过有效期或没有时间戳都算过期', () => {
-    assert.equal(isJournalCacheFresh('2026-05-01T00:00:00.000Z', NOW), true);
-    assert.equal(isJournalCacheFresh('2024-01-01T00:00:00.000Z', NOW), false);
-    assert.equal(isJournalCacheFresh(null, NOW), false);
-    assert.equal(isJournalCacheFresh('不太像时间', NOW), false);
-  });
 
   it('list 按期刊名排序，跳过没有指标的记录', async () => {
     const catalog = createJournalCatalog({
@@ -58,25 +68,23 @@ describe('期刊信息目录', () => {
         record('a', [journalMetric('cas_major', '1区', { journal: { issn: 'a', issnL: null, title: 'Alpha', aliases: ['简称A'] } })]),
         record('empty', []),
       ]) as never,
-      now: () => NOW,
     });
     const entries = await catalog.list();
     assert.deepEqual(entries.map((entry) => entry.title), ['Alpha', 'Beta']);
     assert.deepEqual(entries[0]?.aliases, ['简称A']);
   });
 
-  it('freshMetrics 命中返回副本，过期返回 null', async () => {
+  it('缓存永久有效，旧更新日期不会使缓存失效', async () => {
     const metrics = [journalMetric('cas_major', '1区')];
-    const fresh = createJournalCatalog({ backend: backend([record('k', metrics)]) as never, now: () => NOW });
+    const fresh = createJournalCatalog({ backend: backend([record('k', metrics)]) as never });
     const cached = await fresh.freshMetrics('k');
     assert.equal(cached?.length, 1);
     assert.notEqual(cached, metrics, '返回副本，避免调用方改到缓存');
 
     const stale = createJournalCatalog({
       backend: backend([record('k', metrics)]) as never,
-      now: () => NOW + 400 * 24 * 60 * 60 * 1000,
     });
-    assert.equal(await stale.freshMetrics('k'), null);
+    assert.equal((await stale.freshMetrics('k'))?.length, 1);
     assert.equal(await fresh.freshMetrics('missing'), null);
   });
 });

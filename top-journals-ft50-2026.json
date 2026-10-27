@@ -1,0 +1,1861 @@
+{
+  "schemaVersion": "1.0",
+  "scheme": "ft50",
+  "displayLabel": "FT50 商科研究期刊名单",
+  "edition": "2026 年调整版（牛津大学图书馆公开转载）",
+  "editionYear": 2026,
+  "retrievedOn": "2026-10-24",
+  "scope": [
+    "商业",
+    "经济",
+    "管理"
+  ],
+  "status": "verified_university_reproduction",
+  "membershipDefault": "unknown",
+  "isUnifiedTopRanking": false,
+  "completeness": "complete_for_retrieved_source",
+  "journalCount": 50,
+  "source": {
+    "authority": "Financial Times",
+    "url": "https://www.ft.com/content/3405a512-5cbb-11e1-8f1f-00144feabdc0",
+    "retrievedFrom": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+    "retrieval": "university_library_reproduction",
+    "rawSHA256": "8012af2aed5eabedd32237c130782e2e4c04f883248603551dfe96329ef0d01f",
+    "revisionVerification": "所取页面明确列出 2026 年增删；FT 原始页面需要订阅，本次未直接核实订阅内名单。"
+  },
+  "notes": [
+    "与 Nature Index、CCF A、中科院 TOP 分开判断。",
+    "完整提取牛津大学图书馆列出的 50 刊，保留其名称拼写；使用时保留转载来源标记。",
+    "ISSN 已按候选刊名与注册/元数据记录核对，证据见 identityEvidence。尚未确认的 ISSN-L 保持 null；不因核实 ISSN 而提升名单本身的官方核验等级。"
+  ],
+  "journals": [
+    {
+      "title": "Academy of Management Annals",
+      "aliases": [],
+      "issns": [
+        "1941-6067",
+        "1941-6520"
+      ],
+      "issnL": "1941-6067",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://journals.aom.org/journal/annals",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S27614628",
+          "sourceId": "https://openalex.org/S27614628",
+          "sourceTitle": "Academy of Management Annals",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "0d396222dc8dc85009af41bf3d9e0d2c98828e8a891cbf708a3094302324cde3",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "Academy of Management Annals",
+        "sourceRow": 43,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1941-6067",
+          "1941-6520"
+        ]
+      }
+    },
+    {
+      "title": "Academy of Management Journal",
+      "aliases": [],
+      "issns": [
+        "0001-4273",
+        "1948-0989"
+      ],
+      "issnL": "0001-4273",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://aom.org/research/publishing-with-aom/author-resources/submitting-to-amj",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S117778295",
+          "sourceId": "https://openalex.org/S117778295",
+          "sourceTitle": "Academy of Management Journal",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "1698f5453c8186d15edf00c67e6a0ba47a000cdb75f02dde45ba5362528d63c5",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "ACADEMY OF MANAGEMENT JOURNAL",
+        "sourceRow": 45,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0001-4273",
+          "1948-0989"
+        ]
+      }
+    },
+    {
+      "title": "Academy of Management Review",
+      "aliases": [],
+      "issns": [
+        "0363-7425",
+        "1930-3807"
+      ],
+      "issnL": "0363-7425",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://aom.org/research/publishing-with-aom/author-resources/submitting-to-review",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S46763546",
+          "sourceId": "https://openalex.org/S46763546",
+          "sourceTitle": "Academy of Management Review",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "a38b6470ab052233994c53da99784490ba6442380cac0cdcb8456efe263c8fce",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "ACADEMY OF MANAGEMENT REVIEW",
+        "sourceRow": 48,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0363-7425",
+          "1930-3807"
+        ]
+      }
+    },
+    {
+      "title": "Accounting, Organizations, and Society",
+      "aliases": [],
+      "issns": [
+        "0361-3682",
+        "1873-6289"
+      ],
+      "issnL": "0361-3682",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://www.elsevier.com/journals/accounting-organizations-and-society/0361-3682/guide-for-authors",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S198892436",
+          "sourceId": "https://openalex.org/S198892436",
+          "sourceTitle": "Accounting Organizations and Society",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "a38b6470ab052233994c53da99784490ba6442380cac0cdcb8456efe263c8fce",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "ACCOUNTING ORGANIZATIONS AND SOCIETY",
+        "sourceRow": 69,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0361-3682",
+          "1873-6289"
+        ]
+      }
+    },
+    {
+      "title": "Accounting Review",
+      "aliases": [],
+      "issns": [
+        "0001-4826",
+        "1558-7967"
+      ],
+      "issnL": "0001-4826",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://aaahq.org/Research/Journals/The-Accounting-Review",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S160506855",
+          "sourceId": "https://openalex.org/S160506855",
+          "sourceTitle": "The Accounting Review",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "1698f5453c8186d15edf00c67e6a0ba47a000cdb75f02dde45ba5362528d63c5",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "ACCOUNTING REVIEW",
+        "sourceRow": 72,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0001-4826",
+          "1558-7967"
+        ]
+      }
+    },
+    {
+      "title": "Administrative Science Quarterly",
+      "aliases": [],
+      "issns": [
+        "0001-8392",
+        "1930-3815"
+      ],
+      "issnL": "0001-8392",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://journals.sagepub.com/author-instructions/asq",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S143668711",
+          "sourceId": "https://openalex.org/S143668711",
+          "sourceTitle": "Administrative Science Quarterly",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "1698f5453c8186d15edf00c67e6a0ba47a000cdb75f02dde45ba5362528d63c5",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "ADMINISTRATIVE SCIENCE QUARTERLY",
+        "sourceRow": 436,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0001-8392",
+          "1930-3815"
+        ]
+      }
+    },
+    {
+      "title": "American Economic Review",
+      "aliases": [],
+      "issns": [
+        "0002-8282",
+        "1944-7981"
+      ],
+      "issnL": "0002-8282",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://www.aeaweb.org/journals/aer/submissions",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S23254222",
+          "sourceId": "https://openalex.org/S23254222",
+          "sourceTitle": "American Economic Review",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "1698f5453c8186d15edf00c67e6a0ba47a000cdb75f02dde45ba5362528d63c5",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "AMERICAN ECONOMIC REVIEW",
+        "sourceRow": 919,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0002-8282",
+          "1944-7981"
+        ]
+      }
+    },
+    {
+      "title": "American Sociological Review",
+      "aliases": [],
+      "issns": [
+        "0003-1224",
+        "1939-8271"
+      ],
+      "issnL": "0003-1224",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://journals.sagepub.com/author-instructions/ASR",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S157620343",
+          "sourceId": "https://openalex.org/S157620343",
+          "sourceTitle": "American Sociological Review",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "1698f5453c8186d15edf00c67e6a0ba47a000cdb75f02dde45ba5362528d63c5",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "AMERICAN SOCIOLOGICAL REVIEW",
+        "sourceRow": 1076,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0003-1224",
+          "1939-8271"
+        ]
+      }
+    },
+    {
+      "title": "Contemporary Accounting Research",
+      "aliases": [],
+      "issns": [
+        "0823-9150",
+        "1911-3846"
+      ],
+      "issnL": "0823-9150",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://onlinelibrary.wiley.com/page/journal/19113846/homepage/forauthors.html",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S65924262",
+          "sourceId": "https://openalex.org/S65924262",
+          "sourceTitle": "Contemporary Accounting Research",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "95b2eea6a0e7fccf22a9fc52fbaf1050acd5842c240416295120466d31aa12a3",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "CONTEMPORARY ACCOUNTING RESEARCH",
+        "sourceRow": 4592,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0823-9150",
+          "1911-3846"
+        ]
+      }
+    },
+    {
+      "title": "Econometrica",
+      "aliases": [],
+      "issns": [
+        "0012-9682",
+        "1468-0262"
+      ],
+      "issnL": "0012-9682",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://www.econometricsociety.org/publications/econometrica/information-authors/instructions-submitting-articles",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S95464858",
+          "sourceId": "https://openalex.org/S95464858",
+          "sourceTitle": "Econometrica",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "bb62c5f997c4431e025847a4956b7a617297d6af19f322b437a2aab3e7e3e3b8",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "ECONOMETRICA",
+        "sourceRow": 5698,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0012-9682",
+          "1468-0262"
+        ]
+      }
+    },
+    {
+      "title": "Entrepreneurship Theory and Practice",
+      "aliases": [],
+      "issns": [
+        "1042-2587",
+        "1540-6520"
+      ],
+      "issnL": "1042-2587",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://journals.sagepub.com/author-instructions/etp",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S187626162",
+          "sourceId": "https://openalex.org/S187626162",
+          "sourceTitle": "Entrepreneurship Theory and Practice",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "d8a760f55477e82f881a3e6fc86113dd98dda3d402b608a29c3e8b0432760497",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "ENTREPRENEURSHIP THEORY AND PRACTICE",
+        "sourceRow": 6165,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1042-2587",
+          "1540-6520"
+        ]
+      }
+    },
+    {
+      "title": "Harvard Business Review",
+      "aliases": [],
+      "issns": [
+        "0017-8012"
+      ],
+      "issnL": "0017-8012",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://hbr.org/guidelines-for-authors",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S41416626",
+          "sourceId": "https://openalex.org/S41416626",
+          "sourceTitle": "Harvard business review",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "bb62c5f997c4431e025847a4956b7a617297d6af19f322b437a2aab3e7e3e3b8",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "HARVARD BUSINESS REVIEW",
+        "sourceRow": 7955,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0017-8012"
+        ]
+      }
+    },
+    {
+      "title": "Human Resource Management",
+      "aliases": [],
+      "issns": [
+        "0090-4848",
+        "1099-050X"
+      ],
+      "issnL": "0090-4848",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://onlinelibrary.wiley.com/page/journal/1099050x/homepage/forauthors.html",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S134094273",
+          "sourceId": "https://openalex.org/S134094273",
+          "sourceTitle": "Human Resource Management",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "71e81e701d6acc73d48fb896cb8db7e71c56048cf853b7bd4aeb9333489677ff",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "HUMAN RESOURCE MANAGEMENT",
+        "sourceRow": 8364,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0090-4848",
+          "1099-050X"
+        ]
+      }
+    },
+    {
+      "title": "Information Systems Research",
+      "aliases": [],
+      "issns": [
+        "1047-7047",
+        "1526-5536"
+      ],
+      "issnL": "1047-7047",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://pubsonline.informs.org/page/isre/submission-guidelines",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S202812398",
+          "sourceId": "https://openalex.org/S202812398",
+          "sourceTitle": "Information Systems Research",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "d8a760f55477e82f881a3e6fc86113dd98dda3d402b608a29c3e8b0432760497",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "INFORMATION SYSTEMS RESEARCH",
+        "sourceRow": 8974,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1047-7047",
+          "1526-5536"
+        ]
+      }
+    },
+    {
+      "title": "Journal of Accounting and Economics",
+      "aliases": [],
+      "issns": [
+        "0165-4101",
+        "1879-1980"
+      ],
+      "issnL": "0165-4101",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://www.elsevier.com/journals/journal-of-accounting-and-economics/0165-4101/guide-for-authors",
+      "sourceTitle": "Journal of Accountancy and Economics",
+      "titleCorrection": {
+        "reason": "转载条目将 Accounting 拼为 Accountancy；原条目的 Elsevier 作者指南 URL 明确包含正确刊名与 0165-4101。",
+        "evidenceUrls": [
+          "https://www.elsevier.com/journals/journal-of-accounting-and-economics/0165-4101/guide-for-authors",
+          "https://api.crossref.org/journals/0165-4101"
+        ],
+        "checkedOn": "2026-10-24"
+      },
+      "identityEvidence": [
+        {
+          "provider": "Crossref",
+          "url": "https://api.crossref.org/journals/0165-4101",
+          "sourceTitle": "Journal of Accounting and Economics",
+          "method": "registered_title_and_issn",
+          "sourceRecordHash": "cc73ceb942d687875f896ce241f0966469ad7f720fcfe45426ee42b6836a7b7e",
+          "checkedOn": "2026-10-24"
+        },
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S62142384",
+          "sourceId": "https://openalex.org/S62142384",
+          "sourceTitle": "Journal of Accounting and Economics",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "12bf41bfdf476c06bf4735aca6394232b87398ff2daa5a05ff245f59b16f03b8",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "Crossref + original publisher reference",
+        "url": "https://api.crossref.org/journals/0165-4101",
+        "sourceTitle": "Journal of Accounting and Economics",
+        "method": "publisher_link_and_registered_title",
+        "issns": [
+          "0165-4101"
+        ]
+      }
+    },
+    {
+      "title": "Journal of Accounting Research",
+      "aliases": [],
+      "issns": [
+        "0021-8456",
+        "1475-679X"
+      ],
+      "issnL": "0021-8456",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://onlinelibrary.wiley.com/page/journal/1475679x/homepage/forauthors.html",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S111116695",
+          "sourceId": "https://openalex.org/S111116695",
+          "sourceTitle": "Journal of Accounting Research",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "0529b9adbd66d5d2fd99dc14adabd59fc0e30b47f0999d23f4f728300768293b",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF ACCOUNTING RESEARCH",
+        "sourceRow": 10702,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0021-8456",
+          "1475-679X"
+        ]
+      }
+    },
+    {
+      "title": "Journal of Applied Psychology",
+      "aliases": [],
+      "issns": [
+        "0021-9010",
+        "1939-1854"
+      ],
+      "issnL": "0021-9010",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://www.apa.org/pubs/journals/apl?tab=1",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S166002381",
+          "sourceId": "https://openalex.org/S166002381",
+          "sourceTitle": "Journal of Applied Psychology",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "0529b9adbd66d5d2fd99dc14adabd59fc0e30b47f0999d23f4f728300768293b",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF APPLIED PSYCHOLOGY",
+        "sourceRow": 10917,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0021-9010",
+          "1939-1854"
+        ]
+      }
+    },
+    {
+      "title": "Journal of Business Venturing",
+      "aliases": [],
+      "issns": [
+        "0883-9026",
+        "1873-2003"
+      ],
+      "issnL": "0883-9026",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://www.elsevier.com/journals/journal-of-business-venturing/0883-9026/guide-for-authors",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S66201313",
+          "sourceId": "https://openalex.org/S66201313",
+          "sourceTitle": "Journal of Business Venturing",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "95b2eea6a0e7fccf22a9fc52fbaf1050acd5842c240416295120466d31aa12a3",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF BUSINESS VENTURING",
+        "sourceRow": 11113,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0883-9026",
+          "1873-2003"
+        ]
+      }
+    },
+    {
+      "title": "Journal of Consumer Psychology",
+      "aliases": [],
+      "issns": [
+        "1057-7408",
+        "1532-7663"
+      ],
+      "issnL": "1057-7408",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://myscp.onlinelibrary.wiley.com/hub/journal/15327663/forauthors.html",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S163545350",
+          "sourceId": "https://openalex.org/S163545350",
+          "sourceTitle": "Journal of Consumer Psychology",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "7f5067cbde44b5e67b1ee0737e619e0c0c1cc0f9df43300c5a5542e54d390304",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF CONSUMER PSYCHOLOGY",
+        "sourceRow": 11411,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1057-7408",
+          "1532-7663"
+        ]
+      }
+    },
+    {
+      "title": "Journal of Consumer Research",
+      "aliases": [],
+      "issns": [
+        "0093-5301",
+        "1537-5277"
+      ],
+      "issnL": "0093-5301",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://academic.oup.com/jcr/pages/General_Instructions",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S145429826",
+          "sourceId": "https://openalex.org/S145429826",
+          "sourceTitle": "Journal of Consumer Research",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "71e81e701d6acc73d48fb896cb8db7e71c56048cf853b7bd4aeb9333489677ff",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF CONSUMER RESEARCH",
+        "sourceRow": 11412,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0093-5301",
+          "1537-5277"
+        ]
+      }
+    },
+    {
+      "title": "Journal of Finance",
+      "aliases": [],
+      "issns": [
+        "0022-1082",
+        "1540-6261"
+      ],
+      "issnL": "0022-1082",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://onlinelibrary.wiley.com/page/journal/15406261/homepage/forauthors.html",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S5353659",
+          "sourceId": "https://openalex.org/S5353659",
+          "sourceTitle": "The Journal of Finance",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "0529b9adbd66d5d2fd99dc14adabd59fc0e30b47f0999d23f4f728300768293b",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF FINANCE",
+        "sourceRow": 11876,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0022-1082",
+          "1540-6261"
+        ]
+      }
+    },
+    {
+      "title": "Journal of Financial and Quantitative Analysis",
+      "aliases": [],
+      "issns": [
+        "0022-1090",
+        "1756-6916"
+      ],
+      "issnL": "0022-1090",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://jfqa.org/submissions/",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S193228710",
+          "sourceId": "https://openalex.org/S193228710",
+          "sourceTitle": "Journal of Financial and Quantitative Analysis",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "e3315a037318dd094c6be19dadeb390c05910e7ffc38b32adce939408ff1937f",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF FINANCIAL AND QUANTITATIVE ANALYSIS",
+        "sourceRow": 11877,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0022-1090",
+          "1756-6916"
+        ]
+      }
+    },
+    {
+      "title": "Journal of Financial Economics",
+      "aliases": [],
+      "issns": [
+        "0304-405X"
+      ],
+      "issnL": "0304-405X",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://www.elsevier.com/journals/journal-of-financial-economics/0304-405X/guide-for-authors",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S149240962",
+          "sourceId": "https://openalex.org/S149240962",
+          "sourceTitle": "Journal of Financial Economics",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "024b3d59d73de77d94771abc97c73fa9ea41528a011a5b0770b7aa77eae82df7",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF FINANCIAL ECONOMICS",
+        "sourceRow": 11881,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0304-405X"
+        ]
+      }
+    },
+    {
+      "title": "Journal of International Business Studies",
+      "aliases": [],
+      "issns": [
+        "0047-2506",
+        "1478-6990"
+      ],
+      "issnL": "0047-2506",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://www.palgrave.com/gp/journal/41267/authors/aims-scope",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S38024979",
+          "sourceId": "https://openalex.org/S38024979",
+          "sourceTitle": "Journal of International Business Studies",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "13255c902bb80e47553410711300cf60ee18d96b5c355685828e09b2206f59d4",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF INTERNATIONAL BUSINESS STUDIES",
+        "sourceRow": 12333,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0047-2506",
+          "1478-6990"
+        ]
+      }
+    },
+    {
+      "title": "Journal of Management",
+      "aliases": [],
+      "issns": [
+        "0149-2063",
+        "1557-1211"
+      ],
+      "issnL": "0149-2063",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://journals.sagepub.com/author-instructions/JOM",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S122767448",
+          "sourceId": "https://openalex.org/S122767448",
+          "sourceTitle": "Journal of Management",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "b426dec326f50234d1917b6dd17fd357d6ca69f976da5e53cb968aac856b1446",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF MANAGEMENT",
+        "sourceRow": 12535,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0149-2063",
+          "1557-1211"
+        ]
+      }
+    },
+    {
+      "title": "Journal of Management Information Systems",
+      "aliases": [],
+      "issns": [
+        "0742-1222",
+        "1557-928X"
+      ],
+      "issnL": "0742-1222",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://www.tandfonline.com/action/authorSubmission?show=instructions&journalCode=mmis20",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S9954729",
+          "sourceId": "https://openalex.org/S9954729",
+          "sourceTitle": "Journal of Management Information Systems",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "95b2eea6a0e7fccf22a9fc52fbaf1050acd5842c240416295120466d31aa12a3",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF MANAGEMENT INFORMATION SYSTEMS",
+        "sourceRow": 12530,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0742-1222",
+          "1557-928X"
+        ]
+      }
+    },
+    {
+      "title": "Journal of Management Studies",
+      "aliases": [],
+      "issns": [
+        "0022-2380",
+        "1467-6486"
+      ],
+      "issnL": "0022-2380",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://onlinelibrary.wiley.com/page/journal/14676486/homepage/forauthors.html",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S151705444",
+          "sourceId": "https://openalex.org/S151705444",
+          "sourceTitle": "Journal of Management Studies",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "e3315a037318dd094c6be19dadeb390c05910e7ffc38b32adce939408ff1937f",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF MANAGEMENT STUDIES",
+        "sourceRow": 12534,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0022-2380",
+          "1467-6486"
+        ]
+      }
+    },
+    {
+      "title": "Journal of Marketing",
+      "aliases": [],
+      "issns": [
+        "0022-2429",
+        "1547-7185"
+      ],
+      "issnL": "0022-2429",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://journals.sagepub.com/author-instructions/JMX",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S142990027",
+          "sourceId": "https://openalex.org/S142990027",
+          "sourceTitle": "Journal of Marketing",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "e3315a037318dd094c6be19dadeb390c05910e7ffc38b32adce939408ff1937f",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF MARKETING",
+        "sourceRow": 12561,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0022-2429",
+          "1547-7185"
+        ]
+      }
+    },
+    {
+      "title": "Journal of Marketing Research",
+      "aliases": [],
+      "issns": [
+        "0022-2437",
+        "1547-7193"
+      ],
+      "issnL": "0022-2437",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://journals.sagepub.com/author-instructions/MRJ",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S119950638",
+          "sourceId": "https://openalex.org/S119950638",
+          "sourceTitle": "Journal of Marketing Research",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "e3315a037318dd094c6be19dadeb390c05910e7ffc38b32adce939408ff1937f",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF MARKETING RESEARCH",
+        "sourceRow": 12559,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0022-2437",
+          "1547-7193"
+        ]
+      }
+    },
+    {
+      "title": "Journal of Operations Management",
+      "aliases": [],
+      "issns": [
+        "0272-6963",
+        "1873-1317"
+      ],
+      "issnL": "0272-6963",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://onlinelibrary.wiley.com/journal/18731317",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S142306484",
+          "sourceId": "https://openalex.org/S142306484",
+          "sourceTitle": "Journal of Operations Management",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "dec1deb33b46388c5f26ce3b236b5e7374109829b8ad3180ef105badcb09d98b",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF OPERATIONS MANAGEMENT",
+        "sourceRow": 12927,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0272-6963",
+          "1873-1317"
+        ]
+      }
+    },
+    {
+      "title": "Journal of Political Economy",
+      "aliases": [],
+      "issns": [
+        "0022-3808",
+        "1537-534X"
+      ],
+      "issnL": "0022-3808",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://www.journals.uchicago.edu/journals/jpe/instruct",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S95323914",
+          "sourceId": "https://openalex.org/S95323914",
+          "sourceTitle": "Journal of Political Economy",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "e3315a037318dd094c6be19dadeb390c05910e7ffc38b32adce939408ff1937f",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF POLITICAL ECONOMY",
+        "sourceRow": 13177,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0022-3808",
+          "1537-534X"
+        ]
+      }
+    },
+    {
+      "title": "Journal of the Academy of Marketing Science",
+      "aliases": [],
+      "issns": [
+        "0092-0703",
+        "1552-7824"
+      ],
+      "issnL": "0092-0703",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://www.springer.com/journal/11747/submission-guidelines",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S92522684",
+          "sourceId": "https://openalex.org/S92522684",
+          "sourceTitle": "Journal of the Academy of Marketing Science",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "71e81e701d6acc73d48fb896cb8db7e71c56048cf853b7bd4aeb9333489677ff",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF THE ACADEMY OF MARKETING SCIENCE",
+        "sourceRow": 13647,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0092-0703",
+          "1552-7824"
+        ]
+      }
+    },
+    {
+      "title": "Management Science",
+      "aliases": [],
+      "issns": [
+        "0025-1909",
+        "1526-5501"
+      ],
+      "issnL": "0025-1909",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://pubsonline.informs.org/page/mnsc/submission-guidelines",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S33323087",
+          "sourceId": "https://openalex.org/S33323087",
+          "sourceTitle": "Management Science",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "e3315a037318dd094c6be19dadeb390c05910e7ffc38b32adce939408ff1937f",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "MANAGEMENT SCIENCE",
+        "sourceRow": 14797,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0025-1909",
+          "1526-5501"
+        ]
+      }
+    },
+    {
+      "title": "Manufacturing and Service Operations Management",
+      "aliases": [],
+      "issns": [
+        "1523-4614",
+        "1526-5498"
+      ],
+      "issnL": "1523-4614",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://pubsonline.informs.org/page/msom/submission-guidelines",
+      "identityEvidence": [
+        {
+          "provider": "Crossref",
+          "url": "https://api.crossref.org/journals/1523-4614",
+          "sourceTitle": "Manufacturing & Service Operations Management",
+          "method": "reviewed_title_variant_and_registered_issn",
+          "sourceRecordHash": "d399677c2af656b5d68664d3135007d35ded6e78fa31de2b4920afccb72c2e48",
+          "checkedOn": "2026-10-24"
+        },
+        {
+          "provider": "Crossref",
+          "url": "https://api.crossref.org/journals/1523-4614",
+          "sourceTitle": "Manufacturing & Service Operations Management",
+          "method": "registered_title_and_issn",
+          "sourceRecordHash": "d399677c2af656b5d68664d3135007d35ded6e78fa31de2b4920afccb72c2e48",
+          "checkedOn": "2026-10-24"
+        },
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S81410195",
+          "sourceId": "https://openalex.org/S81410195",
+          "sourceTitle": "Manufacturing & Service Operations Management",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "12bf41bfdf476c06bf4735aca6394232b87398ff2daa5a05ff245f59b16f03b8",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24"
+    },
+    {
+      "title": "Marketing Science",
+      "aliases": [],
+      "issns": [
+        "0732-2399",
+        "1526-548X"
+      ],
+      "issnL": "0732-2399",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://pubsonline.informs.org/page/mksc/submission-guidelines",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S163534328",
+          "sourceId": "https://openalex.org/S163534328",
+          "sourceTitle": "Marketing Science",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "a38b6470ab052233994c53da99784490ba6442380cac0cdcb8456efe263c8fce",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "MARKETING SCIENCE",
+        "sourceRow": 14862,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0732-2399",
+          "1526-548X"
+        ]
+      }
+    },
+    {
+      "title": "MIS Quarterly",
+      "aliases": [],
+      "issns": [
+        "0276-7783"
+      ],
+      "issnL": "0276-7783",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://misq.org/instructions/",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S57293258",
+          "sourceId": "https://openalex.org/S57293258",
+          "sourceTitle": "MIS Quarterly",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "dec1deb33b46388c5f26ce3b236b5e7374109829b8ad3180ef105badcb09d98b",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "MIS QUARTERLY",
+        "sourceRow": 15386,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0276-7783"
+        ]
+      }
+    },
+    {
+      "title": "Operations Research",
+      "aliases": [],
+      "issns": [
+        "0030-364X"
+      ],
+      "issnL": "0030-364X",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://pubsonline.informs.org/page/opre/submission-guidelines",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S125775545",
+          "sourceId": "https://openalex.org/S125775545",
+          "sourceTitle": "Operations Research",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "8742d95d342bb7026cd12e57daf34b5268f479fd23d66637044d1508ef450e25",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "OPERATIONS RESEARCH",
+        "sourceRow": 16462,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0030-364X"
+        ]
+      }
+    },
+    {
+      "title": "Organization Science",
+      "aliases": [],
+      "issns": [
+        "1047-7039"
+      ],
+      "issnL": "1047-7039",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://pubsonline.informs.org/page/orsc/submission-guidelines",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S206124708",
+          "sourceId": "https://openalex.org/S206124708",
+          "sourceTitle": "Organization Science",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "d8a760f55477e82f881a3e6fc86113dd98dda3d402b608a29c3e8b0432760497",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "ORGANIZATION SCIENCE",
+        "sourceRow": 16551,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1047-7039"
+        ]
+      }
+    },
+    {
+      "title": "Organizational Behavior and Human Decision Processes",
+      "aliases": [],
+      "issns": [
+        "0749-5978",
+        "1095-9920"
+      ],
+      "issnL": "0749-5978",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://www.elsevier.com/journals/organizational-behavior-and-human-decision-processes/0749-5978/guide-for-authors",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S64744539",
+          "sourceId": "https://openalex.org/S64744539",
+          "sourceTitle": "Organizational Behavior and Human Decision Processes",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "95b2eea6a0e7fccf22a9fc52fbaf1050acd5842c240416295120466d31aa12a3",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "ORGANIZATIONAL BEHAVIOR AND HUMAN DECISION PROCESSES",
+        "sourceRow": 16555,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0749-5978",
+          "1095-9920"
+        ]
+      }
+    },
+    {
+      "title": "Production and Operations Management",
+      "aliases": [],
+      "issns": [
+        "1059-1478",
+        "1937-5956"
+      ],
+      "issnL": "1059-1478",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://onlinelibrary.wiley.com/page/journal/19375956/homepage/forauthors.html",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S149070780",
+          "sourceId": "https://openalex.org/S149070780",
+          "sourceTitle": "Production and Operations Management",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "7f5067cbde44b5e67b1ee0737e619e0c0c1cc0f9df43300c5a5542e54d390304",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "PRODUCTION AND OPERATIONS MANAGEMENT",
+        "sourceRow": 17640,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1059-1478",
+          "1937-5956"
+        ]
+      }
+    },
+    {
+      "title": "Quarterly Journal of Economics",
+      "aliases": [],
+      "issns": [
+        "0033-5533",
+        "1531-4650"
+      ],
+      "issnL": "0033-5533",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://academic.oup.com/qje/pages/General_Instructions",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S203860005",
+          "sourceId": "https://openalex.org/S203860005",
+          "sourceTitle": "The Quarterly Journal of Economics",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "8742d95d342bb7026cd12e57daf34b5268f479fd23d66637044d1508ef450e25",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "QUARTERLY JOURNAL OF ECONOMICS",
+        "sourceRow": 17997,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0033-5533",
+          "1531-4650"
+        ]
+      }
+    },
+    {
+      "title": "Research Policy",
+      "aliases": [],
+      "issns": [
+        "0048-7333",
+        "1873-7625"
+      ],
+      "issnL": "0048-7333",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://www.elsevier.com/journals/research-policy/0048-7333/guide-for-authors",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S9731383",
+          "sourceId": "https://openalex.org/S9731383",
+          "sourceTitle": "Research Policy",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "71e81e701d6acc73d48fb896cb8db7e71c56048cf853b7bd4aeb9333489677ff",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "RESEARCH POLICY",
+        "sourceRow": 18350,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0048-7333",
+          "1873-7625"
+        ]
+      }
+    },
+    {
+      "title": "Review of Accounting Studies",
+      "aliases": [],
+      "issns": [
+        "1380-6653",
+        "1573-7136"
+      ],
+      "issnL": "1380-6653",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://www.springer.com/journal/11142/submission-guidelines",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S11853582",
+          "sourceId": "https://openalex.org/S11853582",
+          "sourceTitle": "Review of Accounting Studies",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "a03453bdb9d94d61ed7a2f000f019ef2579047dcc96ef859c9e9df4b69e86a0e",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "REVIEW OF ACCOUNTING STUDIES",
+        "sourceRow": 18407,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1380-6653",
+          "1573-7136"
+        ]
+      }
+    },
+    {
+      "title": "Review of Economic Studies",
+      "aliases": [],
+      "issns": [
+        "0034-6527",
+        "1467-937X"
+      ],
+      "issnL": "0034-6527",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://academic.oup.com/restud/pages/General_Instructions",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S88935262",
+          "sourceId": "https://openalex.org/S88935262",
+          "sourceTitle": "The Review of Economic Studies",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "8742d95d342bb7026cd12e57daf34b5268f479fd23d66637044d1508ef450e25",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "REVIEW OF ECONOMIC STUDIES",
+        "sourceRow": 18426,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0034-6527",
+          "1467-937X"
+        ]
+      }
+    },
+    {
+      "title": "Review of Finance",
+      "aliases": [],
+      "issns": [
+        "1572-3097",
+        "1573-692X"
+      ],
+      "issnL": "1572-3097",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "http://revfin.org/for-authors/",
+      "identityEvidence": [
+        {
+          "provider": "Crossref",
+          "url": "https://api.crossref.org/journals/1573-692X",
+          "sourceTitle": "Review of Finance",
+          "method": "registered_title_and_issn",
+          "sourceRecordHash": "4792f86ea4562fcbf675a6ed2ed13c3109d1a0209d076b6384fdbe07701ad844",
+          "checkedOn": "2026-10-24"
+        },
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S131117787",
+          "sourceId": "https://openalex.org/S131117787",
+          "sourceTitle": "Review of Finance",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "dc69500c5b4d7a696506ea79568a61a2084d5bd76a06ba1d2a8e810e55ac3891",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "Review of Finance",
+        "sourceRow": 18438,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1572-3097",
+          "1573-692X"
+        ]
+      }
+    },
+    {
+      "title": "Review of Financial Studies",
+      "aliases": [],
+      "issns": [
+        "0893-9454",
+        "1465-7368"
+      ],
+      "issnL": "0893-9454",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "http://rfssfs.org/guidelines_for_submissions/",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S170137484",
+          "sourceId": "https://openalex.org/S170137484",
+          "sourceTitle": "Review of Financial Studies",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "4326456bd2d66898eab136789e958537227d4760d82fd230f01d8592c2d0dd20",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "REVIEW OF FINANCIAL STUDIES",
+        "sourceRow": 18440,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0893-9454",
+          "1465-7368"
+        ]
+      }
+    },
+    {
+      "title": "MIT Sloan Management Review",
+      "aliases": [],
+      "issns": [
+        "1532-8937",
+        "1532-9194"
+      ],
+      "issnL": "1532-8937",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://sloanreview.mit.edu/authors/",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S196034224",
+          "sourceId": "https://openalex.org/S196034224",
+          "sourceTitle": "MIT Sloan Management Review",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "6aad5a8f194c0ae6d9d9bd047f3c2a6a82c501614305ed2d0173b29a9f67d77c",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "MIT SLOAN MANAGEMENT REVIEW",
+        "sourceRow": 15396,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1532-8937",
+          "1532-9194"
+        ]
+      }
+    },
+    {
+      "title": "Psychological Science",
+      "aliases": [],
+      "issns": [
+        "0956-7976",
+        "1467-9280"
+      ],
+      "issnL": "0956-7976",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://journals.sagepub.com/author-instructions/PSS",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S58854535",
+          "sourceId": "https://openalex.org/S58854535",
+          "sourceTitle": "Psychological Science",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "0b4aaae8c5880823ab764a99bb4f7ee4d8b63effff9c993df3559280ffdc6da9",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "PSYCHOLOGICAL SCIENCE",
+        "sourceRow": 17813,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0956-7976",
+          "1467-9280"
+        ]
+      }
+    },
+    {
+      "title": "Strategic Entrepreneurship Journal",
+      "aliases": [],
+      "issns": [
+        "1932-4391",
+        "1932-443X"
+      ],
+      "issnL": "1932-4391",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://onlinelibrary.wiley.com/page/journal/1932443x/homepage/forauthors.html",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S31690342",
+          "sourceId": "https://openalex.org/S31690342",
+          "sourceTitle": "Strategic Entrepreneurship Journal",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "0d396222dc8dc85009af41bf3d9e0d2c98828e8a891cbf708a3094302324cde3",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "Strategic Entrepreneurship Journal",
+        "sourceRow": 20086,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1932-4391",
+          "1932-443X"
+        ]
+      }
+    },
+    {
+      "title": "Strategic Management Journal",
+      "aliases": [],
+      "issns": [
+        "0143-2095",
+        "1097-0266"
+      ],
+      "issnL": "0143-2095",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "sourceUrl": "https://libguides.bodleian.ox.ac.uk/ft-top50",
+      "publisherReferenceUrl": "https://onlinelibrary.wiley.com/page/journal/10970266/homepage/forauthors.html",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S102949365",
+          "sourceId": "https://openalex.org/S102949365",
+          "sourceTitle": "Strategic Management Journal",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "b426dec326f50234d1917b6dd17fd357d6ca69f976da5e53cb968aac856b1446",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "STRATEGIC MANAGEMENT JOURNAL",
+        "sourceRow": 20087,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0143-2095",
+          "1097-0266"
+        ]
+      }
+    }
+  ],
+  "identifierVerification": {
+    "checkedOn": "2026-10-24",
+    "withISSN": 50,
+    "withISSNL": 50,
+    "unresolved": 0,
+    "method": "source title candidate + registry/API title and ISSN verification; publisher/ISSN registry overrides for conflicts",
+    "doesNotImplyIndependentOfficialMembershipVerification": true,
+    "verifiedISSNCount": 95
+  },
+  "updatedOn": "2026-10-24"
+}

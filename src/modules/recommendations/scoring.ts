@@ -8,6 +8,7 @@ import { DEFAULT_RECOMMENDATION_WEIGHTS, validateRecommendationWeights } from '.
 import { collectionLinkStrength } from './graph.js';
 import type { RecommendationWeights } from './types.js';
 import { workKeyOrTitle } from './work-key.js';
+import type { citationInfluence } from './citation-influence.js';
 
 /** 分项固定顺序：与契约 `DEFAULT_RECOMMENDATION_WEIGHTS` 的键一致。 */
 export const SCORE_NAME_ORDER: readonly RecommendationScoreName[] = [
@@ -27,6 +28,9 @@ export const SCORE_NAME_LABELS: Readonly<Record<RecommendationScoreName, string>
 };
 
 export interface ScoreInputs {
+  citationInfluence?: ReturnType<typeof citationInfluence>;
+  citationSource?: string | null;
+  annualCitationSource?: string | null;
   /** 收藏夹内连接强度（直接引用 1.0 / 共同被引 0.5 / 共享参考文献 0.3）。 */
   collectionLinkRaw: number;
   /** 命中收藏夹关键词索引的术语数；索引不可用为 null。 */
@@ -131,7 +135,14 @@ export function scoreCandidate(inputs: ScoreInputs, options: ScoreOptions): Scor
     addPart('keyword_match', keywordRaw, boundedCount(keywordRaw));
   }
 
-  if (inputs.citedByCount === null) {
+  if (inputs.citationInfluence) {
+    const impact = inputs.citationInfluence;
+    addPart('cited_by', inputs.citedByCount, impact.normalizedValue, impact.missingData);
+    parts[parts.length - 1]!.components = [
+      { name: 'cumulative', share: 0.4, rawValue: inputs.citedByCount, normalizedValue: impact.cumulative, source: inputs.citationSource ?? null },
+      { name: 'recent', share: 0.6, rawValue: impact.recentAverage, normalizedValue: impact.recent, source: inputs.annualCitationSource ?? null, years: impact.years },
+    ];
+  } else if (inputs.citedByCount === null) {
     addPart('cited_by', null, null);
   } else {
     const citedRaw = Math.max(0, inputs.citedByCount);

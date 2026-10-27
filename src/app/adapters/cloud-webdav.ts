@@ -1,0 +1,142 @@
+import type { RuntimeZotero } from '../runtime.js';
+import { MAX_SYNC_CHARS } from '../cloud-sync-model.js';
+
+export interface WebDavConnection { directory: string; username: string; password: string }
+export interface CloudResponse { status: number; body: string; etag: string | null }
+export interface CloudTransport {
+  identity: string;
+  request(method: 'GET' | 'PUT' | 'MKCOL' | 'MOVE' | 'DELETE', name: string, body?: string, condition?: Record<string, string>): Promise<CloudResponse>;
+  /** Verified server-specific atomic create + conditional update, without relaxing overwrite protection. */
+  guardedWrite?(body: string, expectedEtag: string | null): Promise<void>;
+  acceptsEtag?(etag: string | null): boolean;
+}
+interface WebDavRuntime { Sync?: { Storage?: { Mode?: { WebDAV?: new (options: Record<string, unknown>) => { getPassword(): Promise<string> } } } } }
+export function describeZoteroWebDav(zotero: RuntimeZotero): { directory: string; username: string } {
+  const get = (key: string) => zotero.Prefs?.get(`sync.storage.${key}`);
+  if (get('protocol') !== 'webdav') throw new Error('请先在 Zotero 设置 → 同步 → 文件同步中选择 WebDAV 并验证服务器');
+  const scheme = get('scheme'), address = get('url'), username = get('username');
+  if (scheme !== 'https' || typeof address !== 'string' || typeof username !== 'string' || !username.trim() || username.includes(':')) throw new Error('请在 Zotero 中配置 HTTPS WebDAV 地址和账号');
+  const url = new URL(`https://${address.replace(/\/+$/, '')}/`);
+  if (url.username || url.password || url.search || url.hash) throw new Error('WebDAV 地址不能包含账号、密码或查询参数');
+  // A sibling of Zotero's attachment directory, never inside its managed zotero/ tree.
+  return { directory: `${url.href}paper-enricher-sync/`, username };
+}
+export async function readZoteroWebDav(zotero: RuntimeZotero): Promise<WebDavConnection> {
+  const display = describeZoteroWebDav(zotero);
+  const Constructor = (zotero as RuntimeZotero & WebDavRuntime).Sync?.Storage?.Mode?.WebDAV;
+  if (!Constructor) throw new Error('当前 Zotero 无可用的 WebDAV 凭据读取接口，请升级 Zotero');
+  let password: string;
+  try { password = await new Constructor({}).getPassword(); } catch { throw new Error('无法读取 Zotero WebDAV 授权，请在 Zotero 中重新验证服务器'); }
+  if (!password) throw new Error('Zotero 未保存 WebDAV 密码，请先验证服务器');
+  return { ...display, password };
+}
+function basic(username: string, password: string): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const bytes = new TextEncoder().encode(`${username}:${password}`); let result = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const a = bytes[i]!, b = bytes[i + 1], c = bytes[i + 2];
+    const n = (a << 16) | ((b ?? 0) << 8) | (c ?? 0);
+    result += alphabet[(n >>> 18) & 63]! + alphabet[(n >>> 12) & 63]! + (b === undefined ? '=' : alphabet[(n >>> 6) & 63]!) + (c === undefined ? '=' : alphabet[n & 63]!);
+  }
+  return `Basic ${result}`;
+}
+export function createCloudWebDav(zotero: RuntimeZotero, connection: WebDavConnection, documentName = 'settings-v1.json'): CloudTransport {
+  if (!['settings-v1.json', 'data-v2.json'].includes(documentName)) throw new Error('非法同步文件名');
+  const authorization = basic(connection.username, connection.password);
+  const transport: CloudTransport = {
+    identity: JSON.stringify([connection.directory, connection.username]),
+    async request(method, name, body, condition = {}) {
+      if (!['', 'settings-v1.json', 'data-v2.json', 'conditional-write-check.txt'].includes(name) && !/^(probe|upload)-[a-z0-9-]+\.json$/.test(name)) throw new Error('非法同步文件名');
+      if (!zotero.HTTP) throw new Error('Zotero HTTP 不可用');
+      const url = connection.directory + name;
+      let response;
+      try {
+        response = await zotero.HTTP.request(method, url, {
+          headers: { Authorization: authorization, 'Content-Type': 'application/json; charset=utf-8', ...condition },
+          // Plugin caches can be several MiB; allow slow WebDAV uploads without weakening CAS.
+          body, responseType: 'text', timeout: body ? Math.min(600000, 20000 + Math.ceil(new TextEncoder().encode(body).length / 65536) * 1000) : method === 'GET' && name === 'data-v2.json' ? 120000 : 20000, successCodes: Array.from({ length: 500 }, (_, i) => i + 100),
+          followRedirects: false, errorDelayMax: 0, noRetryOnThrottle: true, logBodyLength: 0,
+        });
+      } catch { throw new Error('WebDAV 网络连接失败或超时，未推进同步状态；请稍后重试'); }
+      const text = response.responseText ?? '';
+      if (text.length > MAX_SYNC_CHARS) throw new Error('同步响应超过 64 MiB 上限');
+      if (response.responseURL && response.responseURL !== url) throw new Error('WebDAV 返回了重定向，已停止同步');
+      let etag: string | null = null;
+      try { etag = response.getResponseHeader?.('ETag') ?? null; } catch { /* missing header is handled before writes */ }
+      return { status: response.status, body: text, etag };
+    },
+    acceptsEtag: safeServerEtag,
+    async guardedWrite(body, expectedEtag) {
+      if (!verifiedAtomicServers.has(transport.identity)) {
+        await verifyAtomicWrites(transport, connection.directory);
+        verifiedAtomicServers.add(transport.identity);
+      }
+      if (expectedEtag !== null) {
+        if (!safeServerEtag(expectedEtag)) throw new Error('网盘 ETag 无效，已停止上传');
+        checkCloudStatus((await transport.request('PUT', documentName, body, { 'If-Match': expectedEtag })).status, [200, 201, 204]);
+      } else {
+        const stage = temporaryName('upload');
+        try {
+          checkCloudStatus((await transport.request('PUT', stage, body)).status, [200, 201, 204]);
+          const committed = await transport.request('MOVE', stage, undefined, { Destination: connection.directory + documentName, Overwrite: 'F' });
+          if ([409, 412].includes(committed.status)) throw new Error('云端已由另一台电脑创建，请重新同步以先恢复云端数据');
+          checkCloudStatus(committed.status, [201, 204]);
+        } finally {
+          // A failed MOVE only removes our unique staging file, never the shared sync file.
+          try { await transport.request('DELETE', stage); } catch { /* orphaned staging file is harmless */ }
+        }
+      }
+      const verified = await transport.request('GET', documentName);
+      checkCloudStatus(verified.status, [200]);
+      if (verified.body !== body) throw new Error('上传后云端内容已变化，未推进本机同步基线，请重新同步');
+    },
+  };
+  return transport;
+}
+const verifiedAtomicServers = new Set<string>();
+function temporaryName(prefix: 'upload' | 'probe'): string { return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}.json`; }
+// Jianguoyun emits an unquoted opaque ETag; use its exact value only after a real stale-write rejection probe.
+function safeServerEtag(etag: string | null): boolean { return strongEtag(etag) || Boolean(etag && !etag.startsWith('W/') && /^[A-Za-z0-9_+/.=-]{8,256}$/.test(etag)); }
+async function verifyAtomicWrites(transport: CloudTransport, directory: string): Promise<void> {
+  const target = temporaryName('probe'), stage = temporaryName('probe');
+  const first = 'paper-enricher atomic probe v1', second = 'paper-enricher atomic probe v2';
+  const fail = () => { throw new Error('网盘未正确支持条件更新或禁止覆盖移动，已禁止上传'); };
+  try {
+    checkCloudStatus((await transport.request('PUT', stage, first)).status, [200, 201, 204]);
+    checkCloudStatus((await transport.request('MOVE', stage, undefined, { Destination: directory + target, Overwrite: 'F' })).status, [201, 204]);
+    const before = await transport.request('GET', target);
+    checkCloudStatus(before.status, [200]);
+    if (before.body !== first || !safeServerEtag(before.etag)) fail();
+    checkCloudStatus((await transport.request('PUT', target, second, { 'If-Match': before.etag! })).status, [200, 201, 204]);
+    const newer = await transport.request('GET', target);
+    checkCloudStatus(newer.status, [200]);
+    if (newer.body !== second || !safeServerEtag(newer.etag) || newer.etag === before.etag) fail();
+    const stale = await transport.request('PUT', target, first, { 'If-Match': before.etag! });
+    if (stale.status !== 412) fail();
+    checkCloudStatus((await transport.request('PUT', stage, first)).status, [200, 201, 204]);
+    const collision = await transport.request('MOVE', stage, undefined, { Destination: directory + target, Overwrite: 'F' });
+    if (![409, 412].includes(collision.status)) fail();
+    const retained = await transport.request('GET', target);
+    if (retained.status !== 200 || retained.body !== second || retained.etag !== newer.etag) fail();
+  } finally {
+    for (const name of [stage, target]) { try { await transport.request('DELETE', name); } catch { /* only unique disposable probe files */ } }
+  }
+}
+export function strongEtag(value: string | null): boolean { return Boolean(value && /^"[^"\r\n]*"$/.test(value)); }
+export function checkCloudStatus(status: number, accepted: number[]): void {
+  if (accepted.includes(status)) return;
+  if (status === 412) throw new Error('云端刚被另一台电脑修改，请重新同步');
+  if (status === 401 || status === 403) throw new Error('WebDAV 授权失败，请在 Zotero 中重新验证服务器');
+  if (status === 429) throw new Error('网盘请求频率受限，请稍后重试');
+  throw new Error(`WebDAV 返回 HTTP ${status}，已停止同步`);
+}
+export async function verifyConditionalWrites(transport: CloudTransport): Promise<void> {
+  const name = 'conditional-write-check.txt';
+  const initial = await transport.request('GET', name);
+  checkCloudStatus(initial.status, [200, 404]);
+  if (initial.status === 404) checkCloudStatus((await transport.request('PUT', name, 'paper-enricher sync check', { 'If-None-Match': '*' })).status, [200, 201, 204, 412]);
+  // Only this disposable probe is touched if a server ignores conditions.
+  const create = await transport.request('PUT', name, 'paper-enricher sync check', { 'If-None-Match': '*' });
+  const replace = await transport.request('PUT', name, 'paper-enricher sync check', { 'If-Match': '"paper-enricher-deliberately-invalid-etag"' });
+  if (create.status !== 412 || replace.status !== 412) throw new Error('网盘未正确支持条件写入，为避免双端覆盖已禁止上传');
+}

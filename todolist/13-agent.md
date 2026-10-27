@@ -1,6 +1,17 @@
 # 13-agent — Agent 接口、MCP 桥接与操作历史访问
 
-状态：待开始。本文是开发规划，不代表 HTTP/MCP 接口、授权或操作历史功能已实现；不授权安装插件或修改真实文库。
+状态：已实现并持续增补。2026-10-25 用户授权本次真实文献补缺及必要跨模块调试、备份更新插件；完成摘要/全文片段读取与审计修复，证据见文末，历史规划与未验证项保留。
+
+## 2026-10-25 增补验收
+
+- [x] get_abstract 读取已有摘要与来源，限制字符数，截断返回 partial，不触发生成。
+- [x] get_text_chunks 复用已有本地 PDF 适配器，限制页数/片段/字符数，保留 fragment 定位及续读参数，来源不完整明确说明。
+- [x] 真实 MCP initialize → tools/list → tools/call 验证，14 个工具；摘要/PDF 片段读取、摘要截断、片段续读和参数拒绝均有实测证据。
+- [x] 审计持久化后端兼容无 structuredClone 沙箱；落盘错误向上传递，失败不提交内存状态；真实 store.json 与查询记录已验证。
+- [x] 用户原目标文献按 fill_missing 提交检查：已有摘要与 PDF 均保留，无待补缺项，未创建 jobId；摘要前后保持一致、实际变更记录为零。
+- [x] npm test 1016/1016，typecheck、imports、0.3.45 构建打包通过；交接见 [验证记录](../docs/agent/0.3.45-validation.md) 和 src/agent/HANDOFF.md。
+- [ ] 在真实缺失字段条目验证摘要写入及 PDF 下载（本次原条目已有内容，没有触发这些路径）。
+- [ ] OCR、可靠逐页定位与安全撤销。
 
 ## 目标
 
@@ -41,9 +52,9 @@
 
 ### 协议与调用
 
-- [ ] 只读检查当前源码与 01/02 的实际交付，核对适用的 Zotero 本地 API 和 MCP 官方文档；记录版本与兼容限制，不假定规划 API 已存在。
+- [x] 只读检查当前源码与 01/02 的实际交付，核对适用的 Zotero 本地 API 和 MCP 官方文档；记录版本与兼容限制，不假定规划 API 已存在。
   - 证据：已逐条核对 `src/contracts/agent.ts`（v1.2.0 的 13 项增补）、`storage.ts`/`services.ts`/`jobs.ts` 与 `src/core/index.ts`，未假定规划 API 存在。
-  - **未完成**：官方文档未在线复核（环境不联网，未访问 Zotero/MCP 站点），见 HANDOFF 第 8 节"未完成项"。
+  - 2026-10-25 已在线复核 MCP 2025-06-18 Tools 与 Zotero Local API 官方文档，见 HANDOFF 文末；Zotero Local API 23119 实机连接不可用，运行验证走插件 MCP。
 - [x] 在 `docs/agent` 定义 HTTP 请求/响应与 MCP 工具映射草案；错误码、schemaVersion、可空值、分页和数量限制一致，交由 01 冻结公共签名。
   - 证据：`docs/agent/protocol.md`（方法/工具映射、错误码表、可空值、游标分页、限额）、`docs/agent/configuration.md`。
 - [x] 实现 get_capabilities，使未就绪或未授权能力明确可见；协议版本不兼容时给出结构化错误。

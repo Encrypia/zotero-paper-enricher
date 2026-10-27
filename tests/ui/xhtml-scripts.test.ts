@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { describe, it } from 'node:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,6 +15,10 @@ import { join } from 'node:path';
 const CONTENT_DIR = join(process.cwd(), 'src', 'ui', 'content');
 
 describe('窗口脚本加载顺序', () => {
+  it('全部 XHTML 必须通过真正的 XML 解析，拒绝裸 hidden 等 HTML 写法', () => {
+    const result = spawnSync('python', ['-c', 'from pathlib import Path; import xml.etree.ElementTree as ET; [ET.parse(p) for p in Path("src/ui/content").glob("*.xhtml")]'], { cwd: process.cwd(), encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr || result.error?.message);
+  });
   const all = readdirSync(CONTENT_DIR).filter((name) => name.endsWith('.xhtml'));
   // 首选项面板是 XHTML **片段**（默认 XUL 命名空间，脚本由 PreferencePanes 注入），
   // 不适用"脚本在 body 之后"这条规则。

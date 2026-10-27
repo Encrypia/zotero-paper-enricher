@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { ProviderFailureError } from '../../../src/core/failure.js';
-import { createOpenAlexProvider } from '../../../src/modules/citations/providers/openalex.js';
+import { createOpenAlexProvider, parseAnnualCitations } from '../../../src/modules/citations/providers/openalex.js';
 import { normalizeOpenAlexId, workKey } from '../../../src/modules/citations/work-key.js';
 import { createFakeHttp, seedIdentity } from './helpers.js';
 
@@ -10,6 +10,15 @@ function failureCode(error: unknown): string {
 }
 
 describe('OpenAlex 来源', () => {
+  it('总引用请求同时传递年度计数，缺失与异常序列不冒认零', async () => {
+    const {client}=createFakeHttp(()=>({body:{id:'https://openalex.org/W111',cited_by_count:120,counts_by_year:[{year:2025,cited_by_count:30},{year:2024,cited_by_count:10}]}}));
+    const counts=await createOpenAlexProvider({http:client}).fetchCounts({identity:seedIdentity(),signal:new AbortController().signal,credential:null});
+    assert.deepEqual(counts.citingWorksByYear,[{year:2024,count:10},{year:2025,count:30}]);
+    assert.equal(parseAnnualCitations(undefined),null);
+    assert.equal(parseAnnualCitations([{year:2025,cited_by_count:-1}]),null);
+    assert.equal(parseAnnualCitations([{year:2025,cited_by_count:1},{year:2025,cited_by_count:2}]),null);
+    assert.deepEqual(parseAnnualCitations([]),[]);
+  });
   it('citations 方向用游标分页，且当前文献固定为 citedWork', async () => {
     const { client, requests } = createFakeHttp((url) => {
       if (url.includes('cursor=CURSOR-2')) {
@@ -200,7 +209,24 @@ describe('OpenAlex 来源', () => {
       credential: 'openalex-secret-value',
       fetchedAt: '2026-01-02T03:04:05.000Z',
     });
-    assert.equal(requests[0]!.options?.headers?.['api-key'], 'openalex-secret-value');
+    assert.equal(requests[0]!.options?.headers?.Authorization, 'Bearer openalex-secret-value');
     assert.ok(!requests[0]!.url.includes('openalex-secret-value'));
+  });
+
+  it('无Key游标401时用官方基础分页从已存位置继续，并保存基础分页断点',async()=>{
+    const {client,requests}=createFakeHttp(url=>url.includes('cursor=')?{status:401,body:{error:'key required'}}:{body:{meta:{count:125},results:Array.from({length:url.includes('page=3')?25:50},(_,i)=>({id:`https://openalex.org/W${i+100}`,doi:`https://doi.org/10.9000/p${i}`}))}});
+    const provider=createOpenAlexProvider({http:client});
+    const base={identity:seedIdentity(),direction:'citations' as const,limit:50,signal:new AbortController().signal,credential:null,fetchedAt:'2026-10-26T00:00:00Z'};
+    const next=await provider.fetchPage({...base,cursor:'OLD-CURSOR',resumeOffset:50});
+    assert.match(requests[1]!.url,/page=2/);assert.equal(next.nextCursor,'basic:100');assert.equal(next.edges.length,50);
+    const last=await provider.fetchPage({...base,cursor:next.nextCursor,resumeOffset:100});
+    assert.equal(last.edges.length,25);assert.equal(last.exhausted,true);assert.equal(last.nextCursor,null);
+  });
+
+  it('无Key基础分页到达来源10000条限制时保留断点，不伪装抓完或绕过认证',async()=>{
+    const {client,requests}=createFakeHttp(()=>({body:{}}));
+    const provider=createOpenAlexProvider({http:client});
+    await assert.rejects(provider.fetchPage({identity:seedIdentity(),direction:'citations',cursor:'basic:10000',resumeOffset:10000,limit:50,signal:new AbortController().signal,credential:null,fetchedAt:'2026-10-26T00:00:00Z'}),/10000/);
+    assert.equal(requests.length,0);
   });
 });

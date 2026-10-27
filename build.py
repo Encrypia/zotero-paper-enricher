@@ -34,6 +34,7 @@ REQUIRED_ENTRIES = {
     'content/settings.xhtml',
     'content/settings-pane.xhtml',
     'content/agent.xhtml',
+    'content/controls.css',
     'content/scan-window.js',
     'content/ai-window.js',
     'content/recommend-window.js',

@@ -22,7 +22,7 @@ describe('能力发现', () => {
     }
   });
 
-  it('就绪后列出 12 个可用工具与 3 个未来工具', async () => {
+  it('就绪后列出已有工具，材料读取未接线时明确不可用', async () => {
     const harness = await createHarness({
       library: createFakeLibrary({ entries: [libraryEntry()] }),
       enrichment: createFakeEnrichment(),
@@ -38,7 +38,7 @@ describe('能力发现', () => {
     assert.deepEqual(capabilities.permissions, ['read', 'fill_missing']);
 
     const available = capabilities.tools.filter((tool) => tool.available).map((tool) => tool.name);
-    assert.deepEqual(new Set(available), new Set(AGENT_TOOL_NAMES));
+    assert.deepEqual(new Set(available), new Set(AGENT_TOOL_NAMES.filter((name) => name !== 'get_abstract' && name !== 'get_text_chunks')));
 
     for (const name of AGENT_FUTURE_TOOL_NAMES) {
       const tool = capabilities.tools.find((entry) => entry.name === name);

@@ -8,7 +8,7 @@ import { describeMetricDetail } from './display.js';
  * 写入预览：把扫描结果翻译成“将要做哪些写入”，供用户在只读预览里核对。
  * 扫描本身不写库；执行阶段严格按本计划写入。
  */
-export type PlannedWriteKind = 'abstract' | 'citations' | 'metrics';
+export type PlannedWriteKind = 'abstract' | 'citations' | 'metrics' | 'affiliation';
 
 export interface PlannedWrite {
   kind: PlannedWriteKind;
@@ -53,6 +53,7 @@ export function planWrites(items: readonly ScannedItem[], options: WritePlanOpti
   const confirmed = options.confirmedKeys ?? new Set<string>();
 
   for (const scanned of items) {
+    if (scanned.unsupportedReason) continue;
     const key = itemKeyOf(scanned.item);
     const label = scanned.label;
     if (scanned.identity.status === 'failed') {
@@ -101,14 +102,14 @@ export function planWrites(items: readonly ScannedItem[], options: WritePlanOpti
       } else if (!value) {
         skipped.push({ kind: 'citations', item: scanned.item, key, label, reason: '未获取引文数据' });
       } else if (value.cachedCiting && value.cachedReferenced) {
-        skipped.push({ kind: 'citations', item: scanned.item, key, label, reason: '引文图已缓存，无需重复抓取' });
+        skipped.push({ kind: 'citations', item: scanned.item, key, label, reason: '所选方向引文来源已抓完，无需重复抓取' });
       } else {
         writes.push({
           kind: 'citations',
           item: scanned.item,
           key,
           label,
-          summary: '抓取并写入一跳引文图（参考文献 + 被引）',
+          summary: '从已保存游标继续抓取所选引文方向，逐页保存',
           requiresReview: false,
           reviewReason: null,
         });
@@ -117,7 +118,7 @@ export function planWrites(items: readonly ScannedItem[], options: WritePlanOpti
 
     if (options.fields.metrics) {
       const metrics = scanned.metrics.value;
-      if (scanned.metricsFromCache) {
+      if (scanned.metricsFromCache && scanned.stored.metrics.length) {
         skipped.push({
           kind: 'metrics',
           item: scanned.item,
@@ -140,6 +141,9 @@ export function planWrites(items: readonly ScannedItem[], options: WritePlanOpti
       } else if (scanned.metrics.status === 'not_found' || (metrics && metrics.length === 0)) {
         skipped.push({ kind: 'metrics', item: scanned.item, key, label, reason: '已查询，但没有指标数据' });
       }
+    }
+    if (options.fields.affiliation !== false && scanned.affiliation?.value && !scanned.stored.affiliation?.manualEdited) {
+      writes.push({ kind: 'affiliation', item: scanned.item, key, label, summary: '补充缺失机构与国家', requiresReview: false, reviewReason: null });
     }
   }
 

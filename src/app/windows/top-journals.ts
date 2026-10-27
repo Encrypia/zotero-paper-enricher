@@ -2,15 +2,27 @@ import type { ServiceMap } from '../../contracts/services.js';
 import { createSettingsController } from '../../ui/settings-state.js';
 import type { UiPreferences, UiPreferenceStore } from '../../ui/settings-state.js';
 import { createMemoryPreferenceStore } from '../../ui/settings-state.js';
-import { mountTopJournalsWindow } from '../../ui/dom/top-journals-window.js';
+import { mountTopJournalsWindow, type TopJournalInfo } from '../../ui/dom/top-journals-window.js';
+import type { JournalCatalogEntry } from '../../ui/journal-catalog.js';
+import { formatFetchedAt } from '../../ui/display.js';
 import { currentWindow } from '../../ui/dom/dom-types.js';
 
+/** 与「期刊信息」窗口同源：按刊名/别名取本地期刊信息，用于名单表的其余列。 */
+interface JournalCatalogLookup {
+  list(): Promise<JournalCatalogEntry[]>;
+}
+
 interface TopJournalsArgs {
+  importDefaultTopList?: () => Promise<number>;
+  /** 保存名单后按新名单重算已保存指标的 Top 标识。 */
+  applyTopList?: () => Promise<{ updated: number; total: number }>;
   services: ServiceMap;
   preferences?: UiPreferences;
   preferenceStore?: UiPreferenceStore;
   /** 随插件打包的内置 Top 名单。 */
   topLists?: readonly { scheme: string; label: string; edition: string | null; journals: readonly string[] }[];
+  /** 本地期刊目录；有它时名单表显示简称/别名、ISSN、分区、IF、更新时间。 */
+  catalog?: JournalCatalogLookup;
 }
 
 const args = (currentWindow()?.arguments?.[0] as TopJournalsArgs | undefined) ?? null;
@@ -26,14 +38,60 @@ if (!args?.services || !doc) {
     ai: args.services.ai,
   });
 
+  // 期刊目录只读一次：名单表用它显示简称/别名、ISSN、分区、IF、更新时间，并与「期刊信息」窗口一致。
+  const index = new Map<string, TopJournalInfo>();
+  const normalize = (value: string): string =>
+    value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+  const remember = (title: string | null, info: TopJournalInfo): void => {
+    if (!title?.trim()) return;
+    const key = normalize(title);
+    if (!index.has(key)) index.set(key, info);
+  };
+  async function loadCatalog(): Promise<void> {
+    if (!args?.catalog) return;
+    try {
+      for (const entry of await args.catalog.list()) {
+        const info: TopJournalInfo = {
+          aliases: entry.aliases,
+          issn: entry.issn ?? entry.issnL ?? null,
+          quartile: entry.quartile ?? null,
+          impactFactor: entry.impactFactor ?? null,
+          updatedAt: entry.updatedAt ? formatFetchedAt(entry.updatedAt) : null,
+        };
+        remember(entry.title, info);
+        remember(entry.journalKey, info);
+        for (const alias of entry.aliases) remember(alias, info);
+      }
+    } catch {
+      // 目录读不到就只显示刊名，不影响名单编辑
+    }
+  }
+
   const view = mountTopJournalsWindow({
     doc,
     builtinLists: args.topLists ?? [],
+    journalInfo: (title) => index.get(normalize(title)) ?? null,
     onSave: (list) => {
       void (async () => {
-        await controller.updatePreferences({ topJournalList: list });
-        // 结果写在状态行，不再追加日志行。
-        view.setStatus(`已保存名单：共 ${list.length} 条。`);
+        try {
+          await controller.updatePreferences({ topJournalList: list });
+          // 保存名单只改偏好；已存指标的 Top 标识要按新名单重算才会跟着变（如删掉的期刊取消 TOP）。
+          let tail = '';
+          if (args.applyTopList) {
+            try {
+              const outcome = await args.applyTopList();
+              tail = `；更新了 ${outcome.updated} 个期刊的 Top 标识`;
+            } catch (error) {
+              tail = `；Top 标识更新失败：${error instanceof Error ? error.message : String(error)}`;
+            }
+          }
+          view.setStatus(`已保存名单：共 ${list.length} 条${tail}。`);
+          // 重算 Top 标识后期刊的更新时间可能变了，刷新一次目录再画表。
+          await loadCatalog();
+          view.setList(list);
+        } catch (error) {
+          view.setStatus(`保存失败：${error instanceof Error ? error.message : String(error)}`);
+        }
       })();
     },
     onReload: () => {
@@ -42,6 +100,8 @@ if (!args?.services || !doc) {
   });
 
   async function load(): Promise<void> {
+    await loadCatalog();
+    await args?.importDefaultTopList?.();
     const model = await controller.load();
     view.setList(model.preferences.topJournalList);
     view.setStatus(`已保存 ${model.preferences.topJournalList.length} 条 Top 期刊。`);

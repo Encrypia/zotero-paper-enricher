@@ -1,4 +1,5 @@
 import type { AffiliationRecord } from '../contracts/affiliation.js';
+import { MAX_AI_TAGS, termKey } from './terms.js';
 import { formatCountryLabel, formatInstitutionLabel } from '../contracts/affiliation.js';
 import type { AbstractCandidate } from '../contracts/abstract.js';
 import type { CitationStatistics } from '../contracts/citations.js';
@@ -288,7 +289,7 @@ function sampleMetrics(): JournalMetric[] {
       publishedVersion: '2025',
       subject: '工程技术',
       value: null,
-      quartile: 'Q1',
+      quartile: '1区',
       topJournal: true,
       provenance: sampleProvenance(),
       matchEvidence: evidence,
@@ -302,7 +303,7 @@ function sampleMetrics(): JournalMetric[] {
       publishedVersion: '2025',
       subject: '遥感',
       value: null,
-      quartile: 'Q2',
+      quartile: '2区',
       topJournal: true,
       provenance: sampleProvenance(),
       matchEvidence: evidence,
@@ -337,9 +338,13 @@ export function renderAffiliationLines(records: readonly AffiliationRecord[]): s
 }
 
 /** 国家列：机构记录里出现的国家，去重后按出现顺序显示。 */
-export function renderCountryCell(records: readonly AffiliationRecord[]): CellView {
-  if (!records.length) return { tone: 'empty', text: '—', hint: '库里没有机构记录' };
+export function renderCountryCell(records: readonly AffiliationRecord[], standalone: readonly string[] = []): CellView {
+  if (!records.length && !standalone.length) return { tone: 'empty', text: '—', hint: '库里没有国家记录' };
   const countries = new Set<string>();
+  for (const value of standalone) {
+    const label = /^[a-z]{2}$/i.test(value) ? formatCountryLabel(value, null) : formatCountryLabel(null, value);
+    if (label && label !== '未知') countries.add(label);
+  }
   for (const record of records) {
     const label = formatCountryLabel(record.countryCode, record.countryName);
     if (label && label !== '未知') countries.add(label);
@@ -362,25 +367,15 @@ export function renderCitationCountCell(count: number | null, kind: 'citing' | '
   return { tone: 'value', text: String(count), hint: `已缓存的${label} ${count} 条` };
 }
 
-/** 分区列：优先中科院大类，其次 JCR 分区。 */
-export function renderQuartileCell(metrics: readonly JournalMetric[] | null, state: StatusLike): CellView {
-  if (state.status === 'not_requested') return unqueried();
-  if (state.status === 'running') return running();
-  if (state.status === 'failed' || state.status === 'cancelled') return failure(state);
-  const list = metrics ?? [];
-  const picked =
-    latestMetric(list, 'cas_major') ??
-    latestMetric(list, 'cas_minor') ??
-    latestMetric(list, 'jcr_quartile') ??
-    null;
-  if (!picked || !picked.quartile) {
-    return { tone: 'empty', text: '—', hint: state.note ?? UI_TEXT.emptyMetrics };
+/** 分区列遵守同一模板；保留各体系原始分区值。 */
+export function renderQuartileCell(metrics: readonly JournalMetric[] | null, state: StatusLike, template?: string | null): CellView {
+  const cell = renderMetricsCell(metrics, state, { template });
+  if (cell.tone === 'value' || cell.tone === 'partial') {
+    const records = (metrics ?? []).filter(metric => ['cas_major','cas_minor','jcr_quartile'].includes(metric.system) && metric.quartile);
+    return { ...cell, tone: !records.length ? 'empty' : records.some(metric => metric.uncertain) ? 'partial' : cell.tone,
+      hint: [cell.text, ...records.map(formatMetricLabel)].join('\n') };
   }
-  return {
-    tone: picked.uncertain ? 'partial' : 'value',
-    text: picked.quartile,
-    hint: `${formatMetricLabel(picked)}${picked.uncertain ? '（匹配不确定）' : ''}`,
-  };
+  return cell;
 }
 
 /** 简记列：没有简记时显示"无"，有则显示条数与开头。 */
@@ -400,6 +395,15 @@ export function describeNoteText(note: AiNote | null | undefined): string | null
   if (note.limitations?.length) parts.push(`局限：${note.limitations.join('；')}`);
   if (note.readingValue) parts.push(`阅读价值：${note.readingValue}`);
   return parts.length ? parts.join('\n') : null;
+}
+
+/** AI 标签列只显示模型生成的术语，普通 Zotero 标签不属于此字段。 */
+export function aiTagTerms(index: import('../contracts/keywords.js').KeywordIndex): string[] {
+  const values = [index.topics, index.methods, index.tasks, index.objects, index.datasets, index.metrics, index.conclusions]
+    .flat().filter(term => term.source === 'model').map(term => term.term.trim()).filter(Boolean);
+  const unique = new Map<string, string>();
+  for (const value of values) if (!unique.has(termKey(value))) unique.set(termKey(value), value);
+  return [...unique.values()].slice(0, MAX_AI_TAGS);
 }
 
 /** 字数/页数这类计数列：0 也要显示，缺失显示「无」。 */

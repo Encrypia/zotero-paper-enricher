@@ -12,10 +12,51 @@ import {
   validateAiConfigPatch,
   validatePreferencesPatch,
 } from '../../src/ui/settings-state.js';
-import { latestMessage } from '../../src/ui/dom/settings-window.js';
+import { latestMessage, mountSettingsWindow } from '../../src/ui/dom/settings-window.js';
+import { FakeDocument } from './helpers/fake-dom.js';
 import type { UiMessage } from '../../src/ui/messages.js';
 
 const now = (): string => '2026-01-02T03:04:05.000Z';
+
+it('设置异步载入后恢复 DeepSeek，预设地址固定且切换服务商立即保存', async () => {
+  const mock = createMockServices();
+  const preferences = createMemoryPreferenceStore({ aiConfig: { providerId: 'deepseek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat', credentialRef: null, timeoutMs: 60000, maxConcurrency: 1, contextLimitTokens: null } });
+  const controller = createSettingsController({ settings: mock.services.settings, preferences });
+  const doc = new FakeDocument(); doc.addElement('sections'); doc.addElement('btn-reset');
+  Object.assign(doc, { createXULElement: (tag: string) => doc.createElement(tag) });
+  const dispose = mountSettingsWindow({ controller, doc: doc.asDomDocument() });
+  await controller.load();
+  const nodes = doc.getElementById('sections')!;
+  const picker = nodes.findAll(node => node.getAttribute('class') === 'provider-select')[0]!;
+  const url = nodes.findAll(node => node.getAttribute('aria-label') === '接口地址')[0]!;
+  assert.equal(picker.tag, 'menulist');
+  assert.equal(picker.value, 'deepseek');
+  assert.equal(url.disabled, true);
+  picker.value = 'openai'; picker.fire('command');
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal((await preferences.read()).aiConfig.providerId, 'openai');
+  assert.equal(url.value, 'https://api.openai.com/v1');
+  picker.value = 'custom'; picker.fire('command');
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(url.disabled, false);
+  dispose();
+});
+
+it('AI 反馈位于设置区块底部，移除服务商操作说明', async () => {
+  const mock = createMockServices();
+  const controller = createSettingsController({ settings: mock.services.settings, ai: mock.services.ai, preferences: createMemoryPreferenceStore() });
+  const doc = new FakeDocument();
+  doc.addElement('sections');
+  doc.addElement('btn-reset', 'button');
+  const dispose = mountSettingsWindow({ controller, doc: doc.asDomDocument() });
+  await controller.load();
+  const section = doc.getElementById('sections')!.children.at(-1)!;
+  assert.equal(section.children.at(-1)!.className, 'section-feedback');
+  assert.equal(section.findAll(node => node.textContent.includes('选服务商 →')).length, 0);
+  await controller.testConnection();
+  assert.ok(section.children.at(-1)!.children.length > 0);
+  dispose();
+});
 
 function withOpenAlexDisabled(module: ModuleSettings): ModuleSettings {
   return {

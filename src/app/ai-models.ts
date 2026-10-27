@@ -1,6 +1,7 @@
 import type { HttpClient } from '../contracts/http.js';
 import { isSuccessStatus } from '../contracts/http.js';
 import type { AiCredentialProvider } from '../modules/ai/index.js';
+import { providerRoutingHeaders } from '../modules/ai/index.js';
 
 /**
  * 列出 OpenAI 兼容服务的模型：`GET {baseUrl}/models`。
@@ -41,6 +42,7 @@ function parseModelIds(payload: unknown): string[] {
 }
 
 export function createAiModelLister(options: AiModelListerOptions) {
+  const sessionId = `pe-models-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
   const timeoutMs = options.timeoutMs ?? 20_000;
 
   return async function listAiModels(
@@ -65,7 +67,7 @@ export function createAiModelLister(options: AiModelListerOptions) {
       const response = await options.http.request(url, {
         method: 'GET',
         timeoutMs,
-        headers: { authorization: `Bearer ${apiKey}`, accept: 'application/json' },
+        headers: { ...providerRoutingHeaders(base, sessionId), authorization: `Bearer ${apiKey}`, accept: 'application/json' },
         maxBytes: 512 * 1024,
       });
       if (!isSuccessStatus(response.status)) {

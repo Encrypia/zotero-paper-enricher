@@ -1,70 +1,72 @@
 <?xml version="1.0"?>
-<html xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
+<html class="pe-plugin-window" xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
 <head>
 <meta charset="utf-8"/>
 <title>AI总结</title>
 <style>
 :root{color-scheme:light dark}
-body{font:message-box;line-height:1.4;margin:0;padding:16px 18px 28px;color:#1f2d27;background:#f5f7f5}
+body{font:message-box;line-height:1.4;margin:0;padding:16px 18px 28px;color:CanvasText;background:Canvas}
 h1{font-size:1.45em;margin:0 0 6px}h2{font-size:1.1em;margin:14px 0 6px}
-.top{position:sticky;top:0;background:#f5f7f5;padding-bottom:8px;border-bottom:1px solid #dbe4dd;z-index:2}
-.status-line{font-weight:600;overflow-wrap:anywhere}
+.top{position:sticky;top:0;background:Canvas;padding-bottom:8px;border-bottom:1px solid color-mix(in srgb, CanvasText 20%, Canvas);z-index:2}
+.status-line{font-weight:400;overflow-wrap:anywhere}
 .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
+.material-source{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+.material-source label{display:inline-flex;align-items:center;gap:4px}
+thead label{display:inline-flex;align-items:center;gap:4px}
 button,input{font:inherit}
-button{padding:7px 13px;border:1px solid #176c4f;background:#fff;color:#176c4f;border-radius:5px;cursor:pointer}
-button.primary{background:#176c4f;color:#fff}
+button{padding:7px 13px;border:1px solid CanvasText;background:Canvas;color:CanvasText;border-radius:5px;cursor:pointer}
+button.primary{background:CanvasText;color:Canvas}
 button:disabled{opacity:.45;cursor:default}
-button:focus-visible,input:focus-visible{outline:3px solid #2f8f6b;outline-offset:2px}
+button:focus-visible,input:focus-visible{outline:3px solid CanvasText;outline-offset:2px}
 .message{margin:2px 0;padding:4px 8px;border-radius:4px;overflow-wrap:anywhere}
-.message-info{background:#eef4f0}.message-success{background:#e6f4ec}.message-warning{background:#fdf4e3}.message-error{background:#fbeaea;color:#8a1f1f}
-table{width:100%;border-collapse:collapse;background:#fff;table-layout:fixed}
-th,td{border-bottom:1px solid #e2e9e4;padding:6px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
-th{background:#e5eee8}
-th:nth-child(1){width:44%}
-th:nth-child(2){width:12%}
-th:nth-child(3){width:10%}
-th:nth-child(4){width:20%}
-th:nth-child(5){width:14%}
+.message-info{background:color-mix(in srgb, CanvasText 6%, Canvas)}.message-success{background:color-mix(in srgb, CanvasText 6%, Canvas)}.message-warning{background:color-mix(in srgb, CanvasText 6%, Canvas)}.message-error{background:color-mix(in srgb, CanvasText 6%, Canvas);color:CanvasText}
+table{width:100%;border-collapse:collapse;background:Canvas;table-layout:fixed}
+th,td{border-bottom:1px solid color-mix(in srgb, CanvasText 20%, Canvas);padding:6px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+th{position:sticky;top:0;z-index:1;background:color-mix(in srgb, CanvasText 6%, Canvas)}
 /* 默认一行（省略号），点行展开下方详情行显示完整内容 */
 tbody tr{cursor:pointer}
 td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-tr[data-expanded="true"]{background:#eef4f0}
+tr[data-expanded="true"]{background:color-mix(in srgb, CanvasText 6%, Canvas)}
 .detail-row{cursor:default}
-.detail-row>td{white-space:normal;overflow:visible;background:#f7faf8;padding:6px 8px}
+.detail-row>td{white-space:normal;overflow:visible;background:Canvas;padding:6px 8px}
 .detail-line{margin:1px 0;white-space:pre-line;overflow-wrap:anywhere}
-tbody tr:hover{background:#f4f8f5}
+tbody tr:hover{background:Canvas}
 .cell-title{font-weight:400}
-.cell-empty{color:#6b7d72}
-.chip{display:inline-flex;align-items:center;gap:4px;margin:3px 6px 3px 0;padding:2px 8px;background:#e5eee8;border-radius:12px;overflow-wrap:anywhere}
-.chip-remove{border:0;background:transparent;padding:0 2px;color:#41604f;cursor:pointer}
-.muted{color:#5b6f64}
+.cell-empty{color:GrayText}
+.chip{display:inline-flex;align-items:center;gap:4px;margin:3px 6px 3px 0;padding:2px 8px;background:color-mix(in srgb, CanvasText 6%, Canvas);border-radius:12px;overflow-wrap:anywhere}
+.chip-remove{border:0;background:transparent;padding:0 2px;color:GrayText;cursor:pointer}
+.muted{color:GrayText}
 #new-terms{min-height:32px}
+.table-wrap{overflow-y:auto;overflow-x:hidden;max-height:55vh;min-height:140px;overscroll-behavior:contain}
+h1,h2,h3,h4,strong,b,th,label,select,option{font-weight:400}
+a{color:inherit}
+input{accent-color:auto}
 </style>
+<link rel="stylesheet" href="chrome://paper-enricher/content/controls.css"/>
 </head>
 <body>
 <div class="top">
 <h1>AI总结</h1>
-<p class="status-line" id="config-status" role="status" aria-live="polite">正在载入…</p>
+<p class="status-line" id="config-status" role="status" aria-live="polite" hidden="hidden"></p>
 <div class="toolbar">
-<button id="btn-preview" type="button">1. 生成材料预览</button>
-<button id="btn-confirm" type="button" disabled="disabled">2. 确认发送</button>
-<button id="btn-run" type="button" class="primary" disabled="disabled">3. 批量生成</button>
+<button id="btn-run" type="button" class="primary">开始总结</button>
 <button id="btn-cancel" type="button" disabled="disabled">停止</button>
+<span class="material-source" role="radiogroup" aria-label="AI素材来源"><span>AI素材来源：</span><label><input id="use-abstract" name="ai-material-source" type="radio" checked="checked"/>摘要（用量小）</label><label><input id="use-fulltext" name="ai-material-source" type="radio"/>全文（用量大）</label></span>
+<label class="material-source"><input id="auto-accept-terms" type="checkbox"/>自动加入词表</label>
+<progress id="progress-meter" value="0" max="1" aria-label="AI 总结进度"></progress>
 <span class="progress" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">0/0</span>
 </div>
-<p class="muted">发送前必须先生成材料预览并确认；超过用量上限时不会发送。仅摘要的论文会把无法判断的字段标为未知。</p>
 </div>
-<table>
-<caption class="muted">同一文献列表批量生成（默认全部执行；已有简记与标签的条目只补空缺）</caption>
-<thead><tr><th scope="col">标题</th><th scope="col">摘要</th><th scope="col">全文</th><th scope="col">简记</th><th scope="col">标签</th></tr></thead>
+<div class="table-wrap" role="region" aria-label="AI items" tabindex="0">
+<table class="header-fit-table" aria-label="AI 总结条目">
+<thead><tr><th scope="col">标题</th><th scope="col"><span class="column-heading">摘要</span></th><th scope="col"><span class="column-heading">全文</span></th><th scope="col" data-min-width="240"><label><input id="output-note" type="checkbox" checked="checked"/>简记</label></th><th scope="col"><label><input id="output-keywords" type="checkbox" checked="checked"/>AI 标签</label></th></tr></thead>
 <tbody id="items"></tbody>
 </table>
-<h2>新词容器</h2>
-<div class="toolbar">
-<label>容量 <input id="container-capacity" type="number" min="1" max="500" value="20"/></label>
-<button id="btn-clear-terms" type="button">清空容器</button>
 </div>
-<div id="new-terms" role="list" aria-live="polite"></div>
+<div class="toolbar">
+<button id="btn-terms" type="button">新词容器与词表…</button>
+<div id="new-terms" aria-live="polite"></div>
+</div>
 <script src="chrome://paper-enricher/content/ai-window.js"></script>
 </body>
 </html>

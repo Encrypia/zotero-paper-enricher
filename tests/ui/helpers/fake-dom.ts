@@ -15,6 +15,7 @@ export class FakeElement {
   disabled = false;
   value = '';
   checked = false;
+  scrollTop = 0;
   readonly tagName: string;
   readonly attributes = new Map<string, string>();
   readonly children: FakeElement[] = [];
@@ -52,8 +53,9 @@ export class FakeElement {
   querySelector(): null {
     return null;
   }
-  querySelectorAll(): [] {
-    return [];
+  querySelectorAll(selector: string): FakeElement[] {
+    const cells = (this as unknown as { thCells?: FakeElement[] }).thCells;
+    return selector === 'th' && cells ? cells : [];
   }
   /** 派发事件；`target` 默认是自身，模拟真实事件的目标节点。 */
   fire(type: string, event: Partial<DomEvent> = {}): void {
@@ -99,6 +101,19 @@ export class FakeDocument {
   }
   getElementById(id: string): FakeElement | null {
     return this.byId.get(id) ?? null;
+  }
+  /** 造一行表头：`querySelectorAll('th')` 会返回这些单元格，供排序表头使用。 */
+  addHeaderRow(id: string, labels: readonly string[]): FakeElement[] {
+    const cells = labels.map((label) => {
+      const cell = new FakeElement('th');
+      cell.textContent = label;
+      return cell;
+    });
+    const row = new FakeElement('tr');
+    row.setAttribute('id', id);
+    (row as unknown as { thCells: FakeElement[] }).thCells = cells;
+    this.byId.set(id, row);
+    return cells;
   }
   addEventListener(type: string, listener: (event: DomEvent) => void): void {
     const list = this.listeners.get(type) ?? [];

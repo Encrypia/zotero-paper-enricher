@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createHash } from 'node:crypto';
 /**
  * esbuild 打包：把 TypeScript 源码打成 Zotero 能用
  * `Services.scriptloader.loadSubScript` 加载的单文件 IIFE。
@@ -17,7 +18,7 @@
  * 约束：不打包 node_modules（依赖全部内联进 bundle，XPI 里没有任何 script 依赖）。
  */
 import { build } from 'esbuild';
-import { cp, mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, writeFile, rm, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,6 +51,7 @@ const ENTRIES = [
   ['src/app/windows/journals.ts', 'content/journals-window.js', null],
   ['src/app/windows/top-journals.ts', 'content/top-journals-window.js', null],
   ['src/app/windows/agent.ts', 'content/agent-window.js', null],
+  ['src/app/windows/terms.ts', 'content/terms-window.js', null],
 ];
 
 const STATIC_FILES = [
@@ -75,7 +77,7 @@ async function copyStatic() {
   const uiContent = path.join(root, 'src', 'ui', 'content');
   const entries = await readdir(uiContent);
   for (const entry of entries) {
-    if (!entry.endsWith('.xhtml')) continue;
+    if (!entry.endsWith('.xhtml') && !entry.endsWith('.css')) continue;
     await cp(path.join(uiContent, entry), path.join(dist, 'content', entry));
   }
   // 菜单/首选项面板用的小图标。
@@ -131,6 +133,15 @@ export async function buildDist() {
   }
 
   await copyStatic();
+  // Gecko retains shared chrome CSS across hot upgrades; key the URL by content.
+  const css = await readFile(path.join(dist, 'content', 'controls.css'));
+  const cssRevision = createHash('sha256').update(css).digest('hex').slice(0, 12);
+  for (const name of await readdir(path.join(dist, 'content'))) {
+    if (!name.endsWith('.xhtml')) continue;
+    const file = path.join(dist, 'content', name);
+    const source = await readFile(file, 'utf8');
+    await writeFile(file, source.replaceAll('content/controls.css', `content/controls.css?v=${cssRevision}`));
+  }
 
   const missing = ENTRIES.map(([, outfile]) => outfile).filter(
     (outfile) => !existsSync(path.join(dist, outfile)),

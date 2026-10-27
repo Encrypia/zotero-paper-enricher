@@ -4,8 +4,8 @@ import { truncate } from '../display.js';
 import type { AiController } from '../ai-controller.js';
 import { itemKeyOf } from '../types.js';
 import type { DomDocument, DomElement } from './dom-types.js';
-import { currentDocument, requireElement } from './dom-types.js';
-import { createElement, setProgress, setStatusLine } from './shared.js';
+import { currentDocument, currentWindow, requireElement } from './dom-types.js';
+import { createElement, fitHeaderColumns, setProgress, setStatusLine } from './shared.js';
 
 /**
  * AI 窗口 DOM 绑定（人工验收）。
@@ -15,6 +15,9 @@ import { createElement, setProgress, setStatusLine } from './shared.js';
  * 没有勾选框（默认全部按「只补空缺」执行），点行展开看完整内容。
  */
 export interface AiWindowItemInput {
+  hasFulltext?: boolean;
+  fulltextPages?: number | null;
+  unsupportedReason?: string | null;
   item: ItemRef;
   label?: string;
   material: PaperMaterial | null;
@@ -27,6 +30,7 @@ export interface AiWindowItemInput {
 }
 
 export interface AiWindowOptions {
+  openTerms?: () => void;
   controller: AiController;
   items: readonly AiWindowItemInput[];
   doc?: DomDocument | null;
@@ -34,17 +38,8 @@ export interface AiWindowOptions {
 }
 
 function gateText(controller: AiController): string {
-  const state = controller.state;
-  const selected = state.items.filter((item) => item.selected).length;
-  const usage = state.preview
-    ? `材料 ${state.preview.totalCharacters} 字符`
-    : `材料 ${state.usage.inputCharacters} 字符`;
-  const limit = state.usage.limit === null ? '不限' : String(state.usage.limit);
-  const gate = !state.preview ? '未生成材料预览' : state.confirmedAt ? '已确认发送' : '已预览，等待确认';
-  // 窗口不再显示消息列表：失败原因直接接在状态行末尾，否则用户看不到。
-  const lastError = [...state.messages].reverse().find((message) => message.tone === 'error');
-  const suffix = lastError ? ` · ${lastError.text}` : '';
-  return `将处理 ${selected} 篇 · ${usage}（上限 ${limit}） · ${gate} · 新词容器 ${state.newTerms.terms.length}/${state.newTerms.capacity}${suffix}`;
+  const message = [...controller.state.messages].reverse().find(message => message.tone === 'error' || message.tone === 'warning');
+  return message?.text ?? '';
 }
 
 /** 紧凑表格单元：只放文本，完整内容在详情行里。 */
@@ -102,22 +97,38 @@ export function mountAiWindow(options: AiWindowOptions): () => void {
   const list = requireElement(doc, 'items');
   const newTerms = requireElement(doc, 'new-terms');
   const progress = requireElement(doc, 'progress');
-  const previewButton = requireElement(doc, 'btn-preview');
-  const confirmButton = requireElement(doc, 'btn-confirm');
+  const fulltextCheckbox = requireElement(doc, 'use-fulltext');
+  const autoAcceptCheckbox = doc.getElementById('auto-accept-terms');
+  autoAcceptCheckbox?.addEventListener('change', () => controller.setAutoAcceptTerms(autoAcceptCheckbox.checked));
+  const abstractRadio = doc.getElementById('use-abstract');
+  abstractRadio?.addEventListener('change', () => { if (abstractRadio.checked) controller.setUseFulltext(false); });
+  fulltextCheckbox.addEventListener('change', () => controller.setUseFulltext(fulltextCheckbox.checked));
+  const outputInputs = (['note', 'keywords'] as const).map(field => ({ field, input: doc.getElementById(`output-${field}`) }));
+  for (const {field, input} of outputInputs) input?.addEventListener('change', () => controller.setOutput(field, input.checked));
   const runButton = requireElement(doc, 'btn-run');
   const cancelButton = requireElement(doc, 'btn-cancel');
-  const capacityInput = requireElement(doc, 'container-capacity');
-  const clearTerms = requireElement(doc, 'btn-clear-terms');
+  const capacityInput = doc.getElementById('container-capacity');
+  const clearTerms = doc.getElementById('btn-clear-terms');
+  doc.getElementById('btn-terms')?.addEventListener('click', () => options.openTerms?.());
 
   const render = (): void => {
     const state = controller.state;
-    setStatusLine(status, gateText(controller));
+    const notice = gateText(controller);
+    setStatusLine(status, notice);
+    status.hidden = !notice;
     setProgress(progress, state.progress.completed, state.progress.total, state.progress.currentLabel);
-    capacityInput.value = String(state.newTerms.capacity);
-    previewButton.disabled = state.phase === 'running';
-    confirmButton.disabled = !state.preview || Boolean(state.confirmedAt) || state.phase === 'running';
-    runButton.disabled = !state.preview || !state.confirmedAt || state.phase === 'running';
-    cancelButton.disabled = state.phase !== 'running';
+    const meter = doc.getElementById('progress-meter');
+    meter?.setAttribute('max', String(Math.max(1, state.progress.total)));
+    meter?.setAttribute('value', String(state.progress.completed));
+    if (capacityInput) capacityInput.value = String(state.newTerms.capacity);
+    const busy = state.phase === 'running' || state.phase === 'previewing';
+    fulltextCheckbox.disabled = busy;
+    fulltextCheckbox.checked = state.useFulltext;
+    if (abstractRadio) { abstractRadio.checked = !state.useFulltext; abstractRadio.disabled = busy; }
+    if (autoAcceptCheckbox) { autoAcceptCheckbox.checked = state.autoAcceptTerms; autoAcceptCheckbox.disabled = busy; }
+    for (const {field, input} of outputInputs) if (input) { input.checked = state.outputs[field]; input.disabled = busy; }
+    runButton.disabled = !state.items.length || busy || (!state.outputs.note && !state.outputs.keywords);
+    cancelButton.disabled = !busy;
 
     list.replaceChildren();
     if (!state.items.length) {
@@ -129,62 +140,63 @@ export function mountAiWindow(options: AiWindowOptions): () => void {
       return;
     }
 
-    for (const entry of state.items) {
+    for (const [rowIndex, entry] of state.items.entries()) {
       const tr = doc.createElement('tr');
       tr.setAttribute('data-key', itemKeyOf(entry.item));
+      tr.setAttribute('data-row-parity', rowIndex % 2 ? 'odd' : 'even');
 
       const title = options.resolveTitle?.(entry.item) ?? entry.label;
       const titleCell = createElement(doc, 'td', { className: 'cell cell-title', text: truncate(title, 90) });
       titleCell.title = title;
       tr.append(titleCell);
+      if (entry.unsupportedReason) {
+        const unsupported = textCell(doc, entry.unsupportedReason, 'partial');
+        unsupported.setAttribute('colspan', '4');
+        tr.append(unsupported);
+        list.append(tr);
+        continue;
+      }
 
       const material = entry.material;
       const abstractChars = material?.abstractText?.trim().length ?? 0;
-      const pages = material?.pageCount ?? null;
       const keywords = entry.keywords;
-      tr.append(textCell(doc, abstractChars ? `${abstractChars} 字` : '无', abstractChars ? 'value' : 'empty'));
+      const abstractCell = textCell(doc, abstractChars ? `${abstractChars}` : '无', abstractChars ? 'value' : 'empty');
+      abstractCell.title = `${abstractChars} 字`;
+      tr.append(abstractCell);
       tr.append(
         textCell(
           doc,
-          !material?.hasFulltext ? '无' : pages === null ? '有' : `${pages} 页`,
-          material?.hasFulltext ? 'value' : 'empty',
+          entry.hasFulltext ? entry.fulltextPages ? `${entry.fulltextPages}页` : '—' : '无',
+          entry.hasFulltext ? 'value' : 'empty',
         ),
       );
-      tr.append(
-        textCell(
+      const itemResult = state.results.find(result => itemKeyOf(result.item) === itemKeyOf(entry.item));
+      const noteFailed = itemResult?.noteStatus === 'failed' || itemResult?.writeStatus === 'failed';
+      const noteCell = textCell(
           doc,
-          entry.hasNote ? entry.noteSnippet?.trim() || '有' : '无',
-          entry.hasNote ? 'value' : 'empty',
-        ),
-      );
+          state.activeItemKey === itemKeyOf(entry.item) ? '总结中…' : entry.hasNote ? entry.noteSnippet?.trim() || '有' : noteFailed ? '总结失败' : '无',
+          noteFailed ? 'failure' : entry.hasNote ? 'value' : 'empty',
+        );
+      if (itemResult?.messages.length) noteCell.title = itemResult.messages.join('\n');
+      tr.append(noteCell);
       tr.append(
-        textCell(doc, keywords.length ? keywords.slice(0, 4).join('、') : '无', keywords.length ? 'value' : 'empty'),
+        textCell(doc, itemResult?.keywordStatus === 'failed' ? '失败' : String(keywords.length), keywords.length ? 'value' : itemResult?.keywordStatus === 'failed' ? 'failure' : 'empty'),
       );
 
       // 详情行：只把标题、简记、标签展开成完整内容；摘要/全文等保持原样（摘要始终显示字数）。
       const detail = detailRow(doc, 5, [
         { label: '完整标题', text: title },
         { label: '简记', text: entry.noteFull ?? entry.noteSnippet ?? null },
-        { label: '标签', text: keywords.length ? keywords.join('、') : null },
+        { label: 'AI 标签', text: keywords.length ? keywords.join('、') : null },
       ]);
-      attachRowExpand(tr, () => detail.setOpen(tr.getAttribute('data-expanded') !== 'true'));
+      detail.row.setAttribute('data-row-parity', rowIndex % 2 ? 'odd' : 'even');
+      attachRowExpand(tr, () => detail.setOpen(tr.getAttribute('data-expanded') === 'true'));
 
       list.append(tr, detail.row);
     }
 
     newTerms.replaceChildren();
-    if (!state.newTerms.terms.length) {
-      newTerms.append(createElement(doc, 'p', { text: '暂无新词。', className: 'muted' }));
-    }
-    for (const term of state.newTerms.terms) {
-      const chip = createElement(doc, 'span', { text: term, className: 'chip' });
-      const remove = createElement(doc, 'button', { text: '×', className: 'chip-remove' });
-      remove.setAttribute('type', 'button');
-      remove.setAttribute('aria-label', `移除新词 ${term}`);
-      remove.addEventListener('click', () => controller.removeNewTerm(term));
-      chip.append(remove);
-      newTerms.append(chip);
-    }
+    newTerms.append(createElement(doc, 'span', { text: `待处理新词 ${state.newTerms.terms.length} 个；在子窗口编辑、加入词表或确认合并。`, className: 'muted' }));
     if (state.newTerms.full) {
       newTerms.append(
         createElement(doc, 'p', { text: '容器已满：本批已暂停，请先处理容器内的新词。', className: 'message message-warning' }),
@@ -192,19 +204,19 @@ export function mountAiWindow(options: AiWindowOptions): () => void {
     }
   };
 
-  previewButton.addEventListener('click', () => {
-    void controller.previewMaterials();
-  });
-  confirmButton.addEventListener('click', () => controller.confirmSend());
   runButton.addEventListener('click', () => {
-    void controller.run();
+    void controller.startSummary(fulltextCheckbox.checked);
   });
   cancelButton.addEventListener('click', () => controller.cancel());
-  capacityInput.addEventListener('change', () =>
-    controller.setContainerCapacity(Number.parseInt(capacityInput.value, 10)),
+  capacityInput?.addEventListener('change', () =>
+    controller.setContainerCapacity(Number.parseInt(capacityInput!.value, 10)),
   );
-  clearTerms.addEventListener('click', () => controller.clearNewTerms());
+  clearTerms?.addEventListener('click', () => controller.clearNewTerms());
 
+  const fitHeaders = () => fitHeaderColumns(doc, 'items');
+  fitHeaders();
+  currentWindow()?.addEventListener('load', fitHeaders);
+  currentWindow()?.addEventListener('resize', fitHeaders);
   const unsubscribe = controller.subscribe(() => render());
   render();
   return () => {

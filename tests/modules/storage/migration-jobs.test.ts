@@ -86,8 +86,8 @@ describe('JSON 导出与导入', () => {
     const source = setup();
     await source.storage.writeMetrics(
       metricSet('issn:0378-5955', [
-        metricFixture({ value: null, quartile: null }),
-        metricFixture({ value: 0, quartile: null }),
+        metricFixture({ value: null, quartile: null, subject: 'Unknown value' }),
+        metricFixture({ value: 0, quartile: null, subject: 'Known zero' }),
       ]),
       source.ctx,
     );

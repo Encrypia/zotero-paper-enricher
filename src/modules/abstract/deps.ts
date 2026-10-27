@@ -39,8 +39,8 @@ export interface AbstractReader {
 
 /** 手动机构的持久化接口；默认内存实现，12 可替换为 storage 落盘。 */
 export interface AffiliationStore {
-  read(item: ItemRef): Promise<WorkAffiliation | null>;
-  write(item: ItemRef, affiliation: WorkAffiliation): Promise<void>;
+  read(item: ItemRef, ctx?: JobContext): Promise<WorkAffiliation | null>;
+  write(item: ItemRef, affiliation: WorkAffiliation, ctx?: JobContext): Promise<void>;
 }
 
 export function createMemoryAffiliationStore(): AffiliationStore {

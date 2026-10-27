@@ -117,7 +117,7 @@ describe('条目卡片：三态与各字段', () => {
     });
     const byId = new Map(card.sections.map((section) => [section.id, section.cell]));
     assert.match(byId.get('metrics')?.text ?? '', /Q1/);
-    assert.equal(byId.get('impactFactor')?.text, 'IF 9.9');
+    assert.equal(byId.get('impactFactor')?.text, '9.9');
     assert.match(byId.get('recommendations')?.text ?? '', /候选论文/);
   });
 });

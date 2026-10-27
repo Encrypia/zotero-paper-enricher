@@ -91,7 +91,7 @@ describe('补全窗口：范围 → 扫描 → 预览 → 执行', () => {
     assert.equal(preview.rows.length, 3);
     assert.equal(counters.writeAbstract, 0, '扫描阶段不得写入');
     assert.equal(counters.writeCitationGraph, 0);
-    assert.match(statusLine(preview), /已选 3 篇 · 待补 \d+ 篇/);
+    assert.equal(statusLine(preview), '');
 
     const failedRow = preview.rows.find((row) => row.label.endsWith('K2'));
     const okRow = preview.rows.find((row) => row.label.endsWith('K1'));
@@ -179,12 +179,12 @@ describe('补全窗口：范围 → 扫描 → 预览 → 执行', () => {
     assert.equal(mock.recorder.countOf('abstract', 'findAbstract'), 0, '载入本地状态不得联网');
     assert.equal(mock.recorder.countOf('fulltext', 'findFulltext'), 0);
     assert.equal(counters.writeAbstract, 0);
-    assert.match(statusLine(local), /已选 3 篇 · 待补 3 篇/);
+    assert.equal(statusLine(local), '');
 
     await controller.fillGaps();
     assert.equal(counters.writeAbstract, 2, 'K2 失败，只写 K1/K3');
-    // 补完再载入一次本地状态，列表回到 preview
-    assert.equal(controller.state.phase, 'preview');
+    // 逐篇读取、写入和刷新后保留完成状态。
+    assert.equal(controller.state.phase, 'completed');
     assert.equal(mock.recorder.countOf('abstract', 'findAbstract'), 3);
   });
 
@@ -194,7 +194,7 @@ describe('补全窗口：范围 → 扫描 → 预览 → 执行', () => {
     assert.equal(controller.state.phase, 'preview');
     controller.toggleField('metrics', false);
     assert.equal(controller.state.phase, 'idle');
-    assert.equal(controller.state.rows.length, 0);
+    assert.equal(controller.state.rows.length, 3, '改变处理字段保留文献列表');
     assert.match(controller.state.messages.at(-1)?.text ?? '', /重新扫描/);
     controller.resetOptions();
     assert.equal(controller.state.fields.metrics, true, '恢复默认选项后字段回到默认');
@@ -202,6 +202,53 @@ describe('补全窗口：范围 → 扫描 → 预览 → 执行', () => {
 });
 
 describe('补全窗口：取消与重试', () => {
+  it('一键信息补全保持列表并逐篇刷新，第二篇等待时第一篇已显示新摘要', async () => {
+    const { controller, mock } = setup();
+    const saved = new Map<string, string>();
+    mock.services.storage.readAbstract = async ref => succeeded({ text: saved.get(ref.itemKey) ?? null, provenance, schemaVersion: '1.0.0' }, provenance);
+    const write = mock.services.storage.writeAbstract;
+    mock.services.storage.writeAbstract = async (request, ctx) => {
+      const result = await write(request, ctx);
+      if (result.value?.status === 'written') saved.set(request.item.itemKey, request.text);
+      return result;
+    };
+    let releaseSecond!: () => void;
+    let reachedSecond!: () => void;
+    const secondWaiting = new Promise<void>(resolve => { reachedSecond = resolve; });
+    const gate = new Promise<void>(resolve => { releaseSecond = resolve; });
+    mock.services.abstract.findAbstract = async identity => {
+      if (identity.item?.itemKey === 'K2') { reachedSecond(); await gate; }
+      return succeeded(createAbstractCandidate({ identity, text: candidateText, provenance }), provenance);
+    };
+    await controller.refreshLocal();
+    const updates: Array<{ count: number; total: number; completed: number }> = [];
+    controller.subscribe(state => updates.push({ count: state.rows.length, total: state.progress.total, completed: state.progress.completed }));
+    const running = controller.fillGaps();
+    await secondWaiting;
+    assert.equal(controller.state.activeItemKey, '1/K2');
+    assert.equal(controller.state.progress.completed, 1);
+    assert.equal(controller.state.rows[0]?.existingAbstract, candidateText);
+    assert.deepEqual(controller.state.rows.map(row => row.item.itemKey), ['K1', 'K2', 'K3']);
+    releaseSecond();
+    await running;
+    assert.ok(updates.every(update => update.count === 3 && update.total === 3));
+    assert.equal(controller.state.progress.completed, 3);
+    assert.equal(controller.state.activeItemKey, null);
+    assert.equal(controller.state.phase, 'completed');
+  });
+
+  it('一键补全停止后不处理下一条，也不清空当前列表', async () => {
+    const { controller, mock, counters } = setup();
+    await controller.refreshLocal();
+    mock.services.abstract.findAbstract = async identity => {
+      controller.cancel();
+      return succeeded(createAbstractCandidate({ identity, text: candidateText, provenance }), provenance);
+    };
+    await controller.fillGaps();
+    assert.equal(controller.state.phase, 'cancelled');
+    assert.equal(controller.state.rows.length, 3);
+    assert.equal(counters.writeAbstract, 0);
+  });
   it('取消后不再发起任何写入，重试只补未完成项', async () => {
     const harness = setup();
     const { controller, counters, mock } = harness;

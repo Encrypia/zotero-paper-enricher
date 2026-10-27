@@ -1,5 +1,9 @@
 # 原文摘要与机构抓取交接（03-abstract）
 
+## 2026-10-25：0.3.48 机构存储接线
+
+用户授权必要跨模块修复。内部 AffiliationStore.read/write 增加可选 JobContext，findAffiliation/saveManualAffiliation 透传任务上下文；app 绑定正式 StorageService.affiliations，手动机构跨重启复用且不被远端覆盖。旧 mock 签名兼容，provider 未改动、未新增依赖。真实 composition 文件后端集成测试与全量 1053/1053 通过；真实缺失字段写入仍待新包安装验证。见 docs/release/0.3.48.md。
+
 状态：已实现并通过离线测试；未做真实网络、真实 Zotero 与真实文库验证（按任务要求禁止）。
 
 ## 导出接口与契约版本
@@ -110,3 +114,13 @@ node --test "work/tsc/m03/tests/modules/abstract/*.test.js"
 5. `PdfTextSource` / `DoiTranslator` 没有公共接口（本模块自定义），建议提升为 contracts 或由 04/12 提供统一适配层。
 6. `CustomHttpSource` 只有一个 `responsePath`；机构需要多值映射（当前约定：该路径返回字符串或字符串数组）。
 7. `AbstractCandidate` 不含来源展示名；UI 需要 id → 中文标签映射（可用本模块默认 label 表）。
+
+## 2026-10-27 三来源认证（0.3.87）
+
+OpenAlex/Crossref/Semantic Scholar内置摘要来源接收既有credential参数，通过providers/source-auth.ts发送来源专属请求头；null时匿名。错误回显完整凭据脱敏。来源身份校验、已有摘要保护、限流跳过和重试分类不变；机构来源未修改。app运行时settings注入pe-source.*，无新增公共契约/依赖。相关27项测试通过。真实单篇DOI 10.1038/nnano.2012.193认证请求200且DOI相符，但两来源无摘要、S2限流，未产出候选/未写入；真实写回保持未验证。未读PDF，详见release/0.3.87-abstract-source-keys.md。
+
+0.3.87后续用户授权的另一篇真实验证：10.1021/nl500485n（LQSXYTDZ）缺摘要期刊论文，从OpenAlex携Key200获取1672字符摘要，DOI一致并通过既有storage写回Zotero；字段、数据库、插件存储一致。只测这一篇，未读全文，未改源码或凭据；真实正向写回现已验证。见release/0.3.87-single-abstract-write.md。
+
+## 2026-10-27 机构API凭据（0.3.88）
+
+OpenAlex/Crossref机构适配器使用既有credential参数，经requestSourceJson添加对应认证头，null匿名；身份校验、来源合并、手动保护和错误分类不变。findAffiliationProvider兼容UI来源别名pdf_first_page。app负责安全槽和独立/旧设置的运行时兼容，不增加公共契约或依赖。相关32项通过。真实仅10.1021/nl500485n一篇，OpenAlex携Key、Crossref匿名均200，保存3国/5条机构名称记录，列及存储读回一致；跨来源别名未做实体合并。原摘要不变，全程无PDF/全文读取。见release/0.3.88-affiliation-source-keys.md。

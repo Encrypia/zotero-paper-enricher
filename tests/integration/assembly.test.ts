@@ -63,6 +63,8 @@ test('装配：可选能力按契约注入（collections / metrics / recommendat
   // 02 自带的能力仍然保留。
   assert.equal(typeof app.services.storage.extra?.writeExtraLine, 'function');
   assert.equal(typeof app.services.storage.keywords?.writeItemIndex, 'function');
+  assert.equal(typeof app.services.storage.affiliations?.readAffiliation, 'function');
+  assert.equal(typeof app.services.storage.affiliations?.writeAffiliation, 'function');
   // 附件写入未实现：必须显式缺省，调用方降级。
   assert.equal(app.services.storage.attachments, undefined);
 });

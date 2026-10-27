@@ -1,15 +1,23 @@
+import { createFieldSelection } from '../../ui/types.js';
+import { mergeJournalMetrics, missingJournalSystems } from '../../contracts/journal-cache.js';
 import type { JobContext, JobProgress } from '../../contracts/jobs.js';
 import { CONTRACTS_VERSION } from '../../contracts/version.js';
 import type { JournalMetric } from '../../contracts/metrics.js';
 import type { ServiceMap } from '../../contracts/services.js';
 import type { JournalCatalog } from '../journal-catalog.js';
 import type { JournalCatalogEntry } from '../../ui/journal-catalog.js';
+import { summarizeJournal } from '../../ui/journal-catalog.js';
 import { currentWindow } from '../../ui/dom/dom-types.js';
 import { mountJournalsWindow, type JournalsViewModel } from '../../ui/dom/journals-window.js';
 
 interface JournalsArgs {
   services: ServiceMap;
   catalog: JournalCatalog;
+  /** 本地期刊记录的删除能力（由装配层接到存储后端）。 */
+  journalMaintenance?: {
+    remove(journalKey: string): Promise<boolean>;
+    clear(onProgress?: (done: number, total: number) => void): Promise<number>;
+  };
   createContext?: (
     jobId: string,
     signal: AbortSignal,
@@ -18,7 +26,8 @@ interface JournalsArgs {
 }
 
 const args = (currentWindow()?.arguments?.[0] as JournalsArgs | undefined) ?? null;
-const doc = currentWindow()?.document ?? null;
+const win = currentWindow();
+const doc = win?.document ?? null;
 const status = doc?.getElementById('config-status') ?? null;
 
 if (!args?.services || !args.catalog || !doc) {
@@ -38,6 +47,9 @@ if (!args?.services || !args.catalog || !doc) {
   let jobCounter = 0;
   /** 上一次操作的结果，直接显示在状态行（不累成日志）。 */
   let lastNote: string | null = null;
+  let currentJournal: string | null = null;
+  /** 一键清除进行中：状态行改说「正在清除」，且「停止」不可用（这是不可中断的批量删除）。 */
+  let clearing = false;
 
   const view = mountJournalsWindow({
     doc,
@@ -45,15 +57,59 @@ if (!args?.services || !args.catalog || !doc) {
       if (model.busy) return;
       void load();
     },
+    onFillMissing: () => { if (!model.busy) void updateAll(false); },
     onUpdateAll: () => {
       if (model.busy) return;
       void updateAll();
     },
     onCancel: () => {
-      controller?.abort();
+      if (!controller) return;
+      controller.abort();
       lastNote = '正在停止更新…';
       draw();
     },
+    // 删除单个期刊：只删本地记录，条目字段不动。
+    onRemove: (entry) => {
+      if (model.busy || !args.journalMaintenance) return;
+      void (async () => {
+        try {
+          const removed = await args.journalMaintenance!.remove(entry.journalKey);
+          lastNote = removed ? `已从期刊列表删除「${entry.title ?? entry.journalKey}」` : '没有找到该期刊的本地记录';
+        } catch (error) {
+          lastNote = `删除失败：${error instanceof Error ? error.message : String(error)}`;
+        }
+        await load();
+      })();
+    },
+    // 一键清除：确认框在窗口里弹出（见 CLEAR_JOURNALS_CONFIRM），进度走右上角的进度条。
+    onClearAll: () => {
+      if (model.busy || !args.journalMaintenance) return;
+      const maintenance = args.journalMaintenance;
+      void (async () => {
+        clearing = true;
+        model.busy = true;
+        model.cancellable = false;
+        model.progress = { completed: 0, total: model.entries.length };
+        lastNote = null;
+        draw();
+        try {
+          const cleared = await maintenance.clear((done, total) => {
+            model.progress = { completed: done, total };
+            draw();
+          });
+          lastNote = `已删除全部期刊条目（${cleared} 条本地记录）`;
+        } catch (error) {
+          lastNote = `清除失败：${error instanceof Error ? error.message : String(error)}`;
+        } finally {
+          clearing = false;
+          model.busy = false;
+          model.cancellable = true;
+          draw();
+        }
+        await load();
+      })();
+    },
+    confirm: (message) => win?.confirm?.(message) ?? false,
   });
 
   function draw(): void {
@@ -62,10 +118,11 @@ if (!args?.services || !args.catalog || !doc) {
   }
 
   function statusLine(): string {
-    if (model.busy) return `正在更新 ${model.progress.completed}/${model.progress.total} 个期刊…`;
+    if (clearing) return `正在清除 ${model.progress.completed}/${model.progress.total} 个期刊记录…`;
+    if (model.busy) return `正在更新 ${model.progress.completed}/${model.progress.total} 个期刊…${currentJournal ? ` ${currentJournal}` : ''}`;
     const note = lastNote ? ` · ${lastNote}` : '';
     if (!model.entries.length) return `还没有收录期刊。${note}`;
-    return `已收录 ${model.entries.length} 个期刊（补全时优先使用本地缓存）${note}`;
+    return `已收录 ${model.entries.length} 个期刊${note}`;
   }
 
   function makeContext(jobId: string, signal: AbortSignal): JobContext {
@@ -86,12 +143,14 @@ if (!args?.services || !args.catalog || !doc) {
     };
   }
 
+  currentWindow()?.addEventListener?.('focus', () => { if (!model.busy) void load(); });
   async function load(): Promise<void> {
     model.statusLine = '正在载入期刊列表…';
     draw();
     try {
+      const settings = await services.settings?.readModule('metrics').catch(() => null);
+      model.metricTemplate = settings?.fields.find(field => field.field === 'partition')?.template ?? null;
       model.entries = await catalog.list();
-      model.progress = { completed: 0, total: 0 };
     } catch (error) {
       lastNote = `载入失败：${error instanceof Error ? error.message : String(error)}`;
     }
@@ -99,9 +158,9 @@ if (!args?.services || !args.catalog || !doc) {
   }
 
   /** 逐期刊重新查询指标并写回；已取消则不再发起新请求。 */
-  async function updateAll(): Promise<void> {
-    const targets: JournalCatalogEntry[] = [...model.entries];
-    if (!targets.length) return;
+  async function updateAll(forceRefresh = true): Promise<void> {
+    const targets: JournalCatalogEntry[] = forceRefresh ? [...model.entries] : model.entries.filter(entry => missingJournalSystems(entry.systemMetrics ?? []).length > 0 || entry.top === null);
+    if (!targets.length) { lastNote = '没有缺失的期刊信息'; draw(); return; }
     controller = new AbortController();
     const signal = controller.signal;
     jobCounter += 1;
@@ -115,11 +174,13 @@ if (!args?.services || !args.catalog || !doc) {
     let empty = 0;
     let failed = 0;
     let lastFailure: string | null = null;
-    const currentYear = new Date().getFullYear();
+    let partial = 0;
+    let lastMissing: string | null = null;
 
     for (const [index, entry] of targets.entries()) {
       if (signal.aborted) break;
-      const years = [...new Set([entry.impactFactorYear, currentYear].filter((year): year is number => year !== null))];
+      currentJournal = entry.title ?? entry.journalKey;
+      draw();
       const journal = {
         issn: entry.issn,
         issnL: entry.issnL,
@@ -127,32 +188,45 @@ if (!args?.services || !args.catalog || !doc) {
         aliases: [...entry.aliases],
       };
       try {
-        const result = await services.metrics.lookupJournal(journal, years, ctx);
-        const metrics: JournalMetric[] = result.value ?? [];
+        const needed = missingJournalSystems(entry.systemMetrics ?? []);
+        const columnSelection = createFieldSelection({ abstract: false, fulltext: false, citations: false, affiliation: false, metrics: true, columns: { top: entry.top === null, impactFactor: needed.includes('jif'), quartile: needed.some(system => system !== 'jif') } });
+        const queryContext = forceRefresh ? ctx : { ...ctx, paperEnricherColumns: columnSelection } as JobContext;
+        const result = await services.metrics.lookupJournal(journal, [], queryContext, { forceRefresh, ...(forceRefresh ? {} : { systems: needed }) });
+        if (signal.aborted) break;
+        const incoming = result.value ?? [];
+        const metrics: JournalMetric[] = forceRefresh ? incoming : mergeJournalMetrics(entry.systemMetrics ?? [], incoming.filter(metric => needed.includes(metric.system) || (entry.top === null && metric.system === 'other')).map(metric => entry.top === null ? metric : { ...metric, topJournal: entry.top }));
         if (result.status === 'failed') {
           failed += 1;
           lastFailure = `${entry.title ?? entry.journalKey}：查询失败（${result.error?.message ?? '未知原因'}）`;
         } else if (!metrics.length) {
           empty += 1;
         } else {
-          await services.storage.writeMetrics(
-            { journalKey: entry.journalKey, metrics, schemaVersion: CONTRACTS_VERSION },
+          const write = await services.storage.writeMetrics(
+            { journalKey: entry.journalKey, journal, metrics, schemaVersion: CONTRACTS_VERSION },
             ctx,
           );
+          if (!write.value || !['written', 'skipped'].includes(write.value.status)) throw new Error(write.error?.message ?? write.value?.reason ?? '期刊保存失败');
           updated += 1;
+          if (result.status === 'partial') { partial += 1; lastMissing = result.note; }
         }
+        const refreshed = await catalog.read(journal);
+        if (refreshed) model.entries = model.entries.map(value => value.journalKey === entry.journalKey
+          ? summarizeJournal(refreshed.journalKey, refreshed.metrics, refreshed.journal) : value);
       } catch (error) {
         failed += 1;
         lastFailure = `${entry.title ?? entry.journalKey}：${error instanceof Error ? error.message : String(error)}`;
       }
       model.progress = { completed: index + 1, total: targets.length };
       draw();
+      // 缓存命中只有微任务；定期让出事件循环以刷新界面并响应停止。
+      if ((index + 1) % 10 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0));
     }
 
     controller = null;
+    currentJournal = null;
     model.busy = false;
-    const summary = `${signal.aborted ? '已停止' : '更新完成'}：更新 ${updated}，无数据 ${empty}，失败 ${failed}`;
-    lastNote = lastFailure && failed > 0 ? `${summary}（最近失败：${lastFailure}）` : summary;
+    const summary = `${signal.aborted ? '已停止' : '更新完成'}：更新 ${updated}（其中指标待补 ${partial}），无数据 ${empty}，失败 ${failed}`;
+    lastNote = lastFailure && failed > 0 ? `${summary}（最近失败：${lastFailure}）` : lastMissing ? `${summary}（${lastMissing.slice(0, 200)}）` : summary;
     await load();
   }
 

@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import { it } from 'node:test';
+import { validateSourceKey } from '../../src/app/source-key-validation.js';
+import { createSourceCredentialManager } from '../../src/app/source-credentials.js';
+import { createZoteroHttpClient } from '../../src/app/adapters/http-client.js';
+import { createFakeZotero } from './helpers/fake-runtime.js';
+import { createMockSettingsStore } from '../../src/contracts/mocks/services.js';
+import type { HttpClient, HttpRequestOptions } from '../../src/contracts/http.js';
+function fake(status:number,body:unknown,headers:Record<string,string>={}) {
+  const calls:Array<{url:string;options?:HttpRequestOptions}>=[];
+  const client:HttpClient & {calls:typeof calls}={calls,request:async(url,options)=>{calls.push({url,options});return{status,url,body:typeof body==='string'?body:JSON.stringify(body),headers};},getJson:async<T>(url:string,options?:HttpRequestOptions)=>({data:body as T,response:await client.request(url,options)})};
+  return client;
+}
+for(const [provider,body,headers,header]of [
+  ['openalex',{rate_limit:{remaining:100}},{},'Authorization'],
+  ['semantic_scholar',{paperId:'example'},{},'x-api-key'],
+  ['crossref',{status:'ok'},{'X-API-Pool':'plus'},'Crossref-Plus-API-Token'],
+] as const)it(`${provider}：有效响应，Key仅发送到对应站点请求头`,async()=>{
+  const http=fake(200,body,headers);const result=await validateSourceKey(http,provider,'synthetic-key');
+  assert.equal(result.status,'valid');assert.equal(http.calls.length,1);
+  assert.equal(http.calls[0]!.url.includes('synthetic-key'),false);
+  assert.ok(http.calls[0]!.options?.headers?.[header]?.includes('synthetic-key'));
+  assert.equal(JSON.stringify(result).includes('synthetic-key'),false);
+});
+for(const [status,body,expected]of [
+  [401,{error:'Invalid key'},'invalid'],
+  [403,{code:'key_not_activated'},'invalid'],
+  [403,'<html>CAPTCHA</html>','unavailable'],
+  [429,{error:'rate limit'},'unavailable'],
+  [500,{error:'server error'},'unavailable'],
+  [200,'<html>CAPTCHA</html>','unavailable'],
+] as const)it(`HTTP ${status}：${expected}分类`,async()=>{
+  const result=await validateSourceKey(fake(status,body),'openalex','synthetic-key');assert.equal(result.status,expected);
+  assert.equal(JSON.stringify(result).includes('synthetic-key'),false);
+});
+it('匿名Crossref成功不能证明Plus身份；Semantic Scholar异常JSON不通过',async()=>{
+  assert.equal((await validateSourceKey(fake(200,{status:'ok'},{'x-api-pool':'public'}),'crossref','synthetic')).status,'unavailable');
+  assert.equal((await validateSourceKey(fake(200,{}),'semantic_scholar','synthetic')).status,'unavailable');
+});
+it('网络异常不泄露包含Key的异常原文',async()=>{
+  const http={request:async()=>{throw Error('synthetic-secret');}} as unknown as HttpClient;
+  const result=await validateSourceKey(http,'openalex','synthetic-secret');assert.equal(result.status,'unavailable');assert.equal(JSON.stringify(result).includes('synthetic-secret'),false);
+});
+it('Zotero HTTP保留x-api-pool供Plus验证',async()=>{
+  const zotero=createFakeZotero({http:async()=>({status:200,body:{status:'ok'},headers:{'X-API-Pool':'plus'}})});
+  assert.equal((await validateSourceKey(createZoteroHttpClient(zotero),'crossref','synthetic')).status,'valid');
+});
+it('使用已安全保存的凭据验证，无密钥不发请求',async()=>{
+  const values=new Map<string,string>();const http=fake(200,{rate_limit:{}});
+  const manager=createSourceCredentialManager({backend:'file',resolve:async id=>values.get(id)??null,store:async(id,v)=>{values.set(id,v);},remove:async id=>{values.delete(id);},list:async()=>[...values.keys()]},createMockSettingsStore(),http);
+  assert.equal((await manager.validate('openalex')).status,'invalid');assert.equal(http.calls.length,0);
+  await manager.save('openalex',' synthetic ');assert.equal((await manager.validate('openalex')).status,'valid');assert.equal(http.calls[0]!.options?.headers?.Authorization,'Bearer synthetic');
+});

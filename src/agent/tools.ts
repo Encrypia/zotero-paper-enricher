@@ -11,6 +11,7 @@ import type { ProviderResult } from '../contracts/results.js';
 import type { Provenance } from '../contracts/provenance.js';
 import type { OutcomeStatus } from '../contracts/status.js';
 import { invalidRequest, notReady } from './errors.js';
+import { materialInteger } from './material.js';
 import type { AgentRuntimeSurface } from './surface.js';
 import type { AgentLimits } from './types.js';
 import {
@@ -20,6 +21,7 @@ import {
   parseCollectionRef,
   parseEnrichmentRequest,
   parseItemRefs,
+  parseItemRef,
   requireRecord,
 } from './validation.js';
 
@@ -27,7 +29,7 @@ import {
  * MCP / JSON-RPC 工具定义与调用适配。
  *
  * 这里只做协议层映射：参数解析 → 调用能力面 → 统一结果信封。
- * 未实现的后续能力（get_abstract / get_text_chunks / revert_operation）必须
+ * 未实现的后续能力（revert_operation）必须
  * 出现在 get_capabilities 的 tools 里并标 `available:false`，且不在 tools/list 中暴露为可调用。
  */
 
@@ -265,17 +267,17 @@ export const AGENT_TOOL_DEFINITIONS: readonly AgentToolDefinition[] = [
   },
   {
     name: 'get_abstract',
-    implemented: false,
+    implemented: true,
     mutating: false,
-    description: '（后续版本）按授权读取摘要材料引用与来源；首版不可用。',
-    inputSchema: { type: 'object', properties: { item: ITEM_REF_SCHEMA }, required: ['item'] },
+    description: '只读现有摘要和来源，不触发补全或 AI。maxCharacters 默认 20000、最多 50000；截断明确返回 partial。',
+    inputSchema: { type: 'object', properties: { item: ITEM_REF_SCHEMA, maxCharacters: { type: 'integer', minimum: 1, maximum: 50000, default: 20000 } }, required: ['item'], additionalProperties: false },
   },
   {
     name: 'get_text_chunks',
-    implemented: false,
+    implemented: true,
     mutating: false,
-    description: '（后续版本）按页码/位置读取正文片段，有数量与字符上限；首版不可用。',
-    inputSchema: { type: 'object', properties: { item: ITEM_REF_SCHEMA } },
+    description: '只读已有本地 PDF 文本片段及证据定位；无可靠页码时使用片段定位。不下载或调用 AI。支持 startFragment 偏移；响应明确标记截断和来源不完整。',
+    inputSchema: { type: 'object', properties: { item: ITEM_REF_SCHEMA, maxPages: { type: 'integer', minimum: 1, maximum: 20, default: 5 }, startFragment: { type: 'integer', minimum: 0, default: 0 }, maxFragments: { type: 'integer', minimum: 1, maximum: 40, default: 10 }, maxCharacters: { type: 'integer', minimum: 1, maximum: 20000, default: 12000 } }, required: ['item'], additionalProperties: false },
   },
   {
     name: 'revert_operation',
@@ -346,6 +348,15 @@ export async function invokeAgentTool(
   const args = isRecord(params) ? params : {};
 
   switch (definition.name) {
+    case 'get_abstract':
+      return envelopeFromResult(await surface.getAbstract(client, parseItemRef(args.item), materialInteger(args.maxCharacters, 'maxCharacters', 20000, 1, 50000), jobContext));
+    case 'get_text_chunks':
+      return envelopeFromResult(await surface.getTextChunks(client, parseItemRef(args.item), {
+        maxPages: materialInteger(args.maxPages, 'maxPages', 5, 1, 20),
+        startFragment: materialInteger(args.startFragment, 'startFragment', 0, 0, 1000000),
+        maxFragments: materialInteger(args.maxFragments, 'maxFragments', 10, 1, 40),
+        maxCharacters: materialInteger(args.maxCharacters, 'maxCharacters', 12000, 1, 20000),
+      }, jobContext));
     case 'get_capabilities': {
       const capabilities: AgentCapabilities = await surface.capabilities(client, jobContext);
       return envelopeFromValue(capabilities);

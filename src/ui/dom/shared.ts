@@ -1,5 +1,5 @@
 import type { CellView } from '../display.js';
-import { isRenderable, truncate } from '../display.js';
+import { isRenderable } from '../display.js';
 import type { UiMessage } from '../messages.js';
 import { XHTML_NAMESPACE, type DomDocument, type DomElement } from './dom-types.js';
 
@@ -66,7 +66,7 @@ export function cellFromView(doc: DomDocument, view: CellView, title?: string): 
 export function titleCell(doc: DomDocument, label: string, fullTitle: string | null, extra: string[]): DomElement {
   const cell = doc.createElement('td');
   cell.className = 'cell cell-title';
-  const title = createElement(doc, 'span', { text: truncate(label, 90), className: 'title-text' });
+  const title = createElement(doc, 'span', { text: label, className: 'title-text' });
   const tooltip = [fullTitle, ...extra].filter(Boolean).join('\n');
   if (tooltip) title.title = tooltip;
   cell.append(title);
@@ -103,4 +103,17 @@ export function emptyRow(doc: DomDocument, columns: number, text: string): DomEl
   cell.textContent = text;
   row.append(cell);
   return row;
+}
+
+/** Size data columns from their header labels; the title gets the remaining space. */
+export function fitHeaderColumns(doc: DomDocument, bodyId: string): void {
+  type Measurable = DomElement & { closest?(selector: string): Measurable | null; getBoundingClientRect?(): { width: number } };
+  const table = (doc.getElementById(bodyId) as Measurable | null)?.closest?.('table');
+  if (!table) return;
+  const headers = [...table.querySelectorAll('thead th')];
+  for (const header of headers.slice(1)) {
+    const label = header.querySelector('label, .column-heading') as Measurable | null;
+    const width = label?.getBoundingClientRect?.().width;
+    if (width && Number.isFinite(width)) header.style.width = `${Math.max(Math.ceil(width) + 4, Number(header.getAttribute('data-min-width')) || 0)}px`;
+  }
 }

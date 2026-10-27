@@ -4,8 +4,9 @@
       id="paper-enricher-pane-root">
   <html:div id="paper-enricher-pane-style">
     <html:style>
-      .pe-pane{font:inherit;line-height:1.45;color:inherit;padding:0 0 8px}
-      .pe-pane h2{font:inherit;font-weight:600;margin:2px 0 3px}
+      @import url("chrome://paper-enricher/content/controls.css");
+      .pe-pane{font:inherit;font-weight:400;line-height:1.45;color:inherit;padding:0 0 8px}
+      .pe-pane h2{font:inherit;font-weight:400;margin:2px 0 3px}
       .pe-pane p{margin:0 0 3px}
       .pe-pane section{border-top:1px solid rgba(127,127,127,.28);padding:8px 0 4px}
       .pe-pane section:first-of-type{border-top:0;padding-top:0}
@@ -22,33 +23,40 @@
       .pe-pane textarea{flex:1 1 100%;min-width:0;width:auto;min-height:52px;margin:0;padding:2px 4px;font:inherit}
       .pe-pane button{font:inherit;margin:0;padding:1px 8px;border-radius:4px;border:1px solid rgba(127,127,127,.5);background:transparent;color:inherit;cursor:pointer}
       .pe-pane button:disabled{opacity:.45;cursor:default}
-      .pe-pane .provider-list{list-style:none;margin:3px 0 2px;padding:0;border:1px solid rgba(127,127,127,.3);border-radius:4px;background:#fff;color:#1f2d27}
+      .pe-pane .provider-list{list-style:none;margin:3px 0 2px;padding:0;border:1px solid rgba(127,127,127,.3);border-radius:4px;background:Canvas;color:CanvasText}
       .pe-pane .provider-list li{display:flex;align-items:center;gap:6px;margin:0;padding:0 6px;line-height:1.7;border-top:1px solid rgba(127,127,127,.18)}
       .pe-pane .provider-list li:first-child{border-top:0}
       .pe-pane .provider-list li>label{display:inline-flex;align-items:center;margin:0;font-weight:400;white-space:nowrap}
       .pe-pane .provider-list li>label input[type=checkbox]{margin:0}
-      .pe-pane .provider-list .provider-index{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 3px;border-radius:3px;background:#e5eee8;color:#176c4f;font-size:.78em;font-variant-numeric:tabular-nums}
+      .pe-pane .provider-list .provider-index{display:inline-block;min-width:1ch;padding:0;border:0;border-radius:0;background:transparent;color:inherit;font:inherit;font-variant-numeric:tabular-nums}
       .pe-pane .provider-list .provider-label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       .pe-pane .provider-list li .row-actions{margin-left:auto;gap:2px}
       .pe-pane .provider-list li .cell-hint{flex:0 0 auto;font-size:.82em;opacity:.75}
       .pe-pane button.icon-button{padding:0;width:18px;height:18px;line-height:1;font-size:.95em;display:inline-flex;align-items:center;justify-content:center}
-      .pe-pane .provider-select{min-width:180px}
+      .pe-pane .provider-select{appearance:auto;font:inherit;min-width:140px;max-width:240px;margin:0;padding:0;min-height:22px}
       .pe-pane .model-controls{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;flex:1 1 auto;min-width:0}
       .pe-pane .model-controls input[type=text]{flex:1 1 160px}
       .pe-pane .model-picker{flex:0 0 auto;min-width:22px;padding:0 4px;font:inherit;line-height:1;border:1px solid rgba(127,127,127,.5);border-radius:4px;background:transparent;color:inherit;cursor:pointer}
       .pe-pane .cell-hint{flex:1 1 100%;opacity:.7;font-size:.9em;margin:0}
       .pe-pane .message{margin:2px 0;padding:2px 6px;border-radius:4px}
-      .pe-pane .message-error{border:1px solid #a33;color:#a33}
-      .pe-pane .message-success{border:1px solid #176c4f}
-      .pe-pane .message-warning{border:1px solid #a8791f}
+      .pe-pane .message-error{border:1px solid CanvasText;color:CanvasText}
+      .pe-pane .message-success{border:1px solid CanvasText}
+      .pe-pane .message-warning{border:1px solid CanvasText}
       .pe-pane .messages{max-height:110px;overflow:auto;margin:4px 0}
       .pe-pane .section-feedback{margin:2px 0 4px}
       .pe-pane .section-feedback .message{margin:2px 0}
       @media (prefers-color-scheme: dark){
-        .pe-pane .provider-list{background:#2f2f2f;color:inherit;border-color:rgba(255,255,255,.28)}
-        .pe-pane .provider-list .provider-index{background:#2f8f6b;color:#fff}
+        .pe-pane .provider-list{background:Canvas;color:inherit;border-color:rgba(255,255,255,.28)}
+        .pe-pane .provider-list .provider-index{display:inline-block;min-width:1ch;padding:0;border:0;border-radius:0;background:transparent;color:inherit;font:inherit;font-variant-numeric:tabular-nums}
       }
-    </html:style>
+      .pe-pane :is(h1,h2,h3,h4,strong,b,th,label,select,option){font-weight:400}
+      .pe-pane a{color:inherit}
+      .pe-pane input{accent-color:auto}
+    .pe-pane .provider-select::part(label-box),
+.pe-pane .provider-select::part(label),
+.pe-pane .provider-select menuitem,
+.pe-pane .provider-select menuitem::part(label){font-weight:400 !important}
+</html:style>
     <html:div class="pe-pane">
       <html:div class="pe-top">
         <html:button id="btn-reset" type="button">恢复默认设置</html:button>

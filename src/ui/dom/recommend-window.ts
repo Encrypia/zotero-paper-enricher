@@ -1,16 +1,16 @@
 import type { CollectionRef, ItemRef } from '../../contracts/identity.js';
 import type { MaterialCoverage } from '../../contracts/material.js';
-import { renderCoverage, truncate } from '../display.js';
-import type { RecommendController } from '../recommend-controller.js';
+import { truncate } from '../display.js';
+import type { RecommendController, SeedMetrics } from '../recommend-controller.js';
 import type { DomDocument, DomWindow } from './dom-types.js';
 import { currentDocument, currentWindow, requireElement } from './dom-types.js';
-import { createElement, setStatusLine } from './shared.js';
+import { createElement, fitHeaderColumns, setStatusLine } from './shared.js';
 
 /**
  * 推荐窗口 DOM 绑定（人工验收）。
  * “本次依据”列出种子与覆盖情况；候选按状态着色，并在导入前显示具体预览。
  */
-export interface RecommendSeedInput {
+export interface RecommendSeedInput extends SeedMetrics {
   item: ItemRef;
   label?: string;
   coverage?: MaterialCoverage;
@@ -53,6 +53,11 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
 
   const status = requireElement(doc, 'config-status');
   const seedsBody = requireElement(doc, 'seeds');
+  const expandedSeeds = new Set<string>();
+  const fitHeaders = () => fitHeaderColumns(doc, 'seeds');
+  fitHeaders();
+  win?.addEventListener('load', fitHeaders);
+  win?.addEventListener('resize', fitHeaders);
   const resultsBody = requireElement(doc, 'results');
   const runButton = requireElement(doc, 'btn-run');
   const nextButton = requireElement(doc, 'btn-next');
@@ -72,37 +77,47 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
       `${seedText} · ${collectionText} · 每批 ${state.batchSize} 条 · 已显示 ${state.visibleCount}/${state.candidates.length}${errorText}`,
     );
     runButton.disabled = state.phase === 'running' || (!state.collection && !state.seeds.length);
-    nextButton.disabled = state.visibleCount >= state.candidates.length;
+    nextButton.disabled = state.phase === 'running' || (!state.hasMore && state.visibleCount >= state.candidates.length);
 
     seedsBody.replaceChildren();
-    for (const seed of state.seeds) {
+    for (const [index, seed] of state.seeds.entries()) {
+      const key = `${seed.item.libraryId}/${seed.item.itemKey}`;
       const tr = doc.createElement('tr');
-      const titleCellElement = doc.createElement('td');
-      titleCellElement.className = 'cell cell-title';
+      tr.setAttribute('data-key', key);
+      tr.setAttribute('data-row-parity', index % 2 ? 'odd' : 'even');
       const title = options.resolveTitle?.(seed.item) ?? seed.label;
-      titleCellElement.append(createElement(doc, 'span', { text: truncate(title, 90) }));
-      tr.append(titleCellElement);
-      const coverageCell = doc.createElement('td');
-      coverageCell.textContent = `${renderCoverage(seed.coverage)}${seed.hasKeywords ? ' · 已建索引' : ' · 无关键词索引'}`;
-      tr.append(coverageCell);
-      const noteCell = doc.createElement('td');
-      noteCell.textContent = seed.note ?? '';
-      tr.append(noteCell);
-      seedsBody.append(tr);
+      const titleCell = createElement(doc, 'td', { text: truncate(title, 90) }); titleCell.title = title;
+      tr.append(titleCell);
+      const count = (value: number | null | undefined, unit = '') => value === null || value === undefined ? '—' : `${value}${unit}`;
+      for (const value of [count(seed.abstractCharacters), count(seed.referencesCount), count(seed.citationsCount), count(seed.keywordCount)]) tr.append(createElement(doc, 'td', { text: value }));
+      const detail = createElement(doc, 'tr', { className: 'detail-row' });
+      detail.setAttribute('data-row-parity', index % 2 ? 'odd' : 'even');
+      const cell = createElement(doc, 'td', { text: title }); cell.setAttribute('colspan', '5'); detail.append(cell);
+      detail.hidden = !expandedSeeds.has(key); tr.setAttribute('data-expanded', detail.hidden ? 'false' : 'true');
+      tr.addEventListener('click', () => {
+        detail.hidden = !detail.hidden;
+        if (detail.hidden) expandedSeeds.delete(key); else expandedSeeds.add(key);
+        tr.setAttribute('data-expanded', detail.hidden ? 'false' : 'true');
+      });
+      seedsBody.append(tr, detail);
     }
 
     resultsBody.replaceChildren();
-    for (const candidate of state.candidates.slice(0, state.visibleCount)) {
+    for (const [index, candidate] of state.candidates.slice(0, state.visibleCount).entries()) {
       const tr = doc.createElement('tr');
       tr.className = `candidate candidate-${candidate.status}`;
+      tr.setAttribute('data-key', candidate.key);
+      tr.setAttribute('data-row-parity', index % 2 ? 'odd' : 'even');
       const titleCellElement = doc.createElement('td');
       titleCellElement.className = 'cell cell-title';
       const title = candidate.work.title ?? candidate.key;
       titleCellElement.append(createElement(doc, 'span', { text: truncate(title, 90), title }));
-      const meta: string[] = [candidate.work.year === null ? '年份未知' : String(candidate.work.year)];
+      const meta: string[] = [];
       if (candidate.work.journal.title) meta.push(candidate.work.journal.title);
       titleCellElement.append(createElement(doc, 'small', { text: meta.join(' · '), className: 'cell-hint' }));
       tr.append(titleCellElement);
+      tr.append(createElement(doc, 'td', { text: candidate.work.year === null ? '—' : String(candidate.work.year) }));
+      tr.append(createElement(doc, 'td', { text: candidate.citationCount === null ? '—' : String(candidate.citationCount) }));
 
       const statusCell = doc.createElement('td');
       statusCell.className = `status status-${candidate.tone}`;
@@ -110,10 +125,10 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
       tr.append(statusCell);
 
       const reasonCell = doc.createElement('td');
-      reasonCell.textContent = candidate.reasons.join('；');
-      if (candidate.missing.length) {
-        reasonCell.append(createElement(doc, 'small', { text: `缺失：${candidate.missing.join('；')}`, className: 'cell-hint' }));
-      }
+      const reasons = candidate.reasons.join('；') || '—';
+      reasonCell.textContent = reasons;
+      reasonCell.title = reasons;
+      reasonCell.className = 'recommend-reasons';
       tr.append(reasonCell);
 
       const actionCell = doc.createElement('td');

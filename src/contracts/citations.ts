@@ -39,6 +39,8 @@ export interface CitationCoverage {
 }
 
 export interface CitationGraphPage {
+  /** 本方向的所有可用来源均在本次任务暂停，保留断点并稍后重试。 */
+  sourcesPaused?: boolean;
   identity: WorkIdentity;
   direction: CitationDirection;
   edges: CitationEdge[];
@@ -49,6 +51,15 @@ export interface CitationGraphPage {
 }
 
 export type CitationResult = ProviderResult<CitationGraphPage>;
+
+/** 单来源年度引用序列；覆盖范围内省略年份代表真实零值。 */
+export interface AnnualCitations {
+  provider: string;
+  fetchedAt: string;
+  fromYear: number;
+  throughYear: number;
+  counts: { year: number; count: number }[];
+}
 
 export interface CitationStatistics {
   work: WorkIdentity;
@@ -64,6 +75,8 @@ export interface CitationStatistics {
   coCitations: number | null;
   /** 与当前文献共享参考文献的文献数（文献耦合）。 */
   sharedReferences: number | null;
+  /** 可与总计数来自不同来源，分别保留来源，不跨来源累加。 */
+  annualCitations?: AnnualCitations | null;
 }
 
 export interface CitationBudget {
@@ -85,4 +98,14 @@ export function createCitationCoverage(patch: Partial<CitationCoverage> & { prov
     exhausted: patch.exhausted ?? false,
     truncatedReason: patch.truncatedReason ?? null,
   };
+}
+
+/** 总次数和关系清单分别判断；明确零值可直接完成，缺少覆盖信息需续抓。 */
+export function citationGraphPending(graph: { counts: readonly CitationSourceCount[]; coverage: readonly CitationCoverage[] } | null | undefined, expectedProviders?: readonly string[]): boolean {
+  if (!graph) return true;
+  const known = graph.counts.filter(value => value.count !== null);
+  if (!graph.coverage.length && known.length && known.every(value => value.count === 0)) return false;
+  const expected = expectedProviders ?? graph.coverage.map(value => value.provider);
+  if (!expected.length) return !graph.coverage.length;
+  return expected.some(provider => !graph.coverage.find(value => value.provider === provider)?.exhausted);
 }

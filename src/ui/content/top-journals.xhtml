@@ -1,30 +1,48 @@
 <?xml version="1.0"?>
-<html xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
+<html class="pe-plugin-window" xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
 <head>
 <meta charset="utf-8"/>
 <title>Top 期刊名单</title>
 <style>
 :root{color-scheme:light dark}
-body{font:message-box;line-height:1.4;margin:0;padding:16px 18px 28px;color:#1f2d27;background:#f5f7f5}
+body{font:message-box;line-height:1.4;margin:0;padding:16px 18px 28px;color:CanvasText;background:Canvas}
 h1{font-size:1.45em;margin:0 0 6px}
-.status-line{font-weight:600;overflow-wrap:anywhere}
+.status-line{font-weight:400;overflow-wrap:anywhere}
 .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
-button{font:inherit;padding:6px 12px;border:1px solid #176c4f;background:#fff;color:#176c4f;border-radius:5px;cursor:pointer}
-button.primary{background:#176c4f;color:#fff}
+button{font:inherit;padding:6px 12px;border:1px solid CanvasText;background:Canvas;color:CanvasText;border-radius:5px;cursor:pointer}
+button.primary{background:CanvasText;color:Canvas}
 button:disabled{opacity:.45;cursor:default}
 .toolbar label{display:inline-flex;align-items:center;gap:6px;min-width:0}
 .picker{position:relative;display:inline-flex;flex-direction:column}
 .picker-toggle{min-width:20em;max-width:26em;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.picker-menu{position:absolute;top:100%;left:0;z-index:20;min-width:20em;max-width:32em;max-height:50vh;overflow:auto;margin-top:4px;padding:4px;display:flex;flex-direction:column;gap:2px;background:#fff;border:1px solid #c9d6ce;border-radius:5px;box-shadow:0 8px 20px rgba(0,0,0,.16)}
+.picker-menu{position:absolute;top:100%;left:0;z-index:20;min-width:20em;max-width:32em;max-height:50vh;overflow:auto;margin-top:4px;padding:4px;display:flex;flex-direction:column;gap:2px;background:Canvas;border:1px solid color-mix(in srgb, CanvasText 20%, Canvas);border-radius:5px;box-shadow:0 8px 20px rgba(0,0,0,.16)}
 .picker-menu[hidden]{display:none}
 .picker-item{border:0;border-radius:4px;background:transparent;color:inherit;padding:6px 8px;text-align:left;cursor:pointer}
-.picker-item:hover{background:#eef4f0}
-.picker-item[aria-selected="true"]{background:#e6f4ec;font-weight:600}
-textarea{font:inherit;width:100%;box-sizing:border-box;min-height:280px;padding:6px;border:1px solid #c9d6ce;border-radius:4px}
+.picker-item:hover{background:color-mix(in srgb, CanvasText 6%, Canvas)}
+.picker-item[aria-selected="true"]{background:color-mix(in srgb, CanvasText 6%, Canvas);font-weight:400}
+textarea{font:inherit;width:100%;box-sizing:border-box;min-height:280px;padding:6px;border:1px solid color-mix(in srgb, CanvasText 20%, Canvas);border-radius:4px}
+.table-wrap{max-height:55vh;overflow-y:auto;overflow-x:hidden}
+table{width:100%;table-layout:fixed}
+th{position:sticky;top:0;z-index:1;text-align:left}
+th:nth-child(1){width:32%}
+th:nth-child(2){width:18%}
+th:nth-child(3){width:13%}
+th:nth-child(4){width:14%}
+th:nth-child(5){width:8%}
+th:nth-child(6){width:10%}
+th:last-child{width:5em}
+#search{font:inherit;flex:1;min-width:12em}
 .message{margin:2px 0;padding:4px 8px;border-radius:4px;overflow-wrap:anywhere}
-.message-info{background:#eef4f0}.message-success{background:#e6f4ec}.message-warning{background:#fdf4e3}.message-error{background:#fbeaea;color:#8a1f1f}
-.muted{color:#5b6f64}
+.message-info{background:color-mix(in srgb, CanvasText 6%, Canvas)}.message-success{background:color-mix(in srgb, CanvasText 6%, Canvas)}.message-warning{background:color-mix(in srgb, CanvasText 6%, Canvas)}.message-error{background:color-mix(in srgb, CanvasText 6%, Canvas);color:CanvasText}
+.muted{color:GrayText}
+.sort-header{cursor:pointer;user-select:none}
+.sort-header:hover{text-decoration:underline}
+.sort-header:focus-visible{outline:2px solid CanvasText;outline-offset:1px}
+h1,h2,h3,h4,strong,b,th,label,select,option{font-weight:400}
+a{color:inherit}
+input{accent-color:auto}
 </style>
+<link rel="stylesheet" href="chrome://paper-enricher/content/controls.css"/>
 </head>
 <body>
 <h1>Top 期刊名单</h1>
@@ -32,19 +50,23 @@ textarea{font:inherit;width:100%;box-sizing:border-box;min-height:280px;padding:
 <div class="toolbar">
 <button id="btn-save" type="button" class="primary">保存名单</button>
 <button id="btn-reload" type="button">重新载入</button>
+<button id="btn-clear" type="button">清空名单</button>
 <span class="muted" id="count">0 条</span>
 </div>
 <div class="toolbar">
 <span class="muted">内置名单</span>
 <div class="picker">
 <button id="builtin-toggle" type="button" class="picker-toggle" aria-haspopup="listbox" aria-expanded="false">选择名单 ▾</button>
-<div id="builtin-menu" class="picker-menu" role="listbox" aria-label="内置 Top 名单" hidden></div>
+<div id="builtin-menu" class="picker-menu" role="listbox" aria-label="内置 Top 名单" hidden="hidden"></div>
 </div>
 <button id="btn-add-builtin" type="button">一键加入名单</button>
 <span class="muted" id="builtin-hint"></span>
 </div>
-<p class="muted">每行一个期刊名（与 Zotero 里的期刊名或别名一致即算命中）。与外部 Top 标记取并集后再扣除你移除的期刊。</p>
-<textarea id="list" spellcheck="false" aria-label="Top 期刊名单"></textarea>
+<div class="toolbar"><input id="search" type="search" placeholder="搜索期刊" aria-label="搜索 Top 期刊"/></div>
+<div class="table-wrap"><table aria-label="Top 期刊名单"><thead><tr id="top-head"><th scope="col">期刊</th><th scope="col">简称 / 别名</th><th scope="col">ISSN</th><th scope="col">分区</th><th scope="col">IF</th><th scope="col">更新时间</th><th scope="col">操作</th></tr></thead><tbody id="rows"></tbody></table></div>
+<details><summary>批量编辑</summary>
+<textarea id="list" wrap="off" spellcheck="false" aria-label="Top 期刊名单"></textarea>
+</details>
 <script src="chrome://paper-enricher/content/top-journals-window.js"></script>
 </body>
 </html>

@@ -1,6 +1,18 @@
 # 公共契约 v1.1（已冻结）
 
-版本：`1.2.0`，见 [version.ts](version.ts) 的 `CONTRACTS_VERSION`。
+版本：`1.3.6`，见 [version.ts](version.ts) 的 `CONTRACTS_VERSION`。
+
+1.3.6：CitationGraphPage 增加可选 sourcesPaused，表示该方向所有可用来源在本次任务停用。界面据此跳过不可用方向并提示稍后继续，不解析展示文字判断状态。
+
+1.3.5：writeCitationGraph 增加可选 checkpoint 模式，逐页原子保存关系与游标并保留轻量操作历史，避免每页复制整图撤销快照；citationGraphPending 区分总次数与来源关系完整性。旧记录可直接读取和续抓。
+
+1.3.4：CitationStatistics 可选 annualCitations 保存单来源年度引用及覆盖范围；推荐理由增加累计高被引、近期高被引、Top 期刊及可选年份证据。旧数据仍兼容，缺少年度数据不视为零。
+
+1.3.3：StoredMetricSet 增加可选 journal 身份（无数值也能登记期刊）；MetricsService.lookupJournal 增加可选 systems/forceRefresh 参数；CustomHttpSource 可声明 metricSystems。journal-cache.ts 提供按体系仅留最新有效年度、缺字段合并、ISSN/别名匹配；期刊缓存不再设置有效期，保留各体系来源的更新日期。
+
+1.3.2 增加正式的 `affiliation` 存储记录种类及 `StoredAffiliation` 载荷；已有可选 `StorageService.affiliations` 的方法签名不变。新记录复用统一历史、导出与撤销，旧记录无需重写。
+
+2026-10-25：经用户授权，AgentContentReader 增加可选 readAbstract/readText，只读取现有摘要和本地 PDF 定位文本；get_abstract/get_text_chunks 从预留工具提升为已实现工具。未注入读取端口时仍返回 not_ready，正文响应限制页数、片段数与字符数。
 冻结后公共接口变更只能由基础任务集中处理；业务模块的诉求写入本模块 HANDOFF 的“接口变更请求”。
 
 ## 通用约定

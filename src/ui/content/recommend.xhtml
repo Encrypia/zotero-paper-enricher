@@ -1,32 +1,37 @@
 <?xml version="1.0"?>
-<html xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
+<html class="pe-plugin-window" xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
 <head>
 <meta charset="utf-8"/>
 <title>推荐相关文献</title>
 <style>
 :root{color-scheme:light dark}
-body{font:message-box;line-height:1.4;margin:0;padding:16px 18px 28px;color:#1f2d27;background:#f5f7f5}
+body{font:message-box;line-height:1.4;margin:0;padding:16px 18px 28px;color:CanvasText;background:Canvas}
 h1{font-size:1.45em;margin:0 0 6px}h2{font-size:1.1em;margin:14px 0 6px}
-.top{position:sticky;top:0;background:#f5f7f5;padding-bottom:8px;border-bottom:1px solid #dbe4dd;z-index:2}
-.status-line{font-weight:600;overflow-wrap:anywhere}
+.top{position:sticky;top:0;background:Canvas;padding-bottom:8px;border-bottom:1px solid color-mix(in srgb, CanvasText 20%, Canvas);z-index:2}
+.status-line{font-weight:400;overflow-wrap:anywhere}
 .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
-button{font:inherit;padding:7px 13px;border:1px solid #176c4f;background:#fff;color:#176c4f;border-radius:5px;cursor:pointer}
-button.primary{background:#176c4f;color:#fff}
+button{font:inherit;padding:7px 13px;border:1px solid CanvasText;background:Canvas;color:CanvasText;border-radius:5px;cursor:pointer}
+button.primary{background:CanvasText;color:Canvas}
 button:disabled{opacity:.45;cursor:default}
-button:focus-visible{outline:3px solid #2f8f6b;outline-offset:2px}
+button:focus-visible{outline:3px solid CanvasText;outline-offset:2px}
 .message{margin:2px 0;padding:4px 8px;border-radius:4px;overflow-wrap:anywhere}
-.message-info{background:#eef4f0}.message-success{background:#e6f4ec}.message-warning{background:#fdf4e3}.message-error{background:#fbeaea;color:#8a1f1f}
-table{width:100%;border-collapse:collapse;background:#fff;table-layout:fixed;margin-bottom:12px}
-th,td{border-bottom:1px solid #e2e9e4;padding:8px;text-align:left;vertical-align:top}
-th{background:#e5eee8}
+.message-info{background:color-mix(in srgb, CanvasText 6%, Canvas)}.message-success{background:color-mix(in srgb, CanvasText 6%, Canvas)}.message-warning{background:color-mix(in srgb, CanvasText 6%, Canvas)}.message-error{background:color-mix(in srgb, CanvasText 6%, Canvas);color:CanvasText}
+table{width:100%;border-collapse:collapse;background:Canvas;table-layout:fixed;margin-bottom:12px}
+th,td{border-bottom:1px solid color-mix(in srgb, CanvasText 20%, Canvas);padding:8px;text-align:left;vertical-align:top}
+th{background:color-mix(in srgb, CanvasText 6%, Canvas)}
 .cell-title{width:40%}.title-text{overflow-wrap:anywhere;word-break:break-word}
-.cell-hint{display:block;color:#5b6f64;font-size:.85em;margin-top:2px;overflow-wrap:anywhere}
-.status-success{color:#176c4f;font-weight:600}
-.status-info{color:#1f4f8a;font-weight:600}
-.status-muted{color:#6b7d72}
-#import-preview{min-height:22px;color:#41604f}
-.muted{color:#5b6f64}
+.cell-hint{display:block;color:GrayText;font-size:.85em;margin-top:2px;overflow-wrap:anywhere}
+.status-success{color:CanvasText;font-weight:400}
+.status-info{color:CanvasText;font-weight:400}
+.status-muted{color:GrayText}
+#import-preview{min-height:22px;color:GrayText}
+.muted{color:GrayText}
+h1,h2,h3,h4,strong,b,th,label,select,option{font-weight:400}
+a{color:inherit}
+input{accent-color:auto}
+html.pe-plugin-window table tbody tr > td.recommend-reasons{white-space:normal;overflow:visible;overflow-wrap:anywhere}
 </style>
+<link rel="stylesheet" href="chrome://paper-enricher/content/controls.css"/>
 </head>
 <body>
 <div class="top">
@@ -37,18 +42,15 @@ th{background:#e5eee8}
 <button id="btn-next" type="button" disabled="disabled">下一批</button>
 <span id="import-preview" role="status" aria-live="polite"></span>
 </div>
-<p class="muted">只排除选中的那几篇种子文献；候选按状态标色：绿色=已在当前收藏夹，蓝色=在文库但不在收藏夹，灰色=不在文库。</p>
 </div>
 <h2>本次依据</h2>
-<table>
-<caption class="muted">种子文献与材料覆盖情况</caption>
-<thead><tr><th scope="col">文献</th><th scope="col">覆盖</th><th scope="col">说明</th></tr></thead>
+<table class="header-fit-table" aria-label="推荐依据文献">
+<thead><tr><th scope="col">标题</th><th scope="col" data-min-width="72"><span class="column-heading">摘要</span></th><th scope="col"><span class="column-heading">参考文献</span></th><th scope="col"><span class="column-heading">被引文献</span></th><th scope="col"><span class="column-heading">关键词</span></th></tr></thead>
 <tbody id="seeds"></tbody>
 </table>
 <h2>候选文献</h2>
 <table>
-<caption class="muted">一次一批，导入前会显示具体动作</caption>
-<thead><tr><th scope="col">文献</th><th scope="col">状态</th><th scope="col">理由与缺失</th><th scope="col">操作</th></tr></thead>
+<thead><tr><th scope="col" style="width:36%">文献</th><th scope="col" style="width:4em">年份</th><th scope="col" style="width:5em">被引次数</th><th scope="col" style="width:8em">状态</th><th scope="col">推荐理由</th><th scope="col" style="width:8em">操作</th></tr></thead>
 <tbody id="results"></tbody>
 </table>
 <script src="chrome://paper-enricher/content/recommend-window.js"></script>

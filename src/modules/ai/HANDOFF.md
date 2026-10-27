@@ -2,6 +2,14 @@
 
 状态：已实现（离线 mock 验证通过；未做真实模型/真实服务验证）。
 
+## 2026-10-25：0.3.46 Go / DeepSeek 连接修复
+
+此节更新上方历史“未做真实服务验证”的状态。用户授权调试 DS V4.1 Flash；实际配置是 OpenCode Go/deepseek-v4.1-flash。复现 HTTP 400 缺少 x-opencode-session；按官方要求发送插件自身 User-Agent 与每个服务实例稳定的 session ID，仅匹配官方 Go 路径，不扩散到其他服务。模块导出 providerRoutingHeaders，模型列表接线复用。
+
+探测最多 128 输出 token，最小请求兜底同样受限，DeepSeek Flash/V4 探测关闭思考；正常生成参数不变。实际编译服务+远端同一账号配置一次请求 HTTP 200、ok=true、structuredOutput=true，仅合成 JSON 测试，未发送文献。凭据未输出或落入测试/日志。
+
+无新依赖，contracts 保持 1.3.1；npm test 1027/1027，定向 UI/AI/凭据 199/199，typecheck/imports/build 通过。完整来源、交互变更、安装与限制见 [0.3.46](../../../docs/release/0.3.46.md)。旧章节的 32-token 探测说明由本节替代。
+
 ## 导出接口与契约版本
 
 - 契约版本：`1.1.0`（`src/contracts/version.ts`）。本模块**未修改** `src/contracts/**` 与 `src/core/**`。
@@ -128,3 +136,11 @@ node --test "work/tsc/m07/tests/modules/ai/*.test.js"
 4. **`AiService.testConnection(config: unknown)`**：建议改为 `AiProviderConfig`（或独立的探测请求类型）；另外 `AiConnectionTest.error: ProviderAttempt | null` 无法表达“配置无效、未发送请求”，建议放宽或增加 `status` / `reason` 字段。
 5. **`AiCapabilities.maxContextTokens`**：语义需明确是“探测结果”还是“用户配置值”。当前填 `config.contextLimitTokens`（配置值，不做探测），因为兼容接口没有可靠的上下文窗口查询。
 6. **缺少批量能力**：`AiService` 只有单条 `generateStructured`，而“批量串行、单条失败重试一次后跳过并记录”是 07 的验收要求。当前以模块扩展方法 `generateBatch` 提供，建议契约补 `generateBatch` 或明确由调用方循环 + 共享取消信号。
+
+## 2026-10-25：0.3.52 原生实测兼容修复
+
+用户明确授权安装 0.3.51 并使用实库单篇进行真实 AI 生成/写回；又明确选择保留 OpenCode Go + DeepSeek 模型。0.3.51 原生实测发现思考输出截断，修复为 0.3.52；继续实测发现 json_schema 降级时系统提示缺少结构定义，已在同一修订版完善并递增 AI_PROMPT_VERSION 至 ai.structured.v2。DeepSeek v4/Flash 正式结构化请求与连接探测均发送 thinking.type=disabled；json_object 降级仍可在系统提示看到完整 JSON Schema。74/74 AI 测试及全量 1,068/1,068 通过。
+
+最终通过真实 Zotero 菜单/按钮验证单篇 VBDWEVBF：一句话简记、12 个独立 AI 标签保存并重开显示；主条目列表原生列回调也能回读。普通标签、摘要及 extra 未变，PDF 读取计数 0，全部原有插件业务记录原样保留，只新增该条目的 ai_note 和 keyword_index。原生设置重开及正常重启后保持 opencode-go / deepseek-v4.1-flash。没有混用 DeepSeek 官方槽位凭据，没有批量生成或删除数据。
+
+已安装 0.3.52（SHA256 5a2982bbbb79734510f1bc15d5611880056058726764a429bb1198963f6f15d9），原生登记 active=true，正常重启 health 正常。临时本机回环调试端口关闭，调试偏好及启动配置已恢复。详见 docs/release/0.3.52-validation.md；备份 backups/0.3.51-install-20261025；脱敏证据 work/0.3.52-native-validation.json、0.3.52-persistence-check.json、0.3.52-normal-restart.json。无 Git 提交、推送或外部消息发送。

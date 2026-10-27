@@ -22,7 +22,7 @@ export const ABSTRACT_EVIDENCE_ID = 'abstract';
 export const AUTHOR_KEYWORDS_EVIDENCE_ID = 'author_keywords';
 
 /** 本模块的提示词版本；材料或结构变化时必须同步递增。 */
-export const NOTE_PROMPT_VERSION = '2026-10-23.1';
+export const NOTE_PROMPT_VERSION = '2026-10-26.1';
 
 export const NOTE_SCHEMA_NAME = 'ai_note_v1';
 

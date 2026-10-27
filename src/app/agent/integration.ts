@@ -105,6 +105,8 @@ export function writeAgentSettings(prefs: PrefAccess, patch: Partial<AgentSettin
 }
 
 export interface AgentIntegrationOptions {
+  /** 可选只读本地 PDF 适配器，不查找或下载附件。 */
+  pdfText?: import('../../modules/abstract/index.js').PdfTextSource;
   zotero: RuntimeZotero;
   services: ServiceMap;
   queue: JobQueue;
@@ -182,6 +184,8 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
    * 只走插件自己的存储（storage），不触发任何模型调用。
    */
   const content: AgentContentReader = {
+    readAbstract: (item, ctx) => services.storage.readAbstract(item, ctx),
+    ...(options.pdfText ? { readText: (item: import('../../contracts/identity.js').ItemRef, maxPages: number, ctx: import('../../contracts/jobs.js').JobContext) => options.pdfText!.readFirstPages(item, maxPages, ctx) } : {}),
     async readNote(item, ctx) {
       const notes = await options.services.storage.readNotes(item, ctx);
       if (notes.status !== 'success' || !notes.value) return null;

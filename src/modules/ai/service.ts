@@ -588,7 +588,8 @@ const testConnection = async (rawConfig: unknown, ctx: JobContext): Promise<AiCo
       messages,
       schemaName: 'connection_probe',
       schema: PROBE_SCHEMA,
-      maxOutputTokens: 32,
+      maxOutputTokens: 128,
+      connectionProbe: true,
       signal: ctx.signal,
       logger,
       transport,
@@ -602,7 +603,7 @@ const testConnection = async (rawConfig: unknown, ctx: JobContext): Promise<AiCo
       structuredMode = mode;
       outcome = await callChatCompletion({ ...base, mode });
     }
-    // 仍是 400/422：用最小请求再探一次（不带 response_format、不带 max_tokens）。
+    // 仍是 400/422：用最小请求再探一次（不带 response_format，仍限制探测输出）。
     // 这一路成功说明地址、密钥、模型都对，只是结构化输出不被支持。
     if (outcome.kind === 'failed' && isClientRejection(outcome.error)) {
       logger.warn('ai 连接测试：结构化请求被拒，改用最小请求复测', {

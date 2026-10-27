@@ -22,6 +22,9 @@ import { asNumber, asString, isRecord, requestJson, stripUrlSecrets } from './ht
 export const CROSSREF_PROVIDER_ID = 'crossref';
 
 const API_BASE = 'https://api.crossref.org';
+function headers(credential:string|null):Record<string,string>{
+  return {Accept:'application/json','User-Agent':'ZoteroPaperEnricher',...(credential?{'Crossref-Plus-API-Token':`Bearer ${credential}`}:{})};
+}
 
 export interface CrossrefProviderOptions {
   http: HttpClient;
@@ -93,7 +96,7 @@ export function createCrossrefProvider(options: CrossrefProviderOptions): Citati
         http,
         url,
         {
-          headers: { Accept: 'application/json', 'User-Agent': 'ZoteroPaperEnricher' },
+          headers: headers(request.credential),
           timeoutMs,
           signal: request.signal,
         },
@@ -177,7 +180,7 @@ export function createCrossrefProvider(options: CrossrefProviderOptions): Citati
         http,
         url,
         {
-          headers: { Accept: 'application/json', 'User-Agent': 'ZoteroPaperEnricher' },
+          headers: headers(request.credential),
           timeoutMs,
           signal: request.signal,
         },

@@ -1,6 +1,7 @@
 import type { DomDocument } from './dom-types.js';
 import { requireElement } from './dom-types.js';
 import { createElement } from './shared.js';
+import { applySort, attachSortableHeaders, type SortState } from './table-sort.js';
 
 /** 把「每行一条」的文本解析成名单；忽略空行与行内注释。 */
 export function parseTopJournalList(text: string): string[] {
@@ -31,12 +32,33 @@ export interface TopJournalsWindowOptions {
   onReload: () => void;
   /** 随插件打包的内置 Top 名单；为空时禁用「一键加入」。 */
   builtinLists?: readonly BuiltinTopListOption[];
+  /** 按刊名取本地期刊信息（与「期刊信息」窗口同源）；取不到时该行其余列留空。 */
+  journalInfo?: (title: string) => TopJournalInfo | null;
+}
+
+/** 「Top 名单」表里除刊名外的列，与「期刊信息」窗口一致（没有 Top 列）。 */
+export interface TopJournalInfo {
+  aliases: string[];
+  issn: string | null;
+  quartile: string | null;
+  impactFactor: number | null;
+  updatedAt: string | null;
 }
 
 export interface TopJournalsWindowHandle {
   setList(list: readonly string[]): void;
   setStatus(text: string): void;
 }
+
+/** 列与排序键一一对应，顺序与 xhtml 表头一致（最后一列是操作）。 */
+const COLUMNS = [
+  { key: 'title', label: '期刊' },
+  { key: 'aliases', label: '简称 / 别名' },
+  { key: 'issn', label: 'ISSN' },
+  { key: 'quartile', label: '分区' },
+  { key: 'impactFactor', label: 'IF' },
+  { key: 'updatedAt', label: '更新时间' },
+] as const;
 
 export function mountTopJournalsWindow(options: TopJournalsWindowOptions): TopJournalsWindowHandle {
   const doc = options.doc;
@@ -49,16 +71,89 @@ export function mountTopJournalsWindow(options: TopJournalsWindowOptions): TopJo
   const builtinMenu = requireElement(doc, 'builtin-menu');
   const addBuiltin = requireElement(doc, 'btn-add-builtin');
   const builtinHint = requireElement(doc, 'builtin-hint');
+  const rows = doc.getElementById('rows');
+  const search = doc.getElementById('search');
+  const clear = doc.getElementById('btn-clear');
 
   const lists = options.builtinLists ?? [];
   let selected = lists[0]?.scheme ?? '';
+  /** 表头排序：正序 → 倒序 → 取消（默认保持输入顺序）。 */
+  let sort: SortState = { key: null, direction: 'asc' };
   const chosenList = (): BuiltinTopListOption | null =>
     lists.find((entry) => entry.scheme === selected) ?? null;
 
   const updateCount = (): void => {
-    count.textContent = `${parseTopJournalList(list.value).length} 条`;
+    const entries = parseTopJournalList(list.value);
+    const query = search?.value.trim().toLocaleLowerCase() ?? '';
+    const info = (title: string): TopJournalInfo | null => options.journalInfo?.(title) ?? null;
+    const value = (title: string, key: string): string | number | null => {
+      if (key === 'title') return title;
+      const row = info(title);
+      if (!row) return null;
+      switch (key) {
+        case 'aliases': return row.aliases.length ? row.aliases.join('、') : null;
+        case 'issn': return row.issn;
+        case 'quartile': return row.quartile;
+        case 'impactFactor': return row.impactFactor;
+        case 'updatedAt': return row.updatedAt;
+        default: return null;
+      }
+    };
+    const visible = applySort(
+      entries.filter(title => title.toLocaleLowerCase().includes(query)),
+      sort,
+      value,
+    );
+    count.textContent = query ? `${visible.length}/${entries.length} 条` : `${entries.length} 条`;
+    if (clear) clear.disabled = entries.length === 0;
+    if (!rows) return;
+    rows.replaceChildren();
+    for (const title of visible) {
+      const row = createElement(doc, 'tr');
+      row.setAttribute('data-title', title);
+      const name = createElement(doc, 'td', { text: title }); name.title = title;
+      const detail = info(title);
+      const aliases = createElement(doc, 'td', { text: detail?.aliases.length ? detail.aliases.join('、') : '' });
+      const issn = createElement(doc, 'td', { text: detail?.issn ?? '' });
+      const quartile = createElement(doc, 'td', { text: detail?.quartile ?? '' });
+      const impact = createElement(doc, 'td', { text: detail?.impactFactor === null || detail?.impactFactor === undefined ? '' : detail.impactFactor.toFixed(1) });
+      const updated = createElement(doc, 'td', { text: detail?.updatedAt ?? '' });
+      const action = createElement(doc, 'td');
+      const remove = createElement(doc, 'button', { text: '删除' });
+      remove.setAttribute('type', 'button');
+      remove.setAttribute('aria-label', `删除 ${title}`);
+      remove.addEventListener('click', () => {
+        const remaining = parseTopJournalList(list.value).filter(value => value.toLocaleLowerCase() !== title.toLocaleLowerCase());
+        list.value = remaining.join('\n'); updateCount(); options.onSave(remaining);
+      });
+      action.append(remove);
+      row.append(name, aliases, issn, quartile, impact, updated, action);
+      rows.append(row);
+    }
+    if (!visible.length) {
+      const row = createElement(doc, 'tr');
+      const cell = createElement(doc, 'td', { text: query ? '没有匹配的期刊' : '名单为空' });
+      cell.setAttribute('colspan', '7'); row.append(cell); rows.append(row);
+    }
   };
   list.addEventListener('input', updateCount);
+  search?.addEventListener('input', updateCount);
+  // 表头点击排序：与「期刊信息」窗口相同的列（没有 Top 列）。
+  const headerRow = doc.getElementById('top-head');
+  if (headerRow) {
+    attachSortableHeaders({
+      doc,
+      headerRow,
+      columns: COLUMNS,
+      onChange: (state) => {
+        sort = state;
+        updateCount();
+      },
+    });
+  }
+  clear?.addEventListener('click', () => {
+    list.value = ''; updateCount(); options.onSave([]);
+  });
 
   const setMenuOpen = (open: boolean): void => {
     builtinMenu.hidden = !open;

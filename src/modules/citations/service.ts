@@ -35,14 +35,15 @@ import { stripUrlSecrets } from './providers/http.js';
 import { readCitationSettings } from './settings.js';
 import type { CitationProvider, CitationProviderEdgePage } from './types.js';
 import { dedupeEdges, enforceEdgeDirection, workKey } from './work-key.js';
+import { createResumableCitationFetcher } from './resume.js';
 
 const DEFAULT_PAGE_SIZE = 50;
-const DEFAULT_MAX_PAGES_PER_PROVIDER = 20;
 const DEFAULT_RETRY_ATTEMPTS = 2;
 const DEFAULT_BLOCK_MS = 5 * 60_000;
 
 /** 单来源计数的完整明细；契约的 CitationSourceCount 只能容纳一个数字，这里不丢参考文献计数。 */
 export interface CitationStatisticsSourceDetail {
+  citingWorksByYear?: { year: number; count: number }[] | null;
   provider: string;
   label: string;
   citingWorks: number | null;
@@ -80,11 +81,12 @@ export function createCitationsService(deps: CitationServiceDependencies): Citat
   const providerById = new Map<string, CitationProvider>(providers.map((provider) => [provider.id, provider]));
   const sleep: SleepFn = deps.sleep ?? sleepWithSignal;
   const pageSize = Math.max(1, Math.trunc(deps.pageSize ?? DEFAULT_PAGE_SIZE));
-  const maxPagesPerProvider = Math.max(1, Math.trunc(deps.maxPagesPerProvider ?? DEFAULT_MAX_PAGES_PER_PROVIDER));
+  const maxPagesPerProvider = deps.maxPagesPerProvider === undefined ? Number.POSITIVE_INFINITY : Math.max(1, Math.trunc(deps.maxPagesPerProvider));
   const retryAttempts = Math.max(1, Math.trunc(deps.retryAttempts ?? DEFAULT_RETRY_ATTEMPTS));
   const retryBaseDelayMs = deps.retryBaseDelayMs ?? 400;
   const retryMaxDelayMs = deps.retryMaxDelayMs ?? 4_000;
   const blockDurationMs = deps.blockDurationMs ?? DEFAULT_BLOCK_MS;
+  const resumable = deps.storage ? createResumableCitationFetcher({deps,providers:providerById,pageSize,credentials:resolveCredential,page:async(provider,action,ctx)=>{await waitForRate(provider.id,ctx);return callProvider(provider.id,action,ctx);}}) : null;
 
   /** 只重试超时与 5xx 一次；429、401/403 与无效响应都不重试。 */
   async function callProvider<T>(
@@ -158,9 +160,13 @@ export function createCitationsService(deps: CitationServiceDependencies): Citat
     let corrections = 0;
     let budgetReached = false;
     let total = collectedCount;
+    const visited = new Set<string>();
 
     while (total < maxEdges && pages < maxPagesPerProvider) {
       if (isAborted(ctx.signal)) break;
+      const cursorKey = cursor ?? '<first>';
+      if (visited.has(cursorKey)) {truncatedReason='来源返回循环游标，已停止';break;}
+      visited.add(cursorKey);
       const remaining = maxEdges - total;
       const limit = Math.min(remaining, pageSize);
       let page: CitationProviderEdgePage;
@@ -173,6 +179,7 @@ export function createCitationsService(deps: CitationServiceDependencies): Citat
               identity,
               direction,
               cursor,
+              resumeOffset: fetched,
               limit,
               signal: ctx.signal,
               credential,
@@ -216,6 +223,7 @@ export function createCitationsService(deps: CitationServiceDependencies): Citat
       }
       if (total >= maxEdges) {
         budgetReached = true;
+        truncatedReason ??= '达到本次关系数量预算，可继续抓取';
         break;
       }
       if (pages >= maxPagesPerProvider) {
@@ -240,7 +248,7 @@ export function createCitationsService(deps: CitationServiceDependencies): Citat
     }
 
     if (!exhausted && cursor !== null && truncatedReason === null) {
-      truncatedReason = `达到每来源分页上限 ${maxPagesPerProvider} 页`;
+      truncatedReason = Number.isFinite(maxPagesPerProvider) ? `达到每来源分页上限 ${maxPagesPerProvider} 页` : '来源尚未完成';
     }
     if (reportedCount !== null && reportedCount > fetched) {
       notes.push(`${provider.label} 报告总量 ${reportedCount}，本次仅取 ${fetched} 条`);
@@ -267,6 +275,7 @@ export function createCitationsService(deps: CitationServiceDependencies): Citat
     budget: CitationBudget,
     ctx: JobContext,
   ): Promise<CitationResult> {
+    if (resumable) return resumable(identity,direction,budget,ctx);
     const settings = await readCitationSettings(deps.settings);
     if (!settings.enabled) {
       const result = notRequested<CitationGraphPage>();
@@ -479,6 +488,7 @@ export function createCitationsService(deps: CitationServiceDependencies): Citat
           provider: provider.id,
           label: provider.label,
           citingWorks: counts.citingWorks,
+          ...(counts.citingWorksByYear === undefined ? {} : { citingWorksByYear: counts.citingWorksByYear }),
           referencedWorks: counts.referencedWorks,
           sourceUrl: counts.sourceUrl ? stripUrlSecrets(counts.sourceUrl) : null,
           fetchedAt,
@@ -535,6 +545,11 @@ export function createCitationsService(deps: CitationServiceDependencies): Citat
       coCitations: null,
       sharedReferences: null,
     };
+    const annual = details.find(detail => detail.error === null && detail.provider === 'openalex' && Array.isArray(detail.citingWorksByYear));
+    if (annual) {
+      const year = new Date(annual.fetchedAt).getUTCFullYear();
+      statistics.annualCitations = { provider: annual.provider, fetchedAt: annual.fetchedAt, fromYear: year - 9, throughYear: year, counts: annual.citingWorksByYear!.filter(row=>row.year>=year-9&&row.year<=year) };
+    }
 
     const note = [
       ...notes,

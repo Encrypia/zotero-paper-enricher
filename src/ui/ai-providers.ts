@@ -37,7 +37,7 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
   },
   {
     id: 'custom',
-    label: '自定义（自己填地址）',
+    label: '自定义',
     baseUrl: '',
     note: '填任意 OpenAI 兼容地址（以 /v1 结尾）。',
   },
@@ -53,7 +53,7 @@ export function guessProviderId(baseUrl: string): string {
   const value = baseUrl.trim().toLowerCase();
   if (!value) return 'custom';
   const matched = AI_PROVIDER_PRESETS.find(
-    (preset) => preset.baseUrl && value.startsWith(preset.baseUrl.toLowerCase()),
+    (preset) => preset.baseUrl && value.replace(/\/+$/, '') === preset.baseUrl.toLowerCase().replace(/\/+$/, ''),
   );
   return matched?.id ?? 'custom';
 }

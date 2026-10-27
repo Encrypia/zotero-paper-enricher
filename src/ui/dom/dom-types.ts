@@ -36,6 +36,8 @@ export interface DomElement extends DomNode {
   checked: boolean;
   className: string;
   title: string;
+  /** 滚动容器用：重画前后保存/恢复滚动位置，避免列表跳动。 */
+  scrollTop: number;
   readonly classList: DomClassList;
   addEventListener(type: string, listener: (event: DomEvent) => void): void;
   setAttribute(name: string, value: string): void;
@@ -64,6 +66,8 @@ export interface DomWindow {
   addEventListener(type: string, listener: () => void): void;
   close(): void;
   arguments?: unknown[];
+  /** chrome 窗口自带的确认框；用于「一键清除」这类不可逆操作。 */
+  confirm?(message: string): boolean;
 }
 
 interface GlobalWithDom {

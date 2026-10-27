@@ -32,7 +32,7 @@ describe('摘要模式与全文勾选', () => {
     const sent = harness.ai.generated[0]?.materials ?? [];
     assert.equal(sent.length, 1);
     assert.equal(sent[0]?.kind, 'abstract');
-    assert.equal(sent[0]?.text, ABSTRACT_TEXT);
+    assert.equal(sent[0]?.text, `论文标题：${fulltextMaterial().identity.title}\n\n${ABSTRACT_TEXT}`);
     assert.ok(!JSON.stringify(harness.ai.generated[0]).includes('随机对照试验'));
 
     const note = result.value;
@@ -63,7 +63,7 @@ describe('摘要模式与全文勾选', () => {
     assert.equal(preview.status, 'success');
     assert.equal(preview.value?.abstractOnly, false);
     assert.equal(preview.value?.materials.length, 3);
-    assert.ok(preview.value?.warnings.some((warning) => warning.includes('大量 token')));
+    assert.ok(preview.value?.warnings.some((warning) => warning.includes('额外 token')));
 
     const result = await harness.service.generateNote(
       { material: fulltextMaterial(), useFulltext: true, previewId: preview.value?.previewId },
@@ -229,7 +229,7 @@ describe('上下文与预算', () => {
 
     assert.equal(preview.status, 'failed');
     assert.equal(preview.error?.code, 'unsupported');
-    assert.match(preview.error?.message ?? '', /不会自动截断/);
+    assert.match(preview.error?.message ?? '', /上下文不足/);
     assert.equal(harness.ai.previews.length, 0);
     assert.equal(harness.ai.generated.length, 0);
   });
@@ -572,7 +572,7 @@ describe('契约 v1.1.2 适配', () => {
     );
 
     assert.equal(preview.status, 'failed');
-    assert.match(preview.error?.message ?? '', /不会自动截断/);
+    assert.match(preview.error?.message ?? '', /上下文不足/);
     assert.equal(harness.ai.previews.length, 0);
   });
 

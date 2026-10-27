@@ -167,7 +167,7 @@ export function renderMetricDisplay(
 /** IF 独立字段：1 位小数，或空槽。 */
 export function renderImpactFactor(metric: JournalMetric | null, emptySlot = EMPTY_SLOT): string {
   if (!metric || metric.value === null) return emptySlot;
-  return `IF ${metric.value.toFixed(1)}`;
+  return metric.value.toFixed(1);
 }
 
 export type TopState = 'yes' | 'no' | 'unknown';

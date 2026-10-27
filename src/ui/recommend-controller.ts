@@ -9,6 +9,7 @@ import {
   type Recommendation,
   type RecommendationReasonFact,
   type RecommendationRequest,
+  type RecommendationResult,
   type RecommendationStatusFlag,
 } from '../contracts/recommendations.js';
 import type { ServiceMap } from '../contracts/services.js';
@@ -32,16 +33,25 @@ export interface CandidateView {
   work: WorkIdentity;
   rank: number;
   score: number | null;
+  citationCount: number | null;
   status: CandidateStatus;
   statusLabel: string;
   tone: CandidateTone;
   reasons: string[];
   missing: string[];
+  coverage: string[];
   flags: RecommendationStatusFlag[];
   algorithmVersion: string;
 }
 
-export interface SeedView {
+export interface SeedMetrics {
+  abstractCharacters?: number | null;
+  referencesCount?: number | null;
+  citationsCount?: number | null;
+  keywordCount?: number | null;
+}
+
+export interface SeedView extends SeedMetrics {
   item: ItemRef;
   label: string;
   coverage: MaterialCoverage;
@@ -52,6 +62,7 @@ export interface SeedView {
 export type RecommendPhase = 'idle' | 'running' | 'ready' | 'failed' | 'cancelled';
 
 export interface RecommendWindowState {
+  hasMore: boolean;
   phase: RecommendPhase;
   collection: CollectionRef | null;
   includeSubcollections: boolean;
@@ -100,13 +111,23 @@ function countText(count: number | null): string {
 export function formatReason(fact: RecommendationReasonFact): string {
   switch (fact.kind) {
     case 'cited_by_collection_item':
-      return `被收藏夹内${countText(fact.count)}文献引用`;
+      return fact.direction === 'citations'
+        ? `引用了${fact.count ?? '?'}篇选中文献`
+        : fact.direction === 'references'
+          ? `被${fact.count ?? '?'}篇选中文献引用`
+          : `与${fact.count ?? '?'}篇选中文献有引用关联`;
     case 'shares_references':
-      return `共享${countText(fact.count)}参考文献`;
+      return `共享${fact.count ?? '?'}篇参考文献`;
     case 'co_cited':
       return `与${countText(fact.count)}文献共同被引`;
     case 'topic_overlap':
       return '主题重合';
+    case 'high_cumulative_citations':
+      return '累计高被引';
+    case 'high_recent_citations':
+      return '近期高被引';
+    case 'top_journal':
+      return '🔥Top期刊';
     case 'method_overlap':
       return '方法重合';
     default:
@@ -149,6 +170,7 @@ export function describeImportPlan(candidate: CandidateView): string {
 }
 
 export interface RecommendControllerOptions {
+  pageSource?: {reset(): void; next(request: RecommendationRequest, ctx: JobContext): Promise<RecommendationResult>};
   services: ServiceMap;
   preferences: UiPreferenceStore;
   now?: () => string;
@@ -166,7 +188,7 @@ export interface RecommendController {
     collection?: CollectionRef | null;
     includeSubcollections?: boolean;
     batchSize?: number;
-    seeds?: readonly { item: ItemRef; label?: string; coverage?: MaterialCoverage; hasKeywords?: boolean; note?: string | null }[];
+    seeds?: readonly (SeedMetrics & { item: ItemRef; label?: string; coverage?: MaterialCoverage; hasKeywords?: boolean; note?: string | null })[];
     collectionItemKeys?: readonly string[];
   }): void;
   run(): Promise<RecommendWindowState>;
@@ -183,7 +205,10 @@ export function createRecommendController(options: RecommendControllerOptions): 
   let collectionItemKeys = new Set<string>(options.collectionItemKeys ?? []);
   let controller: AbortController | null = null;
   let jobCounter = 0;
+  let appendPage = false;
+  let starting = false;
   let state: RecommendWindowState = {
+    hasMore: false,
     phase: 'idle',
     collection: options.initialCollection ?? null,
     includeSubcollections: false,
@@ -196,7 +221,7 @@ export function createRecommendController(options: RecommendControllerOptions): 
       note: null,
     })),
     candidates: [],
-    visibleCount: 5,
+    visibleCount: 0,
     messages: [infoMessage('选择文献后点击“开始推荐”；每次只取一批。')],
     importedKeys: [],
     progress: createJobProgress(0),
@@ -231,15 +256,17 @@ export function createRecommendController(options: RecommendControllerOptions): 
   function toView(recommendation: Recommendation): CandidateView {
     const status = classifyCandidate(recommendation.work, collectionItemKeys);
     return {
-      key: itemRefKey(recommendation.work.item) ?? `${recommendation.work.doi ?? recommendation.rank}`,
+      key: itemRefKey(recommendation.work.item) ?? recommendation.work.doi ?? recommendation.work.openAlexId ?? recommendation.work.semanticScholarId ?? recommendation.work.pmid ?? recommendation.work.arxivId ?? recommendation.work.title ?? String(recommendation.rank),
       work: recommendation.work,
       rank: recommendation.rank,
       score: recommendation.totalScore,
+      citationCount: recommendation.scoreParts.find(part => part.name === 'cited_by')?.rawValue ?? null,
       status,
       statusLabel: describeCandidateStatus(status),
       tone: STATUS_TONE[status],
-      reasons: recommendation.reasons.map(formatReason),
-      missing: [...recommendation.missingData, ...recommendation.coverageNotes],
+        reasons: recommendation.reasons.filter(fact => fact.kind === 'cited_by_collection_item' || fact.kind === 'shares_references' || (fact.kind === 'topic_overlap' && (fact.count ?? 0) > 0) || fact.kind === 'high_cumulative_citations' || fact.kind === 'high_recent_citations' || fact.kind === 'top_journal').map(formatReason),
+        missing: [...recommendation.missingData],
+        coverage: [...recommendation.coverageNotes],
       flags: recommendation.statusFlags,
       algorithmVersion: recommendation.algorithmVersion,
     };
@@ -257,6 +284,7 @@ export function createRecommendController(options: RecommendControllerOptions): 
     },
     setContext(input) {
       if (state.phase === 'running') return;
+      options.pageSource?.reset();
       collectionItemKeys = new Set(input.collectionItemKeys ?? [...collectionItemKeys]);
       state = {
         ...state,
@@ -264,25 +292,43 @@ export function createRecommendController(options: RecommendControllerOptions): 
         collection: input.collection === undefined ? state.collection : input.collection,
         includeSubcollections: input.includeSubcollections ?? state.includeSubcollections,
         batchSize: Math.max(1, Math.trunc(input.batchSize ?? state.batchSize)),
-        visibleCount: Math.max(1, Math.trunc(input.batchSize ?? state.batchSize)),
+        visibleCount: 0,
         seeds: input.seeds
           ? input.seeds.map((entry) => ({
               item: entry.item,
               label: entry.label ?? itemKeyOf(entry.item),
               coverage: entry.coverage ?? 'none',
               hasKeywords: entry.hasKeywords ?? false,
+              abstractCharacters: entry.abstractCharacters ?? null,
+              referencesCount: entry.referencesCount ?? null,
+              citationsCount: entry.citationsCount ?? null,
+              keywordCount: entry.keywordCount ?? null,
               note: entry.note ?? null,
             }))
           : state.seeds,
         candidates: [],
+        hasMore: false,
       };
       notify();
     },
     async run() {
-      if (state.phase === 'running') return state;
-      const prefs = await options.preferences.read();
+      if (state.phase === 'running' || starting) return state;
+      starting = true;
+      const append=appendPage; appendPage=false;
+      if(!append)options.pageSource?.reset();
+      let prefs;
+      try {
+        prefs = await options.preferences.read();
+      } catch (error) {
+        starting = false;
+        state = { ...state, phase: 'failed' };
+        push(errorMessage(`读取推荐设置失败：${String(error)}`));
+        notify();
+        return state;
+      }
       const batchSize = prefs.batchSize > 0 ? prefs.batchSize : state.batchSize;
       if (!state.collection && !state.seeds.length) {
+        starting = false;
         push(warningMessage('请从收藏夹或文献右键进入，先确定推荐种子。'));
         notify();
         return state;
@@ -291,6 +337,7 @@ export function createRecommendController(options: RecommendControllerOptions): 
         collection: state.collection,
         includeSubcollections: state.includeSubcollections,
         seeds: state.seeds.map((seed) => seed.item),
+        ...(options.pageSource ? {maxCandidates:batchSize} : {}),
       });
       jobCounter += 1;
       controller = new AbortController();
@@ -298,34 +345,42 @@ export function createRecommendController(options: RecommendControllerOptions): 
       state = { ...state, phase: 'running', progress: createJobProgress(1) };
       notify();
       try {
-        const result = await options.services.recommendations.recommend(request, ctx);
+        const result = await (options.pageSource?.next(request,ctx) ?? options.services.recommendations.recommend(request, ctx));
         if (controller.signal.aborted) {
           state = { ...state, phase: 'cancelled' };
           push(warningMessage('已取消本次推荐。'));
+        } else if (!result.value && append && result.status==='not_found') {
+          state = {...state,phase:'ready',hasMore:false};
+          push(infoMessage('没有更多候选文献。'));
         } else if (!result.value) {
           state = { ...state, phase: 'failed' };
           push(errorMessage(`推荐失败：${result.error?.message ?? result.note ?? '来源未返回结果'}`));
         } else {
-          const views = result.value.map(toView);
+          const known=new Set(append?state.candidates.map(v=>v.key):[]);
+          const views = result.value.map(toView).filter(v=>{if(known.has(v.key))return false;known.add(v.key);return true;});
+          const combined=append?[...state.candidates,...views]:views;
           state = {
             ...state,
             phase: 'ready',
-            candidates: views,
+            candidates: combined,
+            hasMore: Boolean(options.pageSource && result.value.length>=batchSize && views.length),
             batchSize,
-            visibleCount: Math.min(batchSize, views.length),
+            visibleCount: options.pageSource ? combined.length : Math.min(batchSize, views.length),
             progress: { ...state.progress, completed: 1, currentLabel: null },
           };
-          push(successMessage(`本次返回 ${views.length} 条候选，先显示前 ${Math.min(batchSize, views.length)} 条。`));
+          push(successMessage(options.pageSource ? `本批新增 ${views.length} 条候选。` : `本次返回 ${views.length} 条候选，先显示前 ${Math.min(batchSize, views.length)} 条。`));
         }
       } catch (error) {
         state = { ...state, phase: 'failed' };
         push(errorMessage(`推荐失败：${String(error)}`));
       }
       controller = null;
+      starting = false;
       notify();
       return state;
     },
     nextBatch() {
+      if(options.pageSource){if(state.phase==='running'||starting||!state.hasMore)return;appendPage=true;void this.run();return;}
       const next = Math.min(state.candidates.length, state.visibleCount + state.batchSize);
       state = { ...state, visibleCount: next };
       notify();

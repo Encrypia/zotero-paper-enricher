@@ -1,3 +1,4 @@
+import { recommendationSeeds } from './recommend-seeds.js';
 import type { CollectionRef, ItemRef } from '../contracts/identity.js';
 import type { JobContext } from '../contracts/jobs.js';
 import type { ServiceMap } from '../contracts/services.js';
@@ -14,6 +15,7 @@ import {
 import type { UiPreferenceStore } from '../ui/settings-state.js';
 import type { RuntimeMainWindow, RuntimeXulDocument, RuntimeXulElement, RuntimeZotero } from './runtime.js';
 import { collectLocalMaterials, toAiWindowItems, titlesOf } from './material.js';
+import { inspectLocalItem } from './local-item-facts.js';
 import type { PdfTextSource } from '../modules/abstract/index.js';
 
 export const ITEM_MENU_ID = 'zotero-itemmenu';
@@ -120,6 +122,22 @@ export function createUiBridge(options: UiBridgeOptions) {
     return name ? name : null;
   };
 
+  /**
+   * 列表当前是否在显示子收藏夹里的条目。
+   *
+   * 就是条目列表工具栏上的「显示子收藏夹中的条目」开关，Zotero 存在 pref
+   * `recursiveCollections`（`Zotero.Prefs` 会自动补 `extensions.zotero.` 前缀）。
+   * 开着时收藏夹范围必须含子收藏夹，否则插件列出的条目数会比右侧列表少。
+   */
+  const includesSubcollectionItems = (): boolean => {
+    try {
+      const value = options.zotero.Prefs?.get('recursiveCollections');
+      return value === true || value === 'true' || value === 1;
+    } catch {
+      return false;
+    }
+  };
+
   const collectionItems = async (
     collection: CollectionRef,
     includeSubcollections: boolean,
@@ -147,10 +165,12 @@ export function createUiBridge(options: UiBridgeOptions) {
     const descriptor = WINDOW_DESCRIPTORS[contribution.window];
     const ctx = options.createContext(`window-${contribution.window}`);
     const collection = requireScope && context === 'collection' ? selectedCollection(win) : null;
+    // 收藏夹范围跟随列表上的「显示子收藏夹中的条目」开关，条目数才和右侧列表一致。
+    const includeSubcollections = Boolean(collection) && includesSubcollectionItems();
     const items = requireScope
       ? context === 'collection'
         ? collection
-          ? await collectionItems(collection, false, ctx)
+          ? await collectionItems(collection, includeSubcollections, ctx)
           : []
         : selectedItems(win)
       : [];
@@ -163,6 +183,9 @@ export function createUiBridge(options: UiBridgeOptions) {
     const materials = await collectLocalMaterials(items, ctx, {
       services: options.services,
       pdfText: options.pdfText,
+      includeFulltext: contribution.window !== 'ai' && contribution.window !== 'scan' && contribution.window !== 'recommend',
+      inspectItem: contribution.window === 'ai' || contribution.window === 'scan' || contribution.window === 'recommend'
+        ? (ref) => inspectLocalItem(options.zotero, ref) : undefined,
     });
     const preferences = await options.preferences.read();
     const titles = titlesOf(materials);
@@ -175,20 +198,25 @@ export function createUiBridge(options: UiBridgeOptions) {
       items,
       collection,
       collectionName: collection ? selectedCollectionName(win) : null,
-      mode: context === 'collection' ? 'collection' : 'selected_items',
-      includeSubcollections: false,
+      mode: context === 'collection'
+        ? (includeSubcollections ? 'collection_recursive' : 'collection')
+        : 'selected_items',
+      includeSubcollections,
       batchSize: preferences.batchSize,
-      seeds: items.map((item) => ({ item, label: titles[`${item.libraryId}/${item.itemKey}`] })),
+      seeds: contribution.window === 'recommend' ? await recommendationSeeds(materials, options.services, ctx) : items.map((item) => ({ item, label: titles[`${item.libraryId}/${item.itemKey}`] })),
       titles,
       // 补全窗口用它在打开时直接显示本地状态（不联网）。
       localFacts: Object.fromEntries(
         materials.map((entry) => [
           `${entry.item.libraryId}/${entry.item.itemKey}`,
           {
-            hasFulltext: entry.material?.hasFulltext ?? false,
+            hasFulltext: entry.hasFulltext ?? entry.material?.hasFulltext ?? false,
+            unsupportedReason: entry.unsupportedReason,
             hasAbstract: entry.material?.hasAbstract ?? false,
             abstractChars: (entry.material?.abstractText ?? '').length,
-            fulltextPages: entry.material?.pageCount ?? null,
+            fulltextPages: entry.fulltextPages ?? entry.material?.pageCount ?? null,
+            // 期刊名称（publicationTitle）：列里只显示与补全无关，补全流程不写这个字段。
+            journalTitle: entry.journalTitle ?? entry.identity?.journal.title ?? null,
           },
         ]),
       ),
@@ -206,6 +234,11 @@ export function createUiBridge(options: UiBridgeOptions) {
         }
       },
       aiItems: toAiWindowItems(materials),
+      supportsItem: async (item: ItemRef) => (await inspectLocalItem(options.zotero, item)).itemType === 'journalArticle',
+      loadAiMaterial: async (item: ItemRef, useFulltext: boolean, materialCtx: JobContext) => {
+        const loaded = await collectLocalMaterials([item], materialCtx, { services: options.services, pdfText: options.pdfText, includeFulltext: useFulltext, maxPages: null, inspectItem: (ref) => inspectLocalItem(options.zotero, ref) });
+        return loaded[0]?.material ?? null;
+      },
       ...(options.extraWindowArgs?.() ?? {}),
     };
 

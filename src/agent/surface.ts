@@ -66,6 +66,7 @@ import {
   type AgentSurfaceOptions,
 } from './types.js';
 import { createAgentUiContribution } from './ui.js';
+import { createMaterialReader } from './material.js';
 import { cursorFilterHash, decodeCursor, encodeCursor } from './validation.js';
 
 /**
@@ -118,6 +119,8 @@ export interface AgentSearchPageQuery {
 
 /** 在契约 `AgentSurface` 之上补充游标分页；12 只按契约使用即可。 */
 export interface AgentRuntimeSurface extends AgentSurface {
+  getAbstract: ReturnType<typeof createMaterialReader>['getAbstract'];
+  getTextChunks: ReturnType<typeof createMaterialReader>['getTextChunks'];
   searchItemsPage(
     client: AgentClientIdentity,
     query: AgentSearchPageQuery,
@@ -505,14 +508,24 @@ export function createAgentRuntime(options: AgentSurfaceOptions): AgentRuntime {
     executor.start(record, labels);
   };
 
+  const material = createMaterialReader({
+    content: options.content,
+    library: options.library,
+    audit: async (client, item, details) => { await auditSafely(client, { kind: 'request_accepted', item, summary: `工具调用：${String(details.tool)}`, details }); },
+  });
   const surface: AgentRuntimeSurface = {
+    ...material,
     async capabilities(client, _ctx): Promise<AgentCapabilities> {
       assertAgentAllowed(checkPermission(client, 'read'));
       const state = await readiness();
       const fields = supportedFields();
-      const tools = AGENT_TOOL_DEFINITIONS.map((definition) =>
-        describeTool(definition, client, state, fields),
-      );
+      const tools = AGENT_TOOL_DEFINITIONS.map((definition) => {
+        const tool = describeTool(definition, client, state, fields);
+        if (tool.available && ((definition.name === 'get_abstract' && !options.content?.readAbstract) || (definition.name === 'get_text_chunks' && !options.content?.readText))) {
+          return { ...tool, available: false, unavailableReason: '未接线材料读取通道' };
+        }
+        return tool;
+      });
       await auditSafely(client, {
         kind: 'request_accepted',
         summary: '工具调用：get_capabilities',

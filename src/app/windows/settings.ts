@@ -6,8 +6,12 @@ import { currentWindow } from '../../ui/dom/dom-types.js';
 import type { UiPreferences, UiPreferenceStore } from '../../ui/settings-state.js';
 import { createMemoryPreferenceStore } from '../../ui/settings-state.js';
 import { renderAgentSettingsSection, type AgentSettingValue } from './agent-settings.js';
+import { mountCloudSyncSettings, type CloudSyncSettingsHandle } from './cloud-sync-settings.js';
 
 interface SettingsArgs {
+  openExternal?:(url:string)=>void;
+  sourceCredentials?:import('../../ui/source-credentials.js').SourceCredentialAccess;
+  cloudSyncSettings?: CloudSyncSettingsHandle;
   services: ServiceMap;
   preferences?: UiPreferences;
   preferenceStore?: UiPreferenceStore;
@@ -29,7 +33,7 @@ if (!args?.services) {
     preferences: args.preferenceStore ?? createMemoryPreferenceStore(args.preferences),
     ai: args.services.ai,
   });
-  mountSettingsWindow({ controller });
+  mountSettingsWindow({ controller,sourceCredentials:args.sourceCredentials,openExternal:args.openExternal });
   void controller.load();
 
   // 13 只给描述符；用 11 的 DOM 辅助渲染到同一个 #sections 容器。
@@ -37,6 +41,10 @@ if (!args?.services) {
   const doc = win?.document;
   const container = doc?.getElementById('sections');
   if (doc && container) {
+    if (args.cloudSyncSettings) {
+      const dispose = mountCloudSyncSettings(doc, container, args.cloudSyncSettings);
+      win?.addEventListener('unload', dispose);
+    }
     for (const section of sections) {
       renderAgentSettingsSection({
         doc,

@@ -1,6 +1,6 @@
 import type { CitationCoverage, CitationDirection, CitationEdge, CitationSourceCount } from './citations.js';
 import type { WorkAffiliation } from './affiliation.js';
-import type { CollectionRef, ItemRef, WorkIdentity } from './identity.js';
+import type { CollectionRef, ItemRef, JournalIdentity, WorkIdentity } from './identity.js';
 import type { JobContext } from './jobs.js';
 import type { KeywordIndex } from './keywords.js';
 import type { JournalMetric } from './metrics.js';
@@ -15,6 +15,7 @@ import type { ProviderResult } from './results.js';
  */
 export const STORAGE_RECORD_KINDS = [
   'abstract',
+  'affiliation',
   'metrics',
   'citations',
   'ai_note',
@@ -123,8 +124,21 @@ export interface StoredCitationGraph {
   schemaVersion: string;
 }
 
+/** 用户计数与后台 DOI 索引的独立读模型；列表长度绝不充当来源总数。 */
+export function citationRecord(graph: StoredCitationGraph): { count: number | null; doiList: string[] } {
+  const count = graph.counts.find(value => value.count !== null && Number.isInteger(value.count) && value.count >= 0)?.count ?? null;
+  const dois = graph.edges.map(edge => graph.direction === 'references' ? edge.citedWork.doi : edge.citingWork.doi);
+  const doiList = [...new Set(dois.flatMap(value => {
+    const doi = value?.trim().toLowerCase().replace(/^https?:\/\/(?:dx\.)?doi\.org\//, '').replace(/^doi:\s*/, '') ?? '';
+    return /^10\.\d{4,9}\/\S+$/.test(doi) ? [doi] : [];
+  }))];
+  return { count, doiList };
+}
+
 export interface StoredMetricSet {
   journalKey: string;
+  /** 即使尚无 IF/分区，也能登记期刊身份。 */
+  journal?: JournalIdentity;
   metrics: JournalMetric[];
   schemaVersion: string;
 }
@@ -205,6 +219,12 @@ export interface AffiliationStore {
     affiliation: WorkAffiliation,
     ctx: JobContext,
   ): Promise<ProviderResult<WriteOutcome>>;
+}
+
+export interface StoredAffiliation {
+  item: ItemRef;
+  affiliation: WorkAffiliation;
+  schemaVersion: string;
 }
 
 /**
@@ -288,7 +308,7 @@ export interface StorageService {
     direction: CitationDirection,
     ctx: JobContext,
   ): Promise<ProviderResult<StoredCitationGraph>>;
-  writeCitationGraph(graph: StoredCitationGraph, ctx: JobContext): Promise<ProviderResult<WriteOutcome>>;
+  writeCitationGraph(graph: StoredCitationGraph, ctx: JobContext, options?: { checkpoint?: boolean }): Promise<ProviderResult<WriteOutcome>>;
   writeMetrics(metrics: StoredMetricSet, ctx: JobContext): Promise<ProviderResult<WriteOutcome>>;
   history(ref: ItemRef, ctx: JobContext): Promise<ProviderResult<HistoryEntry[]>>;
   undo(undoToken: string, ctx: JobContext): Promise<ProviderResult<WriteOutcome>>;

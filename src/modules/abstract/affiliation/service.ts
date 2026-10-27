@@ -94,7 +94,7 @@ export function createAffiliationService(options: AffiliationServiceOptions) {
       if (identity.item && !findOptions.ignoreManual) {
         let stored: WorkAffiliation | null = null;
         try {
-          stored = await store.read(identity.item);
+          stored = await store.read(identity.item, ctx);
         } catch {
           stored = null;
         }
@@ -266,7 +266,7 @@ export function createAffiliationService(options: AffiliationServiceOptions) {
         manualEdited: true,
       });
       try {
-        await store.write(item, saved);
+        await store.write(item, saved, ctx);
       } catch (error) {
         return failed(
           createProviderError({ message: `手动机构保存失败：${String(error)}`, provider: 'manual' }),

@@ -2,7 +2,7 @@ import type { CitationEdge } from '../../../contracts/citations.js';
 import { createJournalIdentity, createWorkIdentity, TITLE_ONLY_CONFIDENCE_CEILING, type WorkIdentity } from '../../../contracts/identity.js';
 import type { HttpClient } from '../../../contracts/http.js';
 import { createProvenance, type Provenance } from '../../../contracts/provenance.js';
-import { ProviderFailureError } from '../../../core/failure.js';
+import { ProviderFailureError, failureFrom } from '../../../core/failure.js';
 import { citationError } from '../errors.js';
 import type {
   CitationCountRequest,
@@ -33,6 +33,7 @@ interface OpenAlexWork {
   referenced_works?: unknown;
   referenced_works_count?: unknown;
   cited_by_count?: unknown;
+  counts_by_year?: unknown;
   primary_location?: unknown;
 }
 
@@ -110,7 +111,7 @@ export function createOpenAlexProvider(options: OpenAlexProviderOptions): Citati
 
   function headers(credential: string | null): Record<string, string> {
     const headers: Record<string, string> = { Accept: 'application/json', 'User-Agent': 'ZoteroPaperEnricher' };
-    if (credential) headers['api-key'] = credential;
+    if (credential) headers.Authorization = `Bearer ${credential}`;
     return headers;
   }
 
@@ -159,15 +160,23 @@ export function createOpenAlexProvider(options: OpenAlexProviderOptions): Citati
       throw new ProviderFailureError(citationError('invalid_response', 'OpenAlex 未返回工作 ID', OPENALEX_PROVIDER_ID));
     }
     const cursor = request.cursor ?? '*';
+    const basic = /^basic:(\d+)$/.exec(cursor);
+    const offset = basic ? Number(basic[1]) : 0;
+    if(basic && offset >= 10000){
+      if(request.credential)return listingPage({...request,cursor:null,resumeOffset:0});
+      throw new ProviderFailureError(citationError('access_denied','OpenAlex基础分页达到来源10000条限制；继续需要有效API Key，已有断点保留',OPENALEX_PROVIDER_ID,401));
+    }
+    let perPage=Math.min(100,request.limit,basic?10000-offset:request.limit);
+    if(basic)while(perPage>1&&offset%perPage!==0)perPage--;
     const url =
       `${API_BASE}/works?filter=cites:${encodeURIComponent(workId)}` +
-      `&per-page=${request.limit}&cursor=${encodeURIComponent(cursor)}`;
-    const payload = await requestJson(
-      http,
-      url,
-      { headers: headers(request.credential), timeoutMs, signal: request.signal },
-      OPENALEX_PROVIDER_ID,
-    );
+      (basic ? `&per-page=${perPage}&page=${offset/perPage+1}` : `&per-page=${perPage}&cursor=${encodeURIComponent(cursor)}`);
+    let payload:unknown;
+    try{payload = await requestJson(http,url,{headers:headers(request.credential),timeoutMs,signal:request.signal},OPENALEX_PROVIDER_ID);}
+    catch(error){
+      if(!basic&&!request.credential&&failureFrom(error,OPENALEX_PROVIDER_ID).httpStatus===401&&request.resumeOffset!==undefined)return listingPage({...request,cursor:`basic:${request.resumeOffset}`});
+      throw error;
+    }
     if (!isRecord(payload)) {
       throw new ProviderFailureError(citationError('invalid_response', 'OpenAlex 分页响应无法解析', OPENALEX_PROVIDER_ID));
     }
@@ -176,7 +185,9 @@ export function createOpenAlexProvider(options: OpenAlexProviderOptions): Citati
       throw new ProviderFailureError(citationError('invalid_response', 'OpenAlex 响应缺少 results', OPENALEX_PROVIDER_ID));
     }
     const meta = isRecord(payload.meta) ? payload.meta : {};
-    const nextCursor = asString(meta.next_cursor);
+    const reported = asNumber(meta.count);
+    const basicFinished=results.length===0||results.length<perPage||(reported!==null&&offset+results.length>=reported);
+    const nextCursor = basic ? basicFinished ? null : `basic:${offset+results.length}` : asString(meta.next_cursor);
     const edges: CitationEdge[] = [];
     for (const entry of results) {
       const work = parseWork(entry);
@@ -242,10 +253,24 @@ export function createOpenAlexProvider(options: OpenAlexProviderOptions): Citati
       return {
         citingWorks: asNumber(work.cited_by_count),
         referencedWorks: asNumber(work.referenced_works_count),
+        ...(work.counts_by_year === undefined ? {} : { citingWorksByYear: parseAnnualCitations(work.counts_by_year) }),
         sourceUrl: url,
       };
     },
   };
+}
+
+/** OpenAlex 在十年覆盖范围内省略零值年份；异常序列整体视为未知。 */
+export function parseAnnualCitations(value: unknown): {year:number;count:number}[] | null {
+  if (!Array.isArray(value)) return null;
+  const result: {year:number;count:number}[] = [];
+  const seen = new Set<number>();
+  for (const row of value) {
+    if (!isRecord(row) || !Number.isInteger(row.year) || !Number.isInteger(row.cited_by_count) || Number(row.cited_by_count) < 0 || seen.has(Number(row.year))) return null;
+    seen.add(Number(row.year));
+    result.push({year:Number(row.year),count:Number(row.cited_by_count)});
+  }
+  return result.sort((a,b)=>a.year-b.year);
 }
 
 /** 供测试与集成复用：OpenAlex 只读取候选条目的题名/年份/作者。 */

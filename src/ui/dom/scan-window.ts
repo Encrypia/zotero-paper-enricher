@@ -11,10 +11,11 @@ import {
 import type { CellView, StatusLike } from '../display.js';
 import type { ScanController } from '../scan-controller.js';
 import { canCancel, canFill, statusLine } from '../scan-state.js';
-import { SCAN_FIELDS, itemKeyOf, type ScanField, type ScopeMode, type ScannedItem } from '../types.js';
+import { SCAN_COLUMNS, columnEnabled, itemKeyOf, type ScanField, type ScopeMode, type ScannedItem } from '../types.js';
 import type { DomDocument, DomElement, DomWindow } from './dom-types.js';
 import { currentDocument, currentWindow, requireElement } from './dom-types.js';
 import {
+  fitHeaderColumns,
   cellFromView,
   createElement,
   emptyRow,
@@ -42,6 +43,7 @@ export interface ScanWindowOptions {
   doc?: DomDocument | null;
   win?: DomWindow | null;
   metricTemplate?: string | null;
+  readMetricTemplate?: () => Promise<string | null>;
   resolveTitle?: (item: ItemRef) => string | null;
   /** 在系统浏览器里打开链接（窗口脚本用 Zotero.launchURL 提供）；返回 false 表示打不开。 */
   openExternal?: ((url: string) => boolean) | null;
@@ -104,6 +106,8 @@ function manualAbstractSection(options: {
   onDraft: (text: string) => void;
   onOpen: () => void;
   onSave: () => void;
+  onFocus?: () => void;
+  onBlur?: () => void;
 }): ManualSection {
   const doc = options.doc;
   const box = createElement(doc, 'div', { className: 'manual-box' });
@@ -131,14 +135,14 @@ function manualAbstractSection(options: {
   textarea.setAttribute('aria-label', '手动粘贴的摘要');
   textarea.value = options.draft;
   textarea.addEventListener('input', () => options.onDraft(textarea.value));
+  textarea.addEventListener('focus', () => options.onFocus?.());
+  textarea.addEventListener('blur', () => options.onBlur?.());
   box.append(textarea);
 
-  const saveRow = createElement(doc, 'div', { className: 'manual-actions' });
   const save = createElement(doc, 'button', { text: '保存摘要', className: 'primary' });
   save.setAttribute('type', 'button');
   save.addEventListener('click', () => options.onSave());
-  saveRow.append(save);
-  box.append(saveRow);
+  openRow.append(save);
 
   const message = createElement(doc, 'p', { className: 'manual-message' });
   message.textContent = options.message ?? '';
@@ -182,7 +186,7 @@ function detailRow(
     cell.append(createElement(doc, 'p', { text: `${section.label}：${text}`, className: 'detail-line' }));
     lines += 1;
   }
-  if (!lines) cell.append(createElement(doc, 'p', { text: '没有更多内容。', className: 'muted' }));
+  if (!lines && sections.length) cell.append(createElement(doc, 'p', { text: '没有更多内容。', className: 'muted' }));
   row.append(cell);
   return {
     row,
@@ -193,15 +197,12 @@ function detailRow(
   };
 }
 
-/** 点击行展开/收起详情；点到行内控件（复选框、按钮）时不切换。 */
-function attachRowExpand(tr: DomElement, toggle: () => void): void {
-  tr.setAttribute('data-expanded', 'false');
+/** 点击行展开/收起详情；点到行内控件（复选框、按钮、输入框）时不切换。 */
+function attachRowExpand(tr: DomElement, setOpen: (open: boolean) => void): void {
   tr.addEventListener('click', (event) => {
     const tag = (event.target as { tagName?: string } | null)?.tagName;
-    if (tag && ['INPUT', 'BUTTON', 'LABEL', 'A', 'SELECT'].includes(tag)) return;
-    const expanded = tr.getAttribute('data-expanded') === 'true';
-    tr.setAttribute('data-expanded', expanded ? 'false' : 'true');
-    toggle();
+    if (tag && ['INPUT', 'BUTTON', 'LABEL', 'A', 'SELECT', 'TEXTAREA'].includes(tag)) return;
+    setOpen(tr.getAttribute('data-expanded') !== 'true');
   });
 }
 
@@ -210,6 +211,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
   if (!doc) return () => undefined;
   const win = options.win ?? currentWindow();
   const controller = options.controller;
+  let metricTemplate = options.metricTemplate ?? null;
   const args = readScanArguments(win);
   if (args.items?.length || args.collection) {
     controller.setScope({
@@ -226,39 +228,66 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
   const fillButton = requireElement(doc, 'btn-fill');
   const cancelButton = requireElement(doc, 'btn-cancel');
   const resetButton = requireElement(doc, 'btn-reset-options');
-  const fieldInputs = SCAN_FIELDS.map((field) => ({
-    field,
-    input: requireElement(doc, `field-${field}`),
-  }));
+  const fieldInputs = SCAN_COLUMNS.map(def => ({ column: def.key, input: doc.getElementById(def.id) }));
 
   /** 手动摘要输入框的草稿：重画列表时保留用户已经粘贴的内容。 */
   const manualDrafts = new Map<string, string>();
   const manualMessages = new Map<string, string>();
+  /** 已展开的条目：重画列表后仍保持展开，正在粘贴的输入框不会被收起。 */
+  const expandedKeys = new Set<string>();
+  /** 正在输入手动摘要的条目：重画后把焦点还给它，避免打字被打断。 */
+  let focusedManualKey: string | null = null;
 
   const render = (): void => {
     const state = controller.state;
-    for (const { field, input } of fieldInputs) input.checked = state.fields[field];
+    for (const { column, input } of fieldInputs) if (input) { input.checked = columnEnabled(state.fields, column); input.disabled = canCancel(state); }
     fillButton.disabled = !canFill(state);
     cancelButton.disabled = !canCancel(state);
-    setStatusLine(status, statusLine(state));
+    const notice = statusLine(state);
+    setStatusLine(status, notice);
+    status.hidden = !notice;
     setProgress(progress, state.progress.completed, state.progress.total, state.progress.currentLabel);
+    const meter = doc.getElementById('progress-meter');
+    meter?.setAttribute('max', String(Math.max(1, state.progress.total)));
+    meter?.setAttribute('value', String(state.progress.completed));
 
     rows.replaceChildren();
     if (!state.rows.length) {
-      // 列数固定为 10（文献 + 9 个字段列），与表头保持一致。
-      rows.append(emptyRow(doc, 10, state.phase === 'idle' ? '正在读取本地状态…' : '没有可显示的条目。'));
+      // 列数固定为 11（文献 + 10 个字段列），与表头保持一致。
+      rows.append(emptyRow(doc, 11, state.phase === 'idle' ? '正在读取本地状态…' : '没有可显示的条目。'));
       return;
     }
-    for (const row of state.rows) {
+    for (const [rowIndex, row] of state.rows.entries()) {
       const tr = doc.createElement('tr');
       tr.setAttribute('data-key', itemKeyOf(row.item));
+      tr.setAttribute('data-row-parity', rowIndex % 2 ? 'odd' : 'even');
       const title = options.resolveTitle?.(row.item) ?? row.label;
-      tr.append(titleCell(doc, title, row.label, [formatYear(row.year), row.journalTitle ?? '期刊未知']));
+      const titleNode = titleCell(doc, title, row.label, [formatYear(row.year), row.journalTitle ?? '期刊未知']);
+      tr.append(titleNode);
+      if (row.unsupportedReason) {
+        const unsupported = createElement(doc, 'td', { text: row.unsupportedReason, className: 'cell cell-partial' });
+        unsupported.setAttribute('colspan', '10');
+        tr.append(unsupported);
+        rows.append(tr);
+        continue;
+      }
 
       const statistics = row.citations.value?.statistics ?? null;
-      const citing = statistics?.citingWorks ?? row.stored.citationCounts.citing;
-      const referenced = statistics?.referencedWorks ?? row.stored.citationCounts.referenced;
+      const citing = row.stored.citationCounts.citing ?? statistics?.citingWorks ?? null;
+      const referenced = row.stored.citationCounts.referenced ?? statistics?.referencedWorks ?? null;
       const key = itemKeyOf(row.item);
+      if (state.activeItemKey === key) {
+        tr.setAttribute('aria-busy', 'true');
+      }
+      const withProgress = (cell: DomElement, field: ScanField): DomElement => {
+        if (state.activeItemKey === key && state.activeFields.includes(field)) {
+          cell.append(createElement(doc, 'span', { text: '补全中…', className: 'cell-progress' }));
+          cell.setAttribute('aria-busy', 'true');
+        } else if (row.fieldMessages?.[field]) {
+          cell.append(createElement(doc, 'span', { text: row.fieldMessages[field], className: 'cell-message' }));
+        }
+        return cell;
+      };
       const hasAbstract = Boolean(row.existingAbstract?.trim());
       const doiUrl = doiUrlOf(row);
       const abstractView = abstractCell(row);
@@ -266,38 +295,56 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
 
       // Top / 分区 / IF 用本次抓到的指标，没抓到时退回库里已保存的指标。
       const metricState = metricStateFor(row);
-      const metrics = row.metrics.value ?? row.stored.metrics;
+      const metrics = row.stored.metrics.length ? row.stored.metrics : row.metrics.value ?? [];
       const topView = renderTopFromMetrics(metrics, metricState);
-      const countryView = renderCountryCell(row.stored.affiliation?.institutions ?? []);
+      const countryView = renderCountryCell(row.stored.affiliation?.institutions ?? [], row.stored.affiliation?.countries ?? []);
       const institutionView = renderInstitutionCell(row.stored.affiliation?.institutions ?? []);
-      const quartileView = renderQuartileCell(metrics, metricState);
+      const quartileView = renderQuartileCell(metrics, metricState, metricTemplate);
       const ifView = renderImpactFactorCell(metrics, metricState);
       const citingView = renderCitationCountCell(citing, 'citing');
       const referencedView = renderCitationCountCell(referenced, 'referenced');
+      // 期刊名称：直接取条目里的 publicationTitle（每个期刊论文都有），不补写。
+      const journalName = row.journalName?.trim() ?? '';
+      const journalNameView: CellView = journalName
+        ? { tone: 'value', text: journalName, hint: journalName }
+        : { tone: 'empty', text: '无', hint: '条目里没有期刊名称' };
 
       // 摘要列没有摘要时给一个「粘贴」入口；点它展开详情行并聚焦输入框。
       let openManual = (): void => undefined;
       if (hasAbstract) {
-        tr.append(cellFromView(doc, abstractView));
+        tr.append(withProgress(cellFromView(doc, abstractView), 'abstract'));
       } else {
-        tr.append(missingAbstractCell(doc, () => openManual()));
+        tr.append(withProgress(missingAbstractCell(doc, () => openManual()), 'abstract'));
       }
 
-      for (const view of [
-        fulltextView,
-        citingView,
-        referencedView,
-        topView,
-        countryView,
-        institutionView,
-        quartileView,
-        ifView,
-      ]) {
-        tr.append(cellFromView(doc, view));
+      for (const [view, field] of [
+        [fulltextView, 'fulltext'],
+        [citingView, 'citations'],
+        [referencedView, 'citations'],
+        [topView, 'metrics'],
+        [countryView, 'affiliation'],
+        [institutionView, 'affiliation'],
+        // 期刊名称排在机构与分区之间
+        [journalNameView, 'metrics'],
+        [quartileView, 'metrics'],
+        [ifView, 'metrics'],
+      ] as Array<[CellView, ScanField]>) {
+        tr.append(withProgress(cellFromView(doc, view), field));
       }
 
-      // 详情行：只展开完整标题（摘要等列保持原样，摘要始终显示字数）。
-      const detail = detailRow(doc, 10, [{ label: '完整标题', text: title }]);
+      // 详情行：展开时补上被列宽省略的内容（完整标题、国家、机构、期刊名称、分区），
+      // 并放手动粘贴摘要的输入区。
+      const detail = detailRow(doc, 11, [
+        { label: '完整标题', text: title },
+        { label: '国家', text: countryView.tone === 'empty' ? null : countryView.text },
+        { label: '机构', text: institutionView.tone === 'empty' ? null : institutionView.hint },
+        { label: '期刊名称', text: journalName || null },
+        {
+          label: '分区',
+          text: quartileView.tone === 'empty' ? null : quartileView.hint ?? quartileView.text,
+        },
+      ]);
+      detail.row.setAttribute('data-row-parity', rowIndex % 2 ? 'odd' : 'even');
       let manual: ManualSection | null = null;
       if (!hasAbstract) {
         manual = manualAbstractSection({
@@ -306,6 +353,12 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
           draft: manualDrafts.get(key) ?? '',
           message: manualMessages.get(key) ?? null,
           onDraft: (text) => manualDrafts.set(key, text),
+          onFocus: () => {
+            focusedManualKey = key;
+          },
+          onBlur: () => {
+            if (focusedManualKey === key) focusedManualKey = null;
+          },
           onOpen: () => {
             if (!doiUrl) return;
             const opened = options.openExternal?.(doiUrl) ?? false;
@@ -332,19 +385,35 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
         });
         detail.cell.append(manual.element);
       }
+
+      const setOpen = (open: boolean): void => {
+        tr.setAttribute('data-expanded', open ? 'true' : 'false');
+        detail.setOpen(open);
+        if (open) expandedKeys.add(key);
+        else expandedKeys.delete(key);
+      };
       openManual = () => {
-        tr.setAttribute('data-expanded', 'true');
-        detail.setOpen(true);
+        setOpen(true);
         manual?.textarea.focus();
       };
-      attachRowExpand(tr, () => detail.setOpen(tr.getAttribute('data-expanded') !== 'true'));
+      attachRowExpand(tr, setOpen);
+      // 重画后恢复展开状态；正在输入的那一条把焦点与光标还给输入框。
+      setOpen(expandedKeys.has(key));
+      if (manual && focusedManualKey === key) {
+        const caret = manual.textarea.value.length;
+        manual.textarea.focus();
+        (manual.textarea as { setSelectionRange?(start: number, end: number): void }).setSelectionRange?.(
+          caret,
+          caret,
+        );
+      }
 
       rows.append(tr, detail.row);
     }
   };
 
-  for (const { field, input } of fieldInputs) {
-    input.addEventListener('change', () => controller.toggleField(field as ScanField, input.checked));
+  for (const { column, input } of fieldInputs) {
+    input?.addEventListener('change', () => controller.toggleColumn(column, input.checked));
   }
   fillButton.addEventListener('click', () => {
     void controller.fillGaps();
@@ -352,6 +421,16 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
   cancelButton.addEventListener('click', () => controller.cancel());
   resetButton.addEventListener('click', () => controller.resetOptions());
 
+  const syncTemplate = async () => {
+    if (!options.readMetricTemplate) return;
+    metricTemplate = await options.readMetricTemplate().catch(() => null); render();
+  };
+  void syncTemplate();
+  win?.addEventListener('focus', () => { void syncTemplate(); });
+  const fitHeaders = () => fitHeaderColumns(doc, 'rows');
+  fitHeaders();
+  win?.addEventListener('load', fitHeaders);
+  win?.addEventListener('resize', fitHeaders);
   const unsubscribe = controller.subscribe(() => render());
   // 打开即显示本地状态，不需要先点按钮。
   render();

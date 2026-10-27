@@ -1,0 +1,141 @@
+import type { CitationBudget, CitationDirection, CitationResult } from '../../contracts/citations.js';
+import { createCitationCoverage } from '../../contracts/citations.js';
+import type { WorkIdentity } from '../../contracts/identity.js';
+import type { JobContext } from '../../contracts/jobs.js';
+import type { StoredCitationGraph } from '../../contracts/storage.js';
+import { CONTRACTS_VERSION } from '../../contracts/version.js';
+import { createProvenance } from '../../contracts/provenance.js';
+import { cancelled, failed, notFound, notRequested, partial, succeeded, type ProviderAttempt } from '../../contracts/results.js';
+import { failureFrom } from '../../core/failure.js';
+import type { CitationServiceDependencies } from './deps.js';
+import type { CitationProvider, CitationProviderEdgePage } from './types.js';
+import { readCitationSettings } from './settings.js';
+import { dedupeEdges, edgeRecordKey, enforceEdgeDirection, workKey } from './work-key.js';
+
+interface Options {
+  deps: CitationServiceDependencies;
+  providers: ReadonlyMap<string, CitationProvider>;
+  pageSize: number;
+  credentials(ref: string | null, label: string, notes: string[]): Promise<string | null>;
+  page(provider: CitationProvider, action: () => Promise<CitationProviderEdgePage>, ctx: JobContext): Promise<CitationProviderEdgePage>;
+}
+
+export function createResumableCitationFetcher(options: Options) {
+  const active = new Map<string, Promise<CitationResult>>();
+  const denied = new WeakMap<AbortSignal, Set<string>>();
+  const storage = options.deps.storage!;
+  async function run(identity: WorkIdentity, direction: CitationDirection, budget: CitationBudget, ctx: JobContext): Promise<CitationResult> {
+    const settings = await readCitationSettings(options.deps.settings);
+    if (ctx.signal.aborted) return cancelled();
+    if (!settings.enabled) return notRequested();
+    const selections = settings.providers.flatMap(selection => {
+      const provider = options.providers.get(selection.id);
+      return provider?.supports(direction) ? [{provider,selection}] : [];
+    });
+    if (!selections.length) return notFound([], '没有启用支持该方向的引文来源');
+    const maxEdges = Number.isFinite(budget.maxEdges) ? Math.max(0,Math.trunc(budget.maxEdges)) : Number.MAX_SAFE_INTEGER;
+    if (!maxEdges) return notFound([], '边数预算为0');
+    const saved = await storage.readCitationGraph(identity,direction,ctx);
+    if (ctx.signal.aborted) return cancelled();
+    if (saved.status === 'failed') return failed(saved.error ?? failureFrom(new Error('断点读取失败，未覆盖旧数据'),'citations'));
+    const graph: StoredCitationGraph = {identity,direction,edges:dedupeEdges(saved.value?.edges ?? []),counts:[...(saved.value?.counts ?? [])],coverage:(saved.value?.coverage ?? []).map(value=>({...value})),schemaVersion:CONTRACTS_VERSION};
+    for (const {provider} of selections) if (!graph.coverage.some(value=>value.provider===provider.id)) graph.coverage.push(createCitationCoverage({provider:provider.id}));
+    const keys = new Set(graph.edges.map(edgeRecordKey));
+    const attempts: ProviderAttempt[] = [];
+    const notes: string[] = [];
+    let budgetReached = false;
+    const checkpoint = async () => {
+      // 停止仅中断网络；已取得的页必须完成持久化，不能用已取消信号丢弃断点。
+      const result = await storage.writeCitationGraph(graph,{...ctx,signal:new AbortController().signal},{checkpoint:true});
+      if (!result.value || !['written','skipped'].includes(result.value.status)) throw new Error(result.error?.message ?? result.value?.reason ?? '断点保存失败');
+    };
+    for (const {provider,selection} of selections) {
+      if (ctx.signal.aborted) break;
+      const coverage = graph.coverage.find(value=>value.provider===provider.id)!;
+      if (coverage.exhausted) continue;
+      if (graph.edges.length >= maxEdges) {budgetReached=true;break;}
+      if (options.deps.rateLimiter?.isBlocked(provider.id)) {
+        const sources=denied.get(ctx.signal)??new Set<string>();sources.add(provider.id);denied.set(ctx.signal,sources);
+        coverage.truncatedReason='来源处于限流等待，保留断点';
+        await checkpoint();continue;
+      }
+      if(denied.get(ctx.signal)?.has(provider.id)){coverage.truncatedReason='来源本次任务已停用，已保留断点';await checkpoint();continue;}
+      const credential = await options.credentials(selection.credentialRef,provider.label,notes);
+      const visited = new Set<string>();
+      let resetExpired = false;
+      let pages = 0;
+      let resumeOffset = coverage.cursor === null ? 0 : coverage.fetched;
+      while (!coverage.exhausted && graph.edges.length < maxEdges && !ctx.signal.aborted) {
+        const cursor = coverage.cursor;
+        const cursorKey = cursor ?? '<first>';
+        if (visited.has(cursorKey)) {coverage.truncatedReason='来源返回循环游标，已保存进度并停止该来源';break;}
+        visited.add(cursorKey);
+        const limit = Math.min(options.pageSize,maxEdges-graph.edges.length);
+        let page: CitationProviderEdgePage;
+        try {
+          page = await options.page(provider,()=>provider.fetchPage({identity,direction,cursor,resumeOffset,limit,signal:ctx.signal,credential,fetchedAt:ctx.now()}),ctx);
+        } catch(error) {
+          if (ctx.signal.aborted) break;
+          const failure = failureFrom(error,provider.id);
+          if (cursor !== null && failure.httpStatus===400 && !resetExpired) {
+            resetExpired=true;coverage.cursor=null;resumeOffset=0;visited.clear();
+            notes.push(`${provider.label}旧游标失效，从头去重续抓，保留已有数据`);
+            await checkpoint();continue;
+          }
+          if (failure.code==='rate_limited') options.deps.rateLimiter?.block(provider.id,Date.now()+(options.deps.blockDurationMs??300000));
+          if(failure.code==='access_denied'||failure.code==='rate_limited'){const sources=denied.get(ctx.signal)??new Set<string>();sources.add(provider.id);denied.set(ctx.signal,sources);}
+          coverage.truncatedReason=`来源暂未完成：${failure.code}${failure.httpStatus ? ` (${failure.httpStatus})` : ''}`;
+          attempts.push({provider:provider.id,status:'failed',error:failure,durationMs:null});
+          break;
+        }
+        pages++;
+        resumeOffset += page.edges.length;
+        for (const raw of page.edges.slice(0,limit)) {
+          const edge=enforceEdgeDirection(raw,identity,direction).edge;
+          const key=edgeRecordKey(edge);
+          if(keys.has(key))continue;
+          keys.add(key);graph.edges.push(edge);coverage.fetched++;
+        }
+        const oversized=page.edges.length>limit;
+        coverage.cursor=oversized ? cursor : page.nextCursor;
+        coverage.exhausted=!oversized && (page.exhausted || page.nextCursor===null);
+        coverage.truncatedReason=oversized ? '单页超过本次数量预算，保留本页游标' : page.truncatedReason;
+        if (page.reportedCount !== null && page.reportedCount !== undefined && Number.isInteger(page.reportedCount) && page.reportedCount>=0 && !graph.counts.some(value=>value.provider===provider.id&&value.count!==null)) {
+          graph.counts=graph.counts.filter(value=>value.provider!==provider.id);
+          graph.counts.push({provider:provider.id,count:page.reportedCount,fetchedAt:ctx.now()});
+        }
+        // 页数据和该页之后的游标一起落盘，返回后才请求下一页。
+        if (!coverage.exhausted && graph.edges.length>=maxEdges) {budgetReached=true;coverage.truncatedReason??='达到本次关系数量预算，可继续抓取';}
+        await checkpoint();
+        ctx.reportProgress({currentLabel:`${identity.title??identity.doi??'文献'} · ${direction==='references'?'参考文献':'被引文献'} · ${provider.label} 已保存${coverage.fetched}条`});
+        if (oversized || budgetReached) break;
+        if (!coverage.exhausted && options.deps.maxPagesPerProvider !== undefined && pages>=options.deps.maxPagesPerProvider) {coverage.truncatedReason='达到调用方分页预算，可继续抓取';break;}
+      }
+      if (ctx.signal.aborted && !coverage.exhausted) coverage.truncatedReason='已停止，已保存游标，下次继续';
+      await checkpoint();
+      if (ctx.signal.aborted) break;
+    }
+    if (ctx.signal.aborted) return cancelled(attempts);
+    const pending=selections.some(({provider})=>!graph.coverage.find(value=>value.provider===provider.id)?.exhausted);
+    const note=[...notes,...selections.flatMap(({provider})=>{const c=graph.coverage.find(v=>v.provider===provider.id)!;return c.truncatedReason?[`${provider.label}：${c.truncatedReason}`]:[];}),'来源分页结束不代表现实文献完整'].join('；');
+    const provenance=createProvenance({provider:'citations',fetchedAt:ctx.now(),method:'api+checkpoint',note});
+    const sourcesPaused=selections.every(({provider})=>denied.get(ctx.signal)?.has(provider.id));
+    const value={identity,direction,edges:graph.edges.slice(0,maxEdges),coverage:graph.coverage,provenance,budgetReached,sourcesPaused};
+    const message=sourcesPaused ? `所有可用引文接口本次已停用，请隔一会再尝试抓取。断点已保存。${note}` : note;
+    return pending||budgetReached||attempts.length||selections.some(({provider})=>graph.coverage.find(v=>v.provider===provider.id)?.truncatedReason) ? partial(value,provenance,message,attempts) : succeeded(value,provenance,attempts);
+  }
+  return async (identity:WorkIdentity,direction:CitationDirection,budget:CitationBudget,ctx:JobContext):Promise<CitationResult> => {
+    const key=`${workKey(identity)??JSON.stringify(identity)}:${direction}`;
+    if(ctx.signal.aborted)return cancelled();
+    while(active.has(key)) {
+      let wake: (()=>void) | undefined;
+      await Promise.race([active.get(key)!.catch(()=>undefined),new Promise<void>(resolve=>{wake=resolve;ctx.signal.addEventListener('abort',resolve as ()=>void,{once:true});})]);
+      if(wake)ctx.signal.removeEventListener('abort',wake);
+      if(ctx.signal.aborted)return cancelled();
+    }
+    if(ctx.signal.aborted)return cancelled();
+    const job=run(identity,direction,budget,ctx).catch((error):CitationResult=>failed(failureFrom(error,'citations-checkpoint')));
+    active.set(key,job);
+    try{return await job;}finally{if(active.get(key)===job)active.delete(key);}
+  };
+}

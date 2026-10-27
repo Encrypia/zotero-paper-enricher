@@ -8,6 +8,8 @@ import type { ProviderResult } from '../../contracts/results.js';
  * provider 只负责取数据并把它按 citing→cited 定向，分页、限流、预算由 service 统一处理。
  */
 export interface CitationProviderPageRequest {
+  /** 已处理的来源位置，仅用于兼容来源的官方基础分页。 */
+  resumeOffset?: number;
   identity: WorkIdentity;
   direction: CitationDirection;
   /** null 表示从第一页开始。 */
@@ -43,6 +45,7 @@ export interface CitationCountRequest {
 
 /** 单来源计数：缺失为 null，来源明确返回 0 时写 0。 */
 export interface CitationCounts {
+  citingWorksByYear?: { year: number; count: number }[] | null;
   citingWorks: number | null;
   referencedWorks: number | null;
   sourceUrl: string | null;

@@ -15,7 +15,7 @@ describe('三个显示字段分离', () => {
     const fields = buildMetricDisplayFields(rows);
     assert.equal(fields.top, '🔥');
     assert.equal(fields.partition, '1区，2区，JCR Q1');
-    assert.equal(fields.impactFactor, 'IF 12.3');
+    assert.equal(fields.impactFactor, '12.3');
     assert.equal(fields.topState, 'yes');
   });
 
@@ -33,7 +33,7 @@ describe('三个显示字段分离', () => {
     ];
     const fields = buildMetricDisplayFields(rows, { template: '{metric_year} {jcr_quartile}' });
     assert.equal(fields.partition, '2022 Q2');
-    assert.equal(fields.impactFactor, 'IF 3.5');
+    assert.equal(fields.impactFactor, '3.5');
   });
 
   it('Top 未知与空值区分显示', () => {

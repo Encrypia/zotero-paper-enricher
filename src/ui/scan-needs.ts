@@ -1,0 +1,23 @@
+import { columnEnabled, type ScannedItem, type FieldSelection, type ScanField } from './types.js';
+import type { JournalMetric } from '../contracts/metrics.js';
+import { missingJournalSystems } from '../contracts/journal-cache.js';
+
+function knownText(value: string | null | undefined): boolean {
+  return Boolean(value?.trim() && !/^(?:无|未知|unknown|n\/a|[-—–]+)$/i.test(value.trim()));
+}
+
+export function hasKnownQuartile(metrics: readonly JournalMetric[]): boolean {
+  return metrics.some(metric => ['cas_major', 'cas_minor', 'jcr_quartile'].includes(metric.system) && knownText(metric.quartile));
+}
+
+export function missingInformation(row: ScannedItem, fields: FieldSelection): ScanField[] {
+  if (row.unsupportedReason) return [];
+  const missing: ScanField[] = [];
+  if (fields.abstract && !row.existingAbstract?.trim()) missing.push('abstract');
+  if (fields.fulltext && !row.localFulltext) missing.push('fulltext');
+  if ((columnEnabled(fields, 'citing') && (row.stored.citationCounts.citing === null || row.stored.citationPending?.citing)) || (columnEnabled(fields, 'referenced') && (row.stored.citationCounts.referenced === null || row.stored.citationPending?.referenced))) missing.push('citations');
+  const affiliation = row.stored.affiliation;
+  if ((columnEnabled(fields, 'institution') && !affiliation?.institutions.some(record => knownText(record.institutionName))) || (columnEnabled(fields, 'country') && !affiliation?.countries.some(knownText) && !affiliation?.institutions.some(record => knownText(record.countryCode) || knownText(record.countryName)))) missing.push('affiliation');
+  if (fields.metrics && (missingJournalSystems(row.stored.metrics, fields.columns ? [...(columnEnabled(fields, 'impactFactor') ? ['jif' as const] : []), ...(columnEnabled(fields, 'quartile') ? ['cas_major' as const, 'cas_minor' as const, 'jcr_quartile' as const] : [])] : undefined).length || (fields.columns && columnEnabled(fields, 'top') && !row.stored.metrics.some(m => m.topJournal !== null)))) missing.push('metrics');
+  return missing;
+}

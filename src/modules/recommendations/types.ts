@@ -96,7 +96,7 @@ export const DEFAULT_RECOMMENDATION_SETTINGS: Readonly<
 /** 单次推荐最多返回的候选数上限，避免异常请求拖垮界面。 */
 export const MAX_CANDIDATE_CAP = 200;
 
-export const DEFAULT_ALGORITHM_VERSION = 'recommendations/1.0.0';
+export const DEFAULT_ALGORITHM_VERSION = 'recommendations/1.1.0';
 
 export interface CandidateGraphStats {
   unresolvedEdges: number;
@@ -162,6 +162,9 @@ export const REASON_ORDER: readonly RecommendationReasonKind[] = [
   'shares_references',
   'topic_overlap',
   'method_overlap',
+  'high_cumulative_citations',
+  'high_recent_citations',
+  'top_journal',
 ];
 
 /** 预算归一：首版只支持 depth=1，数量预算收敛到 [1, MAX_CANDIDATE_CAP]。 */

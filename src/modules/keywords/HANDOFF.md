@@ -145,3 +145,10 @@ node --test "work/tsc/m09/tests/modules/keywords/*.test.js"
 
 以上均只写入本文件，未改动 `src/contracts/**`。
 
+
+
+## 2026-10-26：0.3.61
+
+关键词请求包含论文标题和所选材料；摘要/全文证据 ID 按实际材料传递，KEYWORDS_PROMPT_VERSION=v3。仍限制每篇最多 10 个，UI 显示数量、展开显示内容。实际 AI 调用未执行。
+
+验证：全量 1091/1091，追加期刊专项 10/10；原生窗口 PDF 抽取和 AI 生成均 0。依赖无新增，详情见 docs/release/0.3.61-validation.md。未提交或推送。

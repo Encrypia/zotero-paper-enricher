@@ -26,6 +26,7 @@ export function scanned(
     label: `文献 ${item.itemKey}`,
     year: 2026,
     journalTitle: '示例期刊',
+    journalName: '示例期刊',
     identity: { status: 'success', value: identity, error: null, note: null },
     existingAbstract: null,
     abstract: { status: 'not_requested', value: null, error: null, note: null },

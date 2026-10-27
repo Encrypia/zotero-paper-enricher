@@ -1,0 +1,919 @@
+{
+  "schemaVersion": "1.0",
+  "scheme": "utd24",
+  "displayLabel": "UTD24 商科研究期刊名单",
+  "edition": "官网当前名单快照；未提供独立年度版本",
+  "editionYear": null,
+  "retrievedOn": "2026-10-24",
+  "scope": [
+    "商学",
+    "管理学",
+    "会计",
+    "金融",
+    "营销",
+    "信息系统",
+    "运筹与运营管理"
+  ],
+  "status": "verified_official_source",
+  "membershipDefault": "unknown",
+  "isUnifiedTopRanking": false,
+  "completeness": "complete_for_retrieved_source",
+  "journalCount": 24,
+  "source": {
+    "authority": "UT Dallas Naveen Jindal School of Management",
+    "url": "https://jsom.utdallas.edu/the-utd-top-100-business-school-research-rankings/",
+    "retrieval": "official_website",
+    "rawSHA256": "cf055eb53f124854da4dd625bff8722e88067a0e87c3acf51a41b6dbf16aea1f"
+  },
+  "notes": [
+    "这是商学院研究产出统计用的 24 刊篮子，不是跨学科统一排名。",
+    "trackingSince 为该网站开始跟踪该刊的年份，不等于 TOP 评定年份。",
+    "ISSN 已按候选刊名与注册/元数据记录核对，证据见 identityEvidence。尚未确认的 ISSN-L 保持 null；不因核实 ISSN 而提升名单本身的官方核验等级。"
+  ],
+  "journals": [
+    {
+      "title": "The Accounting Review",
+      "aliases": [],
+      "issns": [
+        "0001-4826",
+        "1558-7967"
+      ],
+      "issnL": "0001-4826",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "trackingSince": 1990,
+      "sourceUrl": "https://jsom.utdallas.edu/the-utd-top-100-business-school-research-rankings/",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S160506855",
+          "sourceId": "https://openalex.org/S160506855",
+          "sourceTitle": "The Accounting Review",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "1698f5453c8186d15edf00c67e6a0ba47a000cdb75f02dde45ba5362528d63c5",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "ACCOUNTING REVIEW",
+        "sourceRow": 72,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0001-4826",
+          "1558-7967"
+        ]
+      }
+    },
+    {
+      "title": "Journal of Accounting and Economics",
+      "aliases": [],
+      "issns": [
+        "0165-4101",
+        "1879-1980"
+      ],
+      "issnL": "0165-4101",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "trackingSince": 1990,
+      "sourceUrl": "https://jsom.utdallas.edu/the-utd-top-100-business-school-research-rankings/",
+      "identityEvidence": [
+        {
+          "provider": "Crossref",
+          "url": "https://api.crossref.org/journals/0165-4101",
+          "sourceTitle": "Journal of Accounting and Economics",
+          "method": "registered_title_and_issn",
+          "sourceRecordHash": "cc73ceb942d687875f896ce241f0966469ad7f720fcfe45426ee42b6836a7b7e",
+          "checkedOn": "2026-10-24"
+        },
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S62142384",
+          "sourceId": "https://openalex.org/S62142384",
+          "sourceTitle": "Journal of Accounting and Economics",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "12bf41bfdf476c06bf4735aca6394232b87398ff2daa5a05ff245f59b16f03b8",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF ACCOUNTING & ECONOMICS",
+        "sourceRow": 10696,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0165-4101",
+          "1879-1980"
+        ]
+      }
+    },
+    {
+      "title": "Journal of Accounting Research",
+      "aliases": [],
+      "issns": [
+        "0021-8456",
+        "1475-679X"
+      ],
+      "issnL": "0021-8456",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "trackingSince": 1990,
+      "sourceUrl": "https://jsom.utdallas.edu/the-utd-top-100-business-school-research-rankings/",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S111116695",
+          "sourceId": "https://openalex.org/S111116695",
+          "sourceTitle": "Journal of Accounting Research",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "0529b9adbd66d5d2fd99dc14adabd59fc0e30b47f0999d23f4f728300768293b",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF ACCOUNTING RESEARCH",
+        "sourceRow": 10702,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0021-8456",
+          "1475-679X"
+        ]
+      }
+    },
+    {
+      "title": "Journal of Finance",
+      "aliases": [],
+      "issns": [
+        "0022-1082",
+        "1540-6261"
+      ],
+      "issnL": "0022-1082",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "trackingSince": 1990,
+      "sourceUrl": "https://jsom.utdallas.edu/the-utd-top-100-business-school-research-rankings/",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S5353659",
+          "sourceId": "https://openalex.org/S5353659",
+          "sourceTitle": "The Journal of Finance",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "0529b9adbd66d5d2fd99dc14adabd59fc0e30b47f0999d23f4f728300768293b",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF FINANCE",
+        "sourceRow": 11876,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0022-1082",
+          "1540-6261"
+        ]
+      }
+    },
+    {
+      "title": "Journal of Financial Economics",
+      "aliases": [],
+      "issns": [
+        "0304-405X"
+      ],
+      "issnL": "0304-405X",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "trackingSince": 1990,
+      "sourceUrl": "https://jsom.utdallas.edu/the-utd-top-100-business-school-research-rankings/",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S149240962",
+          "sourceId": "https://openalex.org/S149240962",
+          "sourceTitle": "Journal of Financial Economics",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "024b3d59d73de77d94771abc97c73fa9ea41528a011a5b0770b7aa77eae82df7",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF FINANCIAL ECONOMICS",
+        "sourceRow": 11881,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0304-405X"
+        ]
+      }
+    },
+    {
+      "title": "The Review of Financial Studies",
+      "aliases": [],
+      "issns": [
+        "0893-9454",
+        "1465-7368"
+      ],
+      "issnL": "0893-9454",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "trackingSince": 1990,
+      "sourceUrl": "https://jsom.utdallas.edu/the-utd-top-100-business-school-research-rankings/",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S170137484",
+          "sourceId": "https://openalex.org/S170137484",
+          "sourceTitle": "Review of Financial Studies",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "4326456bd2d66898eab136789e958537227d4760d82fd230f01d8592c2d0dd20",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "REVIEW OF FINANCIAL STUDIES",
+        "sourceRow": 18440,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0893-9454",
+          "1465-7368"
+        ]
+      }
+    },
+    {
+      "title": "Information Systems Research",
+      "aliases": [],
+      "issns": [
+        "1047-7047",
+        "1526-5536"
+      ],
+      "issnL": "1047-7047",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "trackingSince": 1990,
+      "sourceUrl": "https://jsom.utdallas.edu/the-utd-top-100-business-school-research-rankings/",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S202812398",
+          "sourceId": "https://openalex.org/S202812398",
+          "sourceTitle": "Information Systems Research",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "d8a760f55477e82f881a3e6fc86113dd98dda3d402b608a29c3e8b0432760497",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "INFORMATION SYSTEMS RESEARCH",
+        "sourceRow": 8974,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1047-7047",
+          "1526-5536"
+        ]
+      }
+    },
+    {
+      "title": "Journal on Computing",
+      "aliases": [],
+      "issns": [
+        "1091-9856",
+        "1526-5528"
+      ],
+      "issnL": null,
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "trackingSince": 1990,
+      "sourceUrl": "https://jsom.utdallas.edu/the-utd-top-100-business-school-research-rankings/",
+      "identityEvidence": [
+        {
+          "provider": "Crossref",
+          "url": "https://api.crossref.org/journals/1091-9856",
+          "sourceTitle": "INFORMS Journal on Computing",
+          "method": "reviewed_title_variant_and_registered_issn",
+          "sourceRecordHash": "d5fbe626fcee3bd9663fc4d190e27dadd43fb8d0326591cfb9a8f8431c0a76b2",
+          "checkedOn": "2026-10-24"
+        },
+        {
+          "provider": "Crossref",
+          "url": "https://api.crossref.org/journals/1091-9856",
+          "sourceTitle": "INFORMS Journal on Computing",
+          "method": "registered_title_and_issn",
+          "sourceRecordHash": "d5fbe626fcee3bd9663fc4d190e27dadd43fb8d0326591cfb9a8f8431c0a76b2",
+          "checkedOn": "2026-10-24"
+        },
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S165318533",
+          "sourceId": "https://openalex.org/S165318533",
+          "sourceTitle": "INFORMS journal on computing",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "12bf41bfdf476c06bf4735aca6394232b87398ff2daa5a05ff245f59b16f03b8",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24"
+    },
+    {
+      "title": "MIS Quarterly",
+      "aliases": [],
+      "issns": [
+        "0276-7783"
+      ],
+      "issnL": "0276-7783",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "trackingSince": 1990,
+      "sourceUrl": "https://jsom.utdallas.edu/the-utd-top-100-business-school-research-rankings/",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S57293258",
+          "sourceId": "https://openalex.org/S57293258",
+          "sourceTitle": "MIS Quarterly",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "dec1deb33b46388c5f26ce3b236b5e7374109829b8ad3180ef105badcb09d98b",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "MIS QUARTERLY",
+        "sourceRow": 15386,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0276-7783"
+        ]
+      }
+    },
+    {
+      "title": "Journal of Consumer Research",
+      "aliases": [],
+      "issns": [
+        "0093-5301",
+        "1537-5277"
+      ],
+      "issnL": "0093-5301",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "trackingSince": 1990,
+      "sourceUrl": "https://jsom.utdallas.edu/the-utd-top-100-business-school-research-rankings/",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S145429826",
+          "sourceId": "https://openalex.org/S145429826",
+          "sourceTitle": "Journal of Consumer Research",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "71e81e701d6acc73d48fb896cb8db7e71c56048cf853b7bd4aeb9333489677ff",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF CONSUMER RESEARCH",
+        "sourceRow": 11412,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0093-5301",
+          "1537-5277"
+        ]
+      }
+    },
+    {
+      "title": "Journal of Marketing",
+      "aliases": [],
+      "issns": [
+        "0022-2429",
+        "1547-7185"
+      ],
+      "issnL": "0022-2429",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "trackingSince": 1990,
+      "sourceUrl": "https://jsom.utdallas.edu/the-utd-top-100-business-school-research-rankings/",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S142990027",
+          "sourceId": "https://openalex.org/S142990027",
+          "sourceTitle": "Journal of Marketing",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "e3315a037318dd094c6be19dadeb390c05910e7ffc38b32adce939408ff1937f",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF MARKETING",
+        "sourceRow": 12561,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0022-2429",
+          "1547-7185"
+        ]
+      }
+    },
+    {
+      "title": "Journal of Marketing Research",
+      "aliases": [],
+      "issns": [
+        "0022-2437",
+        "1547-7193"
+      ],
+      "issnL": "0022-2437",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "trackingSince": 1990,
+      "sourceUrl": "https://jsom.utdallas.edu/the-utd-top-100-business-school-research-rankings/",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S119950638",
+          "sourceId": "https://openalex.org/S119950638",
+          "sourceTitle": "Journal of Marketing Research",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "e3315a037318dd094c6be19dadeb390c05910e7ffc38b32adce939408ff1937f",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF MARKETING RESEARCH",
+        "sourceRow": 12559,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0022-2437",
+          "1547-7193"
+        ]
+      }
+    },
+    {
+      "title": "Marketing Science",
+      "aliases": [],
+      "issns": [
+        "0732-2399",
+        "1526-548X"
+      ],
+      "issnL": "0732-2399",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "trackingSince": 1990,
+      "sourceUrl": "https://jsom.utdallas.edu/the-utd-top-100-business-school-research-rankings/",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S163534328",
+          "sourceId": "https://openalex.org/S163534328",
+          "sourceTitle": "Marketing Science",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "a38b6470ab052233994c53da99784490ba6442380cac0cdcb8456efe263c8fce",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "MARKETING SCIENCE",
+        "sourceRow": 14862,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0732-2399",
+          "1526-548X"
+        ]
+      }
+    },
+    {
+      "title": "Management Science",
+      "aliases": [],
+      "issns": [
+        "0025-1909",
+        "1526-5501"
+      ],
+      "issnL": "0025-1909",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "trackingSince": 1990,
+      "sourceUrl": "https://jsom.utdallas.edu/the-utd-top-100-business-school-research-rankings/",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S33323087",
+          "sourceId": "https://openalex.org/S33323087",
+          "sourceTitle": "Management Science",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "e3315a037318dd094c6be19dadeb390c05910e7ffc38b32adce939408ff1937f",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "MANAGEMENT SCIENCE",
+        "sourceRow": 14797,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0025-1909",
+          "1526-5501"
+        ]
+      }
+    },
+    {
+      "title": "Operations Research",
+      "aliases": [],
+      "issns": [
+        "0030-364X"
+      ],
+      "issnL": "0030-364X",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "trackingSince": 1990,
+      "sourceUrl": "https://jsom.utdallas.edu/the-utd-top-100-business-school-research-rankings/",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S125775545",
+          "sourceId": "https://openalex.org/S125775545",
+          "sourceTitle": "Operations Research",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "8742d95d342bb7026cd12e57daf34b5268f479fd23d66637044d1508ef450e25",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "OPERATIONS RESEARCH",
+        "sourceRow": 16462,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0030-364X"
+        ]
+      }
+    },
+    {
+      "title": "Journal of Operations Management",
+      "aliases": [],
+      "issns": [
+        "0272-6963",
+        "1873-1317"
+      ],
+      "issnL": "0272-6963",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "trackingSince": 1990,
+      "sourceUrl": "https://jsom.utdallas.edu/the-utd-top-100-business-school-research-rankings/",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S142306484",
+          "sourceId": "https://openalex.org/S142306484",
+          "sourceTitle": "Journal of Operations Management",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "dec1deb33b46388c5f26ce3b236b5e7374109829b8ad3180ef105badcb09d98b",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF OPERATIONS MANAGEMENT",
+        "sourceRow": 12927,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0272-6963",
+          "1873-1317"
+        ]
+      }
+    },
+    {
+      "title": "Manufacturing and Service Operations Management",
+      "aliases": [],
+      "issns": [
+        "1523-4614",
+        "1526-5498"
+      ],
+      "issnL": "1523-4614",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "trackingSince": 1999,
+      "sourceUrl": "https://jsom.utdallas.edu/the-utd-top-100-business-school-research-rankings/",
+      "identityEvidence": [
+        {
+          "provider": "Crossref",
+          "url": "https://api.crossref.org/journals/1523-4614",
+          "sourceTitle": "Manufacturing & Service Operations Management",
+          "method": "reviewed_title_variant_and_registered_issn",
+          "sourceRecordHash": "d399677c2af656b5d68664d3135007d35ded6e78fa31de2b4920afccb72c2e48",
+          "checkedOn": "2026-10-24"
+        },
+        {
+          "provider": "Crossref",
+          "url": "https://api.crossref.org/journals/1523-4614",
+          "sourceTitle": "Manufacturing & Service Operations Management",
+          "method": "registered_title_and_issn",
+          "sourceRecordHash": "d399677c2af656b5d68664d3135007d35ded6e78fa31de2b4920afccb72c2e48",
+          "checkedOn": "2026-10-24"
+        },
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S81410195",
+          "sourceId": "https://openalex.org/S81410195",
+          "sourceTitle": "Manufacturing & Service Operations Management",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "12bf41bfdf476c06bf4735aca6394232b87398ff2daa5a05ff245f59b16f03b8",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24"
+    },
+    {
+      "title": "Production and Operations Management",
+      "aliases": [],
+      "issns": [
+        "1059-1478",
+        "1937-5956"
+      ],
+      "issnL": "1059-1478",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "trackingSince": 1992,
+      "sourceUrl": "https://jsom.utdallas.edu/the-utd-top-100-business-school-research-rankings/",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S149070780",
+          "sourceId": "https://openalex.org/S149070780",
+          "sourceTitle": "Production and Operations Management",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "7f5067cbde44b5e67b1ee0737e619e0c0c1cc0f9df43300c5a5542e54d390304",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "PRODUCTION AND OPERATIONS MANAGEMENT",
+        "sourceRow": 17640,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1059-1478",
+          "1937-5956"
+        ]
+      }
+    },
+    {
+      "title": "Academy of Management Journal",
+      "aliases": [],
+      "issns": [
+        "0001-4273",
+        "1948-0989"
+      ],
+      "issnL": "0001-4273",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "trackingSince": 1990,
+      "sourceUrl": "https://jsom.utdallas.edu/the-utd-top-100-business-school-research-rankings/",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S117778295",
+          "sourceId": "https://openalex.org/S117778295",
+          "sourceTitle": "Academy of Management Journal",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "1698f5453c8186d15edf00c67e6a0ba47a000cdb75f02dde45ba5362528d63c5",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "ACADEMY OF MANAGEMENT JOURNAL",
+        "sourceRow": 45,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0001-4273",
+          "1948-0989"
+        ]
+      }
+    },
+    {
+      "title": "Academy of Management Review",
+      "aliases": [],
+      "issns": [
+        "0363-7425",
+        "1930-3807"
+      ],
+      "issnL": "0363-7425",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "trackingSince": 1990,
+      "sourceUrl": "https://jsom.utdallas.edu/the-utd-top-100-business-school-research-rankings/",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S46763546",
+          "sourceId": "https://openalex.org/S46763546",
+          "sourceTitle": "Academy of Management Review",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "a38b6470ab052233994c53da99784490ba6442380cac0cdcb8456efe263c8fce",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "ACADEMY OF MANAGEMENT REVIEW",
+        "sourceRow": 48,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0363-7425",
+          "1930-3807"
+        ]
+      }
+    },
+    {
+      "title": "Administrative Science Quarterly",
+      "aliases": [],
+      "issns": [
+        "0001-8392",
+        "1930-3815"
+      ],
+      "issnL": "0001-8392",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "trackingSince": 1990,
+      "sourceUrl": "https://jsom.utdallas.edu/the-utd-top-100-business-school-research-rankings/",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S143668711",
+          "sourceId": "https://openalex.org/S143668711",
+          "sourceTitle": "Administrative Science Quarterly",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "1698f5453c8186d15edf00c67e6a0ba47a000cdb75f02dde45ba5362528d63c5",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "ADMINISTRATIVE SCIENCE QUARTERLY",
+        "sourceRow": 436,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0001-8392",
+          "1930-3815"
+        ]
+      }
+    },
+    {
+      "title": "Organization Science",
+      "aliases": [],
+      "issns": [
+        "1047-7039"
+      ],
+      "issnL": "1047-7039",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "trackingSince": 1990,
+      "sourceUrl": "https://jsom.utdallas.edu/the-utd-top-100-business-school-research-rankings/",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S206124708",
+          "sourceId": "https://openalex.org/S206124708",
+          "sourceTitle": "Organization Science",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "d8a760f55477e82f881a3e6fc86113dd98dda3d402b608a29c3e8b0432760497",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "ORGANIZATION SCIENCE",
+        "sourceRow": 16551,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1047-7039"
+        ]
+      }
+    },
+    {
+      "title": "Journal of International Business Studies",
+      "aliases": [],
+      "issns": [
+        "0047-2506",
+        "1478-6990"
+      ],
+      "issnL": "0047-2506",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "trackingSince": 1990,
+      "sourceUrl": "https://jsom.utdallas.edu/the-utd-top-100-business-school-research-rankings/",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S38024979",
+          "sourceId": "https://openalex.org/S38024979",
+          "sourceTitle": "Journal of International Business Studies",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "13255c902bb80e47553410711300cf60ee18d96b5c355685828e09b2206f59d4",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF INTERNATIONAL BUSINESS STUDIES",
+        "sourceRow": 12333,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0047-2506",
+          "1478-6990"
+        ]
+      }
+    },
+    {
+      "title": "Strategic Management Journal",
+      "aliases": [],
+      "issns": [
+        "0143-2095",
+        "1097-0266"
+      ],
+      "issnL": "0143-2095",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "included",
+      "trackingSince": 1990,
+      "sourceUrl": "https://jsom.utdallas.edu/the-utd-top-100-business-school-research-rankings/",
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S102949365",
+          "sourceId": "https://openalex.org/S102949365",
+          "sourceTitle": "Strategic Management Journal",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "b426dec326f50234d1917b6dd17fd357d6ca69f976da5e53cb968aac856b1446",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "STRATEGIC MANAGEMENT JOURNAL",
+        "sourceRow": 20087,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0143-2095",
+          "1097-0266"
+        ]
+      }
+    }
+  ],
+  "identifierVerification": {
+    "checkedOn": "2026-10-24",
+    "withISSN": 24,
+    "withISSNL": 23,
+    "unresolved": 0,
+    "method": "source title candidate + registry/API title and ISSN verification; publisher/ISSN registry overrides for conflicts",
+    "doesNotImplyIndependentOfficialMembershipVerification": true,
+    "verifiedISSNCount": 44
+  },
+  "updatedOn": "2026-10-24"
+}

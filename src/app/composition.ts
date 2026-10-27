@@ -1,4 +1,11 @@
+import { createHeaderSelectionStore } from './adapters/header-selection.js';
+import { createKeywordCatalog } from './keyword-catalog.js';
 import { SERVICE_NAMES, type ServiceMap } from '../contracts/index.js';
+import { withSavedCitationGraphs } from './citation-cache.js';
+import { createLiveMetrics } from './live-metrics.js';
+import { createPublicMetricsProvider } from './public-metrics.js';
+import { createTermLibrary, TERM_ALIASES_KEY } from './term-library.js';
+import { importDefaultTopList } from './default-top.js';
 import { createProvenance } from '../contracts/provenance.js';
 import type { HttpClient } from '../contracts/http.js';
 import type { JobContext } from '../contracts/jobs.js';
@@ -26,8 +33,6 @@ import { createCitationsService } from '../modules/citations/index.js';
 import { createFulltextService } from '../modules/fulltext/index.js';
 import { createKeywordsService } from '../modules/keywords/index.js';
 import {
-  createCustomMetricsProvider,
-  createMetricsService,
   createTopResolver,
   type TopResolver,
 } from '../modules/metrics/index.js';
@@ -68,12 +73,20 @@ import { createJobContextFactory } from './job-context.js';
 import { createAppLogger } from './logger.js';
 import { createAiModelLister } from './ai-models.js';
 import { createAiCredentialManager } from './ai-credential.js';
+import { createSourceCredentialManager,withSourceCredentials } from './source-credentials.js';
 import { createJournalCatalog } from './journal-catalog.js';
 import { builtinTopLists } from './top-lists.js';
+import { reapplyTopFlags as reapplyTopFlagsToStorage } from './top-reapply.js';
+import { createJournalMaintenance } from './journal-maintenance.js';
 import { createItemTreeColumns, type ItemTreeColumnHandle } from './item-tree-columns.js';
 import { assertRuntimeCapabilities, type RuntimeMainWindow, type RuntimeScope, type RuntimeZotero } from './runtime.js';
 import { createUiBridge } from './ui.js';
 import { CONTRACTS_VERSION } from '../contracts/version.js';
+import { createCloudSync, type CloudSync } from './cloud-sync.js';
+import { createCloudSyncData } from './cloud-sync-data.js';
+import { createCloudWebDav, describeZoteroWebDav, readZoteroWebDav } from './adapters/cloud-webdav.js';
+import { createCloudRecordData, createSyncLibraryMapping, combineSyncData } from './cloud-sync-records.js';
+import { createCloudSyncState } from './cloud-sync-state.js';
 
 export interface CompositionOptions extends RuntimeScope {
   zotero: RuntimeZotero;
@@ -104,6 +117,8 @@ export interface CompositionOptions extends RuntimeScope {
 }
 
 export interface PaperEnricherApp {
+  readonly cloudSync: CloudSync | null;
+  readonly journalCatalog: ReturnType<typeof createJournalCatalog>;
   readonly container: MutableServiceContainer;
   readonly registry: ReturnType<typeof createModuleRegistry>;
   readonly events: EventBus<AppEvents>;
@@ -312,8 +327,7 @@ function createLiveTopResolver(prefs: PrefAccess): TopResolver {
 }
 
 function readAliasEntries(prefs: PrefAccess): Array<{ alias: string; canonical: string }> {
-  const stored = readJsonPref<Partial<UiPreferences>>(prefs, UI_PREFERENCES_KEY, {});
-  return (stored.journalAliases ?? []).map((entry) => ({ alias: entry.from, canonical: entry.to }));
+  return readJsonPref(prefs, TERM_ALIASES_KEY, []);
 }
 
 function readWeights(prefs: PrefAccess): Partial<Record<RecommendationScoreName, number>> {
@@ -330,11 +344,13 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   const logger = createAppLogger({ zotero, level: options.logLevel ?? 'info', now });
 
   const prefs: PrefAccess = options.inMemory ? createMemoryPrefAccess() : createZoteroPrefAccess(zotero);
-  const settings: SettingsStore = options.overrides?.settings ?? createPrefsSettingsStore(prefs);
+  let invalidateMetricColumns = () => {};
+  const settings: SettingsStore = options.overrides?.settings ?? createPrefsSettingsStore(prefs, moduleId => { if (moduleId === 'metrics') invalidateMetricColumns(); });
   const preferences = createPrefsUiPreferenceStore(prefs);
   const customSources = createPrefsCustomSourceRegistry(prefs);
   const credentials = createCredentialStore({ zotero, services: options.services });
   const http = options.http ?? createZoteroHttpClient(zotero);
+  const sourceCredentials=createSourceCredentialManager(credentials,settings,http);
 
   const reader = createZoteroLibraryGateway(zotero);
   const backend: StorageBackend = options.inMemory
@@ -357,7 +373,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     options.overrides?.abstract ??
     createAbstractService({
       http,
-      settings,
+      settings:withSourceCredentials(settings,sourceCredentials),
       storage,
       customSources,
       resolveCredential: (ref) => credentials.resolve(ref),
@@ -368,10 +384,23 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     options.overrides?.affiliation ??
     createAffiliationService({
       http,
-      settings,
+      settings:withSourceCredentials(settings,sourceCredentials),
       customSources,
       resolveCredential: (ref) => credentials.resolve(ref),
       pdfText,
+      store: storage.affiliations ? {
+        async read(item, ctx) {
+          if (!ctx) throw new Error('机构存储缺少任务上下文');
+          const result = await storage.affiliations!.readAffiliation(item, ctx);
+          if (result.status === 'failed' || result.status === 'cancelled') throw new Error(result.error?.message ?? '机构读取失败');
+          return result.value;
+        },
+        async write(item, value, ctx) {
+          if (!ctx) throw new Error('机构存储缺少任务上下文');
+          const result = await storage.affiliations!.writeAffiliation(item, value, ctx);
+          if (!result.value || !['written', 'skipped'].includes(result.value.status)) throw new Error(result.error?.message ?? result.value?.reason ?? '机构保存失败');
+        },
+      } : undefined,
     });
 
   const fulltext =
@@ -404,7 +433,8 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   const citations =
     options.overrides?.citations ??
     createCitationsService({
-      settings,
+      storage,
+      settings:withSourceCredentials(settings,sourceCredentials),
       http,
       credentials: { resolve: (ref: string) => credentials.resolve(ref) },
       rateLimiter: createRateLimiter({ minIntervalMs: 1100, blockDurationMs: 60_000 }),
@@ -412,12 +442,15 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
 
   const metrics =
     options.overrides?.metrics ??
-    createMetricsService({
-      providers: [...customSources.list('partition'), ...customSources.list('if')].map((source) =>
-        createCustomMetricsProvider({ source, client: http }),
-      ),
+    createLiveMetrics({
+      fallback: createPublicMetricsProvider(),
+      cache: createJournalCatalog({ backend }),
+      storage,
+      sources: field => customSources.list(field),
+      settings,
+      http,
+      resolveCredential: ref => credentials.resolve(ref),
       top: createLiveTopResolver(prefs),
-      aggregatorId: 'metrics',
     });
 
   const storedPrefs = readJsonPref<Partial<UiPreferences>>(prefs, UI_PREFERENCES_KEY, {});
@@ -465,10 +498,13 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     });
 
   const defaultLibraryId = zotero.Libraries?.userLibraryID ?? 1;
+  const termLibrary = createTermLibrary(storage.keywords, prefs, aliases => {
+    if ('setAliasTable' in keywords && typeof keywords.setAliasTable === 'function') keywords.setAliasTable({ entries: aliases });
+  });
   const recommendations =
     options.overrides?.recommendations ??
     createRecommendationsService({
-      citations,
+      citations: withSavedCitationGraphs(citations, storage),
       keywords,
       metrics,
       storage,
@@ -507,9 +543,30 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   /** 每个服务商一个凭据槽，切换服务商时各用各的 Key。 */
   const aiCredential = createAiCredentialManager(credentials);
   /** 本地期刊信息目录：同一期刊的指标只查一次。 */
-  const journalCatalog = createJournalCatalog({ backend });
+  const journalCatalog = createJournalCatalog({ backend,
+    knownJournals: async () => readJsonPref<string[]>(prefs, 'journals.knownTitles', []),
+    topJournals: async () => readJsonPref<Partial<UiPreferences>>(prefs, UI_PREFERENCES_KEY, {}).topJournalList ?? [],
+  });
   /** 内置 Top 名单（生成期常量，随 bundle 内联，不读外部文件）。 */
   const topListCatalog = builtinTopLists();
+  /**
+   * 名单改动后按新名单重算已保存指标的 Top 标识。
+   *
+   * Top 是存量数据（指标记录里的 `topJournal` + 一条 Top 伪指标），保存名单本身不会改动它；
+   * 不重算就会出现「名单里删掉了，条目上的 TOP 还留着」。这里只写变化过的期刊。
+   */
+  const reapplyTopFlags = () =>
+    reapplyTopFlagsToStorage({
+      topTitles:readJsonPref<Partial<UiPreferences>>(prefs, UI_PREFERENCES_KEY, {}).topJournalList??[],
+      source: backend,
+      resolver: createLiveTopResolver(prefs),
+      writeMetrics: (metrics, ctx) => services.storage.writeMetrics(metrics, ctx),
+      createContext: (jobId: string) => createJobContext(jobId, new AbortController().signal),
+      logger: logger.child('top-list'),
+    }).then((outcome) => {
+      if (outcome.updated > 0) invalidateMetricColumns();
+      return outcome;
+    });
   // 面板只拿得到脱敏后的凭据标签，实际引用从已保存的偏好里取。
   const listAiModels = (baseUrl: string, credentialRef: string | null) => {
     const saved = readJsonPref<Partial<UiPreferences>>(prefs, UI_PREFERENCES_KEY, {});
@@ -544,6 +601,26 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       });
     }
   };
+  const cloudState = createCloudSyncState(zotero);
+  const cloudSync = storage.keywords ? createCloudSync({
+    prefs,
+    expanded: true,
+    state: cloudState,
+    local: combineSyncData(createCloudSyncData({ prefs, settings, preferences, keywords: storage.keywords,
+      exclusive: operation => termLibrary.withExclusive(operation),
+      context: () => createJobContext('cloud-sync', new AbortController().signal),
+      onApplied: () => {
+        applyAiConfig();
+        invalidateMetricColumns();
+        if ('setAliasTable' in keywords && typeof keywords.setAliasTable === 'function') {
+          keywords.setAliasTable({ entries: readJsonPref(prefs, 'keywords.aliases', []) });
+        }
+      },
+    }), createCloudRecordData({ backend, mapping: createSyncLibraryMapping(zotero), state: cloudState, now })),
+    connect: async () => createCloudWebDav(zotero, await readZoteroWebDav(zotero), 'data-v2.json'),
+    now,
+  }) : null;
+  const cloudSyncSettings = cloudSync ? { sync: cloudSync, describe: () => describeZoteroWebDav(zotero) } : undefined;
   /** 打开一个不依赖选中条目的窗口（设置里的按钮用）。 */
   const openExtraWindow = (kind: 'journals' | 'topJournals', id: string, label: string): void => {
     const main = zotero.getMainWindow?.() ?? null;
@@ -572,11 +649,14 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   };
 
   const paneHandle = {
+    openExternal:(url:string)=>zotero.launchURL?.(url),
+    cloudSyncSettings,
     services,
     preferenceStore: preferences,
     // 键名必须与面板脚本读取的一致（settings-pane.ts 读 app.listModels）。
     listModels: listAiModels,
     aiCredential,
+    sourceCredentials,
     applyAiConfig,
     /** 打开「期刊信息」窗口（设置里的按钮调用）。 */
     openJournalsWindow: (): void => {
@@ -585,6 +665,12 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     /** 打开「Top 期刊名单」窗口。 */
     openTopJournalsWindow: (): void => {
       openExtraWindow('topJournals', 'pe-top-journals', 'Top 期刊名单');
+    },
+    openKeywordListWindow: (): void => {
+      const main=zotero.getMainWindow?.();
+      if(!main?.openDialog||!storage.keywords)return;
+      const keywordCatalog=createKeywordCatalog({backend,store:storage.keywords,library:termLibrary,onChanged:items=>itemColumns.invalidate(items)});
+      main.openDialog('chrome://paper-enricher/content/terms.xhtml','pe-keyword-catalog','chrome,centerscreen,resizable=yes,width=1000,height=700',{keywordCatalog});
     },
   };
   const sharedZotero = zotero as unknown as Record<string, unknown>;
@@ -601,6 +687,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     createContext: (jobId: string) => createJobContext(jobId, new AbortController().signal),
   });
 
+  invalidateMetricColumns = () => itemColumns.invalidate();
   const disabled = new Set(options.disabledModules ?? []);
   if (options.agent?.settings) writeAgentSettings(prefs, options.agent.settings);
   const agentIntegration: AgentIntegration | null = disabled.has('agent')
@@ -613,8 +700,9 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
         prefs,
         backend,
         credentialStore: credentials,
-        pluginVersion: options.pluginVersion ?? '0.3.44',
+        pluginVersion: options.pluginVersion ?? '0.3.89',
         contractsVersion: CONTRACTS_VERSION,
+        pdfText,
         now,
         socketFactory: options.agent?.socketFactory,
         discoveryWriter: options.agent?.discoveryWriter,
@@ -633,6 +721,9 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     extraTools: () => agentIntegration?.menuItems ?? [],
     extraWindowArgs: () =>
       ({
+        cloudSyncSettings,
+        sourceCredentials,
+        openExternal:paneHandle.openExternal,
         ...(agentIntegration
           ? {
               agentContribution: agentIntegration.contribution,
@@ -644,8 +735,24 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
           : {}),
         // 「期刊信息」窗口用它读取本地期刊目录。
         catalog: journalCatalog,
+        termLibrary,
+        createRecommendationPager: () => {
+          const service=recommendations as Partial<ReturnType<typeof createRecommendationsService>>;
+          let session=service.createSession?.();
+          return {reset(){session=service.createSession?.();},next(request: import('../contracts/recommendations.js').RecommendationRequest,ctx:JobContext){return session?.next(request,ctx)??recommendations.recommend(request,ctx);}};
+        },
+        headerSelections: createHeaderSelectionStore(prefs),
+        onItemSaved: (item: import('../contracts/identity.js').ItemRef) => itemColumns.invalidate([item]),
         // 「Top 期刊名单」窗口用它一键并入内置名单。
         topLists: topListCatalog,
+        // 保存名单后按新名单重算已保存指标的 Top 标识（返回值用于状态行）。
+        applyTopList: () => reapplyTopFlags(),
+        // 「期刊信息」窗口的删除 / 一键清除：只删插件自己的期刊记录（store 里的 metrics 记录）。
+        journalMaintenance: createJournalMaintenance({
+          backend,
+          onChanged: () => invalidateMetricColumns(),
+        }),
+          importDefaultTopList: () => importDefaultTopList(prefs, preferences, topListCatalog),
       }) as Record<string, unknown>,
   });
 
@@ -687,6 +794,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   };
 
   return {
+    cloudSync,
     container,
     registry,
     events,
@@ -694,6 +802,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     logger,
     services,
     ui,
+    journalCatalog,
     itemColumns,
     agent: agentIntegration,
     pdfText,
@@ -701,6 +810,8 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     async start() {
       if (started) return;
       await Promise.resolve(zotero.initializationPromise);
+      // Pull before mounting UI, including installation into an already running Zotero.
+      if (!options.inMemory) await cloudSync?.start();
       await registry.startAll({ services: container, logger });
       itemColumns.register();
       // 启动时已经打开的主窗口不会收到 onMainWindowLoad，这里补挂。
@@ -708,6 +819,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       started = true;
     },
     async stop() {
+      await cloudSync?.stop();
       // 先取消在跑的任务，再注销界面，最后逆序停止模块。
       queue.cancelAll('插件正在停用');
       for (const dispose of columnPickerBindings.values()) dispose();

@@ -19,6 +19,7 @@ import { extractUsage } from './usage.js';
 export type StructuredMode = 'json_schema' | 'json_object' | 'none';
 
 export interface ChatTransport {
+  sessionId?: string;
   http: HttpClient;
   sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
   nowMs: () => number;
@@ -27,6 +28,7 @@ export interface ChatTransport {
 }
 
 export interface ChatCallInput {
+  connectionProbe?: boolean;
   config: AiProviderConfig;
   apiKey: string;
   messages: readonly ChatMessage[];
@@ -163,9 +165,14 @@ function buildRequestBody(input: ChatCallInput): Record<string, unknown> {
     model: input.config.model,
     messages: input.messages.map((message) => ({ role: message.role, content: message.content })),
   };
+  // 短结构化任务与连接探测使用相同的非思考模式，避免输出预算全被推理耗尽。
+  if (/deepseek.*(?:v4|flash)|^deepseek-flash$/i.test(input.config.model)) body.thinking = { type: 'disabled' };
+  if (input.connectionProbe) {
+    body.max_tokens = input.maxOutputTokens ?? 128;
+  }
   if (input.mode === 'none') {
-    // 最小请求：只带 model + messages。部分模型拒绝自定义 temperature/max_tokens，
-    // 而这里只想确认"地址+密钥+模型能不能用"，不该被这些可选参数挡住。
+    // 最小请求不带 response_format/temperature；连接探测仍限制输出，
+    // DeepSeek 探测显式关闭思考，避免小输出上限被思考内容耗尽。
     return body;
   }
   body.temperature = 0;
@@ -183,6 +190,13 @@ function buildRequestBody(input: ChatCallInput): Record<string, unknown> {
     body.response_format = { type: 'json_object' };
   }
   return body;
+}
+
+/** Go 要求真实客户端标识和稳定会话 id；只对官方 Go 地址发送。 */
+export function providerRoutingHeaders(baseUrl: string, sessionId: string): Record<string, string> {
+  return /^https:\/\/opencode\.ai\/(?:zen\/go|inference\/go)(?:\/|$)/i.test(baseUrl)
+    ? { 'x-opencode-session': sessionId, 'user-agent': 'zotero-paper-enricher/0.3.49' }
+    : {};
 }
 
 function indicatesUnsupportedStructuredOutput(text: string): boolean {
@@ -217,6 +231,7 @@ export async function callChatCompletion(input: ChatCallInput): Promise<ChatCall
   const attempts: ChatAttempt[] = [];
   const body = JSON.stringify(buildRequestBody(input));
   const headers: Record<string, string> = {
+    ...providerRoutingHeaders(input.config.baseUrl, input.transport.sessionId ??= `pe-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`),
     'content-type': 'application/json',
     accept: 'application/json',
     authorization: `Bearer ${input.apiKey}`,

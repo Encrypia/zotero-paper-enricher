@@ -1,11 +1,11 @@
 import type { FieldId } from '../../contracts/settings.js';
-import { SETTINGS_SECTIONS } from '../contributions.js';
 import { AI_PROVIDER_PRESETS, aiProviderPreset, guessProviderId } from '../ai-providers.js';
 import type { SettingsController, SettingsFormModel } from '../settings-state.js';
 import type { DomDocument, DomElement } from './dom-types.js';
 import { currentDocument, requireElement } from './dom-types.js';
 import type { MessageScope, UiMessage } from '../messages.js';
 import { createElement, renderMessages, setStatusLine } from './shared.js';
+import { SOURCE_CREDENTIAL_FIELDS, type SourceCredentialAccess } from '../source-credentials.js';
 
 /**
  * 设置窗口 DOM 绑定（人工验收）。
@@ -28,6 +28,8 @@ export interface AiCredentialSaveResult {
 }
 
 export interface SettingsWindowOptions {
+  openExternal?:(url:string)=>void;
+  sourceCredentials?:SourceCredentialAccess;
   controller: SettingsController;
   doc?: DomDocument | null;
   /** 拉取服务商可用模型。 */
@@ -46,13 +48,12 @@ export interface SettingsWindowOptions {
   openJournalsWindow?: () => void;
   /** 打开「Top 期刊名单」窗口。 */
   openTopJournalsWindow?: () => void;
+  openKeywordListWindow?: () => void;
 }
 
-function sectionDescription(moduleId: string): string {
-  return SETTINGS_SECTIONS.find((section) => section.moduleId === moduleId)?.description ?? '';
-}
 
 interface RowOptions {
+  labelNode?:DomElement;
   /** 行首标签；省略时只渲染控件。 */
   label?: string;
   /** 控件（input/textarea/select）。 */
@@ -77,12 +78,12 @@ function row(doc: DomDocument, options: RowOptions): DomElement {
     const label = createElement(doc, 'label', { text: options.label ?? '' });
     label.append(options.toggle);
     body.append(label);
+  } else if(options.labelNode) {
+    body.append(options.labelNode);
   } else if (options.label) {
     body.append(createElement(doc, 'label', { text: options.label, className: 'row-label' }));
   }
   if (options.control) body.append(options.control);
-  if (options.hint) body.append(createElement(doc, 'small', { text: options.hint, className: 'cell-hint' }));
-  if (options.hints) body.append(...options.hints);
   element.append(body);
 
   if (options.actions?.length) {
@@ -210,7 +211,59 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
   const modulesHost = createElement(doc, 'div');
   const persistent = createPersistentSections(doc, controller, options);
   // 同一批节点只 append 一次；之后重画只替换模块区块。
-  root.append(modulesHost, persistent.preferences, persistent.ai);
+  const sourceKeys=createElement(doc,'section');sourceKeys.setAttribute('id','source-api-keys');
+  sourceKeys.append(createElement(doc,'h2',{text:'学术数据索引API Key'}));
+  sourceKeys.append(createElement(doc,'p',{text:'注册并获取对应站点的APIKey以提高抓取成功率'}));
+  let disposed=false;
+  for(const provider of SOURCE_CREDENTIAL_FIELDS){
+    const key=input(doc,'','password');key.setAttribute('id',`source-key-${provider.id}`);key.setAttribute('autocomplete','off');key.setAttribute('aria-label',provider.label);
+    const feedback=createElement(doc,'span');
+    feedback.setAttribute('id',`source-key-status-${provider.id}`);
+    feedback.setAttribute('role','status');
+    feedback.setAttribute('aria-live','polite');
+    feedback.setAttribute('style','display:inline-block;min-width:1.5em;text-align:center');
+    const show=(symbol:string,message:string)=>{
+      if(disposed)return;
+      feedback.textContent=symbol;feedback.title=message;feedback.setAttribute('aria-label',message);
+    };
+    let hasSaved=false,busy=false;
+    const refresh=async()=>{
+      const mask=await options.sourceCredentials?.masked(provider.id);
+      if(!disposed){hasSaved=!!mask;key.setAttribute('placeholder',mask??'未设置');}
+    };
+    const saveKey=()=>{
+      if(busy||disposed)return;
+      if(!key.value.trim()&&!hasSaved){show('x','请输入 API Key');return;}
+      void(async()=>{
+        busy=true;key.disabled=true;
+        let saved=false;
+        show('…','正在保存并验证');
+        try {
+          const access=options.sourceCredentials;
+          if(!access)throw Error('密钥存储不可用');
+          if(key.value.trim())await access.save(provider.id,key.value);
+          saved=true;key.value='';await refresh();
+          const result=await access.validate(provider.id);
+          show(result.status==='valid'?'√':result.status==='invalid'?'x':'?',result.message);
+        }catch{show(saved?'?':'x',saved?'已保存；暂时无法验证，请稍后按回车重试':'保存失败，请重新输入或稍后重试');}
+        finally{busy=false;key.disabled=false;}
+      })();
+    };
+    key.addEventListener('input',()=>{show('','');});
+    onEnter(key,saveKey);
+    const link=createElement(doc,'a',{text:provider.label,className:'row-label'});
+    link.setAttribute('href',provider.signupUrl);
+    link.setAttribute('target','_blank');
+    link.setAttribute('rel','noopener noreferrer');
+    link.setAttribute('style','color:inherit;text-decoration:underline;font-weight:400;white-space:nowrap');
+    link.title='打开注册或 API Key 申请页面';
+    link.addEventListener('click',event=>{
+      if(options.openExternal){event.preventDefault();options.openExternal(provider.signupUrl);}
+    });
+    sourceKeys.append(row(doc,{labelNode:link,control:key,actions:[feedback]}));
+    void refresh().then(()=>{if(hasSaved&&!busy&&!key.value)show('?','已保存，按回车验证');}).catch(()=>show('?','读取状态失败'));
+  }
+  root.append(sourceKeys,modulesHost, persistent.preferences, persistent.ai);
 
   const render = (model: SettingsFormModel): void => {
     if (status) setStatusLine(status, `${model.statusLine}${model.isDefault ? ' · 全部为默认配置' : ''}`);
@@ -231,8 +284,8 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
 
   const unsubscribe = controller.subscribe((model) => render(model));
   void controller.load();
-  render(controller.model);
   return () => {
+    disposed=true;
     unsubscribe();
     controller.dispose();
   };
@@ -258,18 +311,9 @@ function renderModules(
   for (const module of model.modules) {
     const section = createElement(doc, 'section', { className: 'section' });
     section.append(createElement(doc, 'h2', { text: module.title }));
-    section.append(createElement(doc, 'p', { text: sectionDescription(module.moduleId), className: 'muted' }));
     for (const field of module.fields) {
       const fieldBox = createElement(doc, 'div', { className: 'field' });
-      fieldBox.append(
-        row(doc, {
-          label: field.label,
-          toggle: checkbox(doc, '', field.enabled, (next) => {
-            void controller.setFieldEnabled(module.moduleId, field.field as FieldId, next);
-          }),
-          hint: field.hint,
-        }),
-      );
+      if (module.fields.length > 1) fieldBox.append(createElement(doc, 'h3', { text: field.label }));
 
       const list = createElement(doc, 'ol', { className: 'provider-list' });
       field.providers.forEach((provider, index) => {
@@ -281,9 +325,6 @@ function renderModules(
         );
         item.append(createElement(doc, 'span', { text: String(index + 1), className: 'provider-index' }));
         item.append(createElement(doc, 'span', { text: provider.label, className: 'provider-label' }));
-        if (provider.credentialLabel) {
-          item.append(createElement(doc, 'small', { text: provider.credentialLabel, className: 'cell-hint' }));
-        }
         const actions = createElement(doc, 'span', { className: 'row-actions' });
         if (index > 0) {
           actions.append(
@@ -302,7 +343,7 @@ function renderModules(
         item.append(actions);
         list.append(item);
       });
-      fieldBox.append(list);
+      if (field.field !== 'partition') fieldBox.append(list);
 
       if (field.template !== null) {
         const templateInput = input(doc, field.template, 'text');
@@ -327,7 +368,11 @@ function renderModules(
             }),
           );
         } else if (field.templateSample) {
-          fieldBox.append(createElement(doc, 'p', { text: `样例：${field.templateSample}`, className: 'muted' }));
+          const preview = createElement(doc, 'div', { className: 'template-preview-row' });
+          const sample = createElement(doc, 'div', { text: field.templateSample, className: 'template-sample template-preview-box' });
+          const legend = createElement(doc, 'div', { className: 'template-fields' });
+          for (const text of ['中科院大类：{cas_major}', '中科院小类：{cas_minor}', 'JCR 分区：{jcr_quartile}']) legend.append(createElement(doc, 'span', { text }));
+          preview.append(sample, legend); fieldBox.append(preview);
         }
       }
       section.append(fieldBox);
@@ -411,22 +456,14 @@ function createPersistentSections(
         }),
       ],
     }),
+    row(doc, { label: '关键词列表', actions: [button(doc, '查看关键词', () => options.openKeywordListWindow?.())] }),
   );
 
   // —— AI ——
   const ai = createElement(doc, 'section', { className: 'section' });
-  ai.append(createElement(doc, 'h2', { text: 'AI 供应商（AI总结 与 关键词标签共用）' }));
-  ai.append(
-    createElement(doc, 'p', {
-      text:
-        '选服务商 → 填接口地址 → 粘贴 API Key → 点「获取模型列表」即保存并读取可用模型。' +
-        '密钥存进 Zotero 的系统凭据库，配置里只保留引用，界面与日志都不会出现密钥本体。',
-      className: 'muted',
-    }),
-  );
+  ai.append(createElement(doc, 'h2', { text: 'AI 供应商' }));
   const aiFeedback = createElement(doc, 'div', { className: 'section-feedback' });
   aiFeedback.hidden = true;
-  ai.append(aiFeedback);
 
   /** 把某个区块的消息渲染到它自己的位置上（只留最新一条，避免越点越长）。 */
   const renderScoped = (container: DomElement, messages: readonly UiMessage[], scope: MessageScope): void => {
@@ -440,11 +477,16 @@ function createPersistentSections(
     container.hidden = !message;
   };
 
-  const providerSelect = createElement(doc, 'select', { className: 'provider-select' });
+  const nativeProvider = Boolean(doc.createXULElement);
+  const providerSelect = doc.createXULElement?.('menulist') ?? createElement(doc, 'select');
+  providerSelect.setAttribute('class', 'provider-select');
+  const providerOptions = doc.createXULElement?.('menupopup') ?? providerSelect;
+  if (nativeProvider) providerSelect.append(providerOptions);
   for (const preset of AI_PROVIDER_PRESETS) {
-    const option = createElement(doc, 'option', { text: preset.label });
+    const option = doc.createXULElement?.('menuitem') ?? createElement(doc, 'option', { text: preset.label });
+    if (nativeProvider) option.setAttribute('label', preset.label);
     option.setAttribute('value', preset.id);
-    providerSelect.append(option);
+    providerOptions.append(option);
   }
   const providerHint = createElement(doc, 'small', { text: '', className: 'cell-hint' });
 
@@ -483,6 +525,8 @@ function createPersistentSections(
   let providerInitialized = false;
 
   const persistAi = async (): Promise<void> => {
+    const preset = aiProviderPreset(providerSelect.value);
+    if (preset?.baseUrl) baseUrl.value = preset.baseUrl;
     await controller.setAiConfig({
       providerId: providerSelect.value,
       baseUrl: baseUrl.value.trim(),
@@ -550,6 +594,9 @@ function createPersistentSections(
 
   const syncProviderHint = (providerId: string): void => {
     providerHint.textContent = aiProviderPreset(providerId)?.note ?? '';
+    const preset = aiProviderPreset(providerId);
+    baseUrl.disabled = Boolean(preset?.baseUrl);
+    if (preset?.baseUrl) baseUrl.value = preset.baseUrl;
   };
 
   /** 已保存密钥的遮蔽文本；输入框等于它时表示"只是占位显示"，不是用户新输入。 */
@@ -571,9 +618,11 @@ function createPersistentSections(
     const found = options.checkCredential
       ? await options.checkCredential(providerId).catch(() => null)
       : null;
+    if (providerSelect.value !== providerId) return;
     credentialRef = found;
     const masked =
       found && options.maskCredential ? await options.maskCredential(providerId).catch(() => null) : null;
+    if (providerSelect.value !== providerId) return;
     showKeyMask(masked);
     keyHint.textContent = found
       ? '该服务商已保存密钥；要更换就直接粘贴新的再点「获取模型列表」。'
@@ -592,12 +641,18 @@ function createPersistentSections(
     void syncCredentialState(providerSelect.value);
   });
 
-  providerSelect.addEventListener('change', () => {
+  providerSelect.addEventListener(nativeProvider ? 'command' : 'change', () => {
     const preset = aiProviderPreset(providerSelect.value);
     if (preset?.baseUrl) baseUrl.value = preset.baseUrl;
     syncProviderHint(providerSelect.value);
     // 每个服务商一个凭据槽：切过去时看它自己有没有存过密钥。
-    void syncCredentialState(providerSelect.value);
+    const selectedProvider = providerSelect.value;
+    credentialRef = null;
+    showKeyMask(null);
+    models = [];
+    void syncCredentialState(selectedProvider).then(() => {
+      if (providerSelect.value === selectedProvider) void persistAi();
+    });
   });
 
   // 地址 / 模型 / 超时：回车或失焦即保存，不再单设按钮。
@@ -635,6 +690,7 @@ function createPersistentSections(
     }),
   );
 
+  ai.append(aiFeedback);
   return {
     preferences,
     ai,

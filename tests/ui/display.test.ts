@@ -145,7 +145,7 @@ describe('指标模板与 Top 三态', () => {
     const missing = renderImpactFactorCell([], { status: 'success', error: null, note: null });
     assert.equal(missing.text, '—');
     const value = renderImpactFactorCell([metric('jif', null, { value: 12.34 })], { status: 'success', error: null, note: null });
-    assert.equal(value.text, 'IF 12.3');
+    assert.equal(value.text, '12.3');
   });
 
   it('模板预览给出问题清单与样例', () => {
@@ -154,7 +154,7 @@ describe('指标模板与 Top 三态', () => {
     assert.ok(bad.issues.length > 0);
     const good = previewMetricTemplate(DEFAULT_METRIC_TEMPLATE);
     assert.equal(good.ok, true);
-    assert.equal(good.sample, 'Q1，Q2，JCR Q1');
+    assert.equal(good.sample, '1区，2区，JCR Q1');
   });
 });
 

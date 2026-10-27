@@ -1,7 +1,8 @@
 import type { HistoryEntry, StorageRecordKind } from '../../contracts/storage.js';
-import type { StoredRecordEnvelope, StorageBackend, UndoRecord } from '../../modules/storage/index.js';
+import type { StoredRecordEnvelope, UndoRecord } from '../../modules/storage/index.js';
 import type { RuntimeZotero } from '../runtime.js';
 import { joinLocalPath } from './local-path.js';
+import type { SyncRecordBackend, RecordChange } from '../cloud-sync-records.js';
 
 export interface FileBackendOptions {
   /** 插件数据目录；缺省 `<Zotero.DataDirectory.dir>/paper-enricher`。 */
@@ -26,7 +27,8 @@ function recordKeyOf(kind: StorageRecordKind, key: string): string {
 }
 
 function clone<T>(value: T): T {
-  return structuredClone(value);
+  // 本后端只接受 JSON 持久化数据；Zotero bootstrap 沙箱可能没有 structuredClone。
+  return JSON.parse(JSON.stringify(value)) as T;
 }
 
 function joinPath(directory: string, name: string): string {
@@ -73,7 +75,7 @@ function parseDocument(text: string): BackendDocument | null {
 export function createZoteroFileBackend(
   zotero: RuntimeZotero,
   options: FileBackendOptions = {},
-): StorageBackend {
+): SyncRecordBackend {
   const file = zotero.File;
   const dataDir = zotero.DataDirectory?.dir;
   const directory = options.directory ?? (dataDir ? joinPath(dataDir, 'paper-enricher') : null);
@@ -85,6 +87,7 @@ export function createZoteroFileBackend(
   let document: BackendDocument | null = null;
   let lastSerialized: string | null = null;
   let pending: Promise<void> = Promise.resolve();
+  let metricsRevision = 0;
 
   const ensureDirectory = async (): Promise<void> => {
     await file?.createDirectoryIfMissingAsync?.(directory);
@@ -123,18 +126,25 @@ export function createZoteroFileBackend(
     lastSerialized = text;
   };
 
-  const mutate = async (change: (document: BackendDocument) => void): Promise<void> => {
-    const current = await load();
-    change(current);
-    const snapshot = structuredClone(current);
-    pending = pending.then(() => flush(snapshot)).catch((error: unknown) => {
+  const mutate = async (change: (document: BackendDocument) => void, affectsMetrics = false): Promise<void> => {
+    const operation = pending.then(async () => {
+      const snapshot = clone(await load());
+      change(snapshot);
+      await flush(snapshot);
+      // 落盘成功后才发布内存状态，失败的审计不能表现为已经记录。
+      document = snapshot;
+      if (affectsMetrics) metricsRevision++;
+    });
+    pending = operation.catch((error: unknown) => {
       zotero.logError?.(error);
     });
-    await pending;
+    // 队列可继续，但本次调用必须向上报告失败，让写入保护生效。
+    await operation;
   };
 
   return {
     id: 'zotero-file',
+    get metricsRevision() { return metricsRevision; },
 
     async getRecord(kind, key) {
       const current = await load();
@@ -145,7 +155,19 @@ export function createZoteroFileBackend(
     async putRecord(record) {
       await mutate((current) => {
         current.records[recordKeyOf(record.kind, record.key)] = clone(record);
-      });
+      }, record.kind === 'metrics');
+    },
+    async applySyncRecords(changes: RecordChange[]) {
+      if (!changes.length) return;
+      await mutate(current => {
+        for (const change of changes) {
+          if (JSON.stringify(current.records[recordKeyOf(change.kind, change.key)] ?? null) !== JSON.stringify(change.expected)) throw new Error('同步提交前记录已改变，保留本机数据');
+        }
+        for (const change of changes) {
+          const key = recordKeyOf(change.kind, change.key);
+          if (change.value) current.records[key] = clone(change.value); else delete current.records[key];
+        }
+      }, changes.some(change => change.kind === 'metrics'));
     },
 
     async deleteRecord(kind, key) {
@@ -154,8 +176,24 @@ export function createZoteroFileBackend(
       if (!(mapKey in current.records)) return false;
       await mutate((next) => {
         delete next.records[mapKey];
-      });
+      }, kind === 'metrics');
       return true;
+    },
+
+    /**
+     * 批量删除：一次 clone + 一次落盘。
+     *
+     * 逐条删的代价是每条都重写整份 store（含备份），几百个期刊就是几百次全量写；
+     * 一键清除必须走这里。
+     */
+    async deleteRecords(kind, keys) {
+      const current = await load();
+      const present = keys.filter((key) => recordKeyOf(kind, key) in current.records);
+      if (!present.length) return 0;
+      await mutate((next) => {
+        for (const key of present) delete next.records[recordKeyOf(kind, key)];
+      }, kind === 'metrics');
+      return present.length;
     },
 
     async listRecords(kind) {

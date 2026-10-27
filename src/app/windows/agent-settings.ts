@@ -63,7 +63,6 @@ export function renderAgentSettingsSection(options: AgentSettingsRenderOptions):
   const wrapper = createElement(doc, 'section', { className: 'settings-section' });
   wrapper.setAttribute('id', `agent-section-${section.id}`);
   wrapper.append(createElement(doc, 'h3', { text: section.title }));
-  if (section.description) wrapper.append(createElement(doc, 'p', { text: section.description }));
 
   for (const field of section.fields) {
     const row = createElement(doc, 'div', { className: 'control' });
@@ -73,7 +72,6 @@ export function renderAgentSettingsSection(options: AgentSettingsRenderOptions):
       createControl(doc, field, options.values[key] ?? field.defaultValue, (next) => options.onChange(key, next)),
     );
     row.append(label);
-    if (field.help) row.append(createElement(doc, 'small', { text: field.help, className: 'cell-hint' }));
     wrapper.append(row);
   }
 

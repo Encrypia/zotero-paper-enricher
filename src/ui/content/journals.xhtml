@@ -1,57 +1,69 @@
 <?xml version="1.0"?>
-<html xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
+<html class="pe-plugin-window" xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
 <head>
 <meta charset="utf-8"/>
 <title>期刊信息</title>
 <style>
 :root{color-scheme:light dark}
-body{font:message-box;line-height:1.4;margin:0;padding:16px 18px 28px;color:#1f2d27;background:#f5f7f5}
+body{font:message-box;line-height:1.4;margin:0;padding:16px 18px 28px;color:CanvasText;background:Canvas}
 h1{font-size:1.45em;margin:0 0 6px}
-.status-line{font-weight:600;overflow-wrap:anywhere}
+/* 状态行固定一行：更新时文字长度变化不能让下面的表格上下移动 */
+.status-line{font-weight:400;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;height:1.5em}
 .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
-button{font:inherit;padding:6px 12px;border:1px solid #176c4f;background:#fff;color:#176c4f;border-radius:5px;cursor:pointer}
-button.primary{background:#176c4f;color:#fff}
+button{font:inherit;padding:6px 12px;border:1px solid CanvasText;background:Canvas;color:CanvasText;border-radius:5px;cursor:pointer}
+button.primary{background:CanvasText;color:Canvas}
 button:disabled{opacity:.45;cursor:default}
-button:focus-visible{outline:3px solid #2f8f6b;outline-offset:2px}
+button:focus-visible{outline:3px solid CanvasText;outline-offset:2px}
 .message{margin:2px 0;padding:4px 8px;border-radius:4px;overflow-wrap:anywhere}
-.message-info{background:#eef4f0}.message-success{background:#e6f4ec}.message-warning{background:#fdf4e3}.message-error{background:#fbeaea;color:#8a1f1f}
-table{width:100%;border-collapse:collapse;background:#fff;table-layout:fixed}
-th,td{border-bottom:1px solid #e2e9e4;padding:6px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
-th{position:sticky;top:0;background:#e5eee8;z-index:1;font-weight:600}
-th:nth-child(1){width:30%}
-th:nth-child(2){width:16%}
+.message-info{background:color-mix(in srgb, CanvasText 6%, Canvas)}.message-success{background:color-mix(in srgb, CanvasText 6%, Canvas)}.message-warning{background:color-mix(in srgb, CanvasText 6%, Canvas)}.message-error{background:color-mix(in srgb, CanvasText 6%, Canvas);color:CanvasText}
+table{width:100%;border-collapse:collapse;background:Canvas;table-layout:fixed}
+/* 表格自己滚：更新时窗口不滚动，滚动位置稳定 */
+.table-wrap{max-height:calc(100vh - 240px);min-height:200px;overflow-y:auto;overflow-x:hidden}
+th,td{border-bottom:1px solid color-mix(in srgb, CanvasText 20%, Canvas);padding:6px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+th{position:sticky;top:0;background:color-mix(in srgb, CanvasText 6%, Canvas);z-index:1;font-weight:400}
+th:nth-child(1){width:27%}
+th:nth-child(2){width:15%}
 th:nth-child(3){width:12%}
-th:nth-child(4){width:7%}
-th:nth-child(5){width:9%}
-th:nth-child(6){width:7%}
-th:nth-child(7){width:7%}
-th:nth-child(8){width:12%}
+th:nth-child(4){width:17%}
+th:nth-child(5){width:7%}
+th:nth-child(6){width:5%}
+th:nth-child(7){width:11%}
+th:nth-child(8){width:5em}
 .title-text{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.muted{color:#5b6f64}
-.cell-empty{color:#6b7d72}
-.cell-value{color:#1f2d27}
-.cell-partial{color:#8a5a12}
-.cell-failure{color:#8a1f1f}
-.cell-empty[colspan]{text-align:center;color:#6b7d72;padding:18px}
+.muted{color:GrayText}
+.sort-header{cursor:pointer;user-select:none}
+.sort-header:hover{text-decoration:underline}
+.sort-header:focus-visible{outline:2px solid CanvasText;outline-offset:1px}
+.cell-empty{color:GrayText}
+.cell-value{color:CanvasText}
+.cell-partial{color:CanvasText}
+.cell-failure{color:CanvasText}
+.cell-empty[colspan]{text-align:center;color:GrayText;padding:18px}
+h1,h2,h3,h4,strong,b,th,label,select,option{font-weight:400}
+a{color:inherit}
+input{accent-color:auto}
 </style>
+<link rel="stylesheet" href="chrome://paper-enricher/content/controls.css"/>
 </head>
 <body>
 <h1>期刊信息</h1>
 <p class="status-line" id="config-status" role="status" aria-live="polite">正在载入…</p>
 <div class="toolbar">
-<button id="btn-reload" type="button">刷新列表</button>
-<button id="btn-update-all" type="button" class="primary">更新全部期刊</button>
+<button id="btn-fill-missing" type="button">补全缺失期刊信息</button>
+<button id="btn-update-all" type="button" class="primary">更新所有期刊信息</button>
+<button id="btn-clear-all" type="button">一键清除</button>
 <button id="btn-cancel" type="button" disabled="disabled">停止</button>
+<progress id="progress-meter" value="0" max="1" aria-label="期刊信息进度"></progress>
 <span class="muted" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">0/0</span>
 </div>
-<p class="muted">同一期刊的所有文章共用这里的 IF、分区与 Top 结果；补全时会先用本地缓存，超过有效期才重新查询。</p>
+<div class="table-wrap" id="scroller">
 <table>
-<caption class="muted">已收录期刊（— 表示该体系未收录）</caption>
 <thead>
-<tr><th scope="col">期刊</th><th scope="col">简称 / 别名</th><th scope="col">ISSN</th><th scope="col">分区</th><th scope="col">IF</th><th scope="col">Top</th><th scope="col">指标</th><th scope="col">更新时间</th></tr>
+<tr id="head"><th scope="col">期刊</th><th scope="col">简称 / 别名</th><th scope="col">ISSN</th><th scope="col">分区</th><th scope="col">IF</th><th scope="col">Top</th><th scope="col">更新时间</th><th scope="col">操作</th></tr>
 </thead>
 <tbody id="rows"></tbody>
 </table>
+</div>
 <script src="chrome://paper-enricher/content/journals-window.js"></script>
 </body>
 </html>

@@ -22,6 +22,8 @@ import {
 } from '../../src/ui/recommend-controller.js';
 import { createMemoryPreferenceStore } from '../../src/ui/settings-state.js';
 import { itemKeyOf } from '../../src/ui/types.js';
+import { mountAiWindow } from '../../src/ui/dom/ai-window.js';
+import { FakeDocument } from './helpers/fake-dom.js';
 
 const provenance = fixtureProvenance({ provider: 'mock' });
 
@@ -76,6 +78,14 @@ function aiSetup(options: { topics?: string[]; capacity?: number; limit?: number
     newTermCapacity: options.capacity ?? 20,
     writeZoteroTags: options.writeTags ?? false,
   });
+  const savedIndexes = new Map<string, KeywordIndex>();
+  const saved = async () => succeeded({ status: 'written' as const, writtenFields: [], reason: null, conflictPreview: null, undoToken: null }, provenance);
+  mock.services.storage.keywords = {
+    readVocabulary: async () => succeeded(null, provenance),
+    writeVocabulary: saved,
+    readItemIndex: async item => succeeded(savedIndexes.get(itemKeyOf(item)) ?? null, provenance),
+    writeItemIndex: async (item, index) => { savedIndexes.set(itemKeyOf(item), index); return saved(); },
+  };
   const controller = createAiController({
     services: mock.services,
     preferences,
@@ -87,6 +97,134 @@ function aiSetup(options: { topics?: string[]; capacity?: number; limit?: number
 }
 
 describe('AI 窗口：预览与确认闸门', () => {
+  it('列表仅展示一句话简记；非期刊论文不读取全文也不生成', async () => {
+    const { controller, mock } = aiSetup();
+    mock.services.notes.buildNote = async () => succeeded({ ...aiNote(), problem: '不应显示的问题描述', readingValue: '不应显示的阅读价值' }, provenance);
+    controller.setItems([
+      { item: fixtureItemRef(), material: fixtureMaterial() },
+      { item: fixtureItemRef({ itemKey: 'THESIS' }), material: fixtureMaterial(), unsupportedReason: '不支持非期刊论文' },
+    ]);
+    await controller.startSummary();
+    assert.equal(controller.state.results.length, 1);
+    assert.equal(controller.state.items[0]!.noteFull, '一句话简记');
+    assert.equal(controller.state.items[1]!.selected, false);
+  });
+
+  it('AI 标签保存失败时不能冒充已补全，重试仍可生成', async () => {
+    const { controller, mock } = aiSetup();
+    mock.services.storage.keywords!.writeItemIndex = async () => { throw new Error('write failed'); };
+    controller.setItems([{ item: fixtureItemRef(), material: fixtureMaterial() }]);
+    await controller.startSummary();
+    assert.equal(controller.state.results[0]!.keywordStatus, 'failed');
+    assert.equal(controller.state.items[0]!.needsKeywords, true);
+    assert.deepEqual(controller.state.items[0]!.keywords, []);
+  });
+
+  it('一键总结默认只使用摘要，并逐条更新已有简记状态', async () => {
+    const { controller, mock } = aiSetup();
+    const material = fixtureMaterial({ locatedText: {
+      fragments: [{ fragmentId: 'pdf-1', text: 'Synthetic PDF text', locator: { kind: 'fragment', page: null, section: null, fragmentId: 'pdf-1', field: null, charStart: 0, charEnd: 18 } }],
+      characterCount: 18, pageCount: 1, ocrRequired: false, provenance,
+    } });
+    const used: Array<{ fulltext: boolean; allowed: boolean }> = [];
+    mock.services.notes.buildNote = async (input, _ctx, options) => {
+      used.push({ fulltext: input.hasFulltext, allowed: options?.useFulltext === true });
+      return succeeded(aiNote(), provenance);
+    };
+    controller.setItems(['A1', 'A2'].map(itemKey => ({ item: fixtureItemRef({ itemKey }), material })));
+    await controller.startSummary();
+    assert.deepEqual(used, [{ fulltext: false, allowed: false }, { fulltext: false, allowed: false }]);
+    assert.equal(controller.state.progress.completed, 2);
+    assert.ok(controller.state.items.every(item => item.hasNote && !item.needsNote));
+    assert.equal(controller.state.items[0]?.noteSnippet, '一句话简记');
+    await controller.startSummary();
+    assert.equal(used.length, 2, '再次开始不得覆盖已有简记');
+  });
+
+  it('勾选全文才延迟载入 PDF 并显式传递全文选项', async () => {
+    const mock = createMockServices();
+    let reads = 0;
+    let allowed = false;
+    const text = { fragments: [{ fragmentId: 'f1', text: 'PDF material', locator: { kind: 'fragment' as const, page: null, section: null, fragmentId: 'f1', field: null, charStart: 0, charEnd: 12 } }], characterCount: 12, pageCount: 1, ocrRequired: false, provenance };
+    mock.services.notes.buildNote = async (material, _ctx, options) => { allowed = options?.useFulltext === true && material.hasFulltext; return succeeded(aiNote(), provenance); };
+    const controller = createAiController({ services: mock.services, preferences: createMemoryPreferenceStore(), loadMaterial: async () => { reads++; return fixtureMaterial({ locatedText: text }); } });
+    controller.setItems([{ item: fixtureItemRef(), material: fixtureMaterial() }]);
+    assert.equal(reads, 0);
+    await controller.startSummary(true);
+    assert.equal(reads, 1);
+    assert.equal(allowed, true);
+  });
+
+  it('默认摘要模式不把仅有 PDF 的文献偷偷发送；一键操作仍遵守预算', async () => {
+    const { controller, mock } = aiSetup({ limit: 5 });
+    controller.setItems([{ item: fixtureItemRef(), material: fixtureMaterial() }]);
+    await controller.startSummary();
+    assert.equal(controller.state.phase, 'failed');
+    assert.equal(mock.recorder.countOf('notes', 'buildNote'), 0);
+    const empty = aiSetup();
+    empty.controller.setItems([{ item: fixtureItemRef(), material: fixtureMaterial({ abstractText: null }) }]);
+    await empty.controller.startSummary();
+    assert.equal(empty.controller.state.phase, 'failed');
+    assert.equal(empty.mock.recorder.countOf('notes', 'buildNote'), 0);
+  });
+
+  it('准备全文时能停止；连点开始不会重复载入或发起总结', async () => {
+    const mock = createMockServices();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let reads = 0;
+    const controller = createAiController({ services: mock.services, preferences: createMemoryPreferenceStore(), loadMaterial: async () => { reads++; await gate; return fixtureMaterial(); } });
+    controller.setItems([{ item: fixtureItemRef(), material: fixtureMaterial() }]);
+    const pending = controller.startSummary(true);
+    await controller.startSummary(true);
+    assert.equal(reads, 1);
+    controller.cancel();
+    release();
+    await pending;
+    assert.equal(controller.state.phase, 'cancelled');
+    assert.equal(mock.recorder.countOf('notes', 'buildNote'), 0);
+  });
+
+  it('窗口无需预览或确认控件，点击开始直接逐条执行', async () => {
+    const { controller, mock } = aiSetup();
+    const doc = new FakeDocument();
+    for (const id of ['config-status', 'items', 'new-terms', 'progress', 'progress-meter', 'btn-run', 'btn-cancel', 'container-capacity', 'btn-clear-terms', 'use-fulltext']) doc.addElement(id);
+    const dispose = mountAiWindow({ controller, doc: doc.asDomDocument(), items: [{ item: fixtureItemRef(), material: fixtureMaterial() }] });
+    assert.equal(doc.getElementById('btn-run')!.disabled, false);
+    const rows=doc.getElementById('items')!.children;
+    rows[0]!.fire('click');assert.equal(rows[1]!.hidden,false);
+    rows[0]!.fire('click');assert.equal(rows[1]!.hidden,true);
+    doc.getElementById('btn-run')!.fire('click');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(mock.recorder.countOf('notes', 'buildNote'), 1);
+    assert.equal(controller.state.phase, 'completed');
+    assert.equal(doc.getElementById('progress-meter')!.getAttribute('value'), '1');
+    assert.equal(doc.getElementById('progress-meter')!.getAttribute('max'), '1');
+    assert.equal(doc.getElementById('config-status')!.hidden, true);
+    dispose();
+  });
+  it('仅选简记时不生成标签，即使新词容器已满仍可完成简记', async () => {
+    const {controller,mock}=aiSetup({capacity:1});
+    controller.replaceNewTerms(['existing']); controller.setOutput('keywords',false);
+    controller.setItems([{item:fixtureItemRef(),material:fixtureMaterial()}]);
+    await controller.startSummary(false);
+    assert.equal(mock.recorder.countOf('notes','buildNote'),1);
+    assert.equal(mock.recorder.countOf('keywords','buildIndex'),0);
+    assert.equal(controller.state.results[0]!.keywordStatus,'not_requested');
+  });
+  it('仅选 AI 标签时不生成或写入简记；全取消时不预览或发送', async () => {
+    const {controller,mock}=aiSetup(); controller.setOutput('note',false);
+    controller.setItems([{item:fixtureItemRef(),material:fixtureMaterial()}]);
+    await controller.startSummary(false);
+    assert.equal(mock.recorder.countOf('notes','buildNote'),0);
+    assert.equal(mock.recorder.countOf('storage','writeNote'),0);
+    assert.equal(mock.recorder.countOf('keywords','buildIndex'),1);
+    const none=aiSetup(); none.controller.setOutput('note',false);none.controller.setOutput('keywords',false);
+    none.controller.setItems([{item:fixtureItemRef(),material:fixtureMaterial()}]);
+    await none.controller.startSummary(false);
+    assert.equal(none.mock.recorder.countOf('ai','previewMaterials'),0);
+    assert.equal(none.mock.recorder.countOf('notes','buildNote'),0);
+  });
   it('没有材料预览时不发起任何 AI 调用', async () => {
     const { controller, mock } = aiSetup();
     controller.setItems([{ item: fixtureItemRef({ itemKey: 'A1' }), material: fixtureMaterial() }]);
@@ -121,7 +259,7 @@ describe('AI 窗口：预览与确认闸门', () => {
     assert.equal(controller.state.phase, 'completed');
     assert.equal(controller.state.results.length, 2);
     assert.equal(mock.recorder.countOf('storage', 'writeTags'), 0, '默认不写 Zotero 标签');
-    assert.match(controller.state.results[0]?.tagPlan ?? '', /未启用写标签/);
+    assert.match(controller.state.results[0]?.tagPlan ?? '', /AI 标签已单独保存/);
   });
 
   it('材料超过用量上限时拒绝预览', async () => {
@@ -148,16 +286,15 @@ describe('AI 窗口：预览与确认闸门', () => {
     assert.match(controller.state.messages.at(-1)?.text ?? '', /新词容器已满/);
   });
 
-  it('开启写标签后使用 pe/ 命名空间', async () => {
+  it('AI 总结标签独立保存，即使旧设置开启写普通标签也不混入', async () => {
     const { controller, mock } = aiSetup({ topics: ['遥感'], writeTags: true });
     controller.setItems([{ item: fixtureItemRef({ itemKey: 'A1' }), material: fixtureMaterial() }]);
     await controller.previewMaterials();
     controller.confirmSend();
     await controller.run();
-    assert.equal(mock.recorder.countOf('storage', 'writeTags'), 1);
-    const call = mock.recorder.calls.find((entry) => entry.service === 'storage' && entry.method === 'writeTags');
-    assert.deepEqual(call?.args[1], ['pe/遥感']);
-    assert.match(controller.state.results[0]?.tagPlan ?? '', /将写入 1 个标签：pe\/遥感/);
+    assert.equal(mock.recorder.countOf('storage', 'writeTags'), 0);
+    assert.deepEqual(controller.state.items[0]?.keywords, ['遥感']);
+    assert.match(controller.state.results[0]?.tagPlan ?? '', /AI 标签已单独保存/);
   });
 });
 
@@ -248,7 +385,7 @@ describe('推荐窗口：请求构造与状态标注', () => {
     assert.equal(controller.state.candidates.length, 3);
     const statuses = controller.state.candidates.map((candidate) => candidate.status);
     assert.deepEqual(statuses, ['in_library_elsewhere', 'not_in_library', 'in_library_elsewhere']);
-    assert.ok(controller.state.candidates[0]?.reasons.some((reason) => reason.includes('被收藏夹内')));
+    assert.ok(controller.state.candidates[0]?.reasons.includes('引用了2篇选中文献'));
     controller.nextBatch();
     assert.equal(controller.state.visibleCount, 3);
   });

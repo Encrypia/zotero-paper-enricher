@@ -1,7 +1,8 @@
 import { MIN_ABSTRACT_CHARACTERS } from '../../../contracts/abstract.js';
 import { fieldLocator } from '../../../contracts/evidence.js';
 import type { WorkIdentity } from '../../../contracts/identity.js';
-import { invalidResponseError, ProviderIdentityMismatchError, ProviderRequestError, requestJson } from '../http.js';
+import { invalidResponseError, ProviderIdentityMismatchError, ProviderRequestError } from '../http.js';
+import { requestSourceJson } from './source-auth.js';
 import { asRecord } from '../json.js';
 import { cleanMarkup, normalizeDoi } from '../text.js';
 import type { AbstractProvider } from './types.js';
@@ -47,10 +48,10 @@ export const openAlexProvider: AbstractProvider = {
   id: ID,
   label: 'OpenAlex',
   runnableWithoutDoi: false,
-  async find({ identity, ctx, http, retry }) {
+  async find({ identity, ctx, http, retry, credential }) {
     const url = openAlexWorkUrl(identity, 'id,doi,abstract_inverted_index');
     if (!url) return { status: 'skipped', reason: '缺少 DOI 与 OpenAlex 标识' };
-    const { data } = await requestJson(http, url, { provider: ID }, ctx, retry);
+    const { data } = await requestSourceJson(http,url,ID,credential,ctx,retry);
     const work = asRecord(data);
     if (!work) throw new ProviderRequestError(invalidResponseError(ID, 'OpenAlex 响应不是对象'));
     const expected = normalizeDoi(identity.doi);

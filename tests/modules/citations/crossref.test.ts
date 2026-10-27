@@ -21,6 +21,16 @@ const CROSSREF_MESSAGE = {
 };
 
 describe('Crossref 来源', () => {
+  it('Plus Token 只通过请求头发送，匿名查询不携带此头', async()=>{
+    const {client,requests}=createFakeHttp(()=>({body:CROSSREF_MESSAGE}));
+    const provider=createCrossrefProvider({http:client});
+    const base={identity:seedIdentity(),signal:new AbortController().signal,credential:'synthetic-plus'};
+    await provider.fetchCounts(base);
+    await provider.fetchPage({...base,direction:'references',cursor:null,limit:10,fetchedAt:FETCHED_AT});
+    for(const req of requests){assert.equal(req.options?.headers?.['Crossref-Plus-API-Token'],'Bearer synthetic-plus');assert.equal(req.url.includes('synthetic-plus'),false);}
+    await provider.fetchCounts({...base,credential:null});
+    assert.equal(requests.at(-1)!.options?.headers?.['Crossref-Plus-API-Token'],undefined);
+  });
   it('只支持参考文献方向', () => {
     const { client } = createFakeHttp(() => ({ body: CROSSREF_MESSAGE }));
     const provider = createCrossrefProvider({ http: client });

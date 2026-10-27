@@ -6,6 +6,7 @@ import type { UiPreferences, UiPreferenceStore } from '../../ui/settings-state.j
 import { createMemoryPreferenceStore } from '../../ui/settings-state.js';
 
 interface RecommendArgs {
+  createRecommendationPager?: () => NonNullable<import('../../ui/recommend-controller.js').RecommendControllerOptions['pageSource']>;
   services: ServiceMap;
   preferences?: UiPreferences;
   preferenceStore?: UiPreferenceStore;
@@ -21,6 +22,7 @@ if (!args?.services) {
 } else {
   const store = args.preferenceStore ?? createMemoryPreferenceStore(args.preferences);
   const controller = createRecommendController({
+    pageSource: args.createRecommendationPager?.(),
     services: args.services,
     preferences: store,
   });

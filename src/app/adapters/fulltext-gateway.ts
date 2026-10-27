@@ -120,6 +120,10 @@ export interface PdfTextSourceOptions {
   fragmentSize?: number;
 }
 
+export interface CompletePdfTextSource extends PdfTextSource {
+  readAllPages(item: ItemRef, ctx: JobContext): Promise<LocatedTextResult>;
+}
+
 /**
  * 供 03（摘要）使用的“读前几页文本”适配器。
  *
@@ -129,12 +133,11 @@ export interface PdfTextSourceOptions {
 export function createPdfTextSource(
   gateway: FulltextGateway,
   options: PdfTextSourceOptions = {},
-): PdfTextSource {
+): CompletePdfTextSource {
   const maxFragments = options.maxFragments ?? 40;
   const fragmentSize = options.fragmentSize ?? 1200;
 
-  return {
-    async readFirstPages(item: ItemRef, maxPages: number, ctx: JobContext): Promise<LocatedTextResult> {
+  const read = async (item: ItemRef, maxPages: number | null, ctx: JobContext): Promise<LocatedTextResult> => {
       if (isAborted(ctx.signal)) return notFound<LocatedText>([], '任务已取消');
       const attachments = await gateway.listLocalAttachments(item);
       // 优先有本地文件的 PDF；没有 PDF 时不再尝试其他类型（首版只抽取 PDF）。
@@ -148,11 +151,14 @@ export function createPdfTextSource(
       if (!layer) {
         return notFound<LocatedText>([], '无法抽取文本层（文件缺失、非 PDF 或解析失败）');
       }
+      if (maxPages === null && layer.totalPages !== null && layer.extractedPages !== null && layer.extractedPages < layer.totalPages) {
+        return failed(createProviderError({ provider: 'pdfworker', message: 'PDF 读取未覆盖全部页面，未将部分文本作为完整全文总结' }));
+      }
       const normalized = normalizeExtractedText(layer.text);
       if (!normalized.trim()) {
         return notFound<LocatedText>([], '没有可抽取的文本层，可能是扫描件，需要 OCR；首版未提供 OCR');
       }
-      const fragmented = fragmentText(normalized, { maxFragments, fragmentSize });
+      const fragmented = fragmentText(normalized, { maxFragments: maxPages === null ? Number.MAX_SAFE_INTEGER : maxFragments, fragmentSize });
       const note = maxPages === null ? null : `只抽取前 ${maxPages} 页`;
       const value: LocatedText = {
         fragments: fragmented.fragments,
@@ -170,7 +176,10 @@ export function createPdfTextSource(
         );
       }
       return succeeded(value, provenance);
-    },
+    };
+  return {
+    readFirstPages: (item, maxPages, ctx) => read(item, maxPages, ctx),
+    readAllPages: (item, ctx) => read(item, null, ctx),
   };
 }
 

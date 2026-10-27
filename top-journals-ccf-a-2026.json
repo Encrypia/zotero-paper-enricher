@@ -1,0 +1,1535 @@
+{
+  "schemaVersion": "1.0",
+  "scheme": "ccf",
+  "displayLabel": "CCF A 类期刊",
+  "edition": "2026 年目录（第七版；镜像 PDF 修订日期未核实）",
+  "editionYear": 2026,
+  "retrievedOn": "2026-10-24",
+  "scope": [
+    "计算机科学：10 个领域"
+  ],
+  "status": "verified_against_retrieved_document",
+  "membershipDefault": "unknown",
+  "isUnifiedTopRanking": false,
+  "completeness": "complete_for_retrieved_source",
+  "journalCount": 37,
+  "source": {
+    "authority": "中国计算机学会（CCF）",
+    "url": "https://www.ccf.org.cn/Academic_Evaluation/By_category/",
+    "retrievedFrom": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+    "mirrorContext": "https://scdm-shu.github.io/%E4%B8%93%E4%B8%9A%E6%9C%8D%E5%8A%A1/",
+    "retrieval": "authority_authored_pdf_via_university_lab_mirror",
+    "rawSHA256": "271b630b576bf8a4f802e767f5694caded93680e22b3a19bef7902591c45c1d3",
+    "revisionVerification": "官网目录介绍可检索；直连有验证拦截。未取得官网 PDF 校验值，不能证明镜像对应最后一次勘误。"
+  },
+  "notes": [
+    "仅收录期刊 A 类，不包含 A 类会议，不混入 B/C 类。",
+    "CCF 推荐类别不是中科院 TOP，也不直接代表单篇论文质量。",
+    "提取覆盖原文 10 个领域的全部 A 类期刊表；最终修订请以官网为准。",
+    "ISSN 已按候选刊名与注册/元数据记录核对，证据见 identityEvidence。尚未确认的 ISSN-L 保持 null；不因核实 ISSN 而提升名单本身的官方核验等级。"
+  ],
+  "journals": [
+    {
+      "title": "ACM Transactions on Computer Systems",
+      "aliases": [],
+      "issns": [
+        "0734-2071",
+        "1557-7333"
+      ],
+      "issnL": "0734-2071",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "计算机体系结构/并行与分布计算/存储系统",
+      "abbreviation": "TOCS",
+      "publisher": "ACM",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/tocs/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 2,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S193109227",
+          "sourceId": "https://openalex.org/S193109227",
+          "sourceTitle": "ACM Transactions on Computer Systems",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "a38b6470ab052233994c53da99784490ba6442380cac0cdcb8456efe263c8fce",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "ACM TRANSACTIONS ON COMPUTER SYSTEMS",
+        "sourceRow": 95,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0734-2071",
+          "1557-7333"
+        ]
+      }
+    },
+    {
+      "title": "ACM Transactions on Storage",
+      "aliases": [],
+      "issns": [
+        "1553-3077",
+        "1553-3093"
+      ],
+      "issnL": "1553-3077",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "计算机体系结构/并行与分布计算/存储系统",
+      "abbreviation": "TOS",
+      "publisher": "ACM",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/tos/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 2,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S158124317",
+          "sourceId": "https://openalex.org/S158124317",
+          "sourceTitle": "ACM Transactions on Storage",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "b76505896a2ab511d4297671fa1012192993ed5e829d56839aaafd252bae05c5",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "ACM Transactions on Storage",
+        "sourceRow": 124,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1553-3077",
+          "1553-3093"
+        ]
+      }
+    },
+    {
+      "title": "IEEE Transactions on Computer-Aided Design of Integrated Circuits and Systems",
+      "aliases": [],
+      "issns": [
+        "0278-0070",
+        "1937-4151"
+      ],
+      "issnL": "0278-0070",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "计算机体系结构/并行与分布计算/存储系统",
+      "abbreviation": "TCAD",
+      "publisher": "IEEE",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/tcad/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 2,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S100835903",
+          "sourceId": "https://openalex.org/S100835903",
+          "sourceTitle": "IEEE Transactions on Computer-Aided Design of Integrated Circuits and Systems",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "dec1deb33b46388c5f26ce3b236b5e7374109829b8ad3180ef105badcb09d98b",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "IEEE TRANSACTIONS ON COMPUTER-AIDED DESIGN OF INTEGRATED CIRCUITS AND SYSTEMS",
+        "sourceRow": 8565,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0278-0070",
+          "1937-4151"
+        ]
+      }
+    },
+    {
+      "title": "IEEE Transactions on Computers",
+      "aliases": [],
+      "issns": [
+        "0018-9340",
+        "1557-9956"
+      ],
+      "issnL": "0018-9340",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "计算机体系结构/并行与分布计算/存储系统",
+      "abbreviation": "TC",
+      "publisher": "IEEE",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/tc/index.html",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 2,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S157670870",
+          "sourceId": "https://openalex.org/S157670870",
+          "sourceTitle": "IEEE Transactions on Computers",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "bb62c5f997c4431e025847a4956b7a617297d6af19f322b437a2aab3e7e3e3b8",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "IEEE TRANSACTIONS ON COMPUTERS",
+        "sourceRow": 8566,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0018-9340",
+          "1557-9956"
+        ]
+      }
+    },
+    {
+      "title": "IEEE Transactions on Parallel and Distributed Systems",
+      "aliases": [],
+      "issns": [
+        "1045-9219",
+        "1558-2183"
+      ],
+      "issnL": "1045-9219",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "计算机体系结构/并行与分布计算/存储系统",
+      "abbreviation": "TPDS",
+      "publisher": "IEEE",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/tpds/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 2,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S97130795",
+          "sourceId": "https://openalex.org/S97130795",
+          "sourceTitle": "IEEE Transactions on Parallel and Distributed Systems",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "d8a760f55477e82f881a3e6fc86113dd98dda3d402b608a29c3e8b0432760497",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "IEEE TRANSACTIONS ON PARALLEL AND DISTRIBUTED SYSTEMS",
+        "sourceRow": 8613,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1045-9219",
+          "1558-2183"
+        ]
+      }
+    },
+    {
+      "title": "ACM Transactions on Architecture and Code Optimization",
+      "aliases": [],
+      "issns": [
+        "1544-3566",
+        "1544-3973"
+      ],
+      "issnL": "1544-3566",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "计算机体系结构/并行与分布计算/存储系统",
+      "abbreviation": "TACO",
+      "publisher": "ACM",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/taco/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 2,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S26056741",
+          "sourceId": "https://openalex.org/S26056741",
+          "sourceTitle": "ACM Transactions on Architecture and Code Optimization",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "b76505896a2ab511d4297671fa1012192993ed5e829d56839aaafd252bae05c5",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "ACM Transactions on Architecture and Code Optimization",
+        "sourceRow": 90,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1544-3566",
+          "1544-3973"
+        ]
+      }
+    },
+    {
+      "title": "IEEE Journal on Selected Areas in Communications",
+      "aliases": [],
+      "issns": [
+        "0733-8716",
+        "1558-0008"
+      ],
+      "issnL": "0733-8716",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "计算机网络",
+      "abbreviation": "JSAC",
+      "publisher": "IEEE",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/jsac/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 10,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S90422530",
+          "sourceId": "https://openalex.org/S90422530",
+          "sourceTitle": "IEEE Journal on Selected Areas in Communications",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "a38b6470ab052233994c53da99784490ba6442380cac0cdcb8456efe263c8fce",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "IEEE JOURNAL ON SELECTED AREAS IN COMMUNICATIONS",
+        "sourceRow": 8501,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0733-8716",
+          "1558-0008"
+        ]
+      }
+    },
+    {
+      "title": "IEEE Transactions on Mobile Computing",
+      "aliases": [],
+      "issns": [
+        "1536-1233",
+        "1558-0660"
+      ],
+      "issnL": "1536-1233",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "计算机网络",
+      "abbreviation": "TMC",
+      "publisher": "IEEE",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/tmc/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 10,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S69141925",
+          "sourceId": "https://openalex.org/S69141925",
+          "sourceTitle": "IEEE Transactions on Mobile Computing",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "6aad5a8f194c0ae6d9d9bd047f3c2a6a82c501614305ed2d0173b29a9f67d77c",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "IEEE TRANSACTIONS ON MOBILE COMPUTING",
+        "sourceRow": 8603,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1536-1233",
+          "1558-0660"
+        ]
+      }
+    },
+    {
+      "title": "IEEE Transactions on Networking",
+      "aliases": [
+        "IEEE/ACM Transactions on Networking"
+      ],
+      "issns": [
+        "2998-4157"
+      ],
+      "issnL": "2998-4157",
+      "identityVerification": "publisher_or_issn_registry_verified",
+      "membership": "A",
+      "category": "计算机网络",
+      "abbreviation": "TON",
+      "publisher": "IEEE",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/ton/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 10,
+      "historicalIdentifiers": [
+        {
+          "title": "IEEE/ACM Transactions on Networking",
+          "issns": [
+            "1063-6692",
+            "1558-2566"
+          ],
+          "scope": "former_title_only",
+          "note": "不可视为新刊名的当前 ISSN"
+        }
+      ],
+      "identityEvidence": [
+        {
+          "provider": "Publisher / ISSN registry / registered metadata",
+          "urls": [
+            "https://portal.issn.org/resource/ISSN/2998-4157",
+            "https://api.crossref.org/journals/2998-4157"
+          ],
+          "method": "manual_record_review",
+          "checkedOn": "2026-10-24",
+          "issns": [
+            "2998-4157"
+          ],
+          "note": "使用新刊名的注册 ISSN，原 IEEE/ACM 刊号另存历史记录。"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "IEEE-ACM TRANSACTIONS ON NETWORKING",
+        "sourceRow": 8644,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1063-6692",
+          "1558-2566"
+        ]
+      }
+    },
+    {
+      "title": "IEEE Transactions on Dependable and Secure Computing",
+      "aliases": [],
+      "issns": [
+        "1545-5971",
+        "1941-0018"
+      ],
+      "issnL": "1545-5971",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "网络与信息安全",
+      "abbreviation": "TDSC",
+      "publisher": "IEEE",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/tdsc/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 17,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S133795288",
+          "sourceId": "https://openalex.org/S133795288",
+          "sourceTitle": "IEEE Transactions on Dependable and Secure Computing",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "b76505896a2ab511d4297671fa1012192993ed5e829d56839aaafd252bae05c5",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "IEEE Transactions on Dependable and Secure Computing",
+        "sourceRow": 8571,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1545-5971",
+          "1941-0018"
+        ]
+      }
+    },
+    {
+      "title": "IEEE Transactions on Information Forensics and Security",
+      "aliases": [],
+      "issns": [
+        "1556-6013",
+        "1556-6021"
+      ],
+      "issnL": "1556-6013",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "网络与信息安全",
+      "abbreviation": "TIFS",
+      "publisher": "IEEE",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/tifs/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 17,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S61310614",
+          "sourceId": "https://openalex.org/S61310614",
+          "sourceTitle": "IEEE Transactions on Information Forensics and Security",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "b76505896a2ab511d4297671fa1012192993ed5e829d56839aaafd252bae05c5",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "IEEE Transactions on Information Forensics and Security",
+        "sourceRow": 8592,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1556-6013",
+          "1556-6021"
+        ]
+      }
+    },
+    {
+      "title": "Journal of Cryptology",
+      "aliases": [],
+      "issns": [
+        "0933-2790",
+        "1432-1378"
+      ],
+      "issnL": "0933-2790",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "网络与信息安全",
+      "abbreviation": null,
+      "publisher": "Springer",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/joc/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 17,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S190936789",
+          "sourceId": "https://openalex.org/S190936789",
+          "sourceTitle": "Journal of Cryptology",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "4326456bd2d66898eab136789e958537227d4760d82fd230f01d8592c2d0dd20",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF CRYPTOLOGY",
+        "sourceRow": 11487,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0933-2790",
+          "1432-1378"
+        ]
+      }
+    },
+    {
+      "title": "ACM Transactions on Programming Languages and Systems",
+      "aliases": [],
+      "issns": [
+        "0164-0925",
+        "1558-4593"
+      ],
+      "issnL": "0164-0925",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "软件工程/系统软件/程序设计语言",
+      "abbreviation": "TOPLAS",
+      "publisher": "ACM",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/toplas/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 24,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S41449414",
+          "sourceId": "https://openalex.org/S41449414",
+          "sourceTitle": "ACM Transactions on Programming Languages and Systems",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "b41006977aa6d441453b25fb396f1586dc20b15026bbfac8f940303c3a6e259d",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "ACM TRANSACTIONS ON PROGRAMMING LANGUAGES AND SYSTEMS",
+        "sourceRow": 118,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0164-0925",
+          "1558-4593"
+        ]
+      }
+    },
+    {
+      "title": "ACM Transactions on Software Engineering and Methodology",
+      "aliases": [],
+      "issns": [
+        "1049-331X",
+        "1557-7392"
+      ],
+      "issnL": "1049-331X",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "软件工程/系统软件/程序设计语言",
+      "abbreviation": "TOSEM",
+      "publisher": "ACM",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/tosem/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 24,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S142627899",
+          "sourceId": "https://openalex.org/S142627899",
+          "sourceTitle": "ACM Transactions on Software Engineering and Methodology",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "d8a760f55477e82f881a3e6fc86113dd98dda3d402b608a29c3e8b0432760497",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "ACM TRANSACTIONS ON SOFTWARE ENGINEERING AND METHODOLOGY",
+        "sourceRow": 122,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1049-331X",
+          "1557-7392"
+        ]
+      }
+    },
+    {
+      "title": "IEEE Transactions on Software Engineering",
+      "aliases": [],
+      "issns": [
+        "0098-5589",
+        "1939-3520"
+      ],
+      "issnL": "0098-5589",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "软件工程/系统软件/程序设计语言",
+      "abbreviation": "TSE",
+      "publisher": "IEEE",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/tse/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 24,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S8351582",
+          "sourceId": "https://openalex.org/S8351582",
+          "sourceTitle": "IEEE Transactions on Software Engineering",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "b426dec326f50234d1917b6dd17fd357d6ca69f976da5e53cb968aac856b1446",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "IEEE TRANSACTIONS ON SOFTWARE ENGINEERING",
+        "sourceRow": 8628,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0098-5589",
+          "1939-3520"
+        ]
+      }
+    },
+    {
+      "title": "IEEE Transactions on Services Computing",
+      "aliases": [],
+      "issns": [
+        "1939-1374"
+      ],
+      "issnL": "1939-1374",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "软件工程/系统软件/程序设计语言",
+      "abbreviation": "TSC",
+      "publisher": "IEEE",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/tsc/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 24,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S204223317",
+          "sourceId": "https://openalex.org/S204223317",
+          "sourceTitle": "IEEE Transactions on Services Computing",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "0d396222dc8dc85009af41bf3d9e0d2c98828e8a891cbf708a3094302324cde3",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "IEEE Transactions on Services Computing",
+        "sourceRow": 8624,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1939-1374"
+        ]
+      }
+    },
+    {
+      "title": "ACM Transactions on Database Systems",
+      "aliases": [],
+      "issns": [
+        "0362-5915",
+        "1557-4644"
+      ],
+      "issnL": "0362-5915",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "数据库/数据挖掘/内容检索",
+      "abbreviation": "TODS",
+      "publisher": "ACM",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/tods/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 32,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S90119964",
+          "sourceId": "https://openalex.org/S90119964",
+          "sourceTitle": "ACM Transactions on Database Systems",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "a38b6470ab052233994c53da99784490ba6442380cac0cdcb8456efe263c8fce",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "ACM TRANSACTIONS ON DATABASE SYSTEMS",
+        "sourceRow": 99,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0362-5915",
+          "1557-4644"
+        ]
+      }
+    },
+    {
+      "title": "ACM Transactions on Information Systems",
+      "aliases": [],
+      "issns": [
+        "1046-8188",
+        "1558-2868"
+      ],
+      "issnL": "1046-8188",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "数据库/数据挖掘/内容检索",
+      "abbreviation": "TOIS",
+      "publisher": "ACM",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/tois/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 32,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S4394735545",
+          "sourceId": "https://openalex.org/S4394735545",
+          "sourceTitle": "ACM Transactions on Information Systems",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "d8a760f55477e82f881a3e6fc86113dd98dda3d402b608a29c3e8b0432760497",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "ACM TRANSACTIONS ON INFORMATION SYSTEMS",
+        "sourceRow": 105,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1046-8188",
+          "1558-2868"
+        ]
+      }
+    },
+    {
+      "title": "IEEE Transactions on Knowledge and Data Engineering",
+      "aliases": [],
+      "issns": [
+        "1041-4347",
+        "1558-2191"
+      ],
+      "issnL": "1041-4347",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "数据库/数据挖掘/内容检索",
+      "abbreviation": "TKDE",
+      "publisher": "IEEE",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/tkde/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 32,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S30698027",
+          "sourceId": "https://openalex.org/S30698027",
+          "sourceTitle": "IEEE Transactions on Knowledge and Data Engineering",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "d8a760f55477e82f881a3e6fc86113dd98dda3d402b608a29c3e8b0432760497",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "IEEE TRANSACTIONS ON KNOWLEDGE AND DATA ENGINEERING",
+        "sourceRow": 8597,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1041-4347",
+          "1558-2191"
+        ]
+      }
+    },
+    {
+      "title": "The VLDB Journal",
+      "aliases": [],
+      "issns": [
+        "0949-877X",
+        "1066-8888"
+      ],
+      "issnL": "0949-877X",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "数据库/数据挖掘/内容检索",
+      "abbreviation": "VLDBJ",
+      "publisher": "Springer",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/vldb/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 32,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S78926909",
+          "sourceId": "https://openalex.org/S78926909",
+          "sourceTitle": "The VLDB Journal",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "0b4aaae8c5880823ab764a99bb4f7ee4d8b63effff9c993df3559280ffdc6da9",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "VLDB JOURNAL",
+        "sourceRow": 21380,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0949-877X",
+          "1066-8888"
+        ]
+      }
+    },
+    {
+      "title": "IEEE Transactions on Information Theory",
+      "aliases": [],
+      "issns": [
+        "0018-9448",
+        "1557-9654"
+      ],
+      "issnL": "0018-9448",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "计算机科学理论",
+      "abbreviation": "TIT",
+      "publisher": "IEEE",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/tit/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 38,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S4502562",
+          "sourceId": "https://openalex.org/S4502562",
+          "sourceTitle": "IEEE Transactions on Information Theory",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "bb62c5f997c4431e025847a4956b7a617297d6af19f322b437a2aab3e7e3e3b8",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "IEEE TRANSACTIONS ON INFORMATION THEORY",
+        "sourceRow": 8593,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0018-9448",
+          "1557-9654"
+        ]
+      }
+    },
+    {
+      "title": "Information and Computation",
+      "aliases": [],
+      "issns": [
+        "0890-5401",
+        "1090-2651"
+      ],
+      "issnL": "0890-5401",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "计算机科学理论",
+      "abbreviation": "IANDC",
+      "publisher": "Elsevier",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/iandc/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 38,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S59933527",
+          "sourceId": "https://openalex.org/S59933527",
+          "sourceTitle": "Information and Computation",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "95b2eea6a0e7fccf22a9fc52fbaf1050acd5842c240416295120466d31aa12a3",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "INFORMATION AND COMPUTATION",
+        "sourceRow": 8948,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0890-5401",
+          "1090-2651"
+        ]
+      }
+    },
+    {
+      "title": "SIAM Journal on Computing",
+      "aliases": [],
+      "issns": [
+        "0097-5397",
+        "1095-7111"
+      ],
+      "issnL": "0097-5397",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "计算机科学理论",
+      "abbreviation": "SICOMP",
+      "publisher": "SIAM",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/siamcomp/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 38,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S153560523",
+          "sourceId": "https://openalex.org/S153560523",
+          "sourceTitle": "SIAM Journal on Computing",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "b426dec326f50234d1917b6dd17fd357d6ca69f976da5e53cb968aac856b1446",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "SIAM JOURNAL ON COMPUTING",
+        "sourceRow": 19528,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0097-5397",
+          "1095-7111"
+        ]
+      }
+    },
+    {
+      "title": "ACM Transactions on Graphics",
+      "aliases": [],
+      "issns": [
+        "0730-0301",
+        "1557-7368"
+      ],
+      "issnL": "0730-0301",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "计算机图形学与多媒体",
+      "abbreviation": "TOG",
+      "publisher": "ACM",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/tog/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 44,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S185367456",
+          "sourceId": "https://openalex.org/S185367456",
+          "sourceTitle": "ACM Transactions on Graphics",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "a38b6470ab052233994c53da99784490ba6442380cac0cdcb8456efe263c8fce",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "ACM TRANSACTIONS ON GRAPHICS",
+        "sourceRow": 103,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0730-0301",
+          "1557-7368"
+        ]
+      }
+    },
+    {
+      "title": "IEEE Transactions on Image Processing",
+      "aliases": [],
+      "issns": [
+        "1057-7149",
+        "1941-0042"
+      ],
+      "issnL": "1057-7149",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "计算机图形学与多媒体",
+      "abbreviation": "TIP",
+      "publisher": "IEEE",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/tip/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 44,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S4210173141",
+          "sourceId": "https://openalex.org/S4210173141",
+          "sourceTitle": "IEEE Transactions on Image Processing",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "7f5067cbde44b5e67b1ee0737e619e0c0c1cc0f9df43300c5a5542e54d390304",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "IEEE TRANSACTIONS ON IMAGE PROCESSING",
+        "sourceRow": 8588,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1057-7149",
+          "1941-0042"
+        ]
+      }
+    },
+    {
+      "title": "IEEE Transactions on Visualization and Computer Graphics",
+      "aliases": [],
+      "issns": [
+        "1077-2626",
+        "1941-0506"
+      ],
+      "issnL": "1077-2626",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "计算机图形学与多媒体",
+      "abbreviation": "TVCG",
+      "publisher": "IEEE",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/tvcg/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 44,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S84775595",
+          "sourceId": "https://openalex.org/S84775595",
+          "sourceTitle": "IEEE Transactions on Visualization and Computer Graphics",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "7f5067cbde44b5e67b1ee0737e619e0c0c1cc0f9df43300c5a5542e54d390304",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "IEEE TRANSACTIONS ON VISUALIZATION AND COMPUTER GRAPHICS",
+        "sourceRow": 8637,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1077-2626",
+          "1941-0506"
+        ]
+      }
+    },
+    {
+      "title": "IEEE Transactions on Multimedia",
+      "aliases": [],
+      "issns": [
+        "1520-9210",
+        "1941-0077"
+      ],
+      "issnL": "1520-9210",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "计算机图形学与多媒体",
+      "abbreviation": "TMM",
+      "publisher": "IEEE",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/tmm/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 44,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S137030581",
+          "sourceId": "https://openalex.org/S137030581",
+          "sourceTitle": "IEEE Transactions on Multimedia",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "6aad5a8f194c0ae6d9d9bd047f3c2a6a82c501614305ed2d0173b29a9f67d77c",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "IEEE TRANSACTIONS ON MULTIMEDIA",
+        "sourceRow": 8605,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1520-9210",
+          "1941-0077"
+        ]
+      }
+    },
+    {
+      "title": "Artificial Intelligence",
+      "aliases": [],
+      "issns": [
+        "0004-3702",
+        "1872-7921"
+      ],
+      "issnL": "0004-3702",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "人工智能",
+      "abbreviation": "AI",
+      "publisher": "Elsevier",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/ai/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 51,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S196139623",
+          "sourceId": "https://openalex.org/S196139623",
+          "sourceTitle": "Artificial Intelligence",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "b2302abac9c07a65cbd8f54f08cac90432cbcfd30bd3217a91d29a2aa592a7b9",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "ARTIFICIAL INTELLIGENCE",
+        "sourceRow": 1953,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0004-3702",
+          "1872-7921"
+        ]
+      }
+    },
+    {
+      "title": "IEEE Transactions on Pattern Analysis and Machine Intelligence",
+      "aliases": [],
+      "issns": [
+        "0162-8828",
+        "1939-3539"
+      ],
+      "issnL": "0162-8828",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "人工智能",
+      "abbreviation": "TPAMI",
+      "publisher": "IEEE",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/pami/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 51,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S199944782",
+          "sourceId": "https://openalex.org/S199944782",
+          "sourceTitle": "IEEE Transactions on Pattern Analysis and Machine Intelligence",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "b41006977aa6d441453b25fb396f1586dc20b15026bbfac8f940303c3a6e259d",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "IEEE TRANSACTIONS ON PATTERN ANALYSIS AND MACHINE INTELLIGENCE",
+        "sourceRow": 8614,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0162-8828",
+          "1939-3539"
+        ]
+      }
+    },
+    {
+      "title": "International Journal of Computer Vision",
+      "aliases": [],
+      "issns": [
+        "0920-5691",
+        "1573-1405"
+      ],
+      "issnL": "0920-5691",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "人工智能",
+      "abbreviation": "IJCV",
+      "publisher": "Springer",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/ijcv/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 51,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S25538012",
+          "sourceId": "https://openalex.org/S25538012",
+          "sourceTitle": "International Journal of Computer Vision",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "4326456bd2d66898eab136789e958537227d4760d82fd230f01d8592c2d0dd20",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "INTERNATIONAL JOURNAL OF COMPUTER VISION",
+        "sourceRow": 9415,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0920-5691",
+          "1573-1405"
+        ]
+      }
+    },
+    {
+      "title": "Journal of Machine Learning Research",
+      "aliases": [],
+      "issns": [
+        "1532-4435"
+      ],
+      "issnL": "1532-4435",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "人工智能",
+      "abbreviation": "JMLR",
+      "publisher": "MIT Press",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/jmlr/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 51,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S118988714",
+          "sourceId": "https://openalex.org/S118988714",
+          "sourceTitle": "Journal of Machine Learning Research",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "6aad5a8f194c0ae6d9d9bd047f3c2a6a82c501614305ed2d0173b29a9f67d77c",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF MACHINE LEARNING RESEARCH",
+        "sourceRow": 12505,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1532-4435"
+        ]
+      }
+    },
+    {
+      "title": "ACM Transactions on Computer-Human Interaction",
+      "aliases": [],
+      "issns": [
+        "1073-0516",
+        "1557-7325"
+      ],
+      "issnL": "1073-0516",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "人机交互与普适计算",
+      "abbreviation": "TOCHI",
+      "publisher": "ACM",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/tochi/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 61,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S89276529",
+          "sourceId": "https://openalex.org/S89276529",
+          "sourceTitle": "ACM Transactions on Computer-Human Interaction",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "7f5067cbde44b5e67b1ee0737e619e0c0c1cc0f9df43300c5a5542e54d390304",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "ACM Transactions on Computer-Human Interaction",
+        "sourceRow": 96,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1073-0516",
+          "1557-7325"
+        ]
+      }
+    },
+    {
+      "title": "International Journal of Human-Computer Studies",
+      "aliases": [],
+      "issns": [
+        "1071-5819",
+        "1095-9300"
+      ],
+      "issnL": "1071-5819",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "人机交互与普适计算",
+      "abbreviation": "IJHCS",
+      "publisher": "Elsevier",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/ijmms/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 61,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S4210190811",
+          "sourceId": "https://openalex.org/S4210190811",
+          "sourceTitle": "International Journal of Human-Computer Studies",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "7f5067cbde44b5e67b1ee0737e619e0c0c1cc0f9df43300c5a5542e54d390304",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "INTERNATIONAL JOURNAL OF HUMAN-COMPUTER STUDIES",
+        "sourceRow": 9654,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1071-5819",
+          "1095-9300"
+        ]
+      }
+    },
+    {
+      "title": "Journal of the ACM",
+      "aliases": [],
+      "issns": [
+        "0004-5411",
+        "1557-735X"
+      ],
+      "issnL": "0004-5411",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "交叉/综合/新兴",
+      "abbreviation": "JACM",
+      "publisher": "ACM",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/jacm/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 67,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S118992489",
+          "sourceId": "https://openalex.org/S118992489",
+          "sourceTitle": "Journal of the ACM",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "b2302abac9c07a65cbd8f54f08cac90432cbcfd30bd3217a91d29a2aa592a7b9",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "JOURNAL OF THE ACM",
+        "sourceRow": 13649,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0004-5411",
+          "1557-735X"
+        ]
+      }
+    },
+    {
+      "title": "Proceedings of the IEEE",
+      "aliases": [],
+      "issns": [
+        "0018-9219",
+        "1558-2256"
+      ],
+      "issnL": "0018-9219",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "交叉/综合/新兴",
+      "abbreviation": "Proc. IEEE",
+      "publisher": "IEEE",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/pieee/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 67,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S68686220",
+          "sourceId": "https://openalex.org/S68686220",
+          "sourceTitle": "Proceedings of the IEEE",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "bb62c5f997c4431e025847a4956b7a617297d6af19f322b437a2aab3e7e3e3b8",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "PROCEEDINGS OF THE IEEE",
+        "sourceRow": 17574,
+        "method": "exact_normalized_title",
+        "issns": [
+          "0018-9219",
+          "1558-2256"
+        ]
+      }
+    },
+    {
+      "title": "Science China Information Sciences",
+      "aliases": [],
+      "issns": [
+        "1674-733X",
+        "1869-1919"
+      ],
+      "issnL": "1869-1919",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "交叉/综合/新兴",
+      "abbreviation": "SCIS",
+      "publisher": "Science in China Press/Springer",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/chinaf/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 67,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S4210218743",
+          "sourceId": "https://openalex.org/S4210218743",
+          "sourceTitle": "Science China Information Sciences",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "dc69500c5b4d7a696506ea79568a61a2084d5bd76a06ba1d2a8e810e55ac3891",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "Science China-Information Sciences",
+        "sourceRow": 19304,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1674-733X",
+          "1869-1919"
+        ]
+      }
+    },
+    {
+      "title": "Bioinformatics",
+      "aliases": [],
+      "issns": [
+        "1367-4803",
+        "1367-4811"
+      ],
+      "issnL": "1367-4803",
+      "identityVerification": "issn_and_title_verified",
+      "membership": "A",
+      "category": "交叉/综合/新兴",
+      "abbreviation": "Bioinformatics",
+      "publisher": "Oxford University Press",
+      "journalReferenceUrl": "http://dblp.uni-trier.de/db/journals/bioinformatics/",
+      "sourceUrl": "https://scdm-shu.github.io/ccf/2026-CCF-Ranking.pdf",
+      "sourcePage": 67,
+      "identityEvidence": [
+        {
+          "provider": "OpenAlex",
+          "url": "https://api.openalex.org/sources/S52395412",
+          "sourceId": "https://openalex.org/S52395412",
+          "sourceTitle": "Bioinformatics",
+          "method": "exact_normalized_title_and_issn",
+          "retrievalBatchId": "a03453bdb9d94d61ed7a2f000f019ef2579047dcc96ef859c9e9df4b69e86a0e",
+          "checkedOn": "2026-10-24"
+        }
+      ],
+      "identifiersCheckedOn": "2026-10-24",
+      "candidateIdentitySource": {
+        "provider": "ShowJCR 2025 public metadata CSV",
+        "url": "https://raw.githubusercontent.com/hitfyd/ShowJCR/master/%E4%B8%AD%E7%A7%91%E9%99%A2%E5%88%86%E5%8C%BA%E8%A1%A8%E5%8F%8AJCR%E5%8E%9F%E5%A7%8B%E6%95%B0%E6%8D%AE%E6%96%87%E4%BB%B6/FQBJCR2025-UTF8.csv",
+        "sourceTitle": "BIOINFORMATICS",
+        "sourceRow": 2572,
+        "method": "exact_normalized_title",
+        "issns": [
+          "1367-4803",
+          "1367-4811"
+        ]
+      }
+    }
+  ],
+  "identifierVerification": {
+    "checkedOn": "2026-10-24",
+    "withISSN": 37,
+    "withISSNL": 37,
+    "unresolved": 0,
+    "method": "source title candidate + registry/API title and ISSN verification; publisher/ISSN registry overrides for conflicts",
+    "doesNotImplyIndependentOfficialMembershipVerification": true,
+    "verifiedISSNCount": 71
+  },
+  "updatedOn": "2026-10-24"
+}

@@ -25,7 +25,6 @@ import {
 import type { AiService } from '../../contracts/services.js';
 import type { StorageService, WriteOutcome } from '../../contracts/storage.js';
 import {
-  KEYWORDS_ABSTRACT_MATERIAL_ID,
   aiCacheKey,
   buildKeywordAiRequest,
   parseKeywordAiValue,
@@ -411,7 +410,7 @@ export function createKeywordsService(deps: KeywordsServiceDeps = {}): KeywordsS
           notes.push('复用本会话已生成的 AI 候选词');
         } else if (!deps.ai) {
           notes.push('AI 服务未注入，本次只用作者关键词');
-        } else if (!item.material.abstractText?.trim()) {
+        } else if (!item.material.abstractText?.trim() && !item.material.hasFulltext) {
           notes.push('没有摘要，未调用 AI');
         } else if (!request.aiConfirmation) {
           notes.push('缺少 AI 发送确认，本次只用作者关键词');
@@ -424,7 +423,7 @@ export function createKeywordsService(deps: KeywordsServiceDeps = {}): KeywordsS
             aiUsed = true;
             aiCalls += 1;
             if ((result.status === 'success' || result.status === 'partial') && result.value) {
-              aiTerms = parseKeywordAiValue(result.value.value, [KEYWORDS_ABSTRACT_MATERIAL_ID]);
+              aiTerms = parseKeywordAiValue(result.value.value, aiRequest.materials.map(material => material.materialId));
               aiCache.set(cacheKey, aiTerms);
             } else {
               notes.push(`AI 候选词生成失败（${result.status}），本次只用作者关键词`);

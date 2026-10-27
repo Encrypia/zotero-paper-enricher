@@ -19,7 +19,10 @@ export type RecommendationReasonKind =
   | 'shares_references'
   | 'co_cited'
   | 'topic_overlap'
-  | 'method_overlap';
+  | 'method_overlap'
+  | 'high_cumulative_citations'
+  | 'high_recent_citations'
+  | 'top_journal';
 
 /**
  * 推荐理由中的事实。count 只能由图或索引计算得出，
@@ -32,9 +35,12 @@ export interface RecommendationReasonFact {
   /** 产生该事实的收藏夹内条目键。 */
   relatedItemKeys: string[];
   direction: CitationDirection | null;
+  /** 年均引用标签使用的完整年份范围。 */
+  years?: number[];
 }
 
 export interface RecommendationScorePart {
+  components?: { name: string; share: number; rawValue: number | null; normalizedValue: number | null; source: string | null; years?: number[] }[];
   name: string;
   weight: number;
   rawValue: number | null;

@@ -229,7 +229,7 @@ describe('解释只使用已计算事实', () => {
       direction: null,
     });
     const text = describeRecommendation(recommendation);
-    assert.match(text, /被收藏夹内 1 篇文献引用/);
+    assert.match(text, /被选中 1 篇文献引用/);
     assert.match(text, /共同被引 3 次/);
     assert.match(text, /IF 缺失（按 0 计）/);
     assert.match(text, /数据缺口：/);

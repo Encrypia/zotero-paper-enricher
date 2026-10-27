@@ -7,7 +7,9 @@ import {
   type WorkIdentity,
 } from '../../contracts/identity.js';
 import type { JobContext } from '../../contracts/jobs.js';
-import type { KeywordQuery } from '../../contracts/keywords.js';
+import { createSelectedKeywordProbe } from './selected-keywords.js';
+import { citationInfluence } from './citation-influence.js';
+import type { AnnualCitations } from '../../contracts/citations.js';
 import type { JournalMetric } from '../../contracts/metrics.js';
 import { createProvenance } from '../../contracts/provenance.js';
 import type {
@@ -48,9 +50,11 @@ import {
   type RecommendationSettings,
   type RecommendationsServiceDeps,
 } from './types.js';
-import { identitiesMatch, relatedItemKey, workKeyOrTitle } from './work-key.js';
+import { identitiesMatch, workKeyOrTitle } from './work-key.js';
 
 export type RecommendationsServiceMethods = RecommendationsService & {
+  recommendExcluding(request: RecommendationRequest, ctx: JobContext, seen: ReadonlySet<string>): Promise<RecommendationResult>;
+  createSession(): { next(request: RecommendationRequest, ctx: JobContext): Promise<RecommendationResult> };
   /** 只用已计算事实生成可读说明，不发起任何 AI 请求。 */
   explain(recommendation: Recommendation): string;
   addToLibrary(request: AddToLibraryRequest, ctx: JobContext): Promise<ProviderResult<ItemAddOutcome>>;
@@ -95,15 +99,9 @@ interface MetricLookup {
 }
 
 interface CitationCountLookup {
+  annual?: AnnualCitations | null;
   count: number | null;
   source: string | null;
-  failure: boolean;
-  failureNote: string | null;
-}
-
-interface KeywordProbe {
-  count: number | null;
-  relatedItemKeys: string[];
   failure: boolean;
   failureNote: string | null;
 }
@@ -410,44 +408,6 @@ export function createRecommendationsService(
     return { citingWorkReferences, referencedWorkCitations, truncated, fetches };
   }
 
-  async function probeKeywords(
-    work: WorkIdentity,
-    request: RecommendationRequest,
-    ctx: JobContext,
-    attempts: ProviderAttempt[],
-    notes: string[],
-  ): Promise<KeywordProbe> {
-    const title = work.title?.trim();
-    if (!title) {
-      return { count: null, relatedItemKeys: [], failure: false, failureNote: '无题名，未做关键词匹配' };
-    }
-    const query: KeywordQuery = { text: title, limit: settings.keywordProbeLimit };
-    const result = await callService(
-      'keywords',
-      () => deps.keywords.search(query, request.collection, ctx),
-      attempts,
-      notes,
-    );
-    if (!hasUsableValue(result.status) || !result.value) {
-      const failure = result.status === 'failed' || result.status === 'partial';
-      return {
-        count: null,
-        relatedItemKeys: [],
-        failure,
-        failureNote: failure
-          ? `关键词索引不可用：${result.error?.message ?? result.note ?? result.status}`
-          : null,
-      };
-    }
-    const terms = new Set<string>();
-    const related = new Set<string>();
-    for (const hit of result.value) {
-      for (const term of hit.matchedTerms) terms.add(term);
-      related.add(relatedItemKey(hit.identity));
-    }
-    return { count: terms.size, relatedItemKeys: [...related].sort(), failure: false, failureNote: null };
-  }
-
   async function lookupMetrics(
     work: WorkIdentity,
     ctx: JobContext,
@@ -528,6 +488,7 @@ export function createRecommendationsService(
     return {
       count: result.value.citingWorks,
       source: result.value.preferredSource,
+      annual: result.value.annualCitations ?? null,
       failure: false,
       failureNote: null,
     };
@@ -579,6 +540,7 @@ export function createRecommendationsService(
   async function recommend(
     request: RecommendationRequest,
     ctx: JobContext,
+    seen: ReadonlySet<string> = new Set(),
   ): Promise<RecommendationResult> {
     const attempts: ProviderAttempt[] = [];
     const notes: string[] = [];
@@ -762,6 +724,7 @@ export function createRecommendationsService(
       }
     }
 
+    candidates = candidates.filter(candidate => !seen.has(workKeyOrTitle(candidate.work)));
     candidates.sort((left, right) => {
       const diff = collectionLinkStrength(right.reasons) - collectionLinkStrength(left.reasons);
       if (diff !== 0) return diff;
@@ -822,10 +785,11 @@ export function createRecommendationsService(
       baseCoverageNotes.push('草稿覆盖不足：本条只能标为「疑似未被草稿引用」，不得判定为未引用');
     }
 
+    const probeSelectedKeywords = createSelectedKeywordProbe(deps.storage, request.seedItems.length ? request.seedItems : seeds.flatMap(seed => seed.item ? [seed.item] : []), ctx);
     const recommendations: Recommendation[] = [];
     for (const candidate of visible) {
       if (ctx.signal.aborted) return cancelled<Recommendation[]>(attempts);
-      const keyword = await probeKeywords(candidate.work, request, ctx, attempts, notes);
+      const keyword = candidate.work.title?.trim() ? await probeSelectedKeywords(candidate.work.title) : {count:null,relatedItemKeys:[],failure:false,failureNote:'无题名，未做关键词匹配'};
       if (keyword.failure) degradations.push('关键词索引部分不可用，关键词匹配按 0 计');
       const metric = await lookupMetrics(candidate.work, ctx, attempts, notes, metricCache);
       if (metric.failure) degradations.push('指标来源部分不可用，IF/Top 按 0 计');
@@ -833,6 +797,10 @@ export function createRecommendationsService(
       if (citationCount.failure) degradations.push('被引次数来源部分不可用，被引按 0 计');
 
       const reasons: RecommendationReasonFact[] = [...candidate.reasons];
+      const influence = citationInfluence(citationCount.count, citationCount.annual, candidate.work.year, ctx.now());
+      if (influence.highCumulative) reasons.push({kind:'high_cumulative_citations',count:citationCount.count,relatedItemKeys:[],direction:null});
+      if (influence.highRecent) reasons.push({kind:'high_recent_citations',count:influence.recentAverage,relatedItemKeys:[],direction:null,years:influence.years});
+      if (metric.topJournal === true) reasons.push({kind:'top_journal',count:null,relatedItemKeys:[],direction:null});
       if (keyword.count !== null) {
         reasons.push({
           kind: 'topic_overlap',
@@ -855,6 +823,9 @@ export function createRecommendationsService(
           collectionLinkRaw: collectionLinkStrength(candidate.reasons),
           keywordMatchCount: keyword.count,
           citedByCount: citationCount.count,
+          citationInfluence: influence,
+          citationSource: citationCount.source,
+          annualCitationSource: citationCount.annual?.provider ?? null,
           impactFactor: metric.impactFactor,
           topJournal: metric.topJournal,
           journalKnown: metric.journalKnown,
@@ -864,6 +835,7 @@ export function createRecommendationsService(
 
       const statusFlags = statusFlagsByKey.get(candidate.key) ?? [];
       const coverageNotes = [...baseCoverageNotes];
+      if(citationCount.annual) coverageNotes.push(`逐年引用来源：${citationCount.annual.provider}；抓取于${citationCount.annual.fetchedAt}；近期窗口${influence.years.join('、')}`);
       const itemKey = itemRefKey(candidate.work.item);
       if (itemKey && collectionMemberKeys.has(itemKey) && !collectionMode) {
         coverageNotes.push('已在当前收藏夹（本次只排除选中的文献）');
@@ -919,6 +891,24 @@ export function createRecommendationsService(
 
   return {
     recommend,
+    recommendExcluding: recommend,
+    createSession() {
+      const seen=new Set<string>();
+      const graphs=new Map<string, Awaited<ReturnType<typeof deps.citations.fetchEdges>>>();
+      const engine=createRecommendationsService({...deps,...settings,citations:{...deps.citations,async fetchEdges(identity,direction,budget,ctx){
+        if(ctx.signal.aborted)return cancelled();
+        const key=JSON.stringify([workKeyOrTitle(identity),direction,budget]);
+        const saved=graphs.get(key);if(saved)return saved;
+        const result=await deps.citations.fetchEdges(identity,direction,budget,ctx);
+        if(result.value&&hasUsableValue(result.status))graphs.set(key,result);
+        return result;
+      }}});
+      return {async next(request,ctx){
+        const result=await engine.recommendExcluding(request,ctx,seen);
+        if(!ctx.signal.aborted)for(const row of result.value??[])seen.add(workKeyOrTitle(row.work));
+        return result;
+      }};
+    },
     explain: (recommendation: Recommendation) => describeRecommendation(recommendation),
     addToLibrary: (request, ctx) => addRecommendationToLibrary(request, libraryDeps, ctx),
     planAddToLibrary: (work, target, ctx, existingItem) =>

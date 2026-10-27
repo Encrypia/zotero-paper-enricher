@@ -213,14 +213,59 @@ test('菜单命令：收藏夹右键按收藏夹范围枚举条目', async (t) =
   assert.equal(dialog.url, 'chrome://paper-enricher/content/recommend.xhtml');
   const args = dialog.args as {
     mode: string;
+    includeSubcollections: boolean;
     items: Array<{ itemKey: string }>;
     seeds: Array<{ item: { itemKey: string } }>;
     collection: { collectionKey: string } | null;
   };
   assert.equal(args.mode, 'collection');
+  assert.equal(args.includeSubcollections, false, '列表没开「显示子收藏夹」时只看当前收藏夹');
   assert.deepEqual(args.items.map((entry) => entry.itemKey).sort(), ['ITEM1', 'ITEM2']);
   assert.equal(args.seeds.length, 2);
   assert.equal(args.collection?.collectionKey, 'COL1');
+});
+
+test('列表开着「显示子收藏夹中的条目」时，收藏夹范围包含子收藏夹', async (t) => {
+  const zotero = createFakeZotero({
+    items: [
+      { key: 'PARENT1', fields: { title: '父收藏夹论文', DOI: '10.1234/p1' } },
+      { key: 'CHILD1', fields: { title: '子收藏夹论文', DOI: '10.1234/c1' } },
+      { key: 'OTHER1', fields: { title: '子收藏夹论文二', DOI: '10.1234/c2' } },
+      { key: 'SHARED1', fields: { title: '父子都收的论文', DOI: '10.1234/s1' } },
+    ],
+    collections: [
+      // SHARED1 同时在父收藏夹和子收藏夹里：Zotero 列表只显示一次，插件也不能算两次。
+      { key: 'PARENT', name: '父收藏夹', itemKeys: ['PARENT1', 'SHARED1'] },
+      { key: 'CHILD', name: '子收藏夹', parentKey: 'PARENT', itemKeys: ['CHILD1', 'OTHER1', 'SHARED1'] },
+    ],
+  });
+  const first = addMainWindow(zotero);
+  await startup(ADDON, zotero, undefined);
+  t.after(async () => {
+    await shutdown();
+  });
+  // Zotero 的「显示子收藏夹中的条目」开关（Zotero.Prefs 的短名）。
+  zotero.savedPrefs.set('recursiveCollections', true);
+
+  const parent = zotero.collections.find((collection) => collection.key === 'PARENT');
+  assert.ok(parent);
+  first.setSelection([], parent);
+  const menuElement = menuItem(first.popupChildren('zotero-collectionmenu'), 'pe-scan-menu-collection');
+  menuElement.dispatch('command');
+  await flush(10);
+
+  const args = first.openDialogs.at(-1)?.args as {
+    mode: string;
+    includeSubcollections: boolean;
+    items: Array<{ itemKey: string }>;
+  };
+  assert.equal(args.mode, 'collection_recursive');
+  assert.equal(args.includeSubcollections, true);
+  assert.deepEqual(
+    args.items.map((entry) => entry.itemKey).sort(),
+    ['CHILD1', 'OTHER1', 'PARENT1', 'SHARED1'],
+    '父收藏夹 + 子收藏夹全部条目，重复成员只算一次，和右侧列表数量一致',
+  );
 });
 
 test('菜单命令：设置不再走工具菜单，改由首选项面板提供', async (t) => {

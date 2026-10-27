@@ -49,14 +49,15 @@ describe('补全窗口新增列', () => {
     assert.match(cell.hint ?? '', /MIT/);
   });
 
-  it('分区列优先中科院大类，未查询时不渲染', () => {
+  it('分区列按模板展示，未查询时不渲染', () => {
     const metrics = [
       metric('jcr_quartile', 'Q1'),
       metric('cas_major', '1区'),
     ];
-    assert.equal(renderQuartileCell(metrics, ok).text, '1区');
+    assert.equal(renderQuartileCell(metrics, ok).text, '1区，—，JCR Q1');
+    assert.equal(renderQuartileCell(metrics, ok, '{jcr_quartile} / {cas_major}').text, 'Q1 / 1区');
     assert.equal(renderQuartileCell(metrics, notRequested).tone, 'unqueried');
-    assert.equal(renderQuartileCell([], ok).text, '—');
+    assert.equal(renderQuartileCell([], ok).text, '—，—，—');
   });
 
   it('简记列区分有无，多版本给出条数', () => {

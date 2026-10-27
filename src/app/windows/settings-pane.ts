@@ -3,6 +3,7 @@ import { mountSettingsWindow } from '../../ui/dom/settings-window.js';
 import { currentDocument, type DomDocument, type DomElement } from '../../ui/dom/dom-types.js';
 import type { ServiceMap } from '../../contracts/services.js';
 import type { UiPreferenceStore } from '../../ui/settings-state.js';
+import { mountCloudSyncSettings, type CloudSyncSettingsHandle } from './cloud-sync-settings.js';
 
 /**
  * 首选项面板脚本。
@@ -17,6 +18,9 @@ import type { UiPreferenceStore } from '../../ui/settings-state.js';
  */
 
 interface PaneApp {
+  openExternal?:(url:string)=>void;
+  sourceCredentials?:import('../../ui/source-credentials.js').SourceCredentialAccess;
+  cloudSyncSettings?: CloudSyncSettingsHandle;
   services: ServiceMap;
   preferenceStore: UiPreferenceStore;
   /** 拉取服务商可用模型；由装配层提供。 */
@@ -39,6 +43,7 @@ interface PaneApp {
   openJournalsWindow?: () => void;
   /** 打开「Top 期刊名单」窗口。 */
   openTopJournalsWindow?: () => void;
+  openKeywordListWindow?: () => void;
 }
 
 const MOUNT_FLAG = '__paperEnricherPaneMounted';
@@ -215,6 +220,8 @@ async function main(): Promise<void> {
     mountSettingsWindow({
       controller,
       doc,
+      sourceCredentials:app.sourceCredentials,
+      openExternal:app.openExternal,
       listModels: (baseUrl, credentialRef) =>
         app.listModels
           ? app.listModels(baseUrl, credentialRef)
@@ -240,8 +247,14 @@ async function main(): Promise<void> {
       applyAiConfig: () => app.applyAiConfig?.(),
       openJournalsWindow: () => app.openJournalsWindow?.(),
       openTopJournalsWindow: () => app.openTopJournalsWindow?.(),
+      openKeywordListWindow: () => app.openKeywordListWindow?.(),
     });
     await controller.load();
+    if (app.cloudSyncSettings) {
+      const dispose = mountCloudSyncSettings(doc, container, app.cloudSyncSettings);
+      const view = (doc as unknown as { defaultView?: { addEventListener(type: string, listener: () => void, options?: { once: boolean }): void } }).defaultView;
+      view?.addEventListener('unload', dispose, { once: true });
+    }
   } catch (error) {
     withFlag[MOUNT_FLAG] = false;
     const message = error instanceof Error ? error.message : String(error);

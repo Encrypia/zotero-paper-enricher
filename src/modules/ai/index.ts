@@ -1,4 +1,5 @@
 export { createAiService } from './service.js';
+export { providerRoutingHeaders } from './provider.js';
 export type { AiServiceMethods } from './service.js';
 export { createMemoryCredentialProvider } from './credentials.js';
 export {

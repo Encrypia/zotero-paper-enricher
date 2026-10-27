@@ -239,8 +239,9 @@ function buildConfigText(url: string, token: string): string {
     '# 客户端需要有 Streamable HTTP 类型的 MCP 支持；仅支持 stdio 的客户端接不了。',
     '# 可用工具（tools/list）：',
     '#   get_capabilities, get_selection, search_items, get_items, start_enrichment,',
-    '#   get_job, cancel_job, retry_failed, query_activity, get_changes',
-    '# 未实现（会标为不可用）：get_abstract, get_text_chunks, revert_operation',
+    '#   get_job, cancel_job, retry_failed, query_activity, get_changes,',
+    '#   get_abstract, get_text_chunks',
+    '# 未实现（会标为不可用）：revert_operation',
   ].join('\n');
 }
 

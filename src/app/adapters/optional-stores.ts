@@ -14,6 +14,7 @@ import type {
 import { createProviderError } from '../../contracts/errors.js';
 import { createProvenance } from '../../contracts/provenance.js';
 import type { StorageBackend } from '../../modules/storage/index.js';
+import { createJournalCatalog } from '../journal-catalog.js';
 import { readJsonPref, writeJsonPref, type PrefAccess } from './prefs.js';
 
 const STATE_PREF_KEY = 'state.recommendations';
@@ -69,11 +70,14 @@ export function createPrefsRecommendationStateStore(prefs: PrefAccess): Recommen
 
 /** `StorageService.metrics`：直接读 storage 落盘的 `metrics` 记录（只读）。 */
 export function createBackendMetricsStore(backend: StorageBackend): MetricsStore {
+  const catalog = createJournalCatalog({ backend });
   return {
     async readMetrics(journalKey, ctx) {
-      const record = await backend.getRecord('metrics', journalKey);
+      const direct = await backend.getRecord('metrics', journalKey);
+      if (direct && !Array.isArray((direct.payload as Partial<StoredMetricSet> | null)?.metrics)) return failed(createProviderError({ message: '已保存指标结构无效，未覆盖', provider: 'storage' }));
+      const record = await catalog.read(journalKey);
       if (!record) return notFound<JournalMetric[]>([], '没有保存过该期刊的指标');
-      const payload = record.payload as Partial<StoredMetricSet> | null;
+      const payload = record as Partial<StoredMetricSet> | null;
       if (!payload || !Array.isArray(payload.metrics)) {
         return failed<JournalMetric[]>(
           createProviderError({ message: '已保存的指标记录结构无法识别', provider: 'storage' }),
