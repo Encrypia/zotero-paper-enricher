@@ -708,7 +708,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
         prefs,
         backend,
         credentialStore: credentials,
-        pluginVersion: options.pluginVersion ?? '0.3.94',
+        pluginVersion: options.pluginVersion ?? '0.3.95',
         contractsVersion: CONTRACTS_VERSION,
         pdfText,
         now,

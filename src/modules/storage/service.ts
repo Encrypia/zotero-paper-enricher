@@ -128,6 +128,15 @@ export interface StorageServices {
 let undoSequence = 0;
 let operationSequence = 0;
 
+/**
+ * 记录级写入超过这个大小就不再保存撤销快照。
+ *
+ * 快照要复制写入前后的两份完整载荷；引文关系图单份就几十 KB，真实使用一周攒出 9.8 MB
+ * 无人使用的副本。丢掉这类快照只意味着「这类写入不可撤销」（本来也没有撤销入口），
+ * 业务数据与审计历史都不受影响。
+ */
+const MAX_UNDO_SNAPSHOT_BYTES = 64 * 1024;
+
 function newUndoToken(): string {
   undoSequence += 1;
   return `undo-${Date.now().toString(36)}-${String(undoSequence).padStart(4, '0')}`;
@@ -427,7 +436,7 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
     field?: string | null;
     previousValue?: string | null;
     nextValue?: string | null;
-  }): Promise<string> => {
+  }): Promise<string | null> => {
     const previousRecord = await backend.getRecord(input.kind, input.key);
     const nextRecord: StoredRecordEnvelope = {
       kind: input.kind,
@@ -436,17 +445,35 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
       payload: input.payload,
       updatedAt: input.ctx.now(),
     };
-    const undoToken = newUndoToken();
     await backend.putRecord(nextRecord);
-    const undoRecord = baseUndo(undoToken, 'record', input.identity, input.ctx.now());
-    undoRecord.recordKind = input.kind;
-    undoRecord.recordKey = input.key;
-    undoRecord.previousRecord = previousRecord;
-    undoRecord.nextRecord = nextRecord;
-    undoRecord.field = input.field ?? null;
-    undoRecord.previousValue = input.previousValue ?? null;
-    undoRecord.nextValue = input.nextValue ?? null;
-    await backend.putUndo(undoRecord);
+    /**
+     * 撤销快照要复制「写入前 / 写入后」两份完整记录；引文关系图动辄几十 KB，
+     * 一次抓取就能攒出十几 MB 的废副本，而目前没有任何界面或 Agent 会撤销这类写入。
+     * 所以超过阈值的大记录不再存快照：`undoToken` 返回 null（明确告知不可撤销），
+     * 审计历史照常记录动作与请求号。
+     */
+    const snapshotSize = (value: unknown): number => {
+      try {
+        return JSON.stringify(value)?.length ?? 0;
+      } catch {
+        return Number.POSITIVE_INFINITY;
+      }
+    };
+    const tooLargeForUndo =
+      snapshotSize(nextRecord.payload) > MAX_UNDO_SNAPSHOT_BYTES ||
+      (previousRecord !== null && snapshotSize(previousRecord.payload) > MAX_UNDO_SNAPSHOT_BYTES);
+    const undoToken = tooLargeForUndo ? null : newUndoToken();
+    if (undoToken) {
+      const undoRecord = baseUndo(undoToken, 'record', input.identity, input.ctx.now());
+      undoRecord.recordKind = input.kind;
+      undoRecord.recordKey = input.key;
+      undoRecord.previousRecord = previousRecord;
+      undoRecord.nextRecord = nextRecord;
+      undoRecord.field = input.field ?? null;
+      undoRecord.previousValue = input.previousValue ?? null;
+      undoRecord.nextValue = input.nextValue ?? null;
+      await backend.putUndo(undoRecord);
+    }
     await backend.appendHistory(
       recordScope(input.kind, input.key),
       historyEntry(

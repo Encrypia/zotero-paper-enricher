@@ -939,3 +939,11 @@ affiliation实例接入withSourceCredentials，对OpenAlex/Crossref使用安全�
 
 验证：新增 `tests/integration/store-retention.test.ts`（过期 undo/审计被删、近期保留、业务记录保留、
 后端不支持时安全跳过、文件后端同样生效）；全量 **1258/1258**。
+
+## 2026-10-27 撤销快照只留小记录（0.3.95）
+
+用户问「没有复原手段，这些读写记录难道是用来同步的」。核对结果：`undo` 全插件只有一个消费方
+（keywords 剔除回滚），云同步快照也**不包含** undo/history。因此 `modules/storage` 改为对
+> 64 KB 的记录写入不再存撤销快照（`undoToken: null`），引文关系图的 9.78 MB 副本不再产生；
+配合 0.3.94 的 7 天保留期，重启几次后旧快照会被清理。业务记录与审计历史完全不受影响。
+

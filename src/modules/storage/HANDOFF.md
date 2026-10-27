@@ -193,3 +193,17 @@ fail 1
 ## 2026-10-26：独立国家列保存
 
 为界面表头逐列选择，writeAffiliation 在仅国家集合（institutions 为空）写入时保留该 countries 集合；后补机构保留已存国家。正常带机构的来源结果仍以保留的机构字段为准，不混入被拒绝覆盖的来源国家。公共 WorkAffiliation 结构未改。新增仅国家→仅机构的真实存储服务回归用例，旧的不覆盖国家用例仍通过；见 docs/release/0.3.59-validation.md。本轮原生验证不改真实机构/国家记录。
+
+## 2026-10-27 大记录不再保存撤销快照（0.3.95）
+
+实测真实 `store.json`（31 MB）里 `undo` 占 **17.9 MB**：引文写入 291 次复制整份引文图＝9.78 MB，
+指标写入 2711 次＝7.35 MB。**`StorageService.undo()` 在插件里只有一个调用方**
+（`modules/keywords` 的剔除回滚），引文与指标的撤销快照没有任何入口能用。
+
+改动：`persistRecord` 增加 `MAX_UNDO_SNAPSHOT_BYTES = 64 KB`；写入前后任一载荷超过阈值时
+**不写 undo 快照**，`WriteOutcome.undoToken` 返回 `null`（明确表示这类写入不可撤销），
+`records` 与 `history` 审计照常写入。小记录（关键词索引、机构、简记等）行为不变。
+
+验证：新增 `tests/modules/storage/undo-snapshot-cap.test.ts`（大引文图：undoToken=null、记录与审计都在；
+小记录仍可撤销并恢复上一份计数）；storage 全套 119 个用例通过；全量 1260/1260。
+
