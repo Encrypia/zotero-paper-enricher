@@ -1,5 +1,19 @@
 # 引用与被引网络交接（05-citations）
 
+## 2026-10-27：0.3.97 「待续抓」只看能接着抓的证据
+
+- `contracts/citations.ts` 的 `citationGraphPending()` 语义收紧（第二个参数 `expectedProviders`
+  已删除，调用方只有 `ui/scan.ts`）：
+  - 仍是待续抓：某来源 `!exhausted && cursor !== null`（有游标）；来源临时受限
+    （`truncatedReason` 含 限流/rate_limited/超时）；
+  - 不再算待续抓：来源报错里不可自愈的那类（Key 无效、403、返回格式不对）、
+    本次没参与的来源、以及没有覆盖信息但计数与关系都已齐全的老记录（此时用
+    `edges.length < 报告总数` 判断）。
+- 动因：真实 store 里 178 条引文记录有 96 条被判为待补全，其中多数是旧记录没有 coverage
+  或有来源一直报错，导致每次「信息补全」都把已完成的条目重新抓一遍。
+- 验证：`tests/ui/citation-resume.test.ts` 新增两条（老记录不再重抓、覆盖状态判定矩阵），
+  全量 1271/1271。
+
 ## 2026-10-26：0.3.80 断点续抓
 
 - 注入storage后使用resume.ts，逐页保留关系/覆盖/游标；默认不限页，循环游标与写入失败保留断点。取消返回cancelled但已完成页面已持久化。

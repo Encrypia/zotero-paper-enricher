@@ -100,12 +100,37 @@ export function createCitationCoverage(patch: Partial<CitationCoverage> & { prov
   };
 }
 
-/** 总次数和关系清单分别判断；明确零值可直接完成，缺少覆盖信息需续抓。 */
-export function citationGraphPending(graph: { counts: readonly CitationSourceCount[]; coverage: readonly CitationCoverage[] } | null | undefined, expectedProviders?: readonly string[]): boolean {
+/**
+ * 已保存的引文图是否还有「明确没抓完、下次能接着抓」的部分。
+ *
+ * 只有这些证据成立：
+ * - 某来源的覆盖记录里还留着游标（`cursor !== null`）且没抓完；
+ * - 来源是临时受限（限流 / 超时）：下次点补全确实还能多抓到内容；
+ * - 老记录完全没有覆盖信息，只能靠数量判断（已抓到的关系少于来源报告的总数）。
+ *
+ * 来源报错里不可自愈的那一类（Key 无效、403、返回格式不对）和「某来源这次没参与」
+ * 都不算待续抓：它们不会因为再点一次补全而变化。早期把这些算进来，会让每次补全都把
+ * 已经补全的条目重新抓一遍。
+ */
+const TRANSIENT_COVERAGE = /限流|rate_limited|超时|timeout/i;
+
+export function citationGraphPending(
+  graph: {
+    counts: readonly CitationSourceCount[];
+    coverage: readonly CitationCoverage[];
+    edges?: readonly unknown[];
+  } | null | undefined,
+): boolean {
   if (!graph) return true;
-  const known = graph.counts.filter(value => value.count !== null);
-  if (!graph.coverage.length && known.length && known.every(value => value.count === 0)) return false;
-  const expected = expectedProviders ?? graph.coverage.map(value => value.provider);
-  if (!expected.length) return !graph.coverage.length;
-  return expected.some(provider => !graph.coverage.find(value => value.provider === provider)?.exhausted);
+  const resumable = graph.coverage.some(
+    value => !value.exhausted && (value.cursor !== null || TRANSIENT_COVERAGE.test(value.truncatedReason ?? '')),
+  );
+  if (resumable) return true;
+  if (graph.coverage.length) return false;
+  const counts = graph.counts.filter(
+    value => value.count !== null && Number.isInteger(value.count) && value.count >= 0,
+  );
+  if (!counts.length) return false;
+  const reported = Math.max(...counts.map(value => value.count as number));
+  return (graph.edges?.length ?? 0) < reported;
 }

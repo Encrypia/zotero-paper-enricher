@@ -396,6 +396,35 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
     dispose();
   });
 
+  it('补全过程中按下「粘贴」也能打开手动入口，且重画后不关闭', async () => {
+    const { doc, controller, dispose, mock } = setup();
+    await controller.refreshLocal();
+    const table = node(doc, 'rows');
+    let release!: () => void;
+    let reached!: () => void;
+    const waiting = new Promise<void>((resolve) => { reached = resolve; });
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const find = mock.services.abstract.findAbstract;
+    mock.services.abstract.findAbstract = async (identity, ctx) => { reached(); await gate; return find(identity, ctx); };
+    const running = controller.fillGaps();
+    await waiting;
+
+    // 补全中列表会随进度重画：按下即打开，不依赖鼠标抬起时的 click。
+    table.buttonByText('粘贴')!.fire('mousedown');
+    assert.ok(table.firstByTag('textarea'), '补全中也能展开粘贴输入框');
+
+    release();
+    await running;
+    const textarea = node(doc, 'rows').firstByTag('textarea');
+    assert.ok(textarea, '补全结束后仍保持展开');
+    dispose();
+  });
+
+  it('摘要没找到时不在单元格下面再写一句提示', () => {
+    assert.equal(fieldMessageFor('abstract', '未找到原文摘要：PDF 前 3 页未找到「摘要/Abstract」标题'), null);
+    assert.equal(fieldMessageFor('abstract', '摘要查询失败：网络超时'), '摘要查询失败：网络超时');
+  });
+
   it('已选字段仍是默认值（防止测试与界面默认值脱节）', () => {
     assert.deepEqual(scanFields(), {
       abstract: true,

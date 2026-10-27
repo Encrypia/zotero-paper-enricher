@@ -1,6 +1,5 @@
 import { wantedMetricSystems, selectedMetrics } from './scan-columns.js';
-import { citationGraphPending, type CitationDirection } from '../contracts/citations.js';
-import { enabledProviders } from '../contracts/settings.js';
+import { citationGraphPending } from '../contracts/citations.js';
 import { columnEnabled } from './types.js';
 import type { AbstractCandidate } from '../contracts/abstract.js';
 import type { WorkAffiliation } from '../contracts/affiliation.js';
@@ -97,8 +96,8 @@ async function scanCitations(
   const statistics = graphCount(citing) !== null && graphCount(referenced) !== null
     ? {status:'success' as const,value:null,error:null,note:null}
     : await services.citations.statistics(identity, ctx);
-  const cachedCiting = graphCount(citing) !== null && !citationGraphPending(citing.value,await citationProviders(services,'citations'));
-  const cachedReferenced = graphCount(referenced) !== null && !citationGraphPending(referenced.value,await citationProviders(services,'references'));
+  const cachedCiting = graphCount(citing) !== null && !citationGraphPending(citing.value);
+  const cachedReferenced = graphCount(referenced) !== null && !citationGraphPending(referenced.value);
   const status = statistics.status === 'not_requested' ? 'not_found' : statistics.status;
   return {
     status,
@@ -110,13 +109,6 @@ async function scanCitations(
     error: statistics.error,
     note: statistics.status === 'not_requested' ? '未配置引文来源' : statistics.note,
   };
-}
-
-async function citationProviders(services:ServiceMap,direction:CitationDirection):Promise<string[]> {
-  const settings=await services.settings.readModule('citations').catch(()=>null);
-  const field=settings?.fields.find(value=>value.field==='citations');
-  const providers=field ? field.enabled ? enabledProviders(field).map(value=>value.id) : [] : ['openalex','semantic_scholar','crossref'];
-  return providers.filter(id=>['openalex','semantic_scholar','crossref'].includes(id)&&(direction==='references'||id!=='crossref'));
 }
 
 /** 保留单来源计数；抓到的关系数量不等于来源报告的总计数。 */
@@ -198,7 +190,7 @@ async function readStoredFacts(
       services.storage.readCitationGraph(identity, 'references', ctx),
     ]);
     facts.citationCounts = { citing: graphCount(citing), referenced: graphCount(referenced) };
-    facts.citationPending = {citing:citationGraphPending(citing.value,await citationProviders(services,'citations')),referenced:citationGraphPending(referenced.value,await citationProviders(services,'references'))};
+    facts.citationPending = {citing:citationGraphPending(citing.value),referenced:citationGraphPending(referenced.value)};
   }
 
   return facts;

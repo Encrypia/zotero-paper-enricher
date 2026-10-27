@@ -77,6 +77,9 @@ function missingAbstractCell(doc: DomDocument, onOpen: () => void): DomElement {
   const button = createElement(doc, 'button', { text: '粘贴', className: 'mini' });
   button.setAttribute('type', 'button');
   button.title = '打开 DOI 页面复制摘要，粘贴到这里的输入框';
+  // 补全过程中列表会随进度重画，按钮可能在鼠标按下和抬起之间被替换掉，
+  // 那样 click 事件就落不到按钮上。按下即打开，避免「点了没反应」。
+  button.addEventListener('mousedown', () => onOpen());
   button.addEventListener('click', () => onOpen());
   cell.append(button);
   return cell;
@@ -238,6 +241,8 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
   const expandedKeys = new Set<string>();
   /** 正在输入手动摘要的条目：重画后把焦点还给它，避免打字被打断。 */
   let focusedManualKey: string | null = null;
+  /** 输入摘要期间收到的状态变化：等输入结束再重画，否则输入框会被换掉。 */
+  let pendingRender = false;
 
   const render = (): void => {
     const state = controller.state;
@@ -369,6 +374,11 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
           },
           onBlur: () => {
             if (focusedManualKey === key) focusedManualKey = null;
+            // 输入期间攒下的状态变化在这里补一次，避免完成后列表一直是旧的。
+            if (pendingRender) {
+              pendingRender = false;
+              render();
+            }
           },
           onOpen: () => {
             if (!doiUrl) return;
@@ -442,7 +452,14 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
   fitHeaders();
   win?.addEventListener('load', fitHeaders);
   win?.addEventListener('resize', fitHeaders);
-  const unsubscribe = controller.subscribe(() => render());
+  const unsubscribe = controller.subscribe(() => {
+    // 正在手动粘贴摘要时不重画：补全进度会频繁触发重画，重画会替换输入框。
+    if (focusedManualKey) {
+      pendingRender = true;
+      return;
+    }
+    render();
+  });
   // 打开即显示本地状态，不需要先点按钮。
   render();
   void controller.refreshLocal();

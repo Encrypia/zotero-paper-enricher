@@ -14,6 +14,7 @@ import type { AbstractWriteRequest, StoredCitationGraph, WriteOutcome } from '..
 import { citationRecord } from '../contracts/storage.js';
 import { mergeJournalMetrics } from '../contracts/journal-cache.js';
 import { scanItems, scanLocalItems } from './scan.js';
+import { missingInformation } from './scan-needs.js';
 import {
   canFill,
   canRetry,
@@ -139,12 +140,17 @@ function tallyWrites(writes: { status: string }[]): { written: number; skipped: 
   return { written, skipped, failed };
 }
 
-function summarize(outcomes: RunItemOutcome[], pending: number, cancelledCount: number): RunSummary {
+function summarize(
+  outcomes: RunItemOutcome[],
+  pending: number,
+  cancelledCount: number,
+  alreadyComplete = 0,
+): RunSummary {
   const totals = tallyWrites(outcomes.flatMap((outcome) => outcome.writes));
   return {
     total: outcomes.length,
     written: totals.written,
-    skipped: totals.skipped,
+    skipped: totals.skipped + alreadyComplete,
     failed: totals.failed + outcomes.filter(outcome => outcome.status === 'failed' && !outcome.writes.some(write => write.status === 'failed' || write.status === 'denied')).length,
     cancelledCount,
     pending,
@@ -173,10 +179,14 @@ export function isQuietSkipReason(reason: string): boolean {
  */
 const CITATION_SOURCE_CHATTER = /限流|跳过该来源|报告总量|本次仅取|覆盖|来源\s|\{?来源\}|处于[^，。]*状态/;
 
+/** 摘要列的「没找到」说明：单元格已经显示「无」并有「粘贴」入口，再写一句只是噪声。 */
+const ABSTRACT_MISS_CHATTER = /^(?:未找到原文摘要|没有找到原文摘要)/;
+
 export function fieldMessageFor(field: ScanField, reason: string | null | undefined): string | null {
   const text = (reason ?? '').trim();
   if (!text) return null;
   if (field === 'citations' && CITATION_SOURCE_CHATTER.test(text)) return null;
+  if (field === 'abstract' && ABSTRACT_MISS_CHATTER.test(text)) return null;
   return text;
 }
 
@@ -627,12 +637,31 @@ export function createScanController(options: ScanControllerOptions): ScanContro
       // 子服务的进度不能把整个列表的分母改为单篇或单字段数。
       const itemCtx = { ...ctx, reportProgress: () => undefined };
       const outcomes: RunItemOutcome[] = [];
+      let alreadyComplete = 0;
       dispatch({ type: 'fill_started', total: refs.length });
+      /** 每篇结束后统一推进进度：跳过的条目也要算作已处理。 */
+      const reportDone = (item: ItemRef, index: number): void => {
+        dispatch({ type: 'run_progress', progress: {
+          total: refs.length, completed: index + 1,
+          succeeded: outcomes.filter(outcome => outcome.status === 'success').length,
+          failed: outcomes.filter(outcome => outcome.status === 'failed').length,
+          currentLabel: options.label?.(item) ?? itemKeyOf(item),
+        } });
+      };
       try {
         for (const [index, item] of refs.entries()) {
           if (ctx.signal.aborted) break;
           if(pausedCitationDirections.size&&allCitationsPaused()&&!fields.abstract&&!fields.fulltext&&!fields.metrics&&!fields.affiliation)break;
           const key = itemKeyOf(item);
+          // 已经具备所选信息的条目不再逐个查询：本地状态已经说明没有缺口，
+          // 继续跑只会重复请求接口并把已完成的条目重新算成待补全。
+          const knownRow = state.rows.find(row => itemKeyOf(row.item) === key) ?? null;
+          if (knownRow && missingInformation(knownRow, fields).length === 0) {
+            alreadyComplete += 1;
+            outcomes.push({ item, label: knownRow.label ?? options.label?.(item) ?? key, writes: [], messages: ['已具备所选信息，跳过'], status: 'success' });
+            reportDone(item, index);
+            continue;
+          }
           dispatch({ type: 'item_started', key, label: options.label?.(item) ?? key });
           try {
             let currentRow = state.rows.find(row => itemKeyOf(row.item) === key);
@@ -710,14 +739,9 @@ export function createScanController(options: ScanControllerOptions): ScanContro
           } catch (error) {
             outcomes.push({ item, label: options.label?.(item) ?? key, status: 'failed', writes: [], messages: [sanitizeForUser(String(error))] });
           }
-          dispatch({ type: 'run_progress', progress: {
-            total: refs.length, completed: index + 1,
-            succeeded: outcomes.filter(outcome => outcome.status === 'success').length,
-            failed: outcomes.filter(outcome => outcome.status === 'failed').length,
-            currentLabel: options.label?.(item) ?? key,
-          } });
+          reportDone(item, index);
         }
-        const summary = summarize(outcomes, Math.max(0, refs.length - outcomes.length), ctx.signal.aborted ? Math.max(0, refs.length - outcomes.length) : 0);
+        const summary = summarize(outcomes, Math.max(0, refs.length - outcomes.length), ctx.signal.aborted ? Math.max(0, refs.length - outcomes.length) : 0, alreadyComplete);
         dispatch({ type: ctx.signal.aborted ? 'run_cancelled' : 'run_completed', summary });
         if(!ctx.signal.aborted&&pausedCitationDirections.size&&allCitationsPaused())dispatch({type:'citation_sources_paused',message:citationPauseNotice});
       } catch (error) {

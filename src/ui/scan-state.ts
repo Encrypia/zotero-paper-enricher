@@ -374,14 +374,15 @@ export function statusLine(state: ScanWindowState): string {
     case 'idle':
       return '正在读取本地状态…';
     case 'scanning':
-      return `正在查询缺失信息…（${state.progress.completed}/${state.progress.total}）`;
+      return '正在查询缺失信息…';
     case 'preview':
       return '';
+    // 运行中的「第几篇 / 当前条目」由进度控件显示，顶部只保留停止过程这一句，
+    // 避免同一句话在顶部和进度条后面各出现一次。
     case 'running':
+      return '';
     case 'cancelling':
-      return `正在写入…（${state.progress.completed}/${state.progress.total}）${
-        state.progress.currentLabel ? `（${state.progress.currentLabel}）` : ''
-      }`;
+      return '正在停止…';
     case 'completed':
       return state.summary
         ? `完成：写入 ${state.summary.written}，跳过 ${state.summary.skipped}，失败 ${state.summary.failed}`
