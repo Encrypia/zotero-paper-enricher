@@ -5,7 +5,6 @@ import { withSavedCitationGraphs } from './citation-cache.js';
 import { createLiveMetrics } from './live-metrics.js';
 import { createPublicMetricsProvider } from './public-metrics.js';
 import { createTermLibrary, TERM_ALIASES_KEY } from './term-library.js';
-import { importDefaultTopList } from './default-top.js';
 import { createProvenance } from '../contracts/provenance.js';
 import type { HttpClient } from '../contracts/http.js';
 import type { JobContext } from '../contracts/jobs.js';
@@ -700,7 +699,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
         prefs,
         backend,
         credentialStore: credentials,
-        pluginVersion: options.pluginVersion ?? '0.3.91',
+        pluginVersion: options.pluginVersion ?? '0.3.92',
         contractsVersion: CONTRACTS_VERSION,
         pdfText,
         now,
@@ -743,6 +742,23 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
         },
         headerSelections: createHeaderSelectionStore(prefs),
         onItemSaved: (item: import('../contracts/identity.js').ItemRef) => itemColumns.invalidate([item]),
+        // 「期刊信息」窗口的加入/移出 Top：只改名单偏好 + 同步已存指标的 Top 标识。
+        journalTopList: {
+          async set(title: string, inList: boolean) {
+            const trimmed = title.trim();
+            const current = await preferences.read();
+            const exists = current.topJournalList.some((value) => value.trim().toLowerCase() === trimmed.toLowerCase());
+            if (inList && !exists) {
+              await preferences.write({ ...current, topJournalList: [...current.topJournalList, trimmed] });
+            } else if (!inList && exists) {
+              await preferences.write({
+                ...current,
+                topJournalList: current.topJournalList.filter((value) => value.trim().toLowerCase() !== trimmed.toLowerCase()),
+              });
+            }
+            return reapplyTopFlags();
+          },
+        },
         // 「Top 期刊名单」窗口用它一键并入内置名单。
         topLists: topListCatalog,
         // 保存名单后按新名单重算已保存指标的 Top 标识（返回值用于状态行）。
@@ -752,7 +768,6 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
           backend,
           onChanged: () => invalidateMetricColumns(),
         }),
-          importDefaultTopList: () => importDefaultTopList(prefs, preferences, topListCatalog),
       }) as Record<string, unknown>,
   });
 

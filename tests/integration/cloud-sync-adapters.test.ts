@@ -95,7 +95,7 @@ test('真实设置/词库适配器往返：词条别名、待处理新词、开�
   assert.equal((await settings.readModule('abstract'))!.fields[0]!.providers[0]!.credentialRef, 'local-credential-reference');
   assert.equal((await settings.readModule('abstract'))!.fields[0]!.enabled, false);
   assert.equal((await library.list(ctx)).length, 0); assert.deepEqual(library.pending(), ['Laser']); assert.equal(refreshed, 1);
-  assert.equal(prefs.get('top.defaultImported'), true); assert.equal(prefs.get('agent.clients'), 'test-only-local-data');
+  assert.equal(prefs.get('agent.clients'), 'test-only-local-data');
   assert.equal(stable(await data.capture()), stable(next));
 });
 test('应用在已打开主窗口、Zotero 初始化已完成后安装，注册 UI 前恢复云端，无任何 PUT', async () => {

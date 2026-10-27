@@ -107,7 +107,9 @@ test('每行有删除按钮，一键清除先弹二次确认', () => {
 
   // 每行最后一列是删除按钮
   const firstRow = doc.getElementById('rows')!.children[0]!;
-  const removeButton = firstRow.children[7]!.findAll((node) => node.tag === 'button')[0];
+  const actionButtons = firstRow.children[7]!.findAll((node) => node.tag === 'button');
+  assert.deepEqual(actionButtons.map((node) => node.textContent), ['加入 Top', '删除'], '操作列先「加入 Top」再「删除」');
+  const removeButton = actionButtons[1];
   assert.ok(removeButton, '最后一行应是删除按钮');
   removeButton.fire('click');
   assert.deepEqual(removed, ['A'], '删除只针对被点的那一行');
@@ -131,7 +133,7 @@ test('更新中禁用删除与一键清除，空列表时禁用一键清除', ()
   const entry = summarizeJournal('A', [metric('jif', null, { value: 1 })]);
   view.render({ entries: [entry], statusLine: '', busy: true, progress: { completed: 0, total: 1 } });
   const row = doc.getElementById('rows')!.children[0]!;
-  assert.equal(row.children[7]!.findAll((node) => node.tag === 'button')[0]!.disabled, true);
+  assert.ok(row.children[7]!.findAll((node) => node.tag === 'button').every((node) => node.disabled), '更新中两个按钮都禁用');
   assert.equal(doc.getElementById('btn-clear-all')!.disabled, true);
   assert.equal(doc.getElementById('btn-cancel')!.disabled, false, '更新可停止');
 

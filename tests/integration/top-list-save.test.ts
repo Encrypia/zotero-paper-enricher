@@ -57,7 +57,9 @@ test('点「保存名单」把名单写进期刊信息：新期刊补记录、�
     },
   });
   await import('../../src/app/windows/top-journals.js');
-  await waitFor(() => doc.getElementById('config-status')!.textContent.includes('Top 期刊'), '窗口载入完成');
+  // 名单不再自动导入：打开时是空的，状态行提示用户手动加入。
+  await waitFor(() => doc.getElementById('config-status')!.textContent.includes('名单为空'), '窗口载入完成');
+  assert.equal(doc.getElementById('list')!.value, '', '打开窗口不自动导入内置名单');
 
   // 用户编辑名单后点保存
   doc.getElementById('list')!.value = ['Saved Journal A', 'saved journal a', 'Saved Journal B'].join('\n');

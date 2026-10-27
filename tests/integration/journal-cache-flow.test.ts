@@ -8,7 +8,6 @@ import { latestJournalMetrics, mergeJournalMetrics } from '../../src/contracts/j
 import { metric } from '../ui/helpers.js';
 import type { CustomHttpSource } from '../../src/contracts/settings.js';
 import type { MetricSystem } from '../../src/contracts/metrics.js';
-import { importDefaultTopList } from '../../src/app/default-top.js';
 import { createMemoryPrefAccess } from '../../src/app/adapters/prefs.js';
 import { createPrefsUiPreferenceStore } from '../../src/app/adapters/ui-prefs.js';
 import { builtinTopLists } from '../../src/app/top-lists.js';
@@ -29,20 +28,17 @@ test('每刊每体系仅留最新年度，同年度多个学科保留，未知�
   assert.notEqual(filled[0]?.provenance.fetchedAt, blank.provenance.fetchedAt, '补入字段使用实际更新日期');
 });
 
-test('默认第一份内置Top名单独立保存，不凭空进入期刊表，后续清空名单不自动导入', async () => {
+test('Top 名单不再自动导入：只有用户手动加入才写进偏好，且不会凭空进入期刊表', async () => {
   const prefs = createMemoryPrefAccess();
   const store = createPrefsUiPreferenceStore(prefs);
   const lists = builtinTopLists();
-  const added = await importDefaultTopList(prefs, store, lists);
-  assert.equal(added, lists[0]!.journals.length);
-  // 默认导入的是第一份内置名单（现在是 Nature Index 收录期刊，不是 1789 条的中科院表）。
-  assert.equal(lists[0]!.scheme, 'nature_index');
-  assert.equal(added, 177);
+  assert.equal(lists[0]!.scheme, 'nature_index', '第一份内置名单是 Nature Index，供用户手动加入');
+  assert.equal((await store.read()).topJournalList.length, 0, '默认不写入任何 Top 名单');
   const catalog = createJournalCatalog({ backend: { listRecords: async () => [], getRecord: async () => null }, knownJournals: async () => (await store.read()).topJournalList, topJournals: async () => (await store.read()).topJournalList });
-  assert.equal((await catalog.list()).length, 0);
-  assert.equal(await importDefaultTopList(prefs, store, lists), 0);
-  await store.write({ ...(await store.read()), topJournalList: [] });
-  assert.equal(await importDefaultTopList(prefs, store, lists), 0);
+  assert.equal((await catalog.list()).length, 0, '未加入名单时期刊表为空');
+  await store.write({ ...(await store.read()), topJournalList: [...lists[0]!.journals] });
+  assert.equal((await store.read()).topJournalList.length, 177, '用户确认后才写入名单');
+  assert.equal((await catalog.list()).length, 0, '仅偏好不会生成期刊条目');
 });
 
 test('同名但 ISSN 冲突的期刊不能靠名称合并或错误填入', async () => {

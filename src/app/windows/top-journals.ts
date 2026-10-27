@@ -103,12 +103,20 @@ if (!args?.services || !doc) {
     },
   });
 
+  /**
+   * 载入当前名单。
+   *
+   * 不再自动导入内置名单：名单内容属于用户偏好，必须由用户自己确认（选内置名单后点
+   * 「一键加入名单」，或直接在批量编辑里写）。名单为空时提示下一步该怎么做。
+   */
   async function load(): Promise<void> {
     await loadCatalog();
-    await args?.importDefaultTopList?.();
     const model = await controller.load();
     view.setList(model.preferences.topJournalList);
-    view.setStatus(`已保存 ${model.preferences.topJournalList.length} 条 Top 期刊。`);
+    const count = model.preferences.topJournalList.length;
+    view.setStatus(count
+      ? `已保存 ${count} 条 Top 期刊。`
+      : '名单为空：选择下方内置名单后点「一键加入名单」，或直接在「批量编辑」里填写。');
   }
 
   void load();

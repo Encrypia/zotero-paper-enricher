@@ -59,8 +59,6 @@ export function createCloudSyncData(options: {
       const uiSnapshot = Object.fromEntries(Object.keys(DEFAULT_UI_PREFERENCES).map(key => [`ui:${key}`, safeUi(key, localUi[key as keyof typeof localUi])]));
       if (stable(uiSnapshot) !== stable(subset(expected, 'ui:'))) throw new Error('恢复期间本机设置已改变，已保留修改，请重新同步');
       await preferences.write(uiFromSnapshot(data, localUi));
-      // Avoid first-open Top defaults being imported after a cloud restore, including an intentionally empty list.
-      prefs.set('top.defaultImported', true);
       for (const id of SYNC_MODULES) {
         const incoming = data[`module:${id}`];
         const previous = await settings.readModule(id);

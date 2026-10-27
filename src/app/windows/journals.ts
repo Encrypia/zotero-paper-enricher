@@ -18,6 +18,10 @@ interface JournalsArgs {
     remove(journalKey: string): Promise<boolean>;
     clear(onProgress?: (done: number, total: number) => void): Promise<number>;
   };
+  /** 把期刊加入 / 移出 Top 名单（名单改动后由装配层同步期刊信息的 Top 标识）。 */
+  journalTopList?: {
+    set(title: string, inList: boolean): Promise<{ added: number; updated: number }>;
+  };
   createContext?: (
     jobId: string,
     signal: AbortSignal,
@@ -105,6 +109,20 @@ if (!args?.services || !args.catalog || !doc) {
           model.busy = false;
           model.cancellable = true;
           draw();
+        }
+        await load();
+      })();
+    },
+    // 加入 / 移出 Top：改名单后立即同步期刊信息的 Top 标识，然后重新载入列表。
+    onToggleTop: (entry, inList) => {
+      if (model.busy || !args.journalTopList) return;
+      const title = entry.title ?? entry.journalKey;
+      void (async () => {
+        try {
+          await args.journalTopList!.set(title, inList);
+          lastNote = inList ? `已把「${title}」加入 Top 名单` : `已把「${title}」移出 Top 名单`;
+        } catch (error) {
+          lastNote = `${inList ? '加入' : '移出'} Top 失败：${error instanceof Error ? error.message : String(error)}`;
         }
         await load();
       })();

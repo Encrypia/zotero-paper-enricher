@@ -21,6 +21,8 @@ export interface JournalsWindowOptions {
   onRemove?: (entry: JournalCatalogEntry) => void;
   /** 清除全部本地期刊记录（调用前已经过二次确认）。 */
   onClearAll?: () => void;
+  /** 把某个期刊加入 / 移出 Top 名单。 */
+  onToggleTop?: (entry: JournalCatalogEntry, inList: boolean) => void;
   /** 确认框；缺省用窗口自带的 confirm。 */
   confirm?: (message: string) => boolean;
 }
@@ -76,7 +78,7 @@ export function mountJournalsWindow(options: JournalsWindowOptions): JournalsWin
   const updateAll = requireElement(doc, 'btn-update-all');
   const clearAll = doc.getElementById('btn-clear-all');
   const cancel = requireElement(doc, 'btn-cancel');
-  const rendered = new Map<string, { entry: JournalCatalogEntry; node: DomElement; cells: DomElement[]; remove: DomElement; template?: string | null; signature?: string }>();
+  const rendered = new Map<string, { entry: JournalCatalogEntry; node: DomElement; cells: DomElement[]; remove: DomElement; topButton: DomElement; template?: string | null; signature?: string }>();
   let order = '';
   let sort: SortState = NO_SORT;
   let lastModel: JournalsViewModel | null = null;
@@ -167,8 +169,11 @@ export function mountJournalsWindow(options: JournalsWindowOptions): JournalsWin
       };
       for (const entry of entries) {
         const previous = rendered.get(entry.journalKey);
-        // 更新期间禁用删除，避免与写入交叉。
-        if (previous) previous.remove.disabled = model.busy;
+        // 更新期间禁用按钮，避免与写入交叉。
+        if (previous) {
+          previous.remove.disabled = model.busy;
+          previous.topButton.disabled = model.busy;
+        }
         const quartileText = entry.systemMetrics?.length
           ? renderQuartileCell(entry.systemMetrics, { status: 'success', error: null, note: null }, model.metricTemplate).text
           : entry.quartile ?? '—';
@@ -180,16 +185,24 @@ export function mountJournalsWindow(options: JournalsWindowOptions): JournalsWin
         let tr = previous?.node ?? null;
         let target = previous?.cells ?? null;
         let removeButton = previous?.remove ?? null;
-        if (!tr || !target || !removeButton) {
+        let topButton = previous?.topButton ?? null;
+        if (!tr || !target || !removeButton || !topButton) {
           tr = createElement(doc, 'tr');
           target = [cell(''), cell(''), cell(''), cell(''), cell(''), cell(''), cell(''), cell('')];
-          // 最后一列放「删除」：只删本地记录，不动条目的任何字段。
+          // 操作列：先「加入 Top / 移出 Top」，再「删除」（删除只删本地记录，不动条目字段）。
+          topButton = createElement(doc, 'button', { text: '加入 Top' });
+          topButton.setAttribute('type', 'button');
+          topButton.setAttribute('aria-label', `把 ${entry.title ?? entry.journalKey} 加入或移出 Top 名单`);
+          topButton.addEventListener('click', () => {
+            const current = rendered.get(entry.journalKey)?.entry ?? entry;
+            options.onToggleTop?.(current, current.top !== true);
+          });
           removeButton = createElement(doc, 'button', { text: '删除' });
           removeButton.setAttribute('type', 'button');
           removeButton.setAttribute('aria-label', `删除期刊 ${entry.title ?? entry.journalKey} 的本地记录`);
           removeButton.addEventListener('click', () => options.onRemove?.(rendered.get(entry.journalKey)?.entry ?? entry));
-          target[7]!.className = 'cell';
-          target[7]!.append(removeButton);
+          target[7]!.className = 'cell cell-actions';
+          target[7]!.append(topButton, removeButton);
           tr.append(...target);
           tr.setAttribute('data-key', entry.journalKey);
         }
@@ -201,7 +214,9 @@ export function mountJournalsWindow(options: JournalsWindowOptions): JournalsWin
         setText(target[5]!, entry.top === true ? '🔥' : '', entry.top === true ? 'value' : 'empty');
         setText(target[6]!, entry.updatedAt ? formatFetchedAt(entry.updatedAt) : '时间未知', entry.updatedAt ? 'value' : 'empty');
         removeButton.disabled = model.busy;
-        rendered.set(entry.journalKey, { entry, node: tr, cells: target, remove: removeButton, template: model.metricTemplate, signature });
+        topButton.textContent = entry.top === true ? '移出 Top' : '加入 Top';
+        topButton.disabled = model.busy;
+        rendered.set(entry.journalKey, { entry, node: tr, cells: target, remove: removeButton, topButton, template: model.metricTemplate, signature });
       }
       const nextOrder = JSON.stringify(entries.map(entry => entry.journalKey));
       if (order !== nextOrder) {

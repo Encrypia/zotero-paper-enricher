@@ -872,3 +872,18 @@ affiliation实例接入withSourceCredentials，对OpenAlex/Crossref使用安全�
   「所选方向引文来源已抓完，无需重复抓取」；`tests/integration/scenarios.test.ts` 的 429 场景按
   0.3.80 断点续抓语义改为 `partial` + note 含 rate_limited（不再整体 failed）。
 - 验证：全量 **1252/1252 通过**（此前 4 个失败全部消解）。
+
+## 2026-10-27 Top 名单不再自动导入；期刊信息可加入/移出 Top（0.3.92）
+
+- **不再自动导入**：删除 `app/default-top.ts`（`importDefaultTopList` + `top.defaultImported` 标记）与
+  窗口里的自动调用。打开「Top 期刊名单」只读已保存名单；为空时状态行提示「选择下方内置名单后点
+  『一键加入名单』，或直接在『批量编辑』里填写」。内置名单仍随包内联，是否加入完全由用户决定。
+  `cloud-sync-data.ts` 里为「恢复后不被默认导入覆盖」而写的标记一并去掉（已无默认导入）。
+- **期刊信息里加入/移出 Top**：`journals-window` 的操作列新增「加入 Top / 移出 Top」按钮（按当前
+  `entry.top` 切换文案），`app/windows/journals.ts` 通过 `journalTopList.set(title, inList)` 改名单并
+  立即 `reapplyTopFlags()` 同步已存指标的 Top 标识，随后重新载入列表；状态行显示「已把「X」加入/
+  移出 Top 名单」。移出只清标识，不删除期刊记录。
+- 验证：新增 `tests/integration/journal-top-toggle.test.ts`（真实窗口脚本点按钮 → 偏好名单变化、
+  Top 标识同步、移出后记录与 IF 保留、全程不联网）；`tests/integration/top-list-save.test.ts` 增加
+  「打开窗口不自动导入、名单为空」断言；`journal-cache-flow.test.ts` 的默认导入用例改写为
+  「不再自动导入」；`journals-window.test.ts` 操作列断言改为两个按钮。全量 **1253/1253**。
