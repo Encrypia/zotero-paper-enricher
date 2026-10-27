@@ -2,6 +2,19 @@
 
 状态：逻辑与状态机已实现并有自动化测试；DOM/XHTML 交互仅实现，尚未人工验收（见“未自动化”）。
 
+## 2026-10-27：0.3.96 分区/被引列去掉文字提示，未查完用 `+` 表示
+
+- 用户要求这两列不再出现过程性文字，只用数字后缀表示状态：
+  `renderCitationCountCell(count, kind, pending)` 在 `pending` 时输出 `12+` / `0+` / `无+`，
+  `renderQuartileCell(metrics, state, template, pending)` 在 `pending` 时输出 `Q1+` / `—+`，
+  悬停 `hint` 说明「还有未抓完的部分，下次补全会继续」。
+- `scan-window` 新增 `quartilePending`（`missingJournalSystems(metrics, ['jcr_quartile','cas_major','cas_minor'])`），
+  并按列决定是否渲染 `cell-message`：分区、被引、参考文献传 `quiet=true`，IF 与其它列保持原样。
+- 停止按钮：`scan-controller.cancel()` 改为先 `abort()` 再派发 `cancelling` 与 `fields_active: []`，
+  「补全中…」立刻消失（HTTP 层的真正中止见 app handoff）。
+- 验证：`tests/ui/scan-columns.test.ts`（未查完加 `+`、分区缺体系加 `+`）、
+  `tests/ui/scan-window.test.ts`（取消立刻清标记、分区与被引列不显示文字提示），全量 1266/1266。
+
 ## 2026-10-27：0.3.92 打开 Top 名单不自动导入；期刊信息可加入/移出 Top
 
 - 「Top 期刊名单」窗口不再自动导入内置名单（`importDefaultTopList` 与其标记已删除）；名单为空时

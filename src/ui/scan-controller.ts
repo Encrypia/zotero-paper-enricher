@@ -734,8 +734,11 @@ export function createScanController(options: ScanControllerOptions): ScanContro
     },
     cancel() {
       if (state.phase !== 'scanning' && state.phase !== 'running') return;
-      dispatch({ type: 'cancelling' });
+      // 先中断（在途 HTTP 会被 cancellerReceiver 真正取消），再切状态，
+      // 这样「补全中…」立刻消失、进度数字不再变化，用户马上看到「正在停止…」。
       controller?.abort();
+      dispatch({ type: 'cancelling' });
+      dispatch({ type: 'fields_active', fields: [] });
     },
     async retry() {
       if (disposed || !canRetry(state) || !state.summary) return state;

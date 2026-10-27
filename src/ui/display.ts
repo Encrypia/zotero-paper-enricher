@@ -360,21 +360,41 @@ export function renderInstitutionCell(records: readonly AffiliationRecord[]): Ce
   return { tone: 'value', text: `${lines.length} 所`, hint: lines.join('\n') };
 }
 
-/** 引用数量列：数字缺失时显示「无」，真实 0 显示 0。 */
-export function renderCitationCountCell(count: number | null, kind: 'citing' | 'referenced'): CellView {
+/**
+ * 引用数量列：数字缺失时显示「无」，真实 0 显示 0。
+ *
+ * `pending` 表示这个方向还没抓完（例如来源暂停、限流、被取消）：数字后面加「+」，
+ * 提示下次补全还会继续追加；不再在单元格下面写文字说明。
+ */
+export function renderCitationCountCell(count: number | null, kind: 'citing' | 'referenced', pending = false): CellView {
   const label = kind === 'citing' ? '被引' : '参考文献';
-  if (count === null) return { tone: 'empty', text: '无', hint: `还没有缓存的${label}记录` };
-  return { tone: 'value', text: String(count), hint: `已缓存的${label} ${count} 条` };
+  if (count === null) return { tone: 'empty', text: pending ? '无+' : '无', hint: `还没有缓存的${label}记录` };
+  return {
+    tone: 'value',
+    text: `${count}${pending ? '+' : ''}`,
+    hint: pending ? `已缓存的${label} ${count} 条，还有未抓完的部分` : `已缓存的${label} ${count} 条`,
+  };
 }
 
-/** 分区列遵守同一模板；保留各体系原始分区值。 */
-export function renderQuartileCell(metrics: readonly JournalMetric[] | null, state: StatusLike, template?: string | null): CellView {
+/**
+ * 分区列遵守同一模板；保留各体系原始分区值。
+ *
+ * `pending` 为 true 时在文字后加「+」：表示还有体系没查到，下次补全会继续补。
+ */
+export function renderQuartileCell(
+  metrics: readonly JournalMetric[] | null,
+  state: StatusLike,
+  template?: string | null,
+  pending = false,
+): CellView {
   const cell = renderMetricsCell(metrics, state, { template });
   if (cell.tone === 'value' || cell.tone === 'partial') {
     const records = (metrics ?? []).filter(metric => ['cas_major','cas_minor','jcr_quartile'].includes(metric.system) && metric.quartile);
     return { ...cell, tone: !records.length ? 'empty' : records.some(metric => metric.uncertain) ? 'partial' : cell.tone,
+      text: pending ? `${cell.text}+` : cell.text,
       hint: [cell.text, ...records.map(formatMetricLabel)].join('\n') };
   }
+  if (pending && cell.tone === 'unqueried') return { ...cell, text: '—+' };
   return cell;
 }
 

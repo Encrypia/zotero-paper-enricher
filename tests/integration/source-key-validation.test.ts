@@ -45,6 +45,38 @@ it('Zotero HTTP保留x-api-pool供Plus验证',async()=>{
   const zotero=createFakeZotero({http:async()=>({status:200,body:{status:'ok'},headers:{'X-API-Pool':'plus'}})});
   assert.equal((await validateSourceKey(createZoteroHttpClient(zotero),'crossref','synthetic')).status,'valid');
 });
+it('取消信号真正中止在途请求，而不是只让调用方停止等待',async()=>{
+  let cancelled=0;
+  const zotero=createFakeZotero({http:(_method,_url,options)=>{
+    const receiver=(options as {cancellerReceiver?:(cancel:()=>void)=>void}).cancellerReceiver;
+    receiver?.(()=>{cancelled+=1;});
+    // 永不结束：模拟一个卡住的远端请求
+    return new Promise(()=>{});
+  }});
+  const client=createZoteroHttpClient(zotero);
+  const controller=new AbortController();
+  const pending=client.request('https://example.invalid/slow',{signal:controller.signal});
+  await new Promise(resolve=>setTimeout(resolve,0));
+  controller.abort();
+  await assert.rejects(pending,(error:Error)=>error.name==='TaskCancelledError');
+  assert.equal(cancelled,1);
+});
+it('请求已取消后才拿到取消句柄，也要补一次中止',async()=>{
+  let cancelled=0;
+  const zotero=createFakeZotero({http:async(_method,_url,options)=>{
+    const receiver=(options as {cancellerReceiver?:(cancel:()=>void)=>void}).cancellerReceiver;
+    await new Promise(resolve=>setTimeout(resolve,5));
+    receiver?.(()=>{cancelled+=1;});
+    return new Promise<never>(()=>{});
+  }});
+  const client=createZoteroHttpClient(zotero);
+  const controller=new AbortController();
+  const pending=client.request('https://example.invalid/slow',{signal:controller.signal});
+  controller.abort();
+  await assert.rejects(pending,(error:Error)=>error.name==='TaskCancelledError');
+  await new Promise(resolve=>setTimeout(resolve,15));
+  assert.equal(cancelled,1);
+});
 it('使用已安全保存的凭据验证，无密钥不发请求',async()=>{
   const values=new Map<string,string>();const http=fake(200,{rate_limit:{}});
   const manager=createSourceCredentialManager({backend:'file',resolve:async id=>values.get(id)??null,store:async(id,v)=>{values.set(id,v);},remove:async id=>{values.delete(id);},list:async()=>[...values.keys()]},createMockSettingsStore(),http);

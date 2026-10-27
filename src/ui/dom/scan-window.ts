@@ -1,4 +1,5 @@
 import type { CollectionRef, ItemRef } from '../../contracts/identity.js';
+import { missingJournalSystems } from '../../contracts/journal-cache.js';
 import {
   formatYear,
   renderCitationCountCell,
@@ -279,11 +280,18 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       if (state.activeItemKey === key) {
         tr.setAttribute('aria-busy', 'true');
       }
-      const withProgress = (cell: DomElement, field: ScanField): DomElement => {
+      /**
+       * 单元格下方的一句提示。
+       *
+       * 分区与被引/参考文献列不写提示：这两列的分页/多体系本身没查完是常态，
+       * 未查完用数字后的「+」表示（见 renderCitationCountCell / renderQuartileCell）。
+       * IF 列仍保留提示（例如「未配置 IF 数据源」）。
+       */
+      const withProgress = (cell: DomElement, field: ScanField, quiet = false): DomElement => {
         if (state.activeItemKey === key && state.activeFields.includes(field)) {
           cell.append(createElement(doc, 'span', { text: '补全中…', className: 'cell-progress' }));
           cell.setAttribute('aria-busy', 'true');
-        } else if (row.fieldMessages?.[field]) {
+        } else if (row.fieldMessages?.[field] && !quiet) {
           cell.append(createElement(doc, 'span', { text: row.fieldMessages[field], className: 'cell-message' }));
         }
         return cell;
@@ -299,10 +307,13 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       const topView = renderTopFromMetrics(metrics, metricState);
       const countryView = renderCountryCell(row.stored.affiliation?.institutions ?? [], row.stored.affiliation?.countries ?? []);
       const institutionView = renderInstitutionCell(row.stored.affiliation?.institutions ?? []);
-      const quartileView = renderQuartileCell(metrics, metricState, metricTemplate);
+      // 分区还缺体系时在文字后加「+」：表示下次补全会继续补，不再在单元格下面写说明文字。
+      const quartilePending = metrics.length > 0
+        && missingJournalSystems(metrics, ['jcr_quartile', 'cas_major', 'cas_minor']).length > 0;
+      const quartileView = renderQuartileCell(metrics, metricState, metricTemplate, quartilePending);
       const ifView = renderImpactFactorCell(metrics, metricState);
-      const citingView = renderCitationCountCell(citing, 'citing');
-      const referencedView = renderCitationCountCell(referenced, 'referenced');
+      const citingView = renderCitationCountCell(citing, 'citing', row.stored.citationPending?.citing === true);
+      const referencedView = renderCitationCountCell(referenced, 'referenced', row.stored.citationPending?.referenced === true);
       // 期刊名称：直接取条目里的 publicationTitle（每个期刊论文都有），不补写。
       const journalName = row.journalName?.trim() ?? '';
       const journalNameView: CellView = journalName
@@ -317,19 +328,19 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
         tr.append(withProgress(missingAbstractCell(doc, () => openManual()), 'abstract'));
       }
 
-      for (const [view, field] of [
-        [fulltextView, 'fulltext'],
-        [citingView, 'citations'],
-        [referencedView, 'citations'],
-        [topView, 'metrics'],
-        [countryView, 'affiliation'],
-        [institutionView, 'affiliation'],
+      for (const [view, field, quiet] of [
+        [fulltextView, 'fulltext', false],
+        [citingView, 'citations', true],
+        [referencedView, 'citations', true],
+        [topView, 'metrics', false],
+        [countryView, 'affiliation', false],
+        [institutionView, 'affiliation', false],
         // 期刊名称排在机构与分区之间
-        [journalNameView, 'metrics'],
-        [quartileView, 'metrics'],
-        [ifView, 'metrics'],
-      ] as Array<[CellView, ScanField]>) {
-        tr.append(withProgress(cellFromView(doc, view), field));
+        [journalNameView, 'metrics', false],
+        [quartileView, 'metrics', true],
+        [ifView, 'metrics', false],
+      ] as Array<[CellView, ScanField, boolean]>) {
+        tr.append(withProgress(cellFromView(doc, view), field, quiet));
       }
 
       // 详情行：展开时补上被列宽省略的内容（完整标题、国家、机构、期刊名称、分区），

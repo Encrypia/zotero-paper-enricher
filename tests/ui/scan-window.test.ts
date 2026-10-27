@@ -279,7 +279,49 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
     dispose();
   });
 
-  it('「期刊缓存未变化」这类无变化跳过不当成提示', async () => {    const { doc, controller, dispose, mock } = setup();
+  it('取消立刻清掉「补全中…」标记，并在下一轮检查时停下', async () => {
+    const { controller, dispose, mock } = setup();
+    // 让引文查询一直挂起，模拟慢请求。
+    const gate: { release: (() => void) | null } = { release: null };
+    const pending = new Promise<void>((resolve) => { gate.release = resolve; });
+    mock.services.citations.statistics = async () => { await pending; return notFound([], '挂起'); };
+    await controller.refreshLocal();
+    const running = controller.fillGaps();
+    for (let i = 0; i < 60 && !controller.state.activeFields.length; i += 1) await new Promise((r) => setTimeout(r, 5));
+    assert.ok(controller.state.activeFields.length > 0, '应当先显示补全中');
+
+    controller.cancel();
+    assert.equal(controller.state.phase, 'cancelling');
+    assert.deepEqual(controller.state.activeFields, [], '按下停止后补全中标记立刻消失');
+    gate.release?.();
+    await running;
+    assert.equal(controller.state.phase, 'cancelled');
+    dispose();
+  });
+
+  it('分区与被引列不显示文字提示，未查完只用数字后的 + 表示', async () => {
+    const { doc, controller, dispose, mock } = setup();
+    controller.toggleField('abstract', false);
+    controller.toggleField('fulltext', false);
+    controller.toggleField('affiliation', false);
+    // 引文查询失败：内部仍记录原因（便于排障），但界面不显示文字提示。
+    mock.services.citations.statistics = async () => notFound([], '网络超时');
+    await controller.fillGaps();
+    const row = controller.state.rows[0]!;
+    assert.ok(row.fieldMessages?.citations, '内部仍记录原因，便于排障');
+
+    const table = node(doc, 'rows');
+    const main = table.children.find((child) => child.getAttribute('data-key'))!;
+    assert.equal(
+      main.findAll((cell) => cell.className === 'cell-message').length,
+      0,
+      '被引 / 分区单元格下面不显示文字提示',
+    );
+    dispose();
+  });
+
+  it('「期刊缓存未变化」这类无变化跳过不当成提示', async () => {
+    const { doc, controller, dispose, mock } = setup();
     controller.toggleField('abstract', false);
     controller.toggleField('fulltext', false);
     controller.toggleField('citations', false);

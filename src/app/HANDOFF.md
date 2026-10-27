@@ -947,3 +947,34 @@ affiliation实例接入withSourceCredentials，对OpenAlex/Crossref使用安全�
 > 64 KB 的记录写入不再存撤销快照（`undoToken: null`），引文关系图的 9.78 MB 副本不再产生；
 配合 0.3.94 的 7 天保留期，重启几次后旧快照会被清理。业务记录与审计历史完全不受影响。
 
+## 2026-10-27 停止按钮真正中断在途请求（0.3.96）
+
+用户反馈「按下停止后没有立刻停止，还在运行」。根因在 `app/adapters/http-client.ts`：只做了
+`Promise.race` 竞速，调用方拿到取消后底层 `Zotero.HTTP.request` 仍在跑，最长要等到 30 秒超时，
+期间仍会发起后续请求并写入结果。
+
+改动：
+
+- `Zotero.HTTP.request` 传入 `cancellerReceiver`，拿到真正的 `cancel()`；`signal` 的 `abort`
+  既立刻 reject（`TaskCancelledError`），也调用 `cancel()` 中止底层 fetch。
+- 句柄可能**晚于**取消到达（Zotero 的 request 是 async）：`cancellerReceiver` 回调里检查
+  `signal.aborted`，已取消则立刻补一次 `cancel()`。
+- 取消后不再 `await pending`，而是用「signal 监听 + pending 双路」的 Promise，并在任一路结束后
+  移除监听，避免泄漏。
+- `ui/scan-controller` 的 `cancel()` 先 `controller.abort()`，再派发 `cancelling` 与
+  `fields_active: []`，使「补全中…」标记立刻消失。
+
+验证：`tests/integration/source-key-validation.test.ts` 新增两条（取消真正中止在途请求、
+句柄迟到时补中止），`tests/ui/scan-window.test.ts` 新增「取消立刻清掉补全中标记」；全量 **1266/1266**。
+
+## 2026-10-27 分区/被引列去掉文字提示，未查完用 `+` 表示（0.3.96）
+
+用户要求「分区与被引列不要显示提示，没查完时在数字后加 `+`，表示待下次添加」。
+
+- `ui/display.ts`：`renderCitationCountCell(count, kind, pending)` 与
+  `renderQuartileCell(metrics, state, template, pending)` 增加 `pending` 参数；
+  未查完时文本为 `12+` / `0+` / `无+` / `—+`，`hint` 说明还有未抓完的部分。
+- `ui/dom/scan-window.ts`：新增 `quartilePending`（用 `missingJournalSystems` 判断分区体系是否
+  还有缺口）；分区列与被引/参考文献列以 `quiet=true` 调用 `withProgress`，不再渲染 `cell-message`
+  文字提示；IF 列保留提示（既有行为「未配置 IF 数据源」）。
+

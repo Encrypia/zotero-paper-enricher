@@ -41,14 +41,23 @@ function abortError(): Error {
   return new TaskCancelledError();
 }
 
+/** 取消失败不影响调用方立刻收到取消，因此吞掉异常。 */
+function runCancel(cancel: () => void): void {
+  try {
+    cancel();
+  } catch {
+    // 忽略：底层请求可能已经结束
+  }
+}
+
 /**
  * 基于 `Zotero.HTTP.request` 的 HttpClient。
  *
  * 行为约定（与契约一致）：
  * - 非 2xx 不抛错，返回原始 `status` / `body`；
  * - 超时、网络错误抛出（模块归类为可重试）；
- * - `signal` 取消时抛 `TaskCancelledError`；`Zotero.HTTP` 不支持取消，
- *   这里用竞速实现“立刻让调用方拿到取消”，底层请求结果丢弃；
+ * - `signal` 取消时抛 `TaskCancelledError`，并通过 `cancellerReceiver`
+ *   真正中止底层请求（否则请求会一直跑到超时）；
  * - `maxBytes` 超限抛 `invalid_response`，避免把大文件读进内存。
  */
 export function createZoteroHttpClient(
@@ -63,6 +72,10 @@ export function createZoteroHttpClient(
     if (!http) throw new Error('Zotero.HTTP 不可用');
     if (request.signal?.aborted) throw abortError();
 
+    // `Zotero.HTTP.request` 提供 `cancellerReceiver`：拿到它就能真正中止底层 fetch，
+    // 这样按「停止」时在途请求会立刻结束，而不是等超时（最长 30 秒）。
+    // 它可能在请求已经取消后才被回调，此时要立刻补一次取消。
+    let cancelRequest: (() => void) | null = null;
     const pending = http.request(request.method ?? 'GET', url, {
       responseType: 'text',
       timeout: request.timeoutMs ?? timeoutMs,
@@ -74,16 +87,43 @@ export function createZoteroHttpClient(
       // 禁用 Zotero 内部的重试与冷却，重试策略由 core 统一控制。
       errorDelayMax: 0,
       noRetryOnThrottle: true,
+      ...(request.signal
+        ? {
+            cancellerReceiver: (cancel: () => void) => {
+              cancelRequest = cancel;
+              if (request.signal?.aborted) runCancel(cancel);
+            },
+          }
+        : {}),
     });
 
-    const response = request.signal
-      ? await Promise.race([
-          pending,
-          new Promise<never>((_resolve, reject) => {
-            request.signal?.addEventListener('abort', () => reject(abortError()), { once: true });
-          }),
-        ])
-      : await pending;
+    let response: Awaited<typeof pending>;
+    if (request.signal) {
+      const signal = request.signal;
+      response = await new Promise<Awaited<typeof pending>>((resolve, reject) => {
+        const onAbort = (): void => {
+          if (cancelRequest) runCancel(cancelRequest);
+          reject(abortError());
+        };
+        if (signal.aborted) {
+          onAbort();
+          return;
+        }
+        signal.addEventListener('abort', onAbort, { once: true });
+        pending.then(
+          (value) => {
+            signal.removeEventListener('abort', onAbort);
+            resolve(value);
+          },
+          (error: unknown) => {
+            signal.removeEventListener('abort', onAbort);
+            reject(error);
+          },
+        );
+      });
+    } else {
+      response = await pending;
+    }
 
     const body = typeof response.responseText === 'string' ? response.responseText : '';
     const limit = request.maxBytes ?? maxBytes;

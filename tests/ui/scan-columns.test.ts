@@ -79,4 +79,19 @@ describe('补全窗口新增列', () => {
     assert.equal(renderCitationCountCell(0, 'referenced').text, '0');
     assert.equal(renderCitationCountCell(12, 'citing').text, '12');
   });
+
+  it('未查完时数字后加 +', () => {
+    assert.equal(renderCitationCountCell(12, 'citing', true).text, '12+');
+    assert.equal(renderCitationCountCell(0, 'referenced', true).text, '0+');
+    assert.equal(renderCitationCountCell(null, 'citing', true).text, '无+');
+    assert.match(renderCitationCountCell(12, 'citing', true).hint ?? '', /还有未抓完/);
+  });
+
+  it('分区列还缺体系时加 +', () => {
+    const metrics = [metric('jcr_quartile', 'Q1'), metric('cas_major', '1区')];
+    const okState = { status: 'success' as const, error: null, note: null };
+    assert.equal(renderQuartileCell(metrics, okState, null, true).text.endsWith('+'), true);
+    assert.equal(renderQuartileCell(metrics, { status: 'not_requested', error: null, note: null }, null, true).text, '—+');
+    assert.equal(renderQuartileCell(metrics, okState, null, false).text.endsWith('+'), false);
+  });
 });
