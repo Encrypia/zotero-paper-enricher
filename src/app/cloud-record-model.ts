@@ -2,6 +2,7 @@ import type { StoredRecordEnvelope } from '../modules/storage/index.js';
 
 export const SYNC_RECORD_KINDS = ['ai_note', 'keyword_index', 'citations', 'metrics'] as const;
 const fields = new Set(('item libraryId itemKey variants variant note editedAt oneLine problem method keyFindings limitations readingValue unknownFields evidenceRefs abstractOnly authorClaims aiInterpretation model promptVersion materialHash generatedAt coverage schemaVersion topics methods tasks objects datasets metrics conclusions term normalized language source taxonomyVersion builtAt provenance provider sourceUrl fetchedAt identity direction edges counts citingWork citedWork unresolved unresolvedLabel count cursor fetched exhausted truncatedReason doi pmid arxivId openAlexId semanticScholarId journal title authors year matchedBy matchConfidence issn issnL aliases journalKey system metricName metricYear publishedVersion subject value quartile topJournal matchEvidence uncertain matchedIssn matchedTitle matchedValue confidence basis').split(' '));
+for(const key of ['format','doiList','unpositionedDois','referenceOrderConfirmed','referenceNumber','referenceDoiList'])fields.add(key);
 export const object = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value));
 export function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
@@ -36,7 +37,7 @@ export function validateCloudRecord(input: unknown): StoredRecordEnvelope {
   if (input.kind === 'ai_note' && (!object(p.item) || !Array.isArray(p.variants) || !p.variants.every(v => object(v) && (object(v.note) || typeof v.model === 'string')))) bad();
   if (input.kind === 'ai_note' && object(p.item) && input.key !== `${p.item.libraryId}/${p.item.itemKey}`) bad();
   if (input.kind === 'keyword_index' && !['topics','methods','tasks','objects','datasets','metrics','conclusions'].every(group => Array.isArray(p[group]) && (p[group] as unknown[]).every(t => object(t) && typeof t.term === 'string' && typeof t.normalized === 'string'))) bad();
-  if (input.kind === 'citations' && (!object(p.identity) || !['references','citations'].includes(String(p.direction)) || !Array.isArray(p.edges) || !p.edges.every(e => object(e) && object(e.citingWork) && object(e.citedWork) && object(e.provenance)) || !Array.isArray(p.coverage) || !Array.isArray(p.counts))) bad();
+  if (input.kind === 'citations' && (!object(p.identity) || !['references','citations'].includes(String(p.direction)) || (p.format==='doi-list-v1' ? !Array.isArray(p.doiList)||!p.doiList.every(value=>value===null||typeof value==='string'&&/^10\.\d{4,9}\/\S+$/.test(value)) : !Array.isArray(p.edges)||!p.edges.every(e=>object(e)&&object(e.citingWork)&&object(e.citedWork)&&object(e.provenance))) || !Array.isArray(p.coverage) || !Array.isArray(p.counts))) bad();
   if (input.kind === 'citations' && (!(p.counts as unknown[]).every(c => object(c) && typeof c.provider === 'string' && (c.count === null || Number.isInteger(c.count) && Number(c.count) >= 0) && typeof c.fetchedAt === 'string') || !(p.coverage as unknown[]).every(c => object(c) && typeof c.provider === 'string' && Number.isInteger(c.fetched) && Number(c.fetched) >= 0 && typeof c.exhausted === 'boolean' && (c.cursor === null || typeof c.cursor === 'string')))) bad();
   if (input.kind === 'metrics' && (typeof p.journalKey !== 'string' || !Array.isArray(p.metrics) || !p.metrics.every(m => object(m) && typeof m.system === 'string' && object(m.journal) && object(m.provenance)))) bad();
   const checkRefs = (value: unknown): void => {
@@ -85,12 +86,13 @@ export function mergeRecordValues(base: unknown, local: unknown, remote: unknown
     }
     const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
     for (const key of new Set([...Object.keys(base ?? {}), ...Object.keys(local), ...Object.keys(remote)])) {
-      const value = mergeRecordValues(object(base) ? base[key] : undefined, local[key], remote[key], preferLocal, conflicted, key);
+      const value = key==='doiList'&&local.direction==='citations'&&Array.isArray(local[key])&&Array.isArray(remote[key]) ? [...new Set([...local[key],...remote[key]])] : mergeRecordValues(object(base) ? base[key] : undefined, local[key], remote[key], preferLocal, conflicted, key);
       if (value !== undefined) out[key] = value;
     }
     return out;
   }
   if (Array.isArray(local) && Array.isArray(remote) && (base === undefined || Array.isArray(base))) {
+    if(field==='doiList'||field==='referenceDoiList')return Array.from({length:Math.max(local.length,remote.length)},(_,index)=>mergeRecordValues(Array.isArray(base)?base[index]:undefined,local[index],remote[index],preferLocal,conflicted,field)??null);
     const keyed = (values: unknown[]) => Object.fromEntries(values.map(value => [elementKey(value, field), value]));
     const merged = mergeRecordValues(keyed((base as unknown[] | undefined) ?? []), keyed(local), keyed(remote), preferLocal, conflicted);
     return Object.entries(merged as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)).map(([, value]) => value);

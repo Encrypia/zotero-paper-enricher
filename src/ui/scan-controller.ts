@@ -12,9 +12,9 @@ import { createProvenance } from '../contracts/provenance.js';
 import type { ServiceMap } from '../contracts/services.js';
 import type { AbstractWriteRequest, StoredCitationGraph, WriteOutcome } from '../contracts/storage.js';
 import { citationRecord } from '../contracts/storage.js';
-import { mergeJournalMetrics } from '../contracts/journal-cache.js';
+import { mergeJournalMetrics, missingJournalSystems } from '../contracts/journal-cache.js';
 import { scanItems, scanLocalItems } from './scan.js';
-import { missingInformation } from './scan-needs.js';
+import { missingInformation, needsReferenceOrder } from './scan-needs.js';
 import {
   canFill,
   canRetry,
@@ -49,6 +49,11 @@ import { sanitizeForUser } from './messages.js';
  * - 重试只处理失败或未执行的条目。
  */
 export interface ScanControllerOptions {
+  readPdfVerified?:(item:ItemRef)=>Promise<boolean>;
+  readPdfIssue?:(item:ItemRef)=>Promise<import('./types.js').PdfIdentityIssue|null>;
+  resolvePdfIssue?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string}>;
+  verifyPdf?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;hasPdf:boolean}>;
+  refreshLocalFacts?: (item:ItemRef)=>Promise<{hasFulltext:boolean;fulltextPages?:number|null}>;
   headerSelections?: HeaderSelectionStore;
   supportsItem?: (item: ItemRef) => Promise<boolean>;
   services: ServiceMap;
@@ -74,6 +79,7 @@ export interface ScanControllerOptions {
 }
 
 export interface ScanController {
+  resolvePdfIssue(item:ItemRef):Promise<{ok:boolean;message:string}>;
   readonly state: ScanWindowState;
   readonly currentJobId: string | null;
   subscribe(listener: (state: ScanWindowState) => void): () => void;
@@ -109,7 +115,7 @@ export interface ManualAbstractOutcome {
 }
 
 /** 手动摘要的长度范围：短于此多半是没复制全，长于此基本是整页 HTML。 */
-export const MANUAL_ABSTRACT_MIN = 40;
+export const MANUAL_ABSTRACT_MIN = 1;
 export const MANUAL_ABSTRACT_MAX = 20000;
 
 /**
@@ -126,7 +132,7 @@ export function validateManualAbstract(text: string, hasExisting: boolean): stri
   return null;
 }
 
-const CITATION_BUDGET: CitationBudget = { depth: 1, maxEdges: Number.MAX_SAFE_INTEGER };
+const CITATION_BUDGET: CitationBudget = { depth: 1, maxEdges: Number.MAX_SAFE_INTEGER, persistOnly: true };
 
 function tallyWrites(writes: { status: string }[]): { written: number; skipped: number; failed: number } {
   let written = 0;
@@ -205,6 +211,39 @@ export function createScanController(options: ScanControllerOptions): ScanContro
   const citationPauseNotice = '所有可用引文接口本次已停用，请隔一会再尝试抓取。已抓取的数据和断点已保存。';
   const allCitationsPaused = () => (['references','citations'] as const).filter(direction=>columnEnabled(state.fields,direction==='references'?'referenced':'citing')).every(direction=>pausedCitationDirections.has(direction));
 
+  /**
+   * 本次运行里已经取到的期刊指标。
+   *
+   * 同刊的多篇文献必须只查询一次；持久化是异步的，第二篇读期刊目录时可能还看不到
+   * 第一篇刚写入的指标，所以这里按期刊键留一份运行内副本，先查它再查目录。
+   */
+  const metricsSeenThisRun = new Map<string, JournalMetric[]>();
+  const journalKeyOfRow = (row: ScannedItem | null | undefined): string | null => {
+    const journal = row?.identity.value?.journal;
+    return journal?.issn ?? journal?.issnL ?? journal?.title ?? null;
+  };
+  const rememberMetrics = (row: ScannedItem | null | undefined): void => {
+    const key = journalKeyOfRow(row);
+    const metrics = row?.stored.metrics ?? [];
+    if (!key || !metrics.length) return;
+    metricsSeenThisRun.set(key, mergeJournalMetrics(metricsSeenThisRun.get(key) ?? [], metrics));
+  };
+  const journalCacheForRun = {
+    async freshMetrics(journalKey: string): Promise<JournalMetric[] | null> {
+      const seen = metricsSeenThisRun.get(journalKey) ?? [];
+      let stored: JournalMetric[] | null = null;
+      if (options.journalCache) {
+        try {
+          stored = await options.journalCache.freshMetrics(journalKey);
+        } catch {
+          stored = null;
+        }
+      }
+      if (!seen.length) return stored;
+      return mergeJournalMetrics(stored ?? [], seen);
+    },
+  };
+
   const notify = (): void => {
     for (const listener of [...listeners]) listener(state);
   };
@@ -224,7 +263,10 @@ export function createScanController(options: ScanControllerOptions): ScanContro
         dispatch({ type: 'run_progress', progress: update });
       }
     };
-    if (options.createContext) return options.createContext(jobId, signal, onProgress);
+    if (options.createContext) {
+      const provided=options.createContext(jobId,signal,()=>undefined);
+      return {...provided,signal,reportProgress:update=>{provided.reportProgress(update);onProgress(update)}};
+    }
     return { jobId, signal, logger, now, reportProgress: onProgress };
   };
 
@@ -263,6 +305,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
   async function executeCitations(
     scanned: ScannedItem,
     ctx: JobContext,
+    fields: FieldSelection = state.fields,
   ): Promise<{ outcome: WriteOutcome | 'cancelled'; used: number }> {
     const identity = scanned.identity.value;
     if (!identity) {
@@ -279,13 +322,36 @@ export function createScanController(options: ScanControllerOptions): ScanContro
     }
     const statistics = scanned.citations.value?.statistics;
     const directions: CitationDirection[] = (['references', 'citations'] as const).filter(direction => direction === 'references'
-      ? columnEnabled(state.fields, 'referenced') && (scanned.stored.citationCounts.referenced === null || scanned.stored.citationPending?.referenced) : columnEnabled(state.fields, 'citing') && (scanned.stored.citationCounts.citing === null || scanned.stored.citationPending?.citing));
+      ? columnEnabled(fields, 'referenced') && (scanned.stored.citationCounts.referenced === null || scanned.stored.citationPending?.referenced || (scanned.localFulltext && scanned.stored.citationCounts.referenced! > 0 && scanned.stored.referenceOrderConfirmed === false)) : columnEnabled(fields, 'citing') && (scanned.stored.citationCounts.citing === null || scanned.stored.citationPending?.citing));
     let last: WriteOutcome | 'cancelled' = 'cancelled';
     let failure: WriteOutcome | null = null;
     let used = 0;
     for (const direction of directions) {
-      if(pausedCitationDirections.has(direction))continue;
+      if(pausedCitationDirections.has(direction) && !(direction==='references'&&needsReferenceOrder(scanned,fields)&&!scanned.stored.citationPending?.referenced))continue;
       if (ctx.signal.aborted) return { outcome: 'cancelled', used };
+      if (options.services.storage.readCitationSummary && options.services.storage.appendCitationPage) {
+        const summary = await options.services.storage.readCitationSummary(identity,direction,ctx);
+        if (summary.status === 'failed') throw Error(summary.error?.message ?? '引文摘要读取失败');
+        if (summary.value?.count !== null && summary.value?.count !== undefined && !summary.value.pending && !(direction==='references' && scanned.localFulltext && summary.value.count>0 && summary.value.referenceOrderConfirmed===false)) continue;
+        const count = direction === 'references' ? statistics?.referencedWorks : statistics?.citingWorks;
+        if (summary.value?.count == null && count != null && statistics?.preferredSource) {
+          const savedCount = await options.services.storage.appendCitationPage({identity,direction,edges:[],counts:[{provider:statistics.preferredSource,count,fetchedAt:ctx.now()}],coverage:summary.value?.coverage ?? [],schemaVersion:CONTRACTS_VERSION},ctx);
+          if (!savedCount.value) throw Error(savedCount.error?.message ?? '引文次数保存失败');
+          used++;
+          if (count === 0) { last = {status:'written',writtenFields:[],reason:null,conflictPreview:null,undoToken:null}; continue; }
+        }
+        const fetched = await options.services.citations.fetchEdges(identity,direction,CITATION_BUDGET,ctx);
+        used++;
+        if (ctx.signal.aborted) return {outcome:'cancelled',used};
+        if (!fetched.value) { failure={status:'failed',writtenFields:[],reason:fetched.error?.message ?? fetched.note ?? '引文抓取未完成',conflictPreview:null,undoToken:null}; continue; }
+        if (fetched.value.sourcesPaused) pausedCitationDirections.add(direction);
+        if (fetched.value.provenance.method !== 'api+checkpoint') {
+          const result = await options.services.storage.appendCitationPage({identity,direction,edges:fetched.value.edges,coverage:fetched.value.coverage,counts:summary.value?.counts ?? [],schemaVersion:CONTRACTS_VERSION},ctx);
+          if (!result.value) throw Error(result.error?.message ?? '引文分页写入失败');
+        }
+        last={status:'written',writtenFields:[],reason:fetched.note?.startsWith('参考文献排序：') ? fetched.note : null,conflictPreview:null,undoToken:null};
+        continue;
+      }
       const saved = await options.services.storage.readCitationGraph(identity, direction, ctx);
       if (saved.status === 'failed') {
         failure = { status: 'failed', writtenFields: [], reason: saved.error?.message ?? '已有引文读取失败，未覆盖', conflictPreview: null, undoToken: null };
@@ -293,7 +359,9 @@ export function createScanController(options: ScanControllerOptions): ScanContro
       }
       const existing = saved.value;
       if (existing && citationRecord(existing).count !== null && !(direction==='references'?scanned.stored.citationPending?.referenced:scanned.stored.citationPending?.citing)) continue;
-      const beforeGraph = JSON.stringify(existing);
+      // 只比较进度摘要；整个关系图动辄数 MB，不能为了界面计数序列化两遍。
+      const fingerprint = (value: StoredCitationGraph) => JSON.stringify([value.edges.length, value.coverage, value.counts]);
+      const beforeGraph = existing ? fingerprint(existing) : '';
       const count = direction === 'references' ? statistics?.referencedWorks : statistics?.citingWorks;
       const knownCount = (!existing || citationRecord(existing).count===null) && Boolean(statistics?.preferredSource) && count !== null && count !== undefined;
       const graph: StoredCitationGraph = {
@@ -333,8 +401,20 @@ export function createScanController(options: ScanControllerOptions): ScanContro
       if(current.status==='failed') throw new Error(current.error?.message??'断点回读失败');
       if(current.value){graph.edges=current.value.edges;graph.coverage=current.value.coverage;graph.counts=current.value.counts;}
       const edgeKey = (edge: StoredCitationGraph['edges'][number]) => JSON.stringify([edge.citingWork.doi ?? edge.citingWork.openAlexId ?? edge.citingWork.semanticScholarId ?? edge.citingWork.title, edge.citedWork.doi ?? edge.citedWork.openAlexId ?? edge.citedWork.semanticScholarId ?? edge.citedWork.title, edge.provenance.provider, edge.unresolvedLabel]);
-      const keys = new Set(graph.edges.map(edgeKey));
-      graph.edges = [...graph.edges, ...page.value.edges.filter(edge => { const key = edgeKey(edge); if (keys.has(key)) return false; keys.add(key); return true; })];
+      const keys = new Set<string>();
+      let processed = 0;
+      const yieldIfNeeded = async () => {
+        if (++processed % 256 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0));
+        if (ctx.signal.aborted) throw Error('引文处理已停止');
+      };
+      for (const edge of graph.edges) { keys.add(edgeKey(edge)); await yieldIfNeeded(); }
+      const merged = [...graph.edges];
+      for (const edge of page.value.edges) {
+        const key = edgeKey(edge);
+        if (!keys.has(key)) { keys.add(key); merged.push(edge); }
+        await yieldIfNeeded();
+      }
+      graph.edges = merged;
       const coverage = new Map(graph.coverage.map(value => [value.provider, value]));
       for (const value of page.value.coverage) {
         const before = coverage.get(value.provider);
@@ -345,7 +425,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
       used++;
       let outcome = written.value ?? { status: 'failed' as const, writtenFields: [], reason: written.error?.message ?? '引文关系写入失败', conflictPreview: null, undoToken: null };
       // 断点续抓时写入常被判为「未变化」，但内容确实变了：仍计入已写入，只是不再额外提示。
-      if(outcome.status==='skipped' && beforeGraph!==JSON.stringify(graph))outcome={...outcome,status:'written',reason:null};
+      if(outcome.status==='skipped' && beforeGraph!==fingerprint(graph))outcome={...outcome,status:'written',reason:null};
       if(page.status==='partial' && page.note && ['written','skipped'].includes(outcome.status))outcome={...outcome,reason:`已保存进度，仍待续抓：${page.note}`};
       if (!['written','skipped'].includes(outcome.status)) failure = outcome;
       else last = outcome;
@@ -353,17 +433,21 @@ export function createScanController(options: ScanControllerOptions): ScanContro
     return { outcome: failure ?? (last === 'cancelled' && !ctx.signal.aborted ? { status: 'skipped', writtenFields: [], reason: '计数已由其他任务补齐', conflictPreview: null, undoToken: null } : last), used };
   }
 
-  async function executeMetrics(scanned: ScannedItem, ctx: JobContext): Promise<WriteOutcome | 'cancelled'> {
-    const metrics = scanned.metrics.value ? selectedMetrics(scanned.metrics.value, state.fields) : null;
+  async function executeMetrics(scanned: ScannedItem, ctx: JobContext, fields: FieldSelection = state.fields): Promise<WriteOutcome | 'cancelled'> {
+    const metrics = scanned.metrics.value ? selectedMetrics(scanned.metrics.value, fields) : null;
     if (!metrics || !metrics.length) {
-      return { status: 'skipped', writtenFields: [], reason: '没有可写入的指标', conflictPreview: null, undoToken: null };
+      return { status: 'skipped', writtenFields: [], reason: '期刊缓存未变化', conflictPreview: null, undoToken: null };
     }
     const journal = scanned.identity.value?.journal;
     const journalKey = journal?.issn ?? journal?.issnL ?? journal?.title ?? itemKeyOf(scanned.item);
     const stored = await options.services.storage.metrics?.readMetrics(journalKey, ctx);
     if (stored?.status === 'failed') return { status: 'failed', writtenFields: [], reason: stored.error?.message ?? '已有指标读取失败，未覆盖', conflictPreview: null, undoToken: null };
-    const existing = stored?.value ?? [];
-    const merged = mergeJournalMetrics(existing, metrics);
+    const existing = mergeJournalMetrics(scanned.stored.metrics, stored?.value ?? []);
+    const missing = new Set(missingJournalSystems(existing));
+    const topMissing = !existing.some(metric => metric.topJournal !== null);
+    const additions = metrics.filter(metric => missing.has(metric.system) || (metric.metricName === 'Top' && topMissing)).map(metric=>({...metric,topJournal:topMissing ? metric.topJournal : null}));
+    if (!additions.length) return {status:'skipped',writtenFields:[],reason:'期刊缓存未变化',conflictPreview:null,undoToken:null};
+    const merged = mergeJournalMetrics(existing, additions);
     if (ctx.signal.aborted) return 'cancelled';
     const result = await options.services.storage.writeMetrics(
       { journalKey, journal, metrics: merged, schemaVersion: CONTRACTS_VERSION },
@@ -385,6 +469,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
     scanned: ScannedItem,
     writes: PlannedWrite[],
     ctx: JobContext,
+    executionFields: FieldSelection = state.fields,
   ): Promise<{ outcome: RunItemOutcome; pending: number; cancelled: boolean }> {
     const results: RunItemOutcome['writes'] = [];
     const messages: string[] = [];
@@ -402,8 +487,8 @@ export function createScanController(options: ScanControllerOptions): ScanContro
         let outcome: WriteOutcome | 'cancelled';
         dispatch({ type: 'fields_active', fields: [write.kind] });
         if (write.kind === 'abstract') outcome = await executeAbstract(scanned, ctx);
-        else if (write.kind === 'citations') outcome = (await executeCitations(scanned, ctx)).outcome;
-        else if (write.kind === 'metrics') outcome = await executeMetrics(scanned, ctx);
+        else if (write.kind === 'citations') outcome = (await executeCitations(scanned, ctx, executionFields)).outcome;
+        else if (write.kind === 'metrics') outcome = await executeMetrics(scanned, ctx, executionFields);
         else {
           const store = options.services.storage.affiliations;
           const found = scanned.affiliation?.value;
@@ -412,7 +497,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
             outcome = { status: 'skipped', writtenFields: [], reason: '机构写入通道不可用或已有手动编辑', conflictPreview: null, undoToken: null };
           } else {
             if (ctx.signal.aborted) outcome = 'cancelled';
-            else outcome = (await store.writeAffiliation(scanned.item, selectedAffiliation(found, current, state.fields), ctx)).value ?? { status: 'failed', writtenFields: [], reason: '机构写入未返回结果', conflictPreview: null, undoToken: null };
+            else outcome = (await store.writeAffiliation(scanned.item, selectedAffiliation(found, current, executionFields), ctx)).value ?? { status: 'failed', writtenFields: [], reason: '机构写入未返回结果', conflictPreview: null, undoToken: null };
           }
         }
         if (outcome === 'cancelled') {
@@ -522,7 +607,22 @@ export function createScanController(options: ScanControllerOptions): ScanContro
     return state;
   }
 
+  let resolvingPdf=false;
   return {
+    async resolvePdfIssue(item){
+      if(disposed||resolvingPdf||['running','scanning','cancelling'].includes(state.phase))return {ok:false,message:'请先停止当前任务再处理全文异常'};
+      if(!options.resolvePdfIssue)return {ok:false,message:'PDF 拆分入口不可用'};
+      resolvingPdf=true;
+      try {
+        const ctx=makeContext(`pe-pdf-split-${++jobCounter}`,new AbortController().signal);
+        const result=await options.resolvePdfIssue(item,ctx);
+        const row=state.rows.find(row=>itemKeyOf(row.item)===itemKeyOf(item));
+        if(row){const facts=await options.refreshLocalFacts?.(item);const issue=await options.readPdfIssue?.(item)??null;
+          dispatch({type:'item_updated',row:{...row,pdfIssue:issue,pdfVerified:await options.readPdfVerified?.(item)??false,...(facts?{localFulltext:facts.hasFulltext,localFulltextPages:facts.fulltextPages??null}:{}),fieldMessages:{...row.fieldMessages,fulltext:result.message}}});}
+        return result;
+      }catch(error){return {ok:false,message:sanitizeForUser(String(error))};}
+      finally{resolvingPdf=false;}
+    },
     get state() {
       return state;
     },
@@ -566,7 +666,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
           services: options.services,
           resolveLabel: options.label,
           localFacts: options.localFacts, supportsItem: options.supportsItem,
-          journalCache: options.journalCache,
+          journalCache: journalCacheForRun,
         });
         if (outcome.cancelled || ctx.signal.aborted) dispatch({ type: 'scan_cancelled' });
         else dispatch({ type: 'scan_succeeded', rows: outcome.items, skipped: outcome.skipped });
@@ -607,6 +707,8 @@ export function createScanController(options: ScanControllerOptions): ScanContro
           const ordered = state.scope.items
             .map((item) => pick(item))
             .filter((row): row is ScannedItem => Boolean(row));
+          if(options.readPdfIssue)for(let i=0;i<ordered.length;i++)ordered[i]={...ordered[i]!,pdfIssue:await options.readPdfIssue(ordered[i]!.item)};
+          if(options.readPdfVerified)for(let i=0;i<ordered.length;i++)ordered[i]={...ordered[i]!,pdfVerified:await options.readPdfVerified(ordered[i]!.item)};
           dispatch({
             type: 'local_loaded',
             rows: ordered.length ? ordered : outcome.items,
@@ -635,7 +737,13 @@ export function createScanController(options: ScanControllerOptions): ScanContro
       controller = new AbortController();
       const ctx = makeContext(currentJobId, controller.signal);
       // 子服务的进度不能把整个列表的分母改为单篇或单字段数。
-      const itemCtx = { ...ctx, reportProgress: () => undefined };
+      let currentColumnLabel='';
+      const itemCtx = { ...ctx, reportProgress: (update: Partial<JobProgress>) => {
+        if (!ctx.signal.aborted && state.phase === 'running' && update.currentLabel) {
+          const title=state.rows.find(row=>itemKeyOf(row.item)===state.activeItemKey)?.label??'';
+          dispatch({type:'run_progress',progress:{currentLabel:`${title}—${currentColumnLabel}\n${update.currentLabel}`}});
+        }
+      } };
       const outcomes: RunItemOutcome[] = [];
       let alreadyComplete = 0;
       dispatch({ type: 'fill_started', total: refs.length });
@@ -651,25 +759,31 @@ export function createScanController(options: ScanControllerOptions): ScanContro
       try {
         for (const [index, item] of refs.entries()) {
           if (ctx.signal.aborted) break;
-          if(pausedCitationDirections.size&&allCitationsPaused()&&!fields.abstract&&!fields.fulltext&&!fields.metrics&&!fields.affiliation)break;
           const key = itemKeyOf(item);
           // 已经具备所选信息的条目不再逐个查询：本地状态已经说明没有缺口，
           // 继续跑只会重复请求接口并把已完成的条目重新算成待补全。
-          const knownRow = state.rows.find(row => itemKeyOf(row.item) === key) ?? null;
-          if (knownRow && missingInformation(knownRow, fields).length === 0) {
-            alreadyComplete += 1;
-            outcomes.push({ item, label: knownRow.label ?? options.label?.(item) ?? key, writes: [], messages: ['已具备所选信息，跳过'], status: 'success' });
-            reportDone(item, index);
-            continue;
+          let knownRow = state.rows.find(row => itemKeyOf(row.item) === key) ?? null;
+          if(options.refreshLocalFacts){
+            const local=await options.refreshLocalFacts(item);
+            if(ctx.signal.aborted)break;
+            options.localFacts??={};options.localFacts[key]={...options.localFacts[key],...local};
+            if(knownRow){knownRow={...knownRow,localFulltext:local.hasFulltext,localFulltextPages:local.fulltextPages??null};dispatch({type:'item_updated',row:knownRow});}
           }
           dispatch({ type: 'item_started', key, label: options.label?.(item) ?? key });
           try {
             let currentRow = state.rows.find(row => itemKeyOf(row.item) === key);
+            if(!currentRow){const local=await scanLocalItems([item],itemCtx,{services:options.services,localFacts:options.localFacts,resolveLabel:options.label,supportsItem:options.supportsItem});currentRow=local.items[0];if(currentRow)dispatch({type:'item_updated',row:currentRow});}
             const writes: RunItemOutcome['writes'] = [];
             const messages: string[] = [];
             let queryFailed = false;
+            let pdfBlocked=false;let pdfMessage='';
+            if(columnEnabled(fields,'fulltext')&&currentRow?.localFulltext&&options.verifyPdf){currentColumnLabel='全文';dispatch({type:'run_progress',progress:{currentLabel:`${currentRow.label}—全文`}});const check=await options.verifyPdf(item,itemCtx);if(ctx.signal.aborted)break;pdfBlocked=!check.ok;pdfMessage=check.message;if(pdfBlocked){messages.push(pdfMessage);currentRow={...currentRow,fieldMessages:{...currentRow.fieldMessages,fulltext:pdfMessage}};dispatch({type:'item_updated',row:currentRow});}}
             const update = (incoming: ScannedItem, field: ScanField): ScannedItem => {
+              const latest = state.rows.find(row => itemKeyOf(row.item) === key);
               currentRow = { ...incoming,
+                journalName: incoming.journalName ?? latest?.journalName ?? currentRow?.journalName ?? null,
+                stored: { ...incoming.stored, metrics: incoming.stored.metrics.length ? incoming.stored.metrics : latest?.stored.metrics ?? incoming.stored.metrics, affiliation: incoming.stored.affiliation ?? latest?.stored.affiliation ?? null },
+                existingAbstract: incoming.existingAbstract?.trim() ? incoming.existingAbstract : latest?.existingAbstract ?? incoming.existingAbstract,
                 abstract: field === 'abstract' ? incoming.abstract : currentRow?.abstract ?? incoming.abstract,
                 fulltext: field === 'fulltext' ? incoming.fulltext : currentRow?.fulltext ?? incoming.fulltext,
                 citations: field === 'citations' ? incoming.citations : currentRow?.citations ?? incoming.citations,
@@ -680,17 +794,35 @@ export function createScanController(options: ScanControllerOptions): ScanContro
               dispatch({ type: 'item_updated', row: currentRow });
               return currentRow;
             };
-            // 每个字段完成查询、写入和回读后再处理下一个；慢全文放最后。
-            for (const field of ['citations', 'affiliation', 'metrics', 'abstract', 'fulltext'] as const) {
+            // The visible column order is the execution order. Never skip a whole
+            // item because one field is complete or one source is paused.
+            /**
+             * 指标类列（Top / 分区 / IF）共用同一批来源：按列分别抓取会为同一期刊
+             * 重复请求，且先抓到的子集又不完整。这里一次取回所有已启用指标列需要的体系，
+             * 其余指标列随后直接复用。
+             */
+            const metricsColumns = Object.fromEntries(
+              SCAN_COLUMNS.map(def => [def.key, columnEnabled(fields, def.key)]),
+            );
+            const metricsOnly = createFieldSelection({
+              abstract: false, fulltext: false, citations: false, metrics: true, affiliation: false,
+              columns: metricsColumns,
+            });
+            for (const column of SCAN_COLUMNS) {
               if (ctx.signal.aborted) break;
-              if (fields[field] === false) continue;
-              if(field==='citations'&&pausedCitationDirections.size&&allCitationsPaused())continue;
-              const only = createFieldSelection({ abstract: false, fulltext: false, citations: false, metrics: false, affiliation: false, columns: fields.columns, [field]: true });
-              dispatch({ type: 'run_progress', progress: { currentLabel: `${options.label?.(item) ?? currentRow?.label ?? key} · ${SCAN_FIELD_LABELS[field]}` } });
+              if (!columnEnabled(fields,column.key)) continue;
+              if(pdfBlocked)continue;
+              const field:ScanField=column.group;
+              const only=createFieldSelection({abstract:false,fulltext:false,citations:false,metrics:false,affiliation:false,[field]:true,columns:Object.fromEntries(SCAN_COLUMNS.map(def=>[def.key,def.key===column.key]))});
+              if(currentRow&&!missingInformation(currentRow,only).includes(field))continue;
+              if(column.key==='journalName')continue; // local publicationTitle is read-only
+              if(field==='citations'&&pausedCitationDirections.has(column.key==='referenced'?'references':'citations')&&!(currentRow&&needsReferenceOrder(currentRow,only)&&!currentRow.stored.citationPending?.referenced))continue;
+              currentColumnLabel=column.label;
+              dispatch({ type: 'run_progress', progress: { currentLabel: `${options.label?.(item) ?? currentRow?.label ?? key}—${column.label}` } });
               try {
-                const scanned = await scanItems([item], only, itemCtx, {
+                const scanned = await scanItems([item], field === 'metrics' ? metricsOnly : only, itemCtx, {
                   services: options.services, resolveLabel: options.label,
-                  localFacts: options.localFacts, supportsItem: options.supportsItem, journalCache: options.journalCache,
+                  localFacts: options.localFacts, supportsItem: options.supportsItem, journalCache: journalCacheForRun,
                   onField: (row, _field, running) => {
                     const merged = update(row, field);
                     if (running) delete merged.fieldMessages![field];
@@ -702,7 +834,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
                 if (!found) continue;
                 const row = update(found, field);
                 const plan = planWrites([row], { fields: only, confirmedKeys: new Set(state.confirmedKeys) });
-                const result = await executeItem(row, plan.writes, itemCtx);
+                const result = await executeItem(row, plan.writes, itemCtx, only);
                 writes.push(...result.outcome.writes);
                 messages.push(...result.outcome.messages);
                 const source = row[field];
@@ -717,10 +849,11 @@ export function createScanController(options: ScanControllerOptions): ScanContro
                 const local = await scanLocalItems([item], itemCtx, { services: options.services, resolveLabel: options.label, localFacts: options.localFacts, supportsItem: options.supportsItem });
                 const fresh = local.items[0];
                 currentRow = fresh && fresh.identity.status !== 'not_requested'
-                  ? { ...row, ...fresh, abstract: row.abstract, fulltext: row.fulltext, metrics: row.metrics, citations: row.citations, affiliation: row.affiliation, fieldMessages: row.fieldMessages,
+                  ? { ...row, ...fresh, stored: {...fresh.stored,metrics:fresh.stored.metrics.length ? fresh.stored.metrics : row.stored.metrics,affiliation:fresh.stored.affiliation ?? row.stored.affiliation}, abstract: row.abstract, fulltext: row.fulltext, metrics: row.metrics, citations: row.citations, affiliation: row.affiliation, fieldMessages: row.fieldMessages,
                       // 本地事实可能是打开窗口时的旧快照：已知期刊名别被清空。
                       journalName: fresh.journalName ?? row.journalName ?? null }
                   : row;
+                rememberMetrics(currentRow);
                 dispatch({ type: 'item_updated', row: currentRow });
               } catch (error) {
                 if (ctx.signal.aborted) break;
@@ -733,6 +866,8 @@ export function createScanController(options: ScanControllerOptions): ScanContro
                 }
               } finally { dispatch({ type: 'fields_active', fields: [] }); }
             }
+            if(currentRow&&options.readPdfIssue&&!ctx.signal.aborted){currentRow={...currentRow,pdfIssue:await options.readPdfIssue(item)};dispatch({type:'item_updated',row:currentRow});}
+            if(currentRow&&options.readPdfVerified&&!ctx.signal.aborted){currentRow={...currentRow,pdfVerified:await options.readPdfVerified(item)};dispatch({type:'item_updated',row:currentRow});}
             const totals = tallyWrites(writes);
             outcomes.push({ item, label: currentRow?.label ?? key, writes, messages, status: ctx.signal.aborted ? 'cancelled' : queryFailed || totals.failed ? 'failed' : totals.written ? 'success' : 'partial' });
             if (ctx.signal.aborted) break;
@@ -782,14 +917,31 @@ export function createScanController(options: ScanControllerOptions): ScanContro
       if (disposed) return { ok: false, message: '窗口已关闭，摘要未写入。' };
       const key = itemKeyOf(input.item);
       const row = state.rows.find((entry) => itemKeyOf(entry.item) === key) ?? null;
-      const invalid = validateManualAbstract(input.text, Boolean(row?.existingAbstract?.trim()));
+      const invalid = validateManualAbstract(input.text, false);
       if (invalid) return { ok: false, message: invalid };
       const text = input.text.replace(/\r\n?/g, '\n').trim();
       jobCounter += 1;
       const ctx = makeContext(`pe-ui-manual-${jobCounter}`, new AbortController().signal);
+      const updateAbstract = (text: string | null): void => {
+        const latest = state.rows.find(entry => itemKeyOf(entry.item) === key) ?? row;
+        if (latest) dispatch({ type: 'item_updated', row: { ...latest, existingAbstract: text } });
+      };
+      const readLatest = async () => {
+        const result = await options.services.storage.readAbstract(input.item, ctx);
+        if (!result.value || !['success', 'partial'].includes(result.status)) throw Error(result.error?.message ?? '无法核对条目当前摘要，请稍后重试');
+        return result.value.text;
+      };
+      try {
+      const current = await readLatest();
+      if (current?.trim()) {
+        updateAbstract(current);
+        return current.trim() === text
+          ? { ok: true, message: '该摘要已保存。' }
+          : { ok: false, message: '条目已有摘要，已刷新列表并保留现有内容。' };
+      }
       const request: AbstractWriteRequest = {
         item: input.item,
-        expectedCurrentValue: row?.existingAbstract ?? null,
+        expectedCurrentValue: current,
         text,
         provenance: createProvenance({
           provider: 'manual-paste',
@@ -801,21 +953,26 @@ export function createScanController(options: ScanControllerOptions): ScanContro
         }),
         userConfirmed: true,
       };
-      try {
         const result = await options.services.storage.writeAbstract(request, ctx);
         if (!result.value) {
           const reason = result.error?.message ?? result.note ?? '没有返回结果';
           return { ok: false, message: `摘要未写入：${sanitizeForUser(reason)}` };
         }
         if (result.value.status !== 'written') {
+          if (result.value.status === 'conflict') {
+            const latest = await readLatest();
+            if (latest?.trim()) {
+              updateAbstract(latest);
+              return latest.trim() === text
+                ? { ok: true, message: '该摘要已保存。' }
+                : { ok: false, message: '保存期间条目已补齐摘要，已刷新列表并保留现有内容。' };
+            }
+          }
           const reason = result.value.reason ?? result.value.status;
           return { ok: false, message: `摘要未写入：${sanitizeForUser(reason)}` };
         }
         // 行内立即更新，不必重新联网扫描。
-        const rows = state.rows.map((entry) =>
-          itemKeyOf(entry.item) === key ? { ...entry, existingAbstract: text } : entry,
-        );
-        dispatch({ type: 'local_loaded', rows, skipped: [], label: `已保存手动摘要：${text.length} 字。` });
+        updateAbstract(text);
         return { ok: true, message: `已保存手动摘要：${text.length} 字。` };
       } catch (error) {
         return { ok: false, message: `摘要写入失败：${sanitizeForUser(String(error))}` };

@@ -227,6 +227,11 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
     try {
       const identity = await services.storage.resolveIdentity(item, ctx);
       if (identity.value) {
+        if(services.storage.readCitationSummary){
+          const [citing,referenced]=await Promise.all([services.storage.readCitationSummary(identity.value,'citations',ctx),services.storage.readCitationSummary(identity.value,'references',ctx)]);
+          values.citing=citing.value?.count==null?'':`${citing.value.count}${citing.value.count>0&&citing.value.pending?'+':''}`;
+          values.referenced=referenced.value?.count==null?'':`${referenced.value.count}${referenced.value.count>0&&referenced.value.referenceOrderConfirmed===false?'*':''}${referenced.value.count>0&&referenced.value.pending?'+':''}`;
+        }else{
         const [citing, referenced] = await Promise.all([
           services.storage.readCitationGraph(identity.value, 'citations', ctx),
           services.storage.readCitationGraph(identity.value, 'references', ctx),
@@ -237,6 +242,7 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
         };
         values.citing = count(citing);
         values.referenced = count(referenced);
+        }
       }
     } catch {
       // 同上

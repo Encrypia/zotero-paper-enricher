@@ -7,6 +7,7 @@
  */
 export interface DomEvent {
   preventDefault(): void;
+  stopPropagation?(): void;
   key?: string;
   target?: unknown;
 }
@@ -29,6 +30,9 @@ export interface DomStyle {
 }
 
 export interface DomElement extends DomNode {
+  readonly children: ArrayLike<DomElement> & Iterable<DomElement>;
+  replaceWith(...nodes: DomElement[]): void;
+  remove(): void;
   readonly style: DomStyle;
   hidden: boolean;
   disabled: boolean;
@@ -44,6 +48,7 @@ export interface DomElement extends DomNode {
   getAttribute(name: string): string | null;
   removeAttribute(name: string): void;
   focus(): void;
+  scrollIntoView?(options:{block:string;behavior:string}):void;
   querySelector(selector: string): DomElement | null;
   querySelectorAll(selector: string): DomElement[];
 }
@@ -62,6 +67,8 @@ export interface DomDocument {
 export const XHTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
 
 export interface DomWindow {
+  requestAnimationFrame?(callback: () => void): number;
+  cancelAnimationFrame?(handle: number): void;
   document: DomDocument;
   addEventListener(type: string, listener: () => void): void;
   close(): void;

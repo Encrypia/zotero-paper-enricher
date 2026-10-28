@@ -82,9 +82,18 @@ describe('补全窗口新增列', () => {
 
   it('未查完时数字后加 +', () => {
     assert.equal(renderCitationCountCell(12, 'citing', true).text, '12+');
-    assert.equal(renderCitationCountCell(0, 'referenced', true).text, '0+');
-    assert.equal(renderCitationCountCell(null, 'citing', true).text, '无+');
-    assert.match(renderCitationCountCell(12, 'citing', true).hint ?? '', /还有未抓完/);
+    // 明确零值不加「+」：它已经是确定的结果，续抓也不会变；
+    // 未知（null）仍显示「无」，同样不暗示还有内容。
+    assert.equal(renderCitationCountCell(0, 'referenced', true).text, '0');
+    assert.equal(renderCitationCountCell(null, 'citing', true).text, '无');
+    assert.match(renderCitationCountCell(12, 'citing', true).hint ?? '', /续抓/);
+  });
+
+  it('参考文献未按实际编号排序时加 *，可与 + 并存', () => {
+    assert.equal(renderCitationCountCell(123, 'referenced', false, true).text, '123*');
+    assert.equal(renderCitationCountCell(123, 'referenced', true, true).text, '123*+');
+    assert.equal(renderCitationCountCell(123, 'citing', true, true).text, '123+');
+    assert.match(renderCitationCountCell(123, 'referenced', false, true).hint ?? '', /未按实际参考文献编号排序/);
   });
 
   it('分区列还缺体系时加 +', () => {

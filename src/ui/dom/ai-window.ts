@@ -1,11 +1,10 @@
 import type { ItemRef } from '../../contracts/identity.js';
 import type { PaperMaterial } from '../../contracts/material.js';
-import { truncate } from '../display.js';
 import type { AiController } from '../ai-controller.js';
 import { itemKeyOf } from '../types.js';
 import type { DomDocument, DomElement } from './dom-types.js';
 import { currentDocument, currentWindow, requireElement } from './dom-types.js';
-import { createElement, fitHeaderColumns, setProgress, setStatusLine } from './shared.js';
+import { bindProgressItemLink, createElement, fitHeaderColumns, renderProgressItemLog, setProgress, setStatusLine } from './shared.js';
 
 /**
  * AI 窗口 DOM 绑定（人工验收）。
@@ -15,6 +14,7 @@ import { createElement, fitHeaderColumns, setProgress, setStatusLine } from './s
  * 没有勾选框（默认全部按「只补空缺」执行），点行展开看完整内容。
  */
 export interface AiWindowItemInput {
+  pdfVerified?:boolean;
   hasFulltext?: boolean;
   fulltextPages?: number | null;
   unsupportedReason?: string | null;
@@ -97,6 +97,7 @@ export function mountAiWindow(options: AiWindowOptions): () => void {
   const list = requireElement(doc, 'items');
   const newTerms = requireElement(doc, 'new-terms');
   const progress = requireElement(doc, 'progress');
+  bindProgressItemLink(doc,'items',()=>controller.state.activeItemKey);
   const fulltextCheckbox = requireElement(doc, 'use-fulltext');
   const autoAcceptCheckbox = doc.getElementById('auto-accept-terms');
   autoAcceptCheckbox?.addEventListener('change', () => controller.setAutoAcceptTerms(autoAcceptCheckbox.checked));
@@ -111,12 +112,15 @@ export function mountAiWindow(options: AiWindowOptions): () => void {
   const clearTerms = doc.getElementById('btn-clear-terms');
   doc.getElementById('btn-terms')?.addEventListener('click', () => options.openTerms?.());
 
+  const initialValues = new Map<string, string[]>();
   const render = (): void => {
     const state = controller.state;
     const notice = gateText(controller);
     setStatusLine(status, notice);
     status.hidden = !notice;
-    setProgress(progress, state.progress.completed, state.progress.total, state.progress.currentLabel);
+    setProgress(progress, state.progress.completed, state.progress.total, doc.getElementById('progress-log') ? null : state.progress.currentLabel);
+    const position=state.activeItemKey ? state.items.findIndex(entry=>itemKeyOf(entry.item)===state.activeItemKey)+1 : 0;
+    if(position>0)progress.textContent=`第 ${position}/${state.progress.total} 篇`;
     const meter = doc.getElementById('progress-meter');
     meter?.setAttribute('max', String(Math.max(1, state.progress.total)));
     meter?.setAttribute('value', String(state.progress.completed));
@@ -133,7 +137,7 @@ export function mountAiWindow(options: AiWindowOptions): () => void {
     list.replaceChildren();
     if (!state.items.length) {
       const empty = createElement(doc, 'td', { text: '没有条目。', className: 'cell cell-empty' });
-      empty.setAttribute('colspan', '5');
+      empty.setAttribute('colspan', '6');
       const tr = createElement(doc, 'tr');
       tr.append(empty);
       list.append(tr);
@@ -143,12 +147,14 @@ export function mountAiWindow(options: AiWindowOptions): () => void {
     for (const [rowIndex, entry] of state.items.entries()) {
       const tr = doc.createElement('tr');
       tr.setAttribute('data-key', itemKeyOf(entry.item));
+      if(state.phase==='running'&&state.activeItemKey===itemKeyOf(entry.item))tr.setAttribute('aria-busy','true');
       tr.setAttribute('data-row-parity', rowIndex % 2 ? 'odd' : 'even');
 
       const title = options.resolveTitle?.(entry.item) ?? entry.label;
-      const titleCell = createElement(doc, 'td', { className: 'cell cell-title', text: truncate(title, 90) });
+      const titleCell = createElement(doc, 'td', { className: 'cell cell-title' });
+      titleCell.append(createElement(doc,'span',{text:title,className:'title-text'}));
       titleCell.title = title;
-      tr.append(titleCell);
+      tr.append(createElement(doc, 'td', {text:String(rowIndex + 1),className:'cell cell-number'}), titleCell);
       if (entry.unsupportedReason) {
         const unsupported = textCell(doc, entry.unsupportedReason, 'partial');
         unsupported.setAttribute('colspan', '4');
@@ -166,7 +172,7 @@ export function mountAiWindow(options: AiWindowOptions): () => void {
       tr.append(
         textCell(
           doc,
-          entry.hasFulltext ? entry.fulltextPages ? `${entry.fulltextPages}页` : '—' : '无',
+          entry.hasFulltext ? (entry.fulltextPages ? `${entry.fulltextPages}页` : '有')+(entry.pdfVerified?'':'*') : '无',
           entry.hasFulltext ? 'value' : 'empty',
         ),
       );
@@ -184,7 +190,7 @@ export function mountAiWindow(options: AiWindowOptions): () => void {
       );
 
       // 详情行：只把标题、简记、标签展开成完整内容；摘要/全文等保持原样（摘要始终显示字数）。
-      const detail = detailRow(doc, 5, [
+      const detail = detailRow(doc, 6, [
         { label: '完整标题', text: title },
         { label: '简记', text: entry.noteFull ?? entry.noteSnippet ?? null },
         { label: 'AI 标签', text: keywords.length ? keywords.join('、') : null },
@@ -192,8 +198,17 @@ export function mountAiWindow(options: AiWindowOptions): () => void {
       detail.row.setAttribute('data-row-parity', rowIndex % 2 ? 'odd' : 'even');
       attachRowExpand(tr, () => detail.setOpen(tr.getAttribute('data-expanded') === 'true'));
 
+      const key = itemKeyOf(entry.item);
+      const values = [entry.noteFull ?? entry.noteSnippet ?? '', keywords.join('、')];
+      const before = initialValues.get(key);
+      if (!before) initialValues.set(key, values);
+      else [tr.children[4],tr.children[5]].forEach((cell,i) => {
+        if (cell && values[i] && values[i] !== before[i]) cell.setAttribute('data-change', before[i] ? 'updated' : 'added');
+      });
       list.append(tr, detail.row);
     }
+    const entry=state.items.find(entry=>itemKeyOf(entry.item)===state.activeItemKey);
+    renderProgressItemLog(doc,'items',state.activeItemKey,entry?`${options.resolveTitle?.(entry.item)??entry.label}—${state.outputs.note&&state.outputs.keywords?'简记 / AI 标签':state.outputs.note?'简记':'AI 标签'}\n${state.progress.currentLabel??''}`:null);
 
     newTerms.replaceChildren();
     newTerms.append(createElement(doc, 'span', { text: `待处理新词 ${state.newTerms.terms.length} 个；在子窗口编辑、加入词表或确认合并。`, className: 'muted' }));

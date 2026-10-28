@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createWorkIdentity } from '../../src/contracts/identity.js';
+import { createMockServices, fixtureItemRef, fixtureProvenance } from '../../src/contracts/mocks/index.js';
+import { succeeded } from '../../src/contracts/results.js';
+import { createMemoryPreferenceStore } from '../../src/ui/settings-state.js';
+import { createRecommendController, type CandidateView, type SeedView } from '../../src/ui/recommend-controller.js';
+import { buildRecommendationNetwork, citationRadius, layoutRecommendationNetwork } from '../../src/ui/recommend-network.js';
+import { createNetworkView } from '../../src/ui/dom/recommend-network.js';
+import { FakeDocument } from './helpers/fake-dom.js';
+
+const seed=(key:string,year:number|null=2020):SeedView=>({item:fixtureItemRef({itemKey:key}),identity:createWorkIdentity({item:fixtureItemRef({itemKey:key}),doi:`10.1000/${key}`,title:key,year}),label:key,coverage:'none',hasKeywords:false,note:null,citationsCount:0});
+const candidate=(patch:Partial<CandidateView>={}):CandidateView=>({key:'C',work:createWorkIdentity({doi:'10.1000/c',title:'候选 C',year:2023}),rank:1,score:1,citationCount:128,status:'not_in_library',statusLabel:'不在文库',tone:'muted',reasons:[],missing:[],coverage:[],flags:[],algorithmVersion:'test',reasonFacts:[],...patch});
+
+test('有向边忠于理由，双向与重复证据去重；间接关系不伪造直接线',()=>{
+  const graph=buildRecommendationNetwork({seeds:[seed('S1'),seed('S2')],visibleCount:2,candidates:[candidate({reasonFacts:[
+    {kind:'cited_by_collection_item',direction:'references',count:3,relatedItemKeys:['S1','S1','S2']},
+    {kind:'cited_by_collection_item',direction:'citations',count:1,relatedItemKeys:['S1']},
+    {kind:'shares_references',direction:null,count:20,relatedItemKeys:['S1']},
+  ]}),candidate({key:'D',work:createWorkIdentity({title:'间接候选',doi:'10.1000/d'}),reasonFacts:[{kind:'co_cited',direction:null,count:9,relatedItemKeys:['S2']}]})]});
+  const s1=graph.nodes[0]!.id,s2=graph.nodes[1]!.id;
+  assert.deepEqual(graph.edges,[{from:s1,to:'candidate:C'},{from:s2,to:'candidate:C'},{from:'candidate:C',to:s1}]);
+  assert.equal(graph.nodes.find(n=>n.id==='candidate:C')!.associationCount,2);
+  assert.equal(graph.nodes.find(n=>n.id==='candidate:D')!.associationCount,0);
+  assert.equal(graph.nodes[0]!.associationCount,0,'种子徽标不计候选文献');
+});
+
+test('缺失端点或方向标为未知，不按 count 猜测关系；未知年份独立布局',()=>{
+  const graph=buildRecommendationNetwork({seeds:[seed('S1',null)],visibleCount:1,candidates:[candidate({citationCount:null,reasonFacts:[{kind:'cited_by_collection_item',direction:'references',count:5,relatedItemKeys:[]}]})]});
+  assert.equal(graph.edges.length,0);assert.equal(graph.unresolvedFacts,1);
+  assert.equal(graph.nodes[1]!.associationCount,null);assert.equal(graph.nodes[1]!.citationCount,null);
+  const layout=layoutRecommendationNetwork(graph,640);
+  assert.equal(layout.nodes.find(n=>n.selected)!.x,layout.unknownX);
+  assert.ok(citationRadius(0)<citationRadius(100));assert.ok(citationRadius(100)<citationRadius(10000));assert.equal(citationRadius(1e10),citationRadius(10000));
+});
+
+test('种子间缓存引用去重；已选论文不会重复成为候选节点',()=>{
+  const a=seed('S1'),b=seed('S2');
+  const edge={citingWork:a.identity!,citedWork:b.identity!,provenance:fixtureProvenance(),unresolved:false,unresolvedLabel:null};
+  a.citationEdges=[edge,edge];b.citationEdges=[edge];
+  const graph=buildRecommendationNetwork({seeds:[a,b],visibleCount:1,candidates:[candidate({work:a.identity!})]});
+  assert.equal(graph.nodes.length,2);assert.equal(graph.edges.length,1);assert.deepEqual(graph.nodes.map(n=>n.associationCount),[1,1]);
+});
+
+test('同一年密集节点分行，节点及标签留在绘图区内',()=>{
+  const graph=buildRecommendationNetwork({seeds:[seed('S1')],visibleCount:30,candidates:Array.from({length:30},(_,i)=>candidate({key:String(i),work:createWorkIdentity({doi:`10.1000/${i}`,year:2020}),citationCount:i*200}))});
+  const layout=layoutRecommendationNetwork(graph,720);
+  assert.equal(new Set(layout.nodes.map(n=>n.y)).size,31);
+  for(const n of layout.nodes){assert.ok(n.x-n.radius>=0);assert.ok(n.x+n.radius<=layout.width);assert.ok(n.y+n.radius+25<layout.height-40);}
+  assert.deepEqual(layout.ticks.map(t=>t.year),[2020]);
+});
+
+test('点击节点与选择框切换实际详情和连线，不触发 AI 或导入；追加批次保留选择',async()=>{
+  const doc=new FakeDocument();for(const id of ['citation-network','network-detail','network-selection','network-coverage'])doc.addElement(id);
+  const {services}=createMockServices();
+  services.recommendations.recommend=async()=>succeeded([{work:createWorkIdentity({doi:'10.1000/c',title:'真实返回的标题',year:2023}),rank:1,totalScore:0,scoreParts:[{name:'cited_by',weight:1,rawValue:128,normalizedValue:1}],reasons:[{kind:'cited_by_collection_item',direction:'references',count:1,relatedItemKeys:['S1']}],algorithmVersion:'test',missingData:[],coverageNotes:['来源分页未完成'],statusFlags:[]}],fixtureProvenance());
+  const controller=createRecommendController({services,preferences:createMemoryPreferenceStore()});controller.setContext({seeds:[seed('S1')]});
+  const view=createNetworkView(doc.asDomDocument(),controller);view.render();await controller.run();view.render();
+  const host=doc.getElementById('citation-network')!,detail=doc.getElementById('network-detail')!;
+  const node=host.findAll(n=>n.getAttribute('data-node-id')==='candidate:10.1000/c')[0]!;
+  assert.ok(node);node.fire('click');
+  assert.ok(detail.findAll(n=>n.textContent==='真实返回的标题').length);
+  assert.ok(detail.findAll(n=>n.textContent.includes('被引 128 次')).length);
+  assert.ok(detail.findAll(n=>n.textContent.includes('来源分页未完成')).length);
+  assert.equal(detail.buttonByText('加入当前收藏夹')!.disabled,true,'无目标收藏夹不可导入');
+  view.render();assert.equal(doc.getElementById('network-selection')!.value,'candidate:10.1000/c');
+  const picker=doc.getElementById('network-selection')!;picker.value=buildRecommendationNetwork(controller.state).nodes[0]!.id;picker.fire('change');
+  assert.ok(detail.findAll(n=>n.textContent==='● 已选文献').length);
+  const seedNode=host.findAll(n=>n.getAttribute('data-node-id')===picker.value)[0]!;seedNode.fire('keydown',{key:'Enter'});
+  controller.dispose();
+});

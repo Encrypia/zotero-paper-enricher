@@ -11,6 +11,8 @@ import type { ProviderResult } from './results.js';
 export type CitationDirection = 'references' | 'citations';
 
 export interface CitationEdge {
+  /** 来源明确提供的原文参考文献编号；不能以接口返回位置代替。 */
+  referenceNumber?: number | null;
   citingWork: WorkIdentity;
   citedWork: WorkIdentity;
   provenance: Provenance;
@@ -80,6 +82,8 @@ export interface CitationStatistics {
 }
 
 export interface CitationBudget {
+  /** 调用方只要持久化进度，不把整份已缓存关系图传回界面。 */
+  persistOnly?: boolean;
   /** 首版只做一跳。 */
   depth: 1;
   maxEdges: number;

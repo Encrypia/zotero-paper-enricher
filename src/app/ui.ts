@@ -47,7 +47,8 @@ export interface UiBridgeOptions {
   preferences: UiPreferenceStore;
   logger: JobLogger;
   pdfText: PdfTextSource;
-  createContext: (jobId: string) => JobContext;
+  verifyPdf?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;hasPdf:boolean}>;
+  createContext: (jobId: string, signal?:AbortSignal, onProgress?:(update:Partial<import('../contracts/jobs.js').JobProgress>)=>void) => JobContext;
   /** 每次注册窗口时求值，允许菜单项在启动后变化（13 的运行时在模块启动时创建）。 */
   extraTools?: () => readonly ExtraToolMenuItem[];
   /** 追加到窗口参数里的内容（例如 13 的设置区块描述符）。 */
@@ -221,6 +222,7 @@ export function createUiBridge(options: UiBridgeOptions) {
         ]),
       ),
       createContext: options.createContext,
+      verifyPdf:options.verifyPdf,
       // 窗口脚本不能在主窗口之外直接调 Zotero，这里把「用系统浏览器打开链接」传进去。
       openExternal: (url: string): boolean => {
         try {
@@ -234,8 +236,11 @@ export function createUiBridge(options: UiBridgeOptions) {
         }
       },
       aiItems: toAiWindowItems(materials),
+      refreshLocalFacts: async (item:ItemRef)=>inspectLocalItem(options.zotero,item),
       supportsItem: async (item: ItemRef) => (await inspectLocalItem(options.zotero, item)).itemType === 'journalArticle',
       loadAiMaterial: async (item: ItemRef, useFulltext: boolean, materialCtx: JobContext) => {
+        if(useFulltext&&options.verifyPdf){const verified=await options.verifyPdf(item,materialCtx);if(!verified.ok)throw Error(verified.message);}
+
         const loaded = await collectLocalMaterials([item], materialCtx, { services: options.services, pdfText: options.pdfText, includeFulltext: useFulltext, maxPages: null, inspectItem: (ref) => inspectLocalItem(options.zotero, ref) });
         return loaded[0]?.material ?? null;
       },

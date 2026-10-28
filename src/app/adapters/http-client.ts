@@ -66,11 +66,17 @@ export function createZoteroHttpClient(
 ): HttpClient {
   const timeoutMs = options.defaultTimeoutMs ?? DEFAULTS.defaultTimeoutMs;
   const maxBytes = options.defaultMaxBytes ?? DEFAULTS.defaultMaxBytes;
+  // All academic modules share this transport and the task's original signal.
+  // A 429 in matching must also stop later citation/abstract requests to that host.
+  const stoppedHosts=new WeakMap<AbortSignal,Map<string,Record<string,string>>>();
 
   const send = async (url: string, request: HttpRequestOptions): Promise<HttpResponse> => {
     const http = zotero.HTTP;
     if (!http) throw new Error('Zotero.HTTP 不可用');
     if (request.signal?.aborted) throw abortError();
+    const academicHost=/^https:\/\/(api\.(?:crossref\.org|openalex\.org|semanticscholar\.org))(?::443)?(?:\/|$)/i.exec(url)?.[1]?.toLowerCase();
+    const stopped=academicHost&&request.signal?stoppedHosts.get(request.signal)?.get(academicHost):undefined;
+    if(stopped)return {status:429,url,headers:stopped,body:'{"error":"source_rate_limited_for_current_task"}'};
 
     // `Zotero.HTTP.request` 提供 `cancellerReceiver`：拿到它就能真正中止底层 fetch，
     // 这样按「停止」时在途请求会立刻结束，而不是等超时（最长 30 秒）。
@@ -125,6 +131,7 @@ export function createZoteroHttpClient(
       response = await pending;
     }
 
+    if(response.status===429&&academicHost&&request.signal){let hosts=stoppedHosts.get(request.signal);if(!hosts){hosts=new Map();stoppedHosts.set(request.signal,hosts);}const retryAfter=headerRecord(response)['retry-after'];hosts.set(academicHost,retryAfter?{'retry-after':retryAfter}:{});}
     const body = typeof response.responseText === 'string' ? response.responseText : '';
     const limit = request.maxBytes ?? maxBytes;
     if (body.length > limit) {

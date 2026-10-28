@@ -103,3 +103,26 @@ test('限流后本次任务不再请求该来源，即使冷却已过；下一�
   await service.fetchEdges(seed,'citations',budget,createMockJobContext());
   assert.equal(provider.pageRequests.length,2);
 });
+
+test('来源忽略取消信号时立即停止，晚返回不能保存，下一次从旧游标继续',async()=>{
+ const fixture=setup();const ctx=createMockJobContext();let ready!:()=>void,late!:()=>void;let hang=true;
+ const reached=new Promise<void>(r=>ready=r),gate=new Promise<void>(r=>late=r);
+ const provider=createStubProvider({pages:async request=>{if(request.cursor==='1'&&hang){ready();await gate;}return page(request,3);}});
+ const make=()=>createCitationsService({storage:fixture.storage,settings:settingsStore([{id:'stub'}]),providers:[provider],http:createFakeHttp(()=>({body:{}})).client});
+ const running=make().fetchEdges(seed,'references',budget,ctx);await reached;const start=Date.now();ctx.cancel();
+ assert.equal((await running).status,'cancelled');assert.ok(Date.now()-start<300);
+ assert.equal((await fixture.storage.readCitationGraph(seed,'references',fixture.ctx)).value?.coverage[0]?.cursor,'1');
+ hang=false;const calls=provider.pageRequests.length;await make().fetchEdges(seed,'references',budget,createMockJobContext());
+ assert.equal(provider.pageRequests[calls]?.cursor,'1');late();await new Promise(r=>setTimeout(r,5));
+ const saved=(await fixture.storage.readCitationGraph(seed,'references',fixture.ctx)).value!;assert.equal(saved.edges.length,3);assert.equal(saved.coverage[0]?.exhausted,true);
+});
+
+test('连续立即返回的缓存页会让出事件循环，定时器停止可执行且当前页断点保存',async()=>{
+ const fixture=setup(),ctx=createMockJobContext();let schedule=true;
+ const provider=createStubProvider({pages:request=>{if(schedule){schedule=false;setTimeout(()=>ctx.cancel(),0);}return page(request,100)}});
+ const service=createCitationsService({storage:fixture.storage,settings:settingsStore([{id:'stub'}]),providers:[provider],http:createFakeHttp(()=>({body:{}})).client});
+ const result=await service.fetchEdges(seed,'references',budget,ctx);
+ assert.equal(result.status,'cancelled');assert.equal(provider.pageRequests.length,1);
+ const saved=(await fixture.storage.readCitationGraph(seed,'references',fixture.ctx)).value!;
+ assert.equal(saved.coverage[0]?.cursor,'1');assert.equal(saved.edges.length,1);
+});

@@ -1,3 +1,4 @@
+import type {AttachmentRef} from './fulltext.js';
 import type { CitationCoverage, CitationDirection, CitationEdge, CitationSourceCount } from './citations.js';
 import type { WorkAffiliation } from './affiliation.js';
 import type { CollectionRef, ItemRef, JournalIdentity, WorkIdentity } from './identity.js';
@@ -116,6 +117,10 @@ export interface ItemAddOutcome {
 }
 
 export interface StoredCitationGraph {
+  /** 按原文编号索引，缺少DOI为null；未知顺序的DOI不强行放入编号位。 */
+  referenceDoiList?: Array<string | null>;
+  unpositionedDois?: string[];
+  referenceOrderConfirmed?: boolean;
   identity: WorkIdentity;
   direction: CitationDirection;
   edges: CitationEdge[];
@@ -125,8 +130,11 @@ export interface StoredCitationGraph {
 }
 
 /** 用户计数与后台 DOI 索引的独立读模型；列表长度绝不充当来源总数。 */
-export function citationRecord(graph: StoredCitationGraph): { count: number | null; doiList: string[] } {
+export type StoredCitationSummary = Omit<StoredCitationGraph, 'edges' | 'referenceDoiList' | 'unpositionedDois'> & { count: number | null; edgeCount: number; pending: boolean };
+
+export function citationRecord(graph: StoredCitationGraph): { count: number | null; doiList: Array<string | null> } {
   const count = graph.counts.find(value => value.count !== null && Number.isInteger(value.count) && value.count >= 0)?.count ?? null;
+  if (graph.direction === 'references' && graph.referenceDoiList) return {count,doiList:[...graph.referenceDoiList]};
   const dois = graph.edges.map(edge => graph.direction === 'references' ? edge.citedWork.doi : edge.citingWork.doi);
   const doiList = [...new Set(dois.flatMap(value => {
     const doi = value?.trim().toLowerCase().replace(/^https?:\/\/(?:dx\.)?doi\.org\//, '').replace(/^doi:\s*/, '') ?? '';
@@ -293,6 +301,9 @@ export interface MetricsStore {
  * - 其他模块不得直接调用 Zotero 写入 API。
  */
 export interface StorageService {
+  readCitationSummary?(identity: WorkIdentity, direction: CitationDirection, ctx: JobContext): Promise<ProviderResult<StoredCitationSummary>>;
+  appendCitationPage?(graph: StoredCitationGraph, ctx: JobContext): Promise<ProviderResult<StoredCitationSummary>>;
+  splitMismatchedPdf?(request:{item:ItemRef;attachment:AttachmentRef;pdfTitle:string;pdfDoi:string|null;expectedTitle:string;userConfirmed:boolean},ctx:JobContext):Promise<ProviderResult<ItemRef>>;
   resolveIdentity(ref: ItemRef, ctx: JobContext): Promise<ProviderResult<WorkIdentity>>;
   readAbstract(ref: ItemRef, ctx: JobContext): Promise<ProviderResult<StoredAbstract>>;
   writeAbstract(request: AbstractWriteRequest, ctx: JobContext): Promise<ProviderResult<WriteOutcome>>;

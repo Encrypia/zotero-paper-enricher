@@ -66,6 +66,7 @@ export function clearNewTerms(state: NewTermContainerState): NewTermContainerSta
 }
 
 export interface AiWindowItem {
+  pdfVerified?:boolean;
   hasFulltext?: boolean;
   fulltextPages?: number | null;
   unsupportedReason?: string | null;
@@ -88,6 +89,7 @@ export interface AiWindowItem {
 
 /** 列表输入：调用方可以把库里已有的简记/标签一起传进来。 */
 export interface AiWindowItemInput {
+  pdfVerified?:boolean;
   hasFulltext?: boolean;
   fulltextPages?: number | null;
   unsupportedReason?: string | null;
@@ -135,6 +137,7 @@ export interface AiControllerOptions {
   onItemSaved?: (item: ItemRef) => void;
   generateKeywords?: (material: PaperMaterial, ctx: JobContext) => ReturnType<ServiceMap['keywords']['buildIndex']>;
   loadMaterial?: (item: ItemRef, useFulltext: boolean, ctx: JobContext) => Promise<PaperMaterial | null>;
+  readPdfVerified?:(item:ItemRef)=>Promise<boolean>;
   services: ServiceMap;
   preferences: UiPreferenceStore;
   now?: () => string;
@@ -325,6 +328,7 @@ export function createAiController(options: AiControllerOptions): AiController {
           const needsKeywords = keywords.length === 0;
           return {
             hasFulltext: entry.hasFulltext ?? entry.material?.hasFulltext ?? false,
+            pdfVerified:entry.pdfVerified??false,
             fulltextPages: entry.fulltextPages ?? entry.material?.pageCount ?? null,
             unsupportedReason: entry.unsupportedReason,
             item: entry.item,
@@ -571,6 +575,7 @@ export function createAiController(options: AiControllerOptions): AiController {
           let material = sourceMaterials.get(key) ?? null;
           if (useFulltext && options.loadMaterial && (entry.needsNote || entry.needsKeywords)) {
             material = await options.loadMaterial(entry.item, true, makeContext('pe-ui-ai-material', preparationSignal));
+            if(options.readPdfVerified){entry.pdfVerified=await options.readPdfVerified(entry.item);notify();}
           }
           entry.material = material ? { ...buildMaterial(material.identity, material.abstractText, useFulltext ? material.locatedText : null), authorKeywords: material.authorKeywords } : null;
           entry.coverage = entry.material ? materialCoverage(entry.material) : 'none';
@@ -667,7 +672,10 @@ export function createAiController(options: AiControllerOptions): AiController {
       state = { ...state, progress: { ...state.progress, ...update } };
       notify();
     };
-    if (options.createContext) return options.createContext(jobId, abort, onProgress);
+    if (options.createContext) {
+      const provided=options.createContext(jobId,abort,()=>undefined);
+      return {...provided,signal:abort,reportProgress:update=>{provided.reportProgress(update);onProgress(update)}};
+    }
     return {
       jobId,
       signal: abort,

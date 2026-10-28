@@ -11,7 +11,7 @@ import type { ItemRef, WorkIdentity } from '../contracts/identity.js';
 import type { JournalMetric } from '../contracts/metrics.js';
 import type { JobContext } from '../contracts/jobs.js';
 import type { ProviderError } from '../contracts/errors.js';
-import { citationRecord, type StoredCitationGraph } from '../contracts/storage.js';
+import type { StoredCitationGraph } from '../contracts/storage.js';
 import { toProviderError } from '../contracts/errors.js';
 import type { ServiceMap } from '../contracts/services.js';
 import { emptyStoredFacts, fromResult, itemKeyOf, itemLabel, notQueried } from './types.js';
@@ -90,7 +90,14 @@ async function scanCitations(
   identity: WorkIdentity,
   ctx: JobContext,
   services: ServiceMap,
+  fields: FieldSelection,
 ): Promise<ScannedItem['citations']> {
+  if (services.storage.readCitationSummary) {
+    const [citing, referenced] = await Promise.all([services.storage.readCitationSummary(identity, 'citations', ctx), services.storage.readCitationSummary(identity, 'references', ctx)]);
+    const statistics = (!columnEnabled(fields,'citing') || citing.value?.count !== null && citing.value?.count !== undefined) && (!columnEnabled(fields,'referenced') || referenced.value?.count !== null && referenced.value?.count !== undefined)
+      ? {status:'success' as const,value:null,error:null,note:null} : await services.citations.statistics(identity,ctx);
+    return {status:statistics.status==='not_requested'?'not_found':statistics.status,value:{statistics:statistics.value,cachedCiting:!!citing.value&&!citing.value.pending,cachedReferenced:!!referenced.value&&!referenced.value.pending},error:statistics.error,note:statistics.note};
+  }
   const citing = await services.storage.readCitationGraph(identity, 'citations', ctx);
   const referenced = await services.storage.readCitationGraph(identity, 'references', ctx);
   const statistics = graphCount(citing) !== null && graphCount(referenced) !== null
@@ -114,7 +121,7 @@ async function scanCitations(
 /** 保留单来源计数；抓到的关系数量不等于来源报告的总计数。 */
 function graphCount(result: { status: string; value: StoredCitationGraph | null }): number | null {
   if (!['success', 'partial'].includes(result.status) || !result.value) return null;
-  return citationRecord(result.value).count;
+  return result.value.counts.find(value=>value.count!==null&&Number.isInteger(value.count)&&value.count>=0)?.count ?? null;
 }
 
 async function scanMetrics(
@@ -123,6 +130,7 @@ async function scanMetrics(
   ctx: JobContext,
   deps: ScanDeps,
   fields: FieldSelection,
+  knownMetrics: readonly JournalMetric[] = [],
 ): Promise<{ state: ScannedItem['metrics']; fromCache: boolean }> {
   const services = deps.services;
   const journal = await services.identity.resolveJournal(item, ctx);
@@ -133,17 +141,19 @@ async function scanMetrics(
     };
   }
   const journalKey = journal.value.issn ?? journal.value.issnL ?? journal.value.title ?? itemKeyOf(item);
-  let cached: JournalMetric[] = [];
+  let cached: JournalMetric[] = [...knownMetrics];
   if (deps.journalCache) {
     try {
-      cached = await deps.journalCache.freshMetrics(journalKey) ?? [];
+      cached = mergeJournalMetrics(cached, await deps.journalCache.freshMetrics(journalKey) ?? []);
     } catch {
       // 缓存读不到就照常查询
     }
   }
   const needed = missingJournalSystems(cached, wantedMetricSystems(fields));
-  if (fields.columns && columnEnabled(fields, 'top') && !cached.some(m => m.topJournal !== null) && !needed.includes('cas_major')) needed.push('cas_major');
+  // 所选体系都已经在本地缓存里时直接复用，不再为了 Top 状态多查一次接口：
+  // 同一期刊的多篇文献必须只查询一次，Top 标识由榜单与已存指标给出。
   if (cached.length && !needed.length) return { state: { status: 'success', value: cached, error: null, note: '来自本地期刊缓存，未查询' }, fromCache: true };
+  if (fields.columns && columnEnabled(fields, 'top') && !cached.some(m => m.topJournal !== null) && !needed.includes('cas_major')) needed.push('cas_major');
   const result = await services.metrics.lookupJournal(journal.value, [], fields.columns ? { ...ctx, paperEnricherColumns: fields } as JobContext : ctx, { systems: needed });
   const merged = selectedMetrics(mergeJournalMetrics(cached, result.value ?? []), fields);
   return { state: merged.length && ['success', 'partial', 'not_found'].includes(result.status)
@@ -185,6 +195,13 @@ async function readStoredFacts(
   }
 
   if (identity) {
+    if (services.storage.readCitationSummary) {
+      const [citing, referenced] = await Promise.all([services.storage.readCitationSummary(identity, 'citations', ctx),services.storage.readCitationSummary(identity, 'references', ctx)]);
+      facts.citationCounts = {citing:citing.value?.count ?? null,referenced:referenced.value?.count ?? null};
+      facts.citationPending = {citing:citing.value?.pending ?? true,referenced:referenced.value?.pending ?? true};
+      facts.referenceOrderConfirmed = referenced.value?.referenceOrderConfirmed;
+      return facts;
+    }
     const [citing, referenced] = await Promise.all([
       services.storage.readCitationGraph(identity, 'citations', ctx),
       services.storage.readCitationGraph(identity, 'references', ctx),
@@ -247,14 +264,14 @@ async function scanOne(
 
   if (missing.has('citations')) {
     deps.onField?.(scanned, 'citations', true);
-    scanned.citations = await scanCitations(identity, ctx, services);
+    scanned.citations = await scanCitations(identity, ctx, services, fields);
     deps.onField?.(scanned, 'citations', false);
   }
   if (isAborted(ctx)) return scanned;
 
   if (missing.has('metrics')) {
     deps.onField?.(scanned, 'metrics', true);
-    const metrics = await scanMetrics(item, identity, ctx, deps, fields);
+    const metrics = await scanMetrics(item, identity, ctx, deps, fields, scanned.stored.metrics);
     scanned.metrics = metrics.state;
     scanned.metricsFromCache = metrics.fromCache;
     deps.onField?.(scanned, 'metrics', false);

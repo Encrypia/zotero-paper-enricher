@@ -71,7 +71,7 @@ export function createCloudRecordData(options: { backend: SyncRecordBackend; map
       else for (const change of resolved) await backend.putRecord(change.value!);
     }
     if (changedCarry) await state.write('carry', data);
-    for (const kind of SYNC_RECORD_KINDS) for (const record of await backend.listRecords(kind)) {
+    for (const kind of SYNC_RECORD_KINDS) for (const record of await backend.listRecords(kind,{compactCitations:true})) {
       if (kind === 'keyword_index' && record.key === 'vocabulary') continue;
       let key = record.key;
       if (['ai_note','keyword_index'].includes(kind)) {
@@ -100,7 +100,7 @@ export function createCloudRecordData(options: { backend: SyncRecordBackend; map
         if (incoming && !toLocal(incoming)) { carry[key] = incoming; continue; }
         if (stable(incoming) === stable(previous)) continue;
         const record = toLocal(incoming ?? previous); if (!record) continue;
-        const current = await backend.getRecord(record.kind, record.key);
+        const current = await backend.getRecord(record.kind, record.key,{compactCitations:true});
         // Recheck the sanitized cloud form without permitting changes queued after capture to be overwritten.
         const expectedRecord = previous ? toLocal(previous) : null;
         if (Boolean(current) !== Boolean(expectedRecord) || current && expectedRecord && (current.updatedAt !== expectedRecord.updatedAt || stable(cleanRecordTree(current.payload)) !== stable(expectedRecord.payload))) throw new Error('本机记录已改变，保留修改并稍后重试');
@@ -109,7 +109,7 @@ export function createCloudRecordData(options: { backend: SyncRecordBackend; map
       if (changes.length) {
         if (backend.applySyncRecords) await backend.applySyncRecords(changes);
         else for (const change of changes) {
-          if (stable(await backend.getRecord(change.kind, change.key)) !== stable(change.expected)) throw new Error('本机记录已改变，稍后重试');
+          if (stable(await backend.getRecord(change.kind, change.key,{compactCitations:true})) !== stable(change.expected)) throw new Error('本机记录已改变，稍后重试');
           if (change.value) await backend.putRecord(change.value); else await backend.deleteRecord(change.kind, change.key);
         }
       }

@@ -97,7 +97,7 @@ test('断点续抓写入被判「未变化」时不再提示「断点与引文�
   controller.dispose();
 });
 
-test('慢全文挂起时，计数/机构/指标已保存并实时显示；取消保留成果且不处理下一篇', async () => {
+test('按表头左到右，全文列挂起时尚未执行右侧元数据；停止不处理下一篇', async () => {
   const mock = createMockServices();
   const ref = fixtureItemRef();
   const identity = fixtureIdentity({ item: ref });
@@ -124,9 +124,9 @@ test('慢全文挂起时，计数/机构/指标已保存并实时显示；取消
   const running = controller.fillGaps();
   await waiting;
   const row = controller.state.rows[0]!;
-  assert.equal(row.stored.citationCounts.referenced, 0);
-  assert.equal(row.stored.affiliation?.institutions[0]?.countryCode, 'US');
-  assert.equal(row.stored.metrics.find(value => value.system === 'jif')?.value, 7);
+  assert.equal(row.stored.citationCounts.referenced, null);
+  assert.equal(row.stored.affiliation,null);
+  assert.equal(row.stored.metrics.length,0);
   assert.deepEqual(controller.state.activeFields, ['fulltext']);
   assert.match(controller.state.progress.currentLabel ?? '', /全文/);
   assert.equal(controller.state.progress.completed, 0, '篇数与字段进度分开');
@@ -135,7 +135,7 @@ test('慢全文挂起时，计数/机构/指标已保存并实时显示；取消
   await running;
   assert.equal(controller.state.phase, 'cancelled');
   assert.equal(controller.state.rows.length, 1, '停止后不处理第二篇');
-  assert.equal(controller.state.rows[0]!.stored.citationCounts.referenced, 0);
+  assert.equal(controller.state.rows[0]!.stored.citationCounts.referenced, null);
 });
 
 test('一个元数据字段抛错不阻断后续字段，具体失败显示在该字段', async () => {
@@ -147,7 +147,7 @@ test('一个元数据字段抛错不阻断后续字段，具体失败显示在�
   mock.services.metrics.lookupJournal = async () => notFound([], '未配置 IF/分区数据源');
   const controller = createScanController({ services: mock.services, initialScope: { mode: 'selected_items', items: [ref], collection: null }, initialFields: createFieldSelection({ abstract: false, fulltext: false }) });
   await controller.fillGaps();
-  assert.equal(institutionCalls, 1);
+  assert.equal(institutionCalls, 2);
   assert.equal(controller.state.summary?.failed, 1);
   assert.match(controller.state.summary!.items[0]!.messages.join(''), /引文来源超时/);
   assert.match(controller.state.rows[0]!.fieldMessages?.metrics ?? '', /未配置/);
@@ -196,11 +196,11 @@ test('补全后半部分信息：补机构/国家/分区，只抓缺失引文方
   await controller.refreshLocal();
   await controller.fillGaps();
   assert.deepEqual(fetched, ['citations']);
-  assert.equal(metricQueries, 1, '仅 IF 的缓存不能挡住分区查询');
+  assert.equal(metricQueries, 2, 'Top和分区分别检查，已有IF不重查');
   const row = controller.state.rows[0]!;
   assert.equal(row.stored.citationCounts.citing, 7);
   assert.equal(row.stored.citationCounts.referenced, 0);
-  assert.equal(row.stored.affiliation?.institutions[0]?.countryCode, 'US');
+  assert.ok(row.stored.affiliation?.countries.includes('US'),'国家列独立补齐，机构原有字段保持原样');
   assert.equal(row.stored.metrics.find(value => value.system === 'jif')?.value, 7);
   assert.equal(row.stored.metrics.find(value => value.system === 'jcr_quartile')?.quartile, 'Q1');
 });

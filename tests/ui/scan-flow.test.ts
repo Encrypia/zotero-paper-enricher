@@ -1,3 +1,4 @@
+import {notFound} from '../../src/contracts/results.js';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { createAbstractCandidate } from '../../src/contracts/abstract.js';
@@ -136,7 +137,7 @@ describe('补全窗口：范围 → 扫描 → 预览 → 执行', () => {
     await controller.fillGaps();
     assert.equal(counters.writeAbstract, 1, 'K1 已有摘要不写，K2 失败，只写 K3');
     assert.ok(counters.writeCitationGraph > 0, 'K1 的引文仍要补，不能因为已有摘要整条跳过');
-    assert.equal(mock.recorder.countOf('metrics', 'lookupJournal'), 3, '指标也要按缺失逐篇查询');
+    assert.equal(mock.recorder.countOf('metrics', 'lookupJournal'), 9, 'Top、分区、IF分别按列查询缺失项');
   });
 
   it('重载本地状态时条目集合与顺序不变，读失败的那条沿用上次结果', async () => {
@@ -322,7 +323,8 @@ describe('补全窗口：手动粘贴摘要', () => {
 
   it('校验长度与网页代码', () => {
     assert.equal(validateManualAbstract(longText, false), null);
-    assert.match(validateManualAbstract('太短', false) ?? '', /40–20000/);
+    assert.match(validateManualAbstract('', false) ?? '', /1–20000/);
+    assert.equal(validateManualAbstract('None', false), null);
     assert.match(validateManualAbstract(`${longText}<script>x</script>`, false) ?? '', /不要粘贴网页代码/);
     assert.match(validateManualAbstract(longText, true) ?? '', /已有摘要/);
     // 换行归一化后长度才算准
@@ -388,4 +390,30 @@ describe('补全窗口：手动粘贴摘要', () => {
     assert.equal(result.ok, false);
     assert.match(result.message, /摘要未写入/);
   });
+
+  it('预览后摘要被自动补齐时刷新实际值，不覆盖、不再使用过期预览', async () => {
+    const { controller, mock, counters } = setup();
+    await controller.refreshLocal();
+    const target = controller.state.rows.find(row => row.item.itemKey === 'K2')!;
+    const saved = '自动抓取已写入的真实摘要'.repeat(8);
+    mock.services.storage.readAbstract = async () => succeeded({text:saved,provenance,schemaVersion:'1.0.0'}, provenance);
+    const before = counters.writeAbstract;
+    const result = await controller.manualAbstract({item:target.item,text:longText,sourceUrl:null});
+    assert.equal(result.ok,false);
+    assert.match(result.message,/已有摘要/);
+    assert.equal(counters.writeAbstract,before);
+    assert.equal(controller.state.rows.find(row => row.item.itemKey === 'K2')!.existingAbstract,saved);
+  });
+});
+
+it('一个条目按表头从左到右检查缺失列，再处理下一条目',async()=>{
+ const {controller,mock}=setup();const order:string[]=[];
+ mock.services.abstract.findAbstract=async identity=>{order.push(identity.item!.itemKey+':abstract');return notFound()};
+ mock.services.fulltext.findFulltext=async identity=>{order.push(identity.item!.itemKey+':fulltext');return notFound()};
+ mock.services.citations.statistics=async identity=>{const label=controller.state.progress.currentLabel??'';order.push(identity.item!.itemKey+':'+(label.endsWith('被引')?'citing':'references'));return notFound()};
+ mock.services.affiliation.findAffiliation=async identity=>{const label=controller.state.progress.currentLabel??'';order.push(identity.item!.itemKey+':'+(label.endsWith('国家')?'country':'institution'));return notFound()};
+ mock.services.metrics.lookupJournal=async()=>{const label=controller.state.progress.currentLabel??'',key=controller.state.activeItemKey!.split('/').at(-1)!;order.push(key+':'+(label.endsWith('Top')?'top':label.endsWith('IF')?'if':'quartile'));return notFound()};
+ await controller.fillGaps();
+ const columns=['abstract','fulltext','citing','references','top','country','institution','quartile','if'];
+ assert.deepEqual(order,['K1','K2','K3'].flatMap(k=>columns.map(c=>k+':'+c)));controller.dispose();
 });

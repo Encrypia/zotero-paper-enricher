@@ -5,6 +5,7 @@ import type { RecommendController, SeedMetrics } from '../recommend-controller.j
 import type { DomDocument, DomWindow } from './dom-types.js';
 import { currentDocument, currentWindow, requireElement } from './dom-types.js';
 import { createElement, fitHeaderColumns, setStatusLine } from './shared.js';
+import { createNetworkView } from './recommend-network.js';
 
 /**
  * 推荐窗口 DOM 绑定（人工验收）。
@@ -62,6 +63,10 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
   const runButton = requireElement(doc, 'btn-run');
   const nextButton = requireElement(doc, 'btn-next');
   const importPreview = requireElement(doc, 'import-preview');
+  const network = createNetworkView(doc, controller);
+  win?.addEventListener('resize', () => network.render());
+  const cancelButton = doc.getElementById('btn-cancel');
+  cancelButton?.addEventListener('click', () => controller.cancel());
 
   const render = (): void => {
     const state = controller.state;
@@ -70,14 +75,16 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
       ? `目标收藏夹 ${state.collection.collectionKey}${state.includeSubcollections ? '（含子收藏夹）' : ''}`
       : '未确定目标收藏夹';
     // 窗口不再显示消息列表：失败原因直接接在状态行末尾。
-    const lastError = [...state.messages].reverse().find((message) => message.tone === 'error');
-    const errorText = lastError ? ` · ${lastError.text}` : '';
+    const lastMessage = state.messages.at(-1);
+    const errorText = lastMessage ? ` · ${lastMessage.text}` : '';
     setStatusLine(
       status,
       `${seedText} · ${collectionText} · 每批 ${state.batchSize} 条 · 已显示 ${state.visibleCount}/${state.candidates.length}${errorText}`,
     );
     runButton.disabled = state.phase === 'running' || (!state.collection && !state.seeds.length);
     nextButton.disabled = state.phase === 'running' || (!state.hasMore && state.visibleCount >= state.candidates.length);
+    if(cancelButton)cancelButton.disabled=state.phase!=='running';
+    network.render();
 
     seedsBody.replaceChildren();
     for (const [index, seed] of state.seeds.entries()) {
@@ -135,7 +142,7 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
       const plan = controller.planImport(candidate.key);
       const importButton = createElement(doc, 'button', { text: '导入到收藏夹' });
       importButton.setAttribute('type', 'button');
-      importButton.disabled = candidate.status === 'in_current_collection';
+      importButton.disabled = candidate.status === 'in_current_collection' || state.importedKeys.includes(candidate.key) || !state.collection;
       importButton.addEventListener('click', () => {
         importPreview.textContent = plan ?? '导入前请先确认目标收藏夹。';
         void controller.importCandidate(candidate.key);

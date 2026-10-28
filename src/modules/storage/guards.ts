@@ -9,6 +9,7 @@
  */
 
 import { FIELD_OWNERSHIP } from '../../contracts/storage.js';
+import { TaskCancelledError, sleepWithSignal } from '../../core/cancellation.js';
 
 export class FieldOwnershipError extends Error {
   readonly field: string;
@@ -58,6 +59,27 @@ export function assertNoForbiddenFields(payload: unknown, label: string, extra: 
   if (found.length) {
     throw new FieldOwnershipError(`${label} 不得写入字段 ${found.join(', ')}：越界写入已拒绝`, found[0] ?? '');
   }
+}
+
+/** 大引文图仍在 Zotero 线程校验时分段让出事件循环，保留同样的深度与字段保护。 */
+export async function assertNoForbiddenFieldsCooperatively(payload: unknown, label: string, extra: readonly string[] = [], signal?: AbortSignal): Promise<void> {
+  const forbidden = [...FORBIDDEN_ITEM_FIELDS, ...extra];
+  const keys = new Set<string>();
+  const visit = async (value: unknown, depth: number): Promise<void> => {
+    if (signal?.aborted) throw new TaskCancelledError('引文校验已停止');
+    if (depth > MAX_DEPTH || !value || typeof value !== 'object') return;
+    if (Array.isArray(value)) {
+      for (const [index, item] of value.entries()) {
+        await visit(item, depth + 1);
+        if (index % 128 === 127) await sleepWithSignal(1, signal);
+      }
+    } else {
+      for (const [key, item] of Object.entries(value)) { keys.add(key.toLowerCase()); await visit(item, depth + 1); }
+    }
+  };
+  await visit(payload, 0);
+  const found = forbidden.filter(field => keys.has(field.toLowerCase()));
+  if (found.length) throw new FieldOwnershipError(`${label} 不得写入字段 ${found.join(', ')}：越界写入已拒绝`, found[0] ?? '');
 }
 
 export function assertWritableZoteroField(field: string): void {

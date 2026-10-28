@@ -366,13 +366,12 @@ export function renderInstitutionCell(records: readonly AffiliationRecord[]): Ce
  * `pending` 表示这个方向还没抓完（例如来源暂停、限流、被取消）：数字后面加「+」，
  * 提示下次补全还会继续追加；不再在单元格下面写文字说明。
  */
-export function renderCitationCountCell(count: number | null, kind: 'citing' | 'referenced', pending = false): CellView {
-  const label = kind === 'citing' ? '被引' : '参考文献';
-  if (count === null) return { tone: 'empty', text: pending ? '无+' : '无', hint: `还没有缓存的${label}记录` };
+export function renderCitationCountCell(count: number | null, kind: 'citing' | 'referenced', pending = false, unordered = false): CellView {
+  if (count === null) return { tone: 'empty', text: '无', hint: null };
   return {
     tone: 'value',
-    text: `${count}${pending ? '+' : ''}`,
-    hint: pending ? `已缓存的${label} ${count} 条，还有未抓完的部分` : `已缓存的${label} ${count} 条`,
+    text: `${count}${kind==='referenced' && count>0 && unordered ? '*' : ''}${count>0 && pending ? '+' : ''}`,
+    hint: [count>0&&pending?'DOI列表仍在续抓':null,kind==='referenced'&&count>0&&unordered?'*：未按实际参考文献编号排序':null].filter(Boolean).join('；')||null,
   };
 }
 

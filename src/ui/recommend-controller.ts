@@ -4,6 +4,8 @@ import { createNullLogger } from '../contracts/logging.js';
 import type { CollectionRef, ItemRef, WorkIdentity } from '../contracts/identity.js';
 import { itemRefKey } from '../contracts/identity.js';
 import type { MaterialCoverage } from '../contracts/material.js';
+import type { CitationEdge } from '../contracts/citations.js';
+import type { Provenance } from '../contracts/provenance.js';
 import {
   DEFAULT_RECOMMENDATION_BUDGET,
   type Recommendation,
@@ -29,6 +31,8 @@ export type CandidateStatus = 'in_current_collection' | 'in_library_elsewhere' |
 export type CandidateTone = 'success' | 'info' | 'muted';
 
 export interface CandidateView {
+  reasonFacts?: RecommendationReasonFact[];
+  provenance?: Provenance | null;
   key: string;
   work: WorkIdentity;
   rank: number;
@@ -45,6 +49,10 @@ export interface CandidateView {
 }
 
 export interface SeedMetrics {
+  identity?: WorkIdentity | null;
+  citationEdges?: CitationEdge[];
+  citationSource?: string | null;
+  citationFetchedAt?: string | null;
   abstractCharacters?: number | null;
   referencesCount?: number | null;
   citationsCount?: number | null;
@@ -222,7 +230,7 @@ export function createRecommendController(options: RecommendControllerOptions): 
     })),
     candidates: [],
     visibleCount: 0,
-    messages: [infoMessage('选择文献后点击“开始推荐”；每次只取一批。')],
+    messages: [infoMessage('选择文献后点击“发现关联文献”；每次加载一批，按直接关联的已选篇数优先。')],
     importedKeys: [],
     progress: createJobProgress(0),
   };
@@ -258,6 +266,8 @@ export function createRecommendController(options: RecommendControllerOptions): 
     return {
       key: itemRefKey(recommendation.work.item) ?? recommendation.work.doi ?? recommendation.work.openAlexId ?? recommendation.work.semanticScholarId ?? recommendation.work.pmid ?? recommendation.work.arxivId ?? recommendation.work.title ?? String(recommendation.rank),
       work: recommendation.work,
+      reasonFacts: recommendation.reasons,
+      provenance: recommendation.provenance ?? null,
       rank: recommendation.rank,
       score: recommendation.totalScore,
       citationCount: recommendation.scoreParts.find(part => part.name === 'cited_by')?.rawValue ?? null,
@@ -296,6 +306,10 @@ export function createRecommendController(options: RecommendControllerOptions): 
         seeds: input.seeds
           ? input.seeds.map((entry) => ({
               item: entry.item,
+              identity: entry.identity ?? null,
+              citationEdges: entry.citationEdges ?? [],
+              citationSource: entry.citationSource ?? null,
+              citationFetchedAt: entry.citationFetchedAt ?? null,
               label: entry.label ?? itemKeyOf(entry.item),
               coverage: entry.coverage ?? 'none',
               hasKeywords: entry.hasKeywords ?? false,
@@ -357,8 +371,10 @@ export function createRecommendController(options: RecommendControllerOptions): 
           push(errorMessage(`推荐失败：${result.error?.message ?? result.note ?? '来源未返回结果'}`));
         } else {
           const known=new Set(append?state.candidates.map(v=>v.key):[]);
-          const views = result.value.map(toView).filter(v=>{if(known.has(v.key))return false;known.add(v.key);return true;});
+          const views = result.value.map(row => toView({...row, provenance: row.provenance ?? result.provenance})).filter(v=>{if(known.has(v.key))return false;known.add(v.key);return true;});
           const combined=append?[...state.candidates,...views]:views;
+          const directCount = (view: CandidateView) => new Set((view.reasonFacts ?? []).filter(f => f.kind === 'cited_by_collection_item').flatMap(f => f.relatedItemKeys)).size;
+          combined.sort((a,b) => directCount(b)-directCount(a) || a.rank-b.rank);
           state = {
             ...state,
             phase: 'ready',
@@ -369,6 +385,7 @@ export function createRecommendController(options: RecommendControllerOptions): 
             progress: { ...state.progress, completed: 1, currentLabel: null },
           };
           push(successMessage(options.pageSource ? `本批新增 ${views.length} 条候选。` : `本次返回 ${views.length} 条候选，先显示前 ${Math.min(batchSize, views.length)} 条。`));
+          if (result.status === 'partial' || result.note) push(warningMessage(result.note ?? '引文来源仅部分覆盖，图中关系可能不完整。'));
         }
       } catch (error) {
         state = { ...state, phase: 'failed' };

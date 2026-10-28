@@ -21,6 +21,11 @@ const CROSSREF_MESSAGE = {
 };
 
 describe('Crossref 来源', () => {
+  it('只接受明确数字label作为原文编号，不把key或API数组下标当原文编号',async()=>{
+    const {client}=createFakeHttp(()=>({body:{message:{reference:[{label:'[3]',DOI:'10.1000/third'},{label:'1',DOI:'10.1000/first'},{label:'2',unstructured:'No DOI'},{key:'ref-4',DOI:'10.1000/unknown'}],'reference-count':4}}}));
+    const page=await createCrossrefProvider({http:client}).fetchPage({identity:seedIdentity(),direction:'references',cursor:null,limit:20,signal:new AbortController().signal,credential:null,fetchedAt:FETCHED_AT});
+    assert.deepEqual(page.edges.map(edge=>edge.referenceNumber),[3,1,2,undefined]);
+  });
   it('Plus Token 只通过请求头发送，匿名查询不携带此头', async()=>{
     const {client,requests}=createFakeHttp(()=>({body:CROSSREF_MESSAGE}));
     const provider=createCrossrefProvider({http:client});
@@ -150,4 +155,20 @@ describe('Crossref 来源', () => {
     );
     assert.equal(requests.length, 0);
   });
+});
+
+it('同一任务的统计和参考文献本地分页只下载一次完整列表，新的任务重新查询',async()=>{
+ const {client,requests}=createFakeHttp(()=>({body:CROSSREF_MESSAGE})),provider=createCrossrefProvider({http:client});
+ const signal=new AbortController().signal,base={identity:seedIdentity(),signal,credential:null};
+ await provider.fetchCounts(base);
+ await provider.fetchPage({...base,direction:'references',cursor:null,limit:1,fetchedAt:FETCHED_AT});
+ await provider.fetchPage({...base,direction:'references',cursor:'1',limit:1,fetchedAt:FETCHED_AT});
+ assert.equal(requests.length,1);
+ await provider.fetchCounts({...base,signal:new AbortController().signal});assert.equal(requests.length,2);
+});
+
+it('失败响应不进入任务缓存，重试能够重新请求',async()=>{
+ let count=0;const {client,requests}=createFakeHttp(()=>++count===1?{status:503,body:{}}:{body:CROSSREF_MESSAGE});
+ const provider=createCrossrefProvider({http:client}),request={identity:seedIdentity(),signal:new AbortController().signal,credential:null};
+ await assert.rejects(provider.fetchCounts(request));await provider.fetchCounts(request);assert.equal(requests.length,2);
 });

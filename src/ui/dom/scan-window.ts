@@ -17,6 +17,8 @@ import type { DomDocument, DomElement, DomWindow } from './dom-types.js';
 import { currentDocument, currentWindow, requireElement } from './dom-types.js';
 import {
   fitHeaderColumns,
+  bindProgressItemLink,
+  renderProgressItemLog,
   cellFromView,
   createElement,
   emptyRow,
@@ -79,8 +81,7 @@ function missingAbstractCell(doc: DomDocument, onOpen: () => void): DomElement {
   button.title = '打开 DOI 页面复制摘要，粘贴到这里的输入框';
   // 补全过程中列表会随进度重画，按钮可能在鼠标按下和抬起之间被替换掉，
   // 那样 click 事件就落不到按钮上。按下即打开，避免「点了没反应」。
-  button.addEventListener('mousedown', () => onOpen());
-  button.addEventListener('click', () => onOpen());
+  button.addEventListener('click', (event) => { event.stopPropagation?.(); onOpen(); });
   cell.append(button);
   return cell;
 }
@@ -117,7 +118,7 @@ function manualAbstractSection(options: {
   const box = createElement(doc, 'div', { className: 'manual-box' });
   box.append(
     createElement(doc, 'p', {
-      text: '这条还没有摘要：点「打开 DOI 页面」在浏览器里复制摘要，粘贴到下面后保存。',
+      text: '点「打开 DOI 页面」在浏览器里复制摘要，粘贴到下面后保存。',
       className: 'manual-hint',
     }),
   );
@@ -135,7 +136,7 @@ function manualAbstractSection(options: {
   box.append(openRow);
 
   const textarea = createElement(doc, 'textarea', { className: 'manual-input' });
-  textarea.setAttribute('placeholder', '在这里粘贴摘要正文（40–20000 字符）');
+  textarea.setAttribute('placeholder', '在这里粘贴摘要正文（1–20000 字符）');
   textarea.setAttribute('aria-label', '手动粘贴的摘要');
   textarea.value = options.draft;
   textarea.addEventListener('input', () => options.onDraft(textarea.value));
@@ -145,7 +146,8 @@ function manualAbstractSection(options: {
 
   const save = createElement(doc, 'button', { text: '保存摘要', className: 'primary' });
   save.setAttribute('type', 'button');
-  save.addEventListener('click', () => options.onSave());
+  save.addEventListener('mousedown', (event) => event.preventDefault());
+  save.addEventListener('click', () => { if (!save.disabled) options.onSave(); });
   openRow.append(save);
 
   const message = createElement(doc, 'p', { className: 'manual-message' });
@@ -167,8 +169,8 @@ function fulltextCell(row: ScannedItem): CellView {
   const pages = row.localFulltextPages;
   return {
     tone: 'value',
-    text: pages === null ? '有' : `${pages} 页`,
-    hint: pages === null ? '本地已有可读全文（未取到页数）' : `本地 PDF 共 ${pages} 页`,
+    text: (pages === null ? '有' : `${pages} 页`)+(row.pdfVerified&&!row.pdfIssue?'':'*'),
+    hint: row.pdfIssue?'*：PDF 与条目题名不符，点击查看并拆分':!row.pdfVerified?'*：尚未核实 PDF 与条目的对应关系':null,
   };
 }
 
@@ -177,24 +179,31 @@ function detailRow(
   doc: DomDocument,
   columns: number,
   sections: ReadonlyArray<{ label: string; text: string | null }>,
-): { row: DomElement; cell: DomElement; setOpen(open: boolean): void } {
+): { row: DomElement; cell: DomElement; update(sections: ReadonlyArray<{ label: string; text: string | null }>): void; setOpen(open: boolean): void } {
   const row = doc.createElement('tr');
   row.className = 'detail-row';
   row.hidden = true;
   const cell = createElement(doc, 'td', { className: 'cell cell-detail' });
   cell.setAttribute('colspan', String(columns));
+  const content = createElement(doc, 'div');
+  const update = (sections: ReadonlyArray<{ label: string; text: string | null }>): void => {
+  content.replaceChildren();
   let lines = 0;
   for (const section of sections) {
     const text = section.text?.trim();
     if (!text) continue;
-    cell.append(createElement(doc, 'p', { text: `${section.label}：${text}`, className: 'detail-line' }));
+    content.append(createElement(doc, 'p', { text: `${section.label}：${text}`, className: 'detail-line' }));
     lines += 1;
   }
-  if (!lines && sections.length) cell.append(createElement(doc, 'p', { text: '没有更多内容。', className: 'muted' }));
+  if (!lines && sections.length) content.append(createElement(doc, 'p', { text: '没有更多内容。', className: 'muted' }));
+  };
+  update(sections);
+  cell.append(content);
   row.append(cell);
   return {
     row,
     cell,
+    update,
     setOpen(open: boolean) {
       row.hidden = !open;
     },
@@ -204,7 +213,7 @@ function detailRow(
 /** 点击行展开/收起详情；点到行内控件（复选框、按钮、输入框）时不切换。 */
 function attachRowExpand(tr: DomElement, setOpen: (open: boolean) => void): void {
   tr.addEventListener('click', (event) => {
-    const tag = (event.target as { tagName?: string } | null)?.tagName;
+    const tag = (event.target as { tagName?: string } | null)?.tagName?.toUpperCase();
     if (tag && ['INPUT', 'BUTTON', 'LABEL', 'A', 'SELECT', 'TEXTAREA'].includes(tag)) return;
     setOpen(tr.getAttribute('data-expanded') !== 'true');
   });
@@ -231,6 +240,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
   const rows = requireElement(doc, 'rows');
   const fillButton = requireElement(doc, 'btn-fill');
   const cancelButton = requireElement(doc, 'btn-cancel');
+  bindProgressItemLink(doc,'rows',()=>controller.state.activeItemKey);
   const resetButton = requireElement(doc, 'btn-reset-options');
   const fieldInputs = SCAN_COLUMNS.map(def => ({ column: def.key, input: doc.getElementById(def.id) }));
 
@@ -239,50 +249,74 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
   const manualMessages = new Map<string, string>();
   /** 已展开的条目：重画列表后仍保持展开，正在粘贴的输入框不会被收起。 */
   const expandedKeys = new Set<string>();
-  /** 正在输入手动摘要的条目：重画后把焦点还给它，避免打字被打断。 */
-  let focusedManualKey: string | null = null;
-  /** 输入摘要期间收到的状态变化：等输入结束再重画，否则输入框会被换掉。 */
-  let pendingRender = false;
+  const manualKeys = new Set<string>();
+  const pdfMenuKeys=new Set<string>();
+  const pdfMessages=new Map<string,string>();
+  const referenceOrderBaseline=new Map<string,boolean|undefined>();
+  let observedPhase=controller.state.phase;
+  const initialValues = new Map<string, string[]>();
+  // 查询与进度只更新发生变化的行；详情/输入框保持原节点，滚动和光标不受影响。
+  const rendered = new Map<string, { source: ScannedItem; stamp: string; tr: DomElement;
+    detail: ReturnType<typeof detailRow> | null; manual: ManualSection | null; hasAbstract: boolean }>();
+  let order = '';
+  let lastPhase = controller.state.phase;
 
   const render = (): void => {
     const state = controller.state;
+    if (state.phase === 'running' && lastPhase !== 'running') {
+      for (const [key, value] of rendered) {
+        const cells = [...value.tr.children].slice(2);
+        initialValues.set(key,cells.map(cell => cell.textContent ?? ''));
+        for (const cell of cells) cell.removeAttribute('data-change');
+      }
+    }
+    lastPhase = state.phase;
     for (const { column, input } of fieldInputs) if (input) { input.checked = columnEnabled(state.fields, column); input.disabled = canCancel(state); }
     fillButton.disabled = !canFill(state);
     cancelButton.disabled = !canCancel(state);
     const notice = statusLine(state);
     setStatusLine(status, notice);
+    status.title = notice;
     status.hidden = !notice;
-    setProgress(progress, state.progress.completed, state.progress.total, state.progress.currentLabel);
+    setProgress(progress, state.progress.completed, state.progress.total, doc.getElementById('progress-log') ? null : state.progress.currentLabel);
+    const position=state.activeItemKey ? state.scope.items.findIndex(item=>itemKeyOf(item)===state.activeItemKey)+1 : 0;
+    if(position>0)progress.textContent=`第 ${position}/${state.progress.total} 篇`;
     const meter = doc.getElementById('progress-meter');
     meter?.setAttribute('max', String(Math.max(1, state.progress.total)));
     meter?.setAttribute('value', String(state.progress.completed));
 
-    rows.replaceChildren();
+    const nextOrder = state.rows.map(row => itemKeyOf(row.item)).join('|');
+    if (order !== nextOrder) { rows.replaceChildren(); rendered.clear(); order = nextOrder; }
     if (!state.rows.length) {
       // 列数固定为 11（文献 + 10 个字段列），与表头保持一致。
-      rows.append(emptyRow(doc, 11, state.phase === 'idle' ? '正在读取本地状态…' : '没有可显示的条目。'));
+      rows.replaceChildren(emptyRow(doc, 12, state.phase === 'idle' ? '正在读取本地状态…' : '没有可显示的条目。'));
       return;
     }
     for (const [rowIndex, row] of state.rows.entries()) {
+      const key = itemKeyOf(row.item);
+      const stamp = `${state.phase==='running'&&state.activeItemKey===key?'active':'idle'}|${state.activeItemKey === key ? state.activeFields.join(',') : ''}|${metricTemplate}|${JSON.stringify(row.fieldMessages)}|${pdfMessages.get(key)??''}`;
+      const previous = rendered.get(key);
+      if (previous?.source === row && previous.stamp === stamp) continue;
       const tr = doc.createElement('tr');
       tr.setAttribute('data-key', itemKeyOf(row.item));
       tr.setAttribute('data-row-parity', rowIndex % 2 ? 'odd' : 'even');
       const title = options.resolveTitle?.(row.item) ?? row.label;
       const titleNode = titleCell(doc, title, row.label, [formatYear(row.year), row.journalTitle ?? '期刊未知']);
-      tr.append(titleNode);
+      tr.append(createElement(doc, 'td', {text:String(rowIndex + 1),className:'cell cell-number'}), titleNode);
       if (row.unsupportedReason) {
         const unsupported = createElement(doc, 'td', { text: row.unsupportedReason, className: 'cell cell-partial' });
         unsupported.setAttribute('colspan', '10');
         tr.append(unsupported);
-        rows.append(tr);
+        if (previous) { previous.tr.replaceWith(tr); previous.detail?.row.remove(); }
+        else rows.append(tr);
+        rendered.set(key, { source: row, stamp, tr, detail: null, manual: null, hasAbstract: false });
         continue;
       }
 
       const statistics = row.citations.value?.statistics ?? null;
       const citing = row.stored.citationCounts.citing ?? statistics?.citingWorks ?? null;
       const referenced = row.stored.citationCounts.referenced ?? statistics?.referencedWorks ?? null;
-      const key = itemKeyOf(row.item);
-      if (state.activeItemKey === key) {
+      if (state.phase==='running' && state.activeItemKey === key) {
         tr.setAttribute('aria-busy', 'true');
       }
       /**
@@ -294,10 +328,10 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
        */
       const withProgress = (cell: DomElement, field: ScanField, quiet = false): DomElement => {
         if (state.activeItemKey === key && state.activeFields.includes(field)) {
-          cell.append(createElement(doc, 'span', { text: '补全中…', className: 'cell-progress' }));
+          cell.title = [cell.title, '补全中…'].filter(Boolean).join('；');
           cell.setAttribute('aria-busy', 'true');
         } else if (row.fieldMessages?.[field] && !quiet) {
-          cell.append(createElement(doc, 'span', { text: row.fieldMessages[field], className: 'cell-message' }));
+          cell.title = [cell.title, row.fieldMessages[field]].filter(Boolean).join('；');
         }
         return cell;
       };
@@ -318,7 +352,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       const quartileView = renderQuartileCell(metrics, metricState, metricTemplate, quartilePending);
       const ifView = renderImpactFactorCell(metrics, metricState);
       const citingView = renderCitationCountCell(citing, 'citing', row.stored.citationPending?.citing === true);
-      const referencedView = renderCitationCountCell(referenced, 'referenced', row.stored.citationPending?.referenced === true);
+      const referencedView = renderCitationCountCell(referenced, 'referenced', row.stored.citationPending?.referenced === true, row.stored.referenceOrderConfirmed === false);
       // 期刊名称：直接取条目里的 publicationTitle（每个期刊论文都有），不补写。
       const journalName = row.journalName?.trim() ?? '';
       const journalNameView: CellView = journalName
@@ -333,8 +367,11 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
         tr.append(withProgress(missingAbstractCell(doc, () => openManual()), 'abstract'));
       }
 
+      let openPdfMenu=():void=>undefined;
+      const fulltextTd=withProgress(cellFromView(doc,fulltextView),'fulltext');
+      if(row.pdfIssue){const trigger=createElement(doc,'a',{text:fulltextView.text,className:'pdf-issue-trigger'});trigger.setAttribute('href','#');trigger.title=fulltextView.hint??'';trigger.addEventListener('click',event=>{event.preventDefault();event.stopPropagation?.();openPdfMenu()});fulltextTd.replaceChildren(trigger);}
+      tr.append(fulltextTd);
       for (const [view, field, quiet] of [
-        [fulltextView, 'fulltext', false],
         [citingView, 'citations', true],
         [referencedView, 'citations', true],
         [topView, 'metrics', false],
@@ -350,8 +387,10 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
 
       // 详情行：展开时补上被列宽省略的内容（完整标题、国家、机构、期刊名称、分区），
       // 并放手动粘贴摘要的输入区。
-      const detail = detailRow(doc, 11, [
+      const sections = [
         { label: '完整标题', text: title },
+        { label: '摘要', text: row.existingAbstract ?? null },
+        ...Object.entries(row.fieldMessages ?? {}).filter(([, message]) => Boolean(message)).map(([field, message]) => ({label: field === 'metrics' ? '期刊信息' : field === 'affiliation' ? '机构与国家' : '补全说明', text: message ?? null})),
         { label: '国家', text: countryView.tone === 'empty' ? null : countryView.text },
         { label: '机构', text: institutionView.tone === 'empty' ? null : institutionView.hint },
         { label: '期刊名称', text: journalName || null },
@@ -359,27 +398,34 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
           label: '分区',
           text: quartileView.tone === 'empty' ? null : quartileView.hint ?? quartileView.text,
         },
-      ]);
+      ];
+      const reuseDetail = previous?.detail && previous.hasAbstract === hasAbstract;
+      const detail = reuseDetail ? previous.detail! : detailRow(doc, 12, sections);
+      if (reuseDetail) detail.update(sections);
+      detail.cell.querySelector('.pdf-issue-menu')?.remove();
+      let pdfMenu:DomElement|null=null;
+      if(row.pdfIssue){
+        const issue=row.pdfIssue;pdfMenu=createElement(doc,'div',{className:'pdf-issue-menu'});
+        pdfMenu.append(createElement(doc,'p',{text:`条目文献：${issue.itemTitle}`}));
+        if(issue.itemDoi)pdfMenu.append(createElement(doc,'p',{text:`条目 DOI：${issue.itemDoi}`}));
+        pdfMenu.append(createElement(doc,'p',{text:`PDF 文献：${issue.pdfTitle}`}));
+        pdfMenu.append(createElement(doc,'p',{text:`PDF DOI：${issue.pdfDoi??'未确认'}`}));
+        const split=createElement(doc,'button',{text:'拆分为两篇文献'}),close=createElement(doc,'button',{text:'关闭'}),message=createElement(doc,'p',{className:'pdf-issue-message'});
+        split.setAttribute('type','button');close.setAttribute('type','button');
+        message.textContent=pdfMessages.get(key)??'';
+        split.disabled=canCancel(state);split.addEventListener('click',()=>{split.disabled=true;void controller.resolvePdfIssue(row.item).then(result=>{pdfMessages.set(key,result.message);render();}).catch(error=>{pdfMessages.set(key,String(error));render();});});
+        close.addEventListener('click',()=>{pdfMenuKeys.delete(key);if(pdfMenu)pdfMenu.hidden=true;detail.setOpen(expandedKeys.has(key)||manualKeys.has(key));});
+        pdfMenu.append(split,close,message);pdfMenu.hidden=!pdfMenuKeys.has(key);detail.cell.append(pdfMenu);
+      }else pdfMenuKeys.delete(key);
       detail.row.setAttribute('data-row-parity', rowIndex % 2 ? 'odd' : 'even');
-      let manual: ManualSection | null = null;
-      if (!hasAbstract) {
+      let manual: ManualSection | null = reuseDetail ? previous.manual : null;
+      if (!hasAbstract && !manual) {
         manual = manualAbstractSection({
           doc,
           doiUrl,
           draft: manualDrafts.get(key) ?? '',
           message: manualMessages.get(key) ?? null,
           onDraft: (text) => manualDrafts.set(key, text),
-          onFocus: () => {
-            focusedManualKey = key;
-          },
-          onBlur: () => {
-            if (focusedManualKey === key) focusedManualKey = null;
-            // 输入期间攒下的状态变化在这里补一次，避免完成后列表一直是旧的。
-            if (pendingRender) {
-              pendingRender = false;
-              render();
-            }
-          },
           onOpen: () => {
             if (!doiUrl) return;
             const opened = options.openExternal?.(doiUrl) ?? false;
@@ -389,11 +435,15 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
           },
           onSave: () => {
             void (async () => {
+              const save = manual?.element.querySelector('button.primary');
+              if (save) save.disabled = true;
+              manual?.setMessage('正在保存摘要…');
               const result = await controller.manualAbstract({
                 item: row.item,
-                text: manualDrafts.get(key) ?? '',
+                text: manual?.textarea.value ?? manualDrafts.get(key) ?? '',
                 sourceUrl: doiUrl,
               });
+              if (save) save.disabled = false;
               if (result.ok) {
                 manualDrafts.delete(key);
                 manualMessages.delete(key);
@@ -407,30 +457,50 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
         detail.cell.append(manual.element);
       }
 
+      if (manual) manual.element.hidden = !manualKeys.has(key);
       const setOpen = (open: boolean): void => {
         tr.setAttribute('data-expanded', open ? 'true' : 'false');
-        detail.setOpen(open);
+        detail.setOpen(open || manualKeys.has(key)||pdfMenuKeys.has(key));
+        if (detail.cell.children[0]) detail.cell.children[0].hidden = !open;
         if (open) expandedKeys.add(key);
         else expandedKeys.delete(key);
       };
       openManual = () => {
-        setOpen(true);
+        pdfMenuKeys.delete(key);if(pdfMenu)pdfMenu.hidden=true;
+        manualKeys.add(key);
+        if (manual) manual.element.hidden = false;
+        setOpen(false);
         manual?.textarea.focus();
       };
-      attachRowExpand(tr, setOpen);
-      // 重画后恢复展开状态；正在输入的那一条把焦点与光标还给输入框。
+      openPdfMenu=()=>{manualKeys.delete(key);if(manual)manual.element.hidden=true;pdfMenuKeys.add(key);if(pdfMenu)pdfMenu.hidden=false;setOpen(false);};
+      attachRowExpand(tr, (open) => {
+        pdfMenuKeys.delete(key);if(pdfMenu)pdfMenu.hidden=true;
+        manualKeys.delete(key);
+        if (manual) manual.element.hidden = true;
+        setOpen(open);
+      });
+      // 仅替换当前变化的主行；输入框所属的详情行保留在原处。
       setOpen(expandedKeys.has(key));
-      if (manual && focusedManualKey === key) {
-        const caret = manual.textarea.value.length;
-        manual.textarea.focus();
-        (manual.textarea as { setSelectionRange?(start: number, end: number): void }).setSelectionRange?.(
-          caret,
-          caret,
-        );
+      if (previous) {
+        previous.tr.replaceWith(tr);
+        if (!reuseDetail) previous.detail?.row.replaceWith(detail.row);
+      } else {
+        rows.append(tr, detail.row);
       }
-
-      rows.append(tr, detail.row);
+      const values = [...tr.children].slice(2).map(cell => cell.textContent ?? '');
+      const baseline = initialValues.get(key);
+      if (!baseline) initialValues.set(key, values);
+      else [...tr.children].slice(2).forEach((cell, i) => {
+        const clean = (value: string) => value.replace(/[+*]/g, '').trim();
+        const present = (value: string) => !/^(?:|无|无粘贴|—|失败|查询失败|未查询|\?)$/.test(clean(value));
+        if (values[i] !== baseline[i] && present(values[i] ?? '') && cell.className.includes('cell-value')) {
+          cell.setAttribute('data-change', present(baseline[i] ?? '') ? 'updated' : 'added');
+        }
+      });
+      if(referenceOrderBaseline.get(key)===false&&row.stored.referenceOrderConfirmed===true){tr.children[5]?.setAttribute('data-change','updated');}
+      rendered.set(key, { source: row, stamp, tr, detail, manual, hasAbstract });
     }
+    renderProgressItemLog(doc,'rows',state.activeItemKey,state.progress.currentLabel);
   };
 
   for (const { column, input } of fieldInputs) {
@@ -439,7 +509,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
   fillButton.addEventListener('click', () => {
     void controller.fillGaps();
   });
-  cancelButton.addEventListener('click', () => controller.cancel());
+  cancelButton.addEventListener('click', () => { controller.cancel(); render(); });
   resetButton.addEventListener('click', () => controller.resetOptions());
 
   const syncTemplate = async () => {
@@ -448,22 +518,27 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
   };
   void syncTemplate();
   win?.addEventListener('focus', () => { void syncTemplate(); });
-  const fitHeaders = () => fitHeaderColumns(doc, 'rows');
+  const fitHeaders = () => {fitHeaderColumns(doc, 'rows');renderProgressItemLog(doc,'rows',controller.state.activeItemKey,controller.state.progress.currentLabel);};
   fitHeaders();
   win?.addEventListener('load', fitHeaders);
   win?.addEventListener('resize', fitHeaders);
+  // 服务通知不直接执行布局：同一帧内的进度/字段变化合并一次，给输入和滚动让出事件循环。
+  let frame: number | null = null;
+  let disposed = false;
   const unsubscribe = controller.subscribe(() => {
-    // 正在手动粘贴摘要时不重画：补全进度会频繁触发重画，重画会替换输入框。
-    if (focusedManualKey) {
-      pendingRender = true;
-      return;
-    }
-    render();
+    const state=controller.state;
+    if(state.phase==='running'&&observedPhase!=='running'){referenceOrderBaseline.clear();for(const row of state.rows)referenceOrderBaseline.set(itemKeyOf(row.item),row.stored.referenceOrderConfirmed);}
+    observedPhase=state.phase;
+    if (!win?.requestAnimationFrame) { render(); return; }
+    if (frame !== null) return;
+    frame = win.requestAnimationFrame(() => { frame = null; if (!disposed) render(); });
   });
   // 打开即显示本地状态，不需要先点按钮。
   render();
   void controller.refreshLocal();
   return () => {
+    disposed = true;
+    if (frame !== null) win?.cancelAnimationFrame?.(frame);
     unsubscribe();
     controller.dispose();
   };

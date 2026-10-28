@@ -9,7 +9,7 @@ export type SleepFn = (ms: number, signal?: AbortSignal) => Promise<void>;
 
 export interface CitationServiceDependencies {
   /** 逐页保存游标与关系，下次读取后继续；所有持久化仍经 storage。 */
-  storage?: Pick<StorageService, 'readCitationGraph' | 'writeCitationGraph'>;
+  storage?: Pick<StorageService, 'readCitationGraph' | 'writeCitationGraph' | 'readCitationSummary' | 'appendCitationPage'>;
   /** 读取本模块的字段开关与来源顺序；缺省时用默认顺序。 */
   settings: SettingsStore | null;
   http: HttpClient;

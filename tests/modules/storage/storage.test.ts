@@ -110,6 +110,15 @@ describe('摘要写入', () => {
     assert.match(result.value?.reason ?? '', /40/);
   });
 
+  it('用户确认的手动摘要允许None及单字符，真实写入abstractNote', async () => {
+    for (const text of ['None','无']) {
+      const {storage,zotero,ctx}=setup();
+      const result=await storage.writeAbstract({item:ITEM,expectedCurrentValue:null,text,provenance:provenance({method:'manual-paste'}),userConfirmed:true},ctx);
+      assert.equal(result.value?.status,'written');
+      assert.equal(zotero.readRecord(ITEM)?.fields.abstractNote,text);
+    }
+  });
+
   it('只读文库返回 denied，且不调用任何写入', async () => {
     const { storage, zotero, ctx } = setup({ readOnlyLibraryIds: [LIBRARY] });
     const result = await storage.writeAbstract(
@@ -445,4 +454,10 @@ describe('ProviderResult 不变量', () => {
       assert.equal(isValidProviderResult(result), true, `不满足不变量: ${result.status}`);
     }
   });
+});
+
+it('同篇DeGruyter HTML页面和DOI不冲突，用户手动None可实际写回',async()=>{
+ const {storage,zotero,ctx}=setup({items:[seedItem({fields:{DOI:'10.1515/zna-1968-1247',url:'https://www.degruyterbrill.com/document/doi/10.1515/zna-1968-1247/html'}})]});
+ const result=await storage.writeAbstract({item:ITEM,expectedCurrentValue:null,text:'None',provenance:{...provenance(),method:'manual-paste',sourceUrl:'https://doi.org/10.1515/zna-1968-1247'},userConfirmed:true},ctx);
+ assert.equal(result.value?.status,'written');assert.equal(zotero.readRecord(ITEM)?.fields.abstractNote,'None');
 });

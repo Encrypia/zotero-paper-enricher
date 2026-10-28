@@ -5,6 +5,11 @@ import { createScanController } from '../../ui/scan-controller.js';
 import { mountScanWindow } from '../../ui/dom/scan-window.js';
 import { currentWindow } from '../../ui/dom/dom-types.js';
 import type { ItemRef } from '../../contracts/identity.js';interface ScanArgs {
+  readPdfVerified?:(item:ItemRef)=>Promise<boolean>;
+  readPdfIssue?:(item:ItemRef)=>Promise<import('../../ui/types.js').PdfIdentityIssue|null>;
+  resolvePdfIssue?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string}>;
+  verifyPdf?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;hasPdf:boolean}>;
+  refreshLocalFacts?: (item:ItemRef)=>Promise<{hasFulltext:boolean;fulltextPages?:number|null}>;
   headerSelections?: HeaderSelectionStore;
   supportsItem?: (item: ItemRef) => Promise<boolean>;
   services: ServiceMap;
@@ -44,6 +49,11 @@ if (!services) {
 } else {
   const titles = args?.titles ?? {};
   const controller = createScanController({
+    readPdfVerified:args?.readPdfVerified,
+    readPdfIssue:args?.readPdfIssue,
+    resolvePdfIssue:args?.resolvePdfIssue,
+    refreshLocalFacts: args?.refreshLocalFacts,
+    verifyPdf:args?.verifyPdf,
     headerSelections: args?.headerSelections,
     services,
     label: (item: ItemRef) => titles[`${item.libraryId}/${item.itemKey}`] ?? `${item.libraryId}/${item.itemKey}`,

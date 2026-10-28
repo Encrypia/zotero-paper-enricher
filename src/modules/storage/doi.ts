@@ -170,7 +170,18 @@ export function harvestIdentifiers(input: {
 
   addDoi(fields.DOI ?? fields.doi ?? null);
   addDoisFromText(extra);
-  addDoisFromText(fields.url ?? null);
+  // Publisher view routes are URL syntax, not part of the DOI. Only remove the
+  // known route on the matching publisher host; raw DOI suffixes remain valid.
+  const sourceUrl = fields.url ?? '';
+  let identifierUrl = sourceUrl;
+  try {
+    const parsed = new URL(sourceUrl);
+    if (/(^|\.)degruyter(?:brill)?\.com$/i.test(parsed.hostname)) {
+      parsed.pathname = parsed.pathname.replace(/\/(?:html|pdf|xml)\/?$/i, '');
+      identifierUrl = parsed.origin + parsed.pathname;
+    }
+  } catch { /* A non-URL is still processed by the regular identifier parser. */ }
+  addDoisFromText(identifierUrl);
 
   for (const entry of parseExtraLines(extra)) {
     if (entry.key === 'doi') {

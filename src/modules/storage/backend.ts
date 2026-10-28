@@ -60,10 +60,17 @@ export interface UndoRecord {
 }
 
 export interface StorageBackend {
+  getCitationSummary?(key: string): Promise<import('../../contracts/storage.js').StoredCitationSummary | null>;
+  appendCitationPage?(record: StoredRecordEnvelope, scope: string, entry: HistoryEntry): Promise<import('../../contracts/storage.js').StoredCitationSummary>;
+  /** 可选的后台计算：避免为比较或快照判断将整个大记录搬回界面线程。 */
+  recordPayloadMatches?(kind: StorageRecordKind, key: string, payload: unknown): Promise<boolean>;
+  canSnapshotRecord?(kind: StorageRecordKind, key: string, payload: unknown, limit: number): Promise<boolean>;
+  /** 停止接收请求前等待已排队写入完成。 */
+  close?(): Promise<void>;
   readonly id: string;
   /** 仅指标记录提交成功时递增；供内存读索引失效使用，不是业务有效期。 */
   readonly metricsRevision?: number;
-  getRecord(kind: StorageRecordKind, key: string): Promise<StoredRecordEnvelope | null>;
+  getRecord(kind: StorageRecordKind, key: string, options?: {compactCitations?:boolean}): Promise<StoredRecordEnvelope | null>;
   putRecord(record: StoredRecordEnvelope): Promise<void>;
   deleteRecord(kind: StorageRecordKind, key: string): Promise<boolean>;
   /**
@@ -80,7 +87,7 @@ export interface StorageBackend {
    * 逐条删除几百个期刊会慢到无法接受；一键清除走这个方法只写一次。
    */
   deleteRecords?(kind: StorageRecordKind, keys: readonly string[]): Promise<number>;
-  listRecords(kind?: StorageRecordKind): Promise<StoredRecordEnvelope[]>;
+  listRecords(kind?: StorageRecordKind, options?: {compactCitations?:boolean}): Promise<StoredRecordEnvelope[]>;
   appendHistory(scope: string, entry: HistoryEntry): Promise<void>;
   listHistory(scope: string): Promise<HistoryEntry[]>;
   listHistoryScopes(): Promise<string[]>;

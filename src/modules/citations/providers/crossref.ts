@@ -1,3 +1,4 @@
+import {createTaskResponseCache} from './task-cache.js';
 import type { CitationEdge } from '../../../contracts/citations.js';
 import {
   createJournalIdentity,
@@ -32,6 +33,8 @@ export interface CrossrefProviderOptions {
 }
 
 interface CrossrefReference {
+  label?: unknown;
+  'reference-number'?: unknown;
   DOI?: unknown;
   'article-title'?: unknown;
   unstructured?: unknown;
@@ -72,6 +75,7 @@ function buildProvenance(fetchedAt: string, sourceUrl: string | null, note: stri
 export function createCrossrefProvider(options: CrossrefProviderOptions): CitationProvider {
   const { http } = options;
   const timeoutMs = options.timeoutMs ?? 20_000;
+  const cachedWork = createTaskResponseCache<unknown>();
 
   return {
     id: CROSSREF_PROVIDER_ID,
@@ -92,7 +96,7 @@ export function createCrossrefProvider(options: CrossrefProviderOptions): Citati
         );
       }
       const url = `${API_BASE}/works/${encodeURIComponent(doi)}`;
-      const payload = await requestJson(
+      const payload = await cachedWork(request.signal,url,request.credential,()=>requestJson(
         http,
         url,
         {
@@ -101,7 +105,7 @@ export function createCrossrefProvider(options: CrossrefProviderOptions): Citati
           signal: request.signal,
         },
         CROSSREF_PROVIDER_ID,
-      );
+      ));
       if (!isRecord(payload) || !isRecord(payload.message)) {
         throw new ProviderFailureError(
           citationError('invalid_response', 'Crossref 响应缺少 message', CROSSREF_PROVIDER_ID),
@@ -117,6 +121,10 @@ export function createCrossrefProvider(options: CrossrefProviderOptions): Citati
       const edges: CitationEdge[] = [];
       let unresolvedCount = 0;
       for (const reference of slice) {
+        // key和数组位置未必是原文编号；只接受来源明确给出的数字标签。
+        const numberText=String(reference.label??reference['reference-number']??'').trim();
+        const numberMatch=/^\[?(\d+)\]?\.?$/.exec(numberText);
+        const referenceNumber=numberMatch?Number(numberMatch[1]):null;
         const citedDoi = normalizeDoi(asString(reference.DOI));
         const label = referenceLabel(reference);
         if (citedDoi) {
@@ -130,6 +138,7 @@ export function createCrossrefProvider(options: CrossrefProviderOptions): Citati
             matchConfidence: 1,
           });
           edges.push(orientEdge(request.identity, 'references', cited, buildProvenance(request.fetchedAt, url, null)));
+          if(referenceNumber&&referenceNumber<=1000000)edges[edges.length-1]!.referenceNumber=referenceNumber;
           continue;
         }
         unresolvedCount += 1;
@@ -152,6 +161,7 @@ export function createCrossrefProvider(options: CrossrefProviderOptions): Citati
             label ?? '（原文未提供可解析标识）',
           ),
         );
+        if(referenceNumber&&referenceNumber<=1000000)edges[edges.length-1]!.referenceNumber=referenceNumber;
       }
       const reported = asNumber(message['reference-count']);
       const note =
@@ -176,7 +186,7 @@ export function createCrossrefProvider(options: CrossrefProviderOptions): Citati
         );
       }
       const url = `${API_BASE}/works/${encodeURIComponent(doi)}`;
-      const payload = await requestJson(
+      const payload = await cachedWork(request.signal,url,request.credential,()=>requestJson(
         http,
         url,
         {
@@ -185,7 +195,7 @@ export function createCrossrefProvider(options: CrossrefProviderOptions): Citati
           signal: request.signal,
         },
         CROSSREF_PROVIDER_ID,
-      );
+      ));
       if (!isRecord(payload) || !isRecord(payload.message)) {
         throw new ProviderFailureError(
           citationError('invalid_response', 'Crossref 响应缺少 message', CROSSREF_PROVIDER_ID),

@@ -11,6 +11,20 @@ function fake(status:number,body:unknown,headers:Record<string,string>={}) {
   const client:HttpClient & {calls:typeof calls}={calls,request:async(url,options)=>{calls.push({url,options});return{status,url,body:typeof body==='string'?body:JSON.stringify(body),headers};},getJson:async<T>(url:string,options?:HttpRequestOptions)=>({data:body as T,response:await client.request(url,options)})};
   return client;
 }
+
+it('学术接口429在同一任务跨模块停用：其他来源继续，新任务可再试',async()=>{
+ const urls:string[]=[];const zotero=createFakeZotero({http:async(_method,url)=>{urls.push(url);return{status:urls.length===1?429:200,responseText:'{}'}}});
+ const http=createZoteroHttpClient(zotero),first=new AbortController();
+ assert.equal((await http.request('https://api.crossref.org/works/a',{signal:first.signal})).status,429);
+ assert.equal((await http.request('https://api.crossref.org/works?query.bibliographic=b',{signal:first.signal})).status,429);assert.equal(urls.length,1);
+ assert.equal((await http.request('https://api.openalex.org/works/a',{signal:first.signal})).status,200);assert.equal(urls.length,2);
+ assert.equal((await http.request('https://api.crossref.org/works/c',{signal:new AbortController().signal})).status,200);assert.equal(urls.length,3);
+});
+it('共享学术限流保护不改变AI及无任务信号请求的重试行为',async()=>{
+ let calls=0;const http=createZoteroHttpClient(createFakeZotero({http:async()=>({status:++calls%2?429:200,responseText:'{}'})}));const signal=new AbortController().signal;
+ assert.equal((await http.request('https://api.openai.com/v1/responses',{signal})).status,429);assert.equal((await http.request('https://api.openai.com/v1/responses',{signal})).status,200);
+ assert.equal((await http.request('https://api.crossref.org/works/a')).status,429);assert.equal((await http.request('https://api.crossref.org/works/a')).status,200);assert.equal(calls,4);
+});
 for(const [provider,body,headers,header]of [
   ['openalex',{rate_limit:{remaining:100}},{},'Authorization'],
   ['semantic_scholar',{paperId:'example'},{},'x-api-key'],

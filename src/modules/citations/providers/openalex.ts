@@ -1,3 +1,4 @@
+import {createTaskResponseCache} from './task-cache.js';
 import type { CitationEdge } from '../../../contracts/citations.js';
 import { createJournalIdentity, createWorkIdentity, TITLE_ONLY_CONFIDENCE_CEILING, type WorkIdentity } from '../../../contracts/identity.js';
 import type { HttpClient } from '../../../contracts/http.js';
@@ -107,6 +108,7 @@ function buildProvenance(fetchedAt: string, sourceUrl: string | null, note: stri
 export function createOpenAlexProvider(options: OpenAlexProviderOptions): CitationProvider {
   const { http } = options;
   const timeoutMs = options.timeoutMs ?? 20_000;
+  const cachedWork = createTaskResponseCache<unknown>();
   const idCache = new Map<string, string>();
 
   function headers(credential: string | null): Record<string, string> {
@@ -126,12 +128,12 @@ export function createOpenAlexProvider(options: OpenAlexProviderOptions): Citati
       );
     }
     const url = `${API_BASE}/works/${encodePath(path)}`;
-    const payload = await requestJson(
+    const payload = await cachedWork(request.signal,url,request.credential,()=>requestJson(
       http,
       url,
       { headers: headers(request.credential), timeoutMs, signal: request.signal },
       OPENALEX_PROVIDER_ID,
-    );
+    ));
     const work = parseWork(payload);
     if (!work) {
       throw new ProviderFailureError(citationError('invalid_response', 'OpenAlex 工作对象无法解析', OPENALEX_PROVIDER_ID));

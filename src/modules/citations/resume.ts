@@ -1,3 +1,4 @@
+import {sleepWithSignal} from '../../core/cancellation.js';
 import type { CitationBudget, CitationDirection, CitationResult } from '../../contracts/citations.js';
 import { createCitationCoverage } from '../../contracts/citations.js';
 import type { WorkIdentity } from '../../contracts/identity.js';
@@ -35,16 +36,31 @@ export function createResumableCitationFetcher(options: Options) {
     if (!selections.length) return notFound([], '没有启用支持该方向的引文来源');
     const maxEdges = Number.isFinite(budget.maxEdges) ? Math.max(0,Math.trunc(budget.maxEdges)) : Number.MAX_SAFE_INTEGER;
     if (!maxEdges) return notFound([], '边数预算为0');
-    const saved = await storage.readCitationGraph(identity,direction,ctx);
+    const delta = Boolean(budget.persistOnly && storage.readCitationSummary && storage.appendCitationPage);
+    const saved = delta ? await storage.readCitationSummary!(identity,direction,ctx) : await storage.readCitationGraph(identity,direction,ctx);
     if (ctx.signal.aborted) return cancelled();
     if (saved.status === 'failed') return failed(saved.error ?? failureFrom(new Error('断点读取失败，未覆盖旧数据'),'citations'));
-    const graph: StoredCitationGraph = {identity,direction,edges:dedupeEdges(saved.value?.edges ?? []),counts:[...(saved.value?.counts ?? [])],coverage:(saved.value?.coverage ?? []).map(value=>({...value})),schemaVersion:CONTRACTS_VERSION};
+    let baseCount = saved.value && 'edgeCount' in saved.value ? saved.value.edgeCount : 0;
+    const graph: StoredCitationGraph = {identity,direction,edges:dedupeEdges(saved.value && 'edges' in saved.value ? saved.value.edges : []),counts:[...(saved.value?.counts ?? [])],coverage:(saved.value?.coverage ?? []).map(value=>({...value})),schemaVersion:CONTRACTS_VERSION};
+    const edgeCount = () => baseCount + graph.edges.length;
     for (const {provider} of selections) if (!graph.coverage.some(value=>value.provider===provider.id)) graph.coverage.push(createCitationCoverage({provider:provider.id}));
     const keys = new Set(graph.edges.map(edgeRecordKey));
     const attempts: ProviderAttempt[] = [];
     const notes: string[] = [];
     let budgetReached = false;
+    let lastCheckpoint = '';
     const checkpoint = async () => {
+      if (delta) {
+        const stamp = JSON.stringify([graph.coverage,graph.counts]);
+        if (!graph.edges.length && stamp === lastCheckpoint) return;
+        const result = await storage.appendCitationPage!(graph, {...ctx, signal:new AbortController().signal});
+        if (!result.value) throw Error(result.error?.message ?? '分页保存失败');
+        baseCount = result.value.edgeCount;
+        graph.edges = [];
+        for (const value of result.value.coverage) { const local = graph.coverage.find(c => c.provider === value.provider); if (local) Object.assign(local, value); }
+        lastCheckpoint = JSON.stringify([graph.coverage,graph.counts]);
+        return;
+      }
       // 停止仅中断网络；已取得的页必须完成持久化，不能用已取消信号丢弃断点。
       const result = await storage.writeCitationGraph(graph,{...ctx,signal:new AbortController().signal},{checkpoint:true});
       if (!result.value || !['written','skipped'].includes(result.value.status)) throw new Error(result.error?.message ?? result.value?.reason ?? '断点保存失败');
@@ -53,7 +69,7 @@ export function createResumableCitationFetcher(options: Options) {
       if (ctx.signal.aborted) break;
       const coverage = graph.coverage.find(value=>value.provider===provider.id)!;
       if (coverage.exhausted) continue;
-      if (graph.edges.length >= maxEdges) {budgetReached=true;break;}
+      if (edgeCount() >= maxEdges) {budgetReached=true;break;}
       if (options.deps.rateLimiter?.isBlocked(provider.id)) {
         const sources=denied.get(ctx.signal)??new Set<string>();sources.add(provider.id);denied.set(ctx.signal,sources);
         coverage.truncatedReason='来源处于限流等待，保留断点';
@@ -65,12 +81,12 @@ export function createResumableCitationFetcher(options: Options) {
       let resetExpired = false;
       let pages = 0;
       let resumeOffset = coverage.cursor === null ? 0 : coverage.fetched;
-      while (!coverage.exhausted && graph.edges.length < maxEdges && !ctx.signal.aborted) {
+      while (!coverage.exhausted && edgeCount() < maxEdges && !ctx.signal.aborted) {
         const cursor = coverage.cursor;
         const cursorKey = cursor ?? '<first>';
         if (visited.has(cursorKey)) {coverage.truncatedReason='来源返回循环游标，已保存进度并停止该来源';break;}
         visited.add(cursorKey);
-        const limit = Math.min(options.pageSize,maxEdges-graph.edges.length);
+        const limit = Math.min(options.pageSize,maxEdges-edgeCount());
         let page: CitationProviderEdgePage;
         try {
           page = await options.page(provider,()=>provider.fetchPage({identity,direction,cursor,resumeOffset,limit,signal:ctx.signal,credential,fetchedAt:ctx.now()}),ctx);
@@ -78,7 +94,7 @@ export function createResumableCitationFetcher(options: Options) {
           if (ctx.signal.aborted) break;
           const failure = failureFrom(error,provider.id);
           if (cursor !== null && failure.httpStatus===400 && !resetExpired) {
-            resetExpired=true;coverage.cursor=null;resumeOffset=0;visited.clear();
+            resetExpired=true;coverage.cursor=null;coverage.fetched=0;resumeOffset=0;visited.clear();
             notes.push(`${provider.label}旧游标失效，从头去重续抓，保留已有数据`);
             await checkpoint();continue;
           }
@@ -88,6 +104,7 @@ export function createResumableCitationFetcher(options: Options) {
           attempts.push({provider:provider.id,status:'failed',error:failure,durationMs:null});
           break;
         }
+        if (ctx.signal.aborted) break;
         pages++;
         resumeOffset += page.edges.length;
         for (const raw of page.edges.slice(0,limit)) {
@@ -105,13 +122,16 @@ export function createResumableCitationFetcher(options: Options) {
           graph.counts.push({provider:provider.id,count:page.reportedCount,fetchedAt:ctx.now()});
         }
         // 页数据和该页之后的游标一起落盘，返回后才请求下一页。
-        if (!coverage.exhausted && graph.edges.length>=maxEdges) {budgetReached=true;coverage.truncatedReason??='达到本次关系数量预算，可继续抓取';}
+        if (!coverage.exhausted && edgeCount()>=maxEdges) {budgetReached=true;coverage.truncatedReason??='达到本次关系数量预算，可继续抓取';}
         await checkpoint();
         ctx.reportProgress({currentLabel:`${identity.title??identity.doi??'文献'} · ${direction==='references'?'参考文献':'被引文献'} · ${provider.label} 已保存${coverage.fetched}条`});
+        // Cached pages can resolve entirely through microtasks. A timer turn lets
+        // scrolling, input and Stop run even when no network wait occurs.
+        try { await sleepWithSignal(1,ctx.signal); } catch { break; }
         if (oversized || budgetReached) break;
         if (!coverage.exhausted && options.deps.maxPagesPerProvider !== undefined && pages>=options.deps.maxPagesPerProvider) {coverage.truncatedReason='达到调用方分页预算，可继续抓取';break;}
       }
-      if (ctx.signal.aborted && !coverage.exhausted) coverage.truncatedReason='已停止，已保存游标，下次继续';
+      if (ctx.signal.aborted) break; // 最后一页与游标已经成对保存，停止时不重复重写全图。
       await checkpoint();
       if (ctx.signal.aborted) break;
     }

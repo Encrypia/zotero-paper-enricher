@@ -1,3 +1,4 @@
+import { needsReferenceOrder } from './scan-needs.js';
 import { MIN_ABSTRACT_CHARACTERS, shouldWriteAbstract } from '../contracts/abstract.js';
 import type { ItemRef } from '../contracts/identity.js';
 import type { FieldSelection, ScannedItem } from './types.js';
@@ -101,7 +102,7 @@ export function planWrites(items: readonly ScannedItem[], options: WritePlanOpti
         skipped.push({ kind: 'citations', item: scanned.item, key, label, reason: '引文查询失败' });
       } else if (!value) {
         skipped.push({ kind: 'citations', item: scanned.item, key, label, reason: '未获取引文数据' });
-      } else if (value.cachedCiting && value.cachedReferenced) {
+      } else if (value.cachedCiting && value.cachedReferenced && !needsReferenceOrder(scanned, options.fields)) {
         skipped.push({ kind: 'citations', item: scanned.item, key, label, reason: '所选方向引文来源已抓完，无需重复抓取' });
       } else {
         writes.push({
@@ -109,7 +110,7 @@ export function planWrites(items: readonly ScannedItem[], options: WritePlanOpti
           item: scanned.item,
           key,
           label,
-          summary: '从已保存游标继续抓取所选引文方向，逐页保存',
+          summary: value.cachedReferenced && needsReferenceOrder(scanned, options.fields) ? '读取本地 PDF，按原文编号排序参考文献' : '从已保存游标继续抓取所选引文方向，逐页保存',
           requiresReview: false,
           reviewReason: null,
         });

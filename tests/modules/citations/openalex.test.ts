@@ -230,3 +230,13 @@ describe('OpenAlex 来源', () => {
     assert.equal(requests.length,0);
   });
 });
+
+it('同一任务的OpenAlex参考文献分页复用整份数组，不重复下载解析工作对象',async()=>{
+ const {client,requests}=createFakeHttp(()=>({body:{id:'https://openalex.org/W111',referenced_works:['https://openalex.org/W1','https://openalex.org/W2'],referenced_works_count:2}}));
+ const provider=createOpenAlexProvider({http:client}),base={identity:seedIdentity(),signal:new AbortController().signal,credential:null};
+ await provider.fetchCounts(base);
+ const first=await provider.fetchPage({...base,direction:'references',cursor:null,limit:1,fetchedAt:'2026-10-28T00:00:00Z'});
+ const next=await provider.fetchPage({...base,direction:'references',cursor:first.nextCursor,limit:1,fetchedAt:'2026-10-28T00:00:00Z'});
+ assert.equal(next.exhausted,true);assert.equal(requests.length,1);
+ await provider.fetchCounts({...base,signal:new AbortController().signal});assert.equal(requests.length,2);
+});

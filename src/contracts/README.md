@@ -1,6 +1,8 @@
 # 公共契约 v1.1（已冻结）
 
-版本：`1.3.6`，见 [version.ts](version.ts) 的 `CONTRACTS_VERSION`。
+版本：`1.3.7`，见 [version.ts](version.ts) 的 `CONTRACTS_VERSION`。
+
+1.3.7：新增可选引文摘要读取、增量分页写入及 persistOnly 请求；参考文献显式编号和空位列表，citationRecord 的 DOI 列表允许 null。持久缓存为 DOI 列表及续抓状态，未知原文编号保持未确认，不以接口返回顺序伪造原文编号。
 
 1.3.6：CitationGraphPage 增加可选 sourcesPaused，表示该方向所有可用来源在本次任务停用。界面据此跳过不可用方向并提示稍后继续，不解析展示文字判断状态。
 
@@ -197,3 +199,6 @@ npm test          # tsc -p tsconfig.test.json && node --test "dist-test/tests/**
 
 `types/zotero.d.ts` 只声明本项目用到的成员，依据本机 Zotero 10.0.6（BuildID 20261007）
 `E:\Zotero\app\omni.ja` 的实际源码只读核对。未声明的 API 视为未核实，使用前必须重新核对。
+
+
+1.3.8：StorageService 可选 splitMismatchedPdf，必须用户确认并通过题名/归属重查，原子创建条目和移动 PDF。

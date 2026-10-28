@@ -6,6 +6,7 @@
  */
 
 export * from './backend.js';
+export * from './citation-cache.js';
 export * from './doi.js';
 export * from './guards.js';
 export * from './identity.js';

@@ -2,7 +2,7 @@
 <html class="pe-plugin-window" xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
 <head>
 <meta charset="utf-8"/>
-<title>推荐相关文献</title>
+<title>引文网络发现</title>
 <style>
 :root{color-scheme:light dark}
 body{font:message-box;line-height:1.4;margin:0;padding:16px 18px 28px;color:CanvasText;background:Canvas}
@@ -30,19 +30,46 @@ h1,h2,h3,h4,strong,b,th,label,select,option{font-weight:400}
 a{color:inherit}
 input{accent-color:auto}
 html.pe-plugin-window table tbody tr > td.recommend-reasons{white-space:normal;overflow:visible;overflow-wrap:anywhere}
+.network-layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;margin:12px 0}
+.network-main{min-width:0}.network-legend{display:flex;gap:14px;flex-wrap:wrap;margin:10px 0}
+.seed-legend{color:light-dark(#137553,#78d9aa)}.candidate-legend{color:light-dark(#2164bd,#83b8ff)}
+#citation-network{overflow:auto;max-height:65vh;border:1px solid color-mix(in srgb,CanvasText 18%,Canvas);border-radius:6px}
+.citation-map{display:block;color:CanvasText;font:inherit}
+.citation-map text{fill:CanvasText;font-size:12px;pointer-events:none}
+.year-grid{stroke:color-mix(in srgb,CanvasText 10%,Canvas);stroke-width:1}
+.citation-edge{fill:none;stroke:CanvasText;opacity:.12;stroke-width:1}
+.citation-edge.is-connected{opacity:.7;stroke-width:1.8}
+.paper-node{cursor:pointer}.paper-node .paper-circle{fill:Canvas;stroke:light-dark(#2164bd,#83b8ff);stroke-width:2.5}
+.paper-node.is-seed .paper-circle{fill:light-dark(#137553,#78d9aa);stroke:light-dark(#137553,#78d9aa)}
+.paper-node .unknown-count{stroke-dasharray:3 3}
+.paper-node .selection-ring{fill:none;stroke:transparent;stroke-width:2}
+.paper-node.is-active .selection-ring,.paper-node:focus-visible .selection-ring{stroke:CanvasText}
+.paper-node.is-neighbor .selection-ring{stroke:color-mix(in srgb,CanvasText 35%,Canvas)}
+.link-badge{fill:CanvasText}.citation-map .badge-text{fill:Canvas;font-weight:500}
+#network-detail{padding:0 0 10px 16px;border-left:1px solid color-mix(in srgb,CanvasText 18%,Canvas);overflow-wrap:anywhere}
+#network-detail h2{margin-top:6px}#network-detail .relation-button{display:block;text-align:left;white-space:normal;margin:6px 0;max-width:100%}
+#network-selection{font:inherit;max-width:100%;width:100%;margin:6px 0}
+#network-coverage{color:GrayText;font-size:.9em;margin:10px 0}
+summary{cursor:pointer;margin:12px 0}
+@media(max-width:950px){.network-layout{grid-template-columns:1fr}#network-detail{border-left:0;border-top:1px solid color-mix(in srgb,CanvasText 18%,Canvas);padding:10px 0}}
 </style>
 <link rel="stylesheet" href="chrome://paper-enricher/content/controls.css"/>
 </head>
 <body>
 <div class="top">
-<h1>推荐相关文献</h1>
+<h1>引文网络发现</h1>
 <p class="status-line" id="config-status" role="status" aria-live="polite">正在载入…</p>
 <div class="toolbar">
-<button id="btn-run" type="button" class="primary">开始推荐</button>
-<button id="btn-next" type="button" disabled="disabled">下一批</button>
+<button id="btn-run" type="button" class="primary">发现关联文献</button>
+<button id="btn-next" type="button" disabled="disabled">扩展下一批</button>
+<button id="btn-cancel" type="button" disabled="disabled">停止</button>
 <span id="import-preview" role="status" aria-live="polite"></span>
 </div>
 </div>
+<div class="network-legend"><span class="seed-legend">● 实心：已选文献</span><span class="candidate-legend">○ 空心：候选文献</span><span>横轴：年份</span><span>节点面积：被引量（对数缩放）</span><span>徽标：关联的已选篇数</span><span>箭头：引用者 → 被引用者</span></div>
+<div class="network-layout"><div class="network-main"><div id="citation-network"></div><p id="network-coverage"></p><label for="network-selection">查看文献</label><select id="network-selection" aria-label="选择文献查看详情"></select></div><aside id="network-detail" aria-live="polite" aria-label="文献详情"></aside></div>
+<details>
+<summary>本次依据与候选列表</summary>
 <h2>本次依据</h2>
 <table class="header-fit-table" aria-label="推荐依据文献">
 <thead><tr><th scope="col">标题</th><th scope="col" data-min-width="72"><span class="column-heading">摘要</span></th><th scope="col"><span class="column-heading">参考文献</span></th><th scope="col"><span class="column-heading">被引文献</span></th><th scope="col"><span class="column-heading">关键词</span></th></tr></thead>
@@ -53,6 +80,7 @@ html.pe-plugin-window table tbody tr > td.recommend-reasons{white-space:normal;o
 <thead><tr><th scope="col" style="width:36%">文献</th><th scope="col" style="width:4em">年份</th><th scope="col" style="width:5em">被引次数</th><th scope="col" style="width:8em">状态</th><th scope="col">推荐理由</th><th scope="col" style="width:8em">操作</th></tr></thead>
 <tbody id="results"></tbody>
 </table>
+</details>
 <script src="chrome://paper-enricher/content/recommend-window.js"></script>
 </body>
 </html>

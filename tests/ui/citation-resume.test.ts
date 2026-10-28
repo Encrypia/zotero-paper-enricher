@@ -29,7 +29,11 @@ test('补充缺失会续抓已有总次数的清单；停止落盘，下一次�
   services.citations=createCitationsService({storage:fixture.storage,settings,providers:[provider],http:createFakeHttp(()=>({body:{}})).client});
   services.citations.statistics=async()=>{throw Error('已有总数，无需重新查询统计');};
   controller=createScanController({services,initialScope:{mode:'selected_items',items:[ref],collection:null},initialFields:createFieldSelection({abstract:false,fulltext:false,metrics:false,affiliation:false,columns:{citing:true,referenced:false}})});
+  const observed: Array<{total:number;label:string|null}> = [];
+  controller.subscribe(state=>observed.push({total:state.progress.total,label:state.progress.currentLabel}));
   await controller.fillGaps();
+  assert.ok(observed.some(value=>value.label?.includes('已保存')),'分页进度不能被窗口丢弃');
+  assert.ok(observed.every(value=>value.total===1),'子服务进度不能改写所选篇数');
   assert.equal((await fixture.storage.readCitationGraph(identity,'citations',fixture.ctx)).value?.coverage[0]?.cursor,'2');
   const calls=provider.pageRequests.length;
   await controller.fillGaps();
@@ -52,7 +56,7 @@ test('所有所选引文接口停用后停止剩余批次并明确提示稍后�
   await controller.fillGaps();
   assert.equal(provider.pageRequests.length,1);
   assert.match(statusLine(controller.state),/所有可用引文接口.*隔一会再尝试抓取/);
-  assert.equal(controller.state.summary?.pending,1);
+  assert.equal(controller.state.summary?.pending,0,'逐列遍历所有条目，暂停来源不能跳过后面的字段检查');
 });
 
 test('老记录没有覆盖信息但计数与关系齐全时不算待补全，补全不再重抓',async()=>{
@@ -70,7 +74,7 @@ test('老记录没有覆盖信息但计数与关系齐全时不算待补全，�
   assert.equal(row.stored.citationPending?.citing,false,'没有覆盖信息不代表待续抓');
   await controller.fillGaps();
   assert.equal(provider.pageRequests.length,0);
-  assert.equal(controller.state.summary?.skipped,1,'整篇跳过计入跳过数');
+  assert.equal(controller.state.summary?.items.length,1,'即使字段已具备仍完成该条目的逐列检查');
 });
 
 test('来源持续报错不算待续抓，只有游标或临时受限才算',async()=>{
@@ -89,4 +93,11 @@ test('顶部状态行不再重复进度条里的数字与当前条目',async()=>
   const running=createScanState({phase:'running',progress:{total:5,completed:2,succeeded:1,failed:0,skipped:0,currentLabel:'文献 A'}});
   assert.equal(statusLine(running),'');
   assert.equal(statusLine(createScanState({phase:'cancelling'})),'正在停止…');
+});
+
+test('真实菜单旧接线即使忽略传入取消信号，控制器仍强制把停止传给服务',async()=>{
+ const f=setup(),mock=createMockServices();let entered!:()=>void;const reached=new Promise<void>(r=>entered=r);let observed:AbortSignal|undefined;
+ mock.services.identity=f.identity;mock.services.storage=f.storage;mock.services.abstract.findAbstract=async(_id,ctx)=>{observed=ctx.signal;entered();await new Promise<void>(resolve=>ctx.signal.addEventListener('abort',()=>resolve(),{once:true}));return {status:'cancelled',value:null,error:null,provenance:null,note:null,attempts:[]}};
+ const controller=createScanController({services:mock.services,initialScope:{mode:'selected_items',items:[{libraryId:1,itemKey:'ITEM0001'}],collection:null},initialFields:{abstract:true,fulltext:false,citations:false,metrics:false,affiliation:false},createContext:jobId=>({...f.ctx,jobId,signal:new AbortController().signal})});
+ const running=controller.fillGaps();await reached;controller.cancel();assert.equal(observed?.aborted,true);await running;assert.equal(controller.state.phase,'cancelled');controller.dispose();
 });

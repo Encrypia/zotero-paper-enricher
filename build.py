@@ -24,6 +24,8 @@ SKIP_SUFFIXES = {'.md', '.map', '.bak'}
 FORBIDDEN_PARTS = {'node_modules', '__pycache__'}
 
 REQUIRED_ENTRIES = {
+    'content/storage-worker.js',
+    'content/reference-layout-worker.js',
     'manifest.json',
     'bootstrap.js',
     'prefs.js',

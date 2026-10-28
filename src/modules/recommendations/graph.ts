@@ -282,6 +282,12 @@ export function collectionLinkStrength(reasons: readonly RecommendationReasonFac
   return total;
 }
 
+/** 两个方向、多个来源均按已选条目去重；不能把路径数当作关联篇数。 */
+export function directSeedCount(reasons: readonly RecommendationReasonFact[]): number {
+  return new Set(reasons.filter(reason => reason.kind === 'cited_by_collection_item')
+    .flatMap(reason => reason.relatedItemKeys)).size;
+}
+
 /** 去掉重复边，保持首次出现顺序。 */
 export function dedupeEdges(edges: readonly CitationEdge[]): CitationEdge[] {
   const seen = new Set<string>();

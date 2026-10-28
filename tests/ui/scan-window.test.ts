@@ -11,7 +11,9 @@ import type { WriteStatus } from '../../src/contracts/storage.js';
 import { mountScanWindow } from '../../src/ui/dom/scan-window.js';
 import { createScanController, fieldMessageFor, isQuietSkipReason } from '../../src/ui/scan-controller.js';
 import { SCAN_FIELDS, createFieldSelection } from '../../src/ui/types.js';
+import type {ScanControllerOptions} from '../../src/ui/scan-controller.js';
 import { FakeDocument, type FakeElement } from './helpers/fake-dom.js';
+import type { DomWindow } from '../../src/ui/dom/dom-types.js';
 import { metric } from './helpers.js';
 
 const provenance = fixtureProvenance({ provider: 'crossref' });
@@ -23,7 +25,9 @@ function writeOutcome(status: WriteStatus) {
 }
 
 function setup(options: {
+  win?: DomWindow;
   localFacts?: Record<string, { hasFulltext: boolean; journalTitle?: string | null }>;
+  controller?:Partial<ScanControllerOptions>;
 } = {}) {
   const mock = createMockServices({
     identity: {
@@ -44,11 +48,12 @@ function setup(options: {
     localFacts: options.localFacts,
     createContext: (jobId, signal, onProgress) =>
       createMockJobContext({ jobId, signal, reportProgress: onProgress }),
+    ...options.controller,
   });
   controller.setScope({ mode: 'selected_items', items, collection: null });
 
   const doc = new FakeDocument();
-  for (const id of ['config-status', 'progress', 'rows', 'btn-fill', 'btn-cancel', 'btn-reset-options']) {
+  for (const id of ['config-status', 'progress', 'rows', 'btn-fill', 'btn-cancel', 'btn-reset-options', 'progress-log']) {
     doc.addElement(id);
   }
   for (const field of SCAN_FIELDS) doc.addElement(`field-${field}`, 'input');
@@ -58,7 +63,7 @@ function setup(options: {
   const dispose = mountScanWindow({
     controller,
     doc: doc.asDomDocument(),
-    win: null,
+    win: options.win ?? null,
     openExternal: (url) => {
       opened.push(url);
       return true;
@@ -88,7 +93,7 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
     mock.services.metrics.lookupJournal = async () => notFound([], '未配置IF数据源；未配置分区数据源');
     await controller.fillGaps();
     const main = node(doc, 'rows').children.find(row => row.getAttribute('data-key'))!;
-    assert.ok(main.children.at(-1)!.findAll(value => value.className === 'cell-message' && value.textContent.includes('未配置IF数据源')).length);
+    assert.match(main.children.at(-1)!.title,/未配置IF数据源/);
     dispose();
   });
   it('打开 DOI 与保存摘要位于同一个按钮行', async () => {
@@ -113,7 +118,7 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
     await waiting;
     const tr = node(doc, 'rows').children.find(row => row.getAttribute('data-key'))!;
     assert.equal(tr.children[0]!.findAll(node => node.textContent === '补全中…').length, 0);
-    assert.equal(tr.children[1]!.findAll(node => node.textContent === '补全中…').length, 1);
+    assert.match(tr.children[2]!.title,/补全中/);
     assert.equal(tr.children[2]!.findAll(node => node.textContent === '补全中…').length, 0);
     release();
     await running;
@@ -259,10 +264,10 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
     const main = table.children.find((row) => row.getAttribute('data-key'))!;
     const cells = main.findAll((cell) => cell.tag === 'td');
     // 文献 + 摘要/全文/被引/参考文献/Top/国家/机构/期刊名称/分区/IF
-    assert.equal(cells.length, 11, '共 11 列');
+    assert.equal(cells.length, 12, '共 12 列');
     const text = (cell: FakeElement): string => cell.findAll(() => true).map((node) => node.textContent).join('');
     assert.deepEqual(
-      cells.map(text).slice(7, 10),
+      cells.map(text).slice(8, 11),
       ['无', '示例期刊', ''],
       '机构之后依次是期刊名称、分区（分区未查询时按三态留空）',
     );
@@ -410,7 +415,7 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
     await waiting;
 
     // 补全中列表会随进度重画：按下即打开，不依赖鼠标抬起时的 click。
-    table.buttonByText('粘贴')!.fire('mousedown');
+    table.buttonByText('粘贴')!.fire('click');
     assert.ok(table.firstByTag('textarea'), '补全中也能展开粘贴输入框');
 
     release();
@@ -425,6 +430,69 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
     assert.equal(fieldMessageFor('abstract', '摘要查询失败：网络超时'), '摘要查询失败：网络超时');
   });
 
+  it('进度更新保留其他行、输入框、草稿与滚动位置；运行中手动保存立即更新', async () => {
+    const { doc, controller, dispose, mock } = setup();
+    await controller.refreshLocal();
+    const table = node(doc, 'rows');
+    table.buttonByText('粘贴')!.fire('click');
+    const input = table.firstByTag('textarea')!;
+    const text = '用户手动补齐的摘要，后台同时查询其他信息时也应立即保存。'.repeat(3);
+    input.value = text;
+    input.fire('input');
+    input.fire('focus');
+    table.scrollTop = 93;
+    let release!: () => void;
+    let reached!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const waiting = new Promise<void>(resolve => { reached = resolve; });
+    mock.services.citations.statistics = async () => { reached(); await gate; return notFound([], '没有数据'); };
+    const running = controller.fillGaps();
+    await waiting;
+    assert.equal(table.firstByTag('textarea'), input, '字段/进度更新不替换输入框');
+    assert.equal(input.value, text);
+    assert.equal(table.scrollTop, 93);
+    assert.equal(controller.state.phase, 'running');
+    input.fire('blur');
+    assert.equal(table.firstByTag('textarea'), input, '失焦不替换后续要点击的保存按钮');
+    assert.equal((await controller.manualAbstract({ item: items[0]!, text, sourceUrl: null })).ok, true);
+    assert.equal(controller.state.phase, 'running', '手动保存不打断批次');
+    assert.equal(controller.state.rows[0]!.existingAbstract, text, '运行中立即刷新摘要');
+    assert.ok(table.findAll(el => el.textContent === `${text.length} 字`).length);
+    mock.services.storage.readAbstract = async () => succeeded({text,provenance:null,schemaVersion:'1.0.0'}, provenance);
+    release(); await running;
+    assert.equal(controller.state.rows[0]!.existingAbstract, text);
+    dispose();
+  });
+
+  it('纯进度通知不重建主行，手动提示不再含多余前缀', async () => {
+    const { doc, controller, dispose } = setup();
+    await controller.refreshLocal();
+    const table = node(doc, 'rows');
+    const row = table.children[0]!;
+    controller.toggleField('fulltext', false);
+    assert.equal(table.children[0], row);
+    assert.ok(table.findAll(el => el.textContent.startsWith('点「打开 DOI 页面」')).length);
+    assert.equal(table.findAll(el => el.textContent.includes('这条还没有摘要')).length, 0);
+    dispose();
+  });
+
+  it('后台连续通知合并到一帧，关闭窗口取消待绘制任务', async () => {
+    const callbacks: Array<()=>void> = [];
+    const cancelled: number[] = [];
+    const win = { addEventListener:()=>{}, requestAnimationFrame:(callback:()=>void)=>{callbacks.push(callback);return callbacks.length;}, cancelAnimationFrame:(id:number)=>{cancelled.push(id);} } as unknown as DomWindow;
+    const {doc,controller,dispose} = setup({win});
+    await controller.refreshLocal();
+    assert.equal(callbacks.length,1,'多次状态通知只安排一次绘制');
+    callbacks.shift()!();
+    assert.ok(node(doc,'rows').buttonByText('粘贴'));
+    controller.toggleField('fulltext',false);
+    controller.toggleField('abstract',false);
+    assert.equal(callbacks.length,1);
+    dispose();
+    assert.equal(cancelled.length,1);
+    callbacks.shift()!();
+  });
+
   it('已选字段仍是默认值（防止测试与界面默认值脱节）', () => {
     assert.deepEqual(scanFields(), {
       abstract: true,
@@ -434,4 +502,67 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
       affiliation: true,
     });
   });
+});
+
+// Detail and paste share a stable child row, but have independent visibility.
+it('编号、详情和粘贴互不混淆，刷新后输入框保持展开', async () => {
+ const {doc,controller,dispose}=setup();await controller.refreshLocal();
+ const rows=node(doc,'rows');let main=rows.children.find(row=>row.getAttribute('data-key'))!;
+ assert.equal(main.children[0]!.textContent,'1');
+ main.fire('click');
+ let detail=rows.findAll(row=>row.className==='detail-row')[0]!;
+ let manual=rows.findAll(row=>row.className==='manual-box')[0]!;
+ assert.equal(detail.hidden,false);assert.equal(detail.children[0]!.children[0]!.hidden,false);assert.equal(manual.hidden,true);
+ rows.buttonByText('粘贴')!.fire('click');
+ assert.equal(manual.hidden,false);assert.equal(detail.children[0]!.children[0]!.hidden,true);
+ controller.confirmReview(main.getAttribute('data-key')!);
+ assert.equal(rows.findAll(row=>row.className==='manual-box')[0],manual);assert.equal(manual.hidden,false);
+ main=rows.children.find(row=>row.getAttribute('data-key'))!;main.fire('click');
+ assert.equal(manual.hidden,true);assert.equal(detail.children[0]!.children[0]!.hidden,false);dispose();
+});
+
+it('日志定位当前条目而不展开，当前编号与序号一致',async()=>{
+ const {doc,controller,dispose,mock}=setup();await controller.refreshLocal();let release!:()=>void,reached!:()=>void;const gate=new Promise<void>(r=>release=r),waiting=new Promise<void>(r=>reached=r);
+ mock.services.abstract.findAbstract=async()=>{reached();await gate;return notFound()};controller.toggleField('fulltext',false);controller.toggleField('citations',false);controller.toggleField('metrics',false);controller.toggleField('affiliation',false);
+ const running=controller.fillGaps();await waiting;const row=node(doc,'rows').children.find(r=>r.getAttribute('data-key'))!;assert.equal(row.getAttribute('aria-busy'),'true');assert.equal(node(doc,'progress').textContent,'第 1/1 篇');
+ node(doc,'progress-log').fire('click');assert.equal(row.scrollCount,1);assert.equal(row.getAttribute('data-expanded'),'false');controller.cancel();release();await running;dispose();
+});
+
+it('完成或停止后移除旧行处理中的蓝底标记',async()=>{
+ const {doc,controller,dispose,mock}=setup();await controller.refreshLocal();let reached!:()=>void,release!:()=>void;const gate=new Promise<void>(r=>release=r),waiting=new Promise<void>(r=>reached=r);
+ mock.services.abstract.findAbstract=async()=>{reached();await gate;return notFound()};controller.toggleField('fulltext',false);controller.toggleField('citations',false);controller.toggleField('metrics',false);controller.toggleField('affiliation',false);
+ const running=controller.fillGaps();await waiting;assert.equal(node(doc,'rows').children[0]!.getAttribute('aria-busy'),'true');controller.cancel();release();await running;assert.notEqual(node(doc,'rows').children[0]!.getAttribute('aria-busy'),'true');dispose();
+});
+
+it('全文异常显示*，菜单与条目详情独立，取消拆分保留异常',async()=>{
+ const issue={attachment:{libraryId:1,itemKey:'PDF'},itemTitle:'Original title',itemDoi:'10.1000/k1',pdfTitle:'Different PDF title',pdfDoi:null,checkedAt:'2026-10-28'};let requests=0;
+ const {doc,controller,dispose}=setup({localFacts:{'1/K1':{hasFulltext:true}},controller:{readPdfIssue:async()=>issue,resolvePdfIssue:async()=>{requests++;return{ok:false,message:'用户取消拆分'};}}});await controller.refreshLocal();
+ const rows=node(doc,'rows');let main=rows.children.find(row=>row.getAttribute('data-key'))!;
+ assert.ok(main.children[3]!.findAll(el=>el.textContent==='有*').length);assert.equal(requests,0);
+ const link=rows.findAll(el=>el.className==='pdf-issue-trigger')[0]!;link.fire('click');
+ let menu=rows.findAll(el=>el.className==='pdf-issue-menu')[0]!;
+ assert.equal(menu.hidden,false);assert.ok(menu.findAll(el=>el.textContent.includes('Original title')).length);assert.ok(menu.findAll(el=>el.textContent.includes('Different PDF title')).length);
+ assert.equal(main.getAttribute('data-expanded'),'false');
+ rows.buttonByText('拆分为两篇文献')!.fire('click');await new Promise(r=>setTimeout(r,0));assert.equal(requests,1);assert.equal(controller.state.rows[0]!.pdfIssue?.pdfTitle,issue.pdfTitle);
+ const menus=rows.findAll(el=>el.className==='pdf-issue-menu');menu=menus.at(-1)!;assert.equal(menu.hidden,false);assert.ok(menu.findAll(el=>el.textContent.includes('用户取消拆分')).length);dispose();
+});
+
+it('一帧内完成参考文献排序，仅移除*也标绿并在后续绘制保留',async()=>{
+ const callbacks:Array<()=>void>=[];const win={addEventListener:()=>{},requestAnimationFrame:(fn:()=>void)=>{callbacks.push(fn);return callbacks.length;},cancelAnimationFrame:()=>{}} as unknown as DomWindow;
+ const {doc,controller,dispose,mock}=setup({win,localFacts:{'1/K1':{hasFulltext:true}}});let ordered=false;
+ mock.services.storage.readCitationSummary=async(identity,direction)=>succeeded({identity,direction,counts:[],coverage:[],schemaVersion:'1.3.8',count:direction==='references'?3:0,edgeCount:3,pending:false,referenceOrderConfirmed:ordered},provenance);
+ mock.services.citations.fetchEdges=async(identity,direction)=>{ordered=true;return succeeded({identity,direction,edges:[],coverage:[],budgetReached:false,provenance},provenance)};
+ await controller.refreshLocal();while(callbacks.length)callbacks.shift()!();
+ const before=node(doc,'rows').children[0]!.children[5]!;assert.ok(before.findAll(el=>el.textContent==='3*').length);
+ for(const field of ['abstract','fulltext','metrics','affiliation'] as const)controller.toggleField(field,false);controller.toggleColumn('citing',false);
+ await controller.fillGaps();while(callbacks.length)callbacks.shift()!();
+ let cell=node(doc,'rows').children[0]!.children[5]!;assert.ok(cell.findAll(el=>el.textContent==='3').length);assert.equal(cell.getAttribute('data-change'),'updated');
+ controller.confirmReview('1/K1');while(callbacks.length)callbacks.shift()!();cell=node(doc,'rows').children[0]!.children[5]!;assert.equal(cell.getAttribute('data-change'),'updated');dispose();
+});
+
+it('全文默认有*，题名核实后去掉，重开读取已有确认状态',async()=>{
+ let verified=false;const {doc,controller,dispose}=setup({localFacts:{'1/K1':{hasFulltext:true}},controller:{readPdfVerified:async()=>verified,verifyPdf:async()=>{verified=true;return{ok:true,message:'题名对应',hasPdf:true}}}});
+ await controller.refreshLocal();const fulltext=()=>node(doc,'rows').children[0]!.children[3]!.findAll(el=>el.className==='cell-main')[0]!.textContent;
+ assert.equal(fulltext(),'有*');for(const field of ['abstract','citations','metrics','affiliation']as const)controller.toggleField(field,false);
+ await controller.fillGaps();assert.equal(fulltext(),'有');await controller.refreshLocal();assert.equal(fulltext(),'有');dispose();
 });

@@ -76,11 +76,13 @@ import {
   normalizeSemanticScholarId,
   type IdentifierQuery,
 } from './doi.js';
-import { FieldOwnershipError, assertNoForbiddenFields } from './guards.js';
+import { FieldOwnershipError, assertNoForbiddenFields, assertNoForbiddenFieldsCooperatively } from './guards.js';
 import { buildJournalIdentity, buildWorkIdentity, compareIdentity, strongIdentifierFields, workIdentityKey } from './identity.js';
 import type { JournalAliasTable } from './issn.js';
 import { compareVersions, createStorageMigrations, upgradeRecordPayload } from './migrations.js';
 import { cleanText } from './text.js';
+import { citationGraphPending } from '../../contracts/citations.js';
+import {isDoiCitationCache,decodeCitationCache,citationCacheSummary} from './citation-cache.js';
 import type { ZoteroItemRecord, ZoteroLibraryReader, ZoteroWriter } from './zotero.js';
 
 export interface AuditIdentity {
@@ -437,7 +439,6 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
     previousValue?: string | null;
     nextValue?: string | null;
   }): Promise<string | null> => {
-    const previousRecord = await backend.getRecord(input.kind, input.key);
     const nextRecord: StoredRecordEnvelope = {
       kind: input.kind,
       key: input.key,
@@ -445,7 +446,6 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
       payload: input.payload,
       updatedAt: input.ctx.now(),
     };
-    await backend.putRecord(nextRecord);
     /**
      * 撤销快照要复制「写入前 / 写入后」两份完整记录；引文关系图动辄几十 KB，
      * 一次抓取就能攒出十几 MB 的废副本，而目前没有任何界面或 Agent 会撤销这类写入。
@@ -459,9 +459,14 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
         return Number.POSITIVE_INFINITY;
       }
     };
-    const tooLargeForUndo =
+    const canSnapshot = backend.canSnapshotRecord
+      ? await backend.canSnapshotRecord(input.kind, input.key, input.payload, MAX_UNDO_SNAPSHOT_BYTES)
+      : null;
+    const previousRecord = canSnapshot === false ? null : await backend.getRecord(input.kind, input.key);
+    const tooLargeForUndo = canSnapshot !== null ? !canSnapshot :
       snapshotSize(nextRecord.payload) > MAX_UNDO_SNAPSHOT_BYTES ||
       (previousRecord !== null && snapshotSize(previousRecord.payload) > MAX_UNDO_SNAPSHOT_BYTES);
+    await backend.putRecord(nextRecord);
     const undoToken = tooLargeForUndo ? null : newUndoToken();
     if (undoToken) {
       const undoRecord = baseUndo(undoToken, 'record', input.identity, input.ctx.now());
@@ -517,6 +522,22 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
         const record = await reader.getItem(ref);
         if (!record) return notFound<WorkIdentity>([], '条目不在库中');
         return resolveWork(record, ctx);
+      });
+    },
+
+    async splitMismatchedPdf(request,ctx){
+      return run('storage',ctx,async()=>{
+        if(!request.userConfirmed)return notFound<ItemRef>([],'用户未确认，不拆分');
+        if(ctx.signal.aborted)return cancelled<ItemRef>();
+        const parent=await reader.getItem(request.item);
+        if(!parent||await reader.isReadOnly(request.item.libraryId)||request.attachment.libraryId!==request.item.libraryId)return notFound<ItemRef>([],'条目不可写或PDF不在同一文库');
+        if((parent.fields.title??'').trim()!==request.expectedTitle.trim())return notFound<ItemRef>([],'确认后条目题名已改变，未拆分');
+        const title=request.pdfTitle.trim();if(title.length<5||!writer.splitPdfAttachment)return notFound<ItemRef>([],'PDF题名缺失或拆分通道不可用');
+        const doi=request.pdfDoi?normalizeDoi(request.pdfDoi):null;
+        if(ctx.signal.aborted)return cancelled<ItemRef>();
+        const item=await writer.splitPdfAttachment(request.item,request.attachment,title,doi);
+        await backend.appendHistory(itemScope(request.item),historyEntry(ctx,auditFor(ctx),'split_pdf_attachment','attachment',request.attachment.itemKey,item.itemKey,null));
+        return succeeded(item,localProvenance(ctx,'user-confirmed-pdf-split'));
       });
     },
 
@@ -584,9 +605,10 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
         if (current !== null && !request.userConfirmed) {
           return succeeded(skippedOutcome('条目已有摘要且未经用户确认，保留原值'), provenance);
         }
-        if (text.length < MIN_ABSTRACT_CHARACTERS) {
+        const minimum = request.userConfirmed && request.provenance.method === 'manual-paste' ? 1 : MIN_ABSTRACT_CHARACTERS;
+        if (text.length < minimum) {
           return succeeded(
-            skippedOutcome(`候选摘要只有 ${text.length} 字符，少于最低 ${MIN_ABSTRACT_CHARACTERS} 字符`),
+            skippedOutcome(`候选摘要只有 ${text.length} 字符，少于最低 ${minimum} 字符`),
             provenance,
           );
         }
@@ -732,20 +754,50 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
       });
     },
 
+    async readCitationSummary(identity, direction, ctx) {
+      return run('storage', ctx, async () => {
+        const key = graphRecordKey(identity, direction);
+        if (!key) return notFound([], '身份不足');
+        if (backend.getCitationSummary) {
+          const summary = await backend.getCitationSummary(key);
+          return summary ? succeeded(summary, localProvenance(ctx, 'citation-summary')) : notFound([], '尚无引文缓存');
+        }
+        const record = await backend.getRecord('citations', key);
+        if (!record) return notFound([], '尚无引文缓存');
+        if(isDoiCitationCache(record.payload))return succeeded(citationCacheSummary(record.payload),localProvenance(ctx,'citation-summary'));
+        const {edges, ...graph} = record.payload as StoredCitationGraph;
+        return succeeded({...graph, count: graph.counts.find(value => value.count !== null)?.count ?? null, edgeCount: edges.length, pending: citationGraphPending({...graph, edges})}, localProvenance(ctx, 'citation-summary'));
+      });
+    },
+    ...(backend.appendCitationPage ? { async appendCitationPage(graph: StoredCitationGraph, ctx: JobContext) {
+      return run('storage', ctx, async () => {
+        await assertNoForbiddenFieldsCooperatively(graph, '引文页', [FIELD_OWNERSHIP.abstract], ctx.signal);
+        for (const edge of graph.edges) assertProvenance(edge.provenance, '引文边');
+        for (const count of graph.counts) { if (!count.provider.trim()) throw Error('引文计数缺少来源'); createProvenance({provider:count.provider,fetchedAt:count.fetchedAt}); }
+        const key = graphRecordKey(graph.identity, graph.direction);
+        if (!key) return notFound([], '身份不足');
+        const result = await backend.appendCitationPage!({kind:'citations',key,payload:graph,schemaVersion:RECORD_SCHEMA_VERSION,updatedAt:ctx.now()}, recordScope('citations',key), historyEntry(ctx,auditFor(ctx),'checkpoint_citations','citations',null,String(graph.edges.length),null));
+        return succeeded(result, localProvenance(ctx, 'checkpoint-page'));
+      });
+    } } : {}),
     async readCitationGraph(identity, direction, ctx) {
       return run('storage', ctx, async () => {
         const key = graphRecordKey(identity, direction);
         if (!key) return notFound<StoredCitationGraph>([], '身份不足，无法定位已保存的引文图');
         const stored = await backend.getRecord('citations', key);
         if (!stored) return notFound<StoredCitationGraph>([], `尚无 ${direction} 方向的引文图`);
-        return succeeded<StoredCitationGraph>(stored.payload as StoredCitationGraph, localProvenance(ctx, 'plugin-storage'));
+        return succeeded<StoredCitationGraph>(isDoiCitationCache(stored.payload)?decodeCitationCache(stored.payload):stored.payload as StoredCitationGraph, localProvenance(ctx, 'plugin-storage'));
       });
     },
 
     async writeCitationGraph(graph, ctx, options) {
       return run('storage', ctx, async () => {
-        assertNoForbiddenFields(graph, '引文图', [FIELD_OWNERSHIP.abstract]);
-        for (const edge of graph.edges) assertProvenance(edge.provenance, '引文边');
+        await assertNoForbiddenFieldsCooperatively(graph, '引文图', [FIELD_OWNERSHIP.abstract], ctx.signal);
+        for (const [index, edge] of graph.edges.entries()) {
+          assertProvenance(edge.provenance, '引文边');
+          if (index % 256 === 255) await new Promise<void>(resolve => setTimeout(resolve, 0));
+          if (ctx.signal.aborted) return cancelled<WriteOutcome>();
+        }
         for (const count of graph.counts) {
           if (!count.provider.trim()) throw new TypeError('引文计数缺少来源标识');
           createProvenance({ provider: count.provider, fetchedAt: count.fetchedAt });
@@ -753,8 +805,10 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
         const key = graphRecordKey(graph.identity, graph.direction);
         if (!key) return succeeded(skippedOutcome('身份不足（缺少强标识与题名），未保存引文图'), localProvenance(ctx, 'write-citations'));
         const identity = auditFor(ctx);
-        const previous = await backend.getRecord('citations', key);
-        if (previous && JSON.stringify(previous.payload) === JSON.stringify(graph)) return succeeded(skippedOutcome('引文记录未变化'), localProvenance(ctx, 'write-citations'));
+        const matches = backend.recordPayloadMatches
+          ? await backend.recordPayloadMatches('citations', key, graph)
+          : await backend.getRecord('citations', key).then(previous => Boolean(previous && JSON.stringify(previous.payload) === JSON.stringify(graph)));
+        if (matches) return succeeded(skippedOutcome('引文记录未变化'), localProvenance(ctx, 'write-citations'));
         if (options?.checkpoint) {
           await backend.putRecord({kind:'citations',key,payload:graph,schemaVersion:RECORD_SCHEMA_VERSION,updatedAt:ctx.now()});
           await backend.appendHistory(recordScope('citations',key),historyEntry(ctx,identity,'checkpoint_citations','citations',null,String(graph.edges.length),null));
@@ -1235,7 +1289,7 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
 
     async exportJson(ctx) {
       return run('storage', ctx, async () => {
-        const records: StorageExportRecord[] = (await backend.listRecords()).map((record) => ({
+        const records: StorageExportRecord[] = (await backend.listRecords(undefined,{compactCitations:true})).map((record) => ({
           kind: record.kind,
           key: record.key,
           payload: record.payload,
@@ -1385,7 +1439,7 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
           }
           next = { ...affiliation, institutions, countries: [...new Set([...current.countries, ...(affiliation.institutions.length ? [] : affiliation.countries), ...institutions.flatMap(record => known(record.countryCode) ? [record.countryCode!] : known(record.countryName) ? [record.countryName!] : [])])], evidence: [...current.evidence, ...affiliation.evidence] };
         }
-        if (JSON.stringify(current) === JSON.stringify(next)) return succeeded(skippedOutcome('机构与国家内容相同'), provenance);
+        if (JSON.stringify(current) === JSON.stringify(next) || (current && JSON.stringify([current.institutions,current.countries]) === JSON.stringify([next.institutions,next.countries]))) return succeeded(skippedOutcome('机构与国家内容相同'), provenance);
         if (ctx.signal.aborted) return cancelled();
         const undoToken = await persistRecord({ kind: 'affiliation', key, payload: { item: ref, affiliation: next, schemaVersion: RECORD_SCHEMA_VERSION } satisfies StoredAffiliation, ctx, identity: auditFor(ctx), action: 'write_affiliation', field: 'affiliation' });
         return succeeded(writtenOutcome(['affiliation'], undoToken), provenance);

@@ -5,12 +5,16 @@
 <title>条目信息补全</title>
 <style>
 :root{color-scheme:light dark}
-body{font:message-box;line-height:1.4;margin:0;padding:16px 18px 28px;color:CanvasText;background:Canvas}
+html{height:100%;overflow:hidden}
+body{box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0;font:message-box;line-height:1.4;margin:0;padding:16px 18px 8px;color:CanvasText;background:Canvas}
 h1{font-size:1.45em;margin:0 0 6px}
 h2{font-size:1.1em;margin:14px 0 6px}
 p{margin:6px 0}
-.top{position:sticky;top:0;z-index:2;background:Canvas;padding-bottom:8px;border-bottom:1px solid color-mix(in srgb, CanvasText 20%, Canvas)}
-.status-line{font-weight:400;overflow-wrap:anywhere}
+.top{flex:none;position:sticky;top:0;z-index:2;background:Canvas;padding-bottom:8px;border-bottom:1px solid color-mix(in srgb, CanvasText 20%, Canvas)}
+.status-line{font-weight:400;flex:none;max-width:45%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.progress-area{display:flex;align-items:center;gap:8px;flex:1;min-width:180px;overflow:hidden}
+.progress-area .progress{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.progress-area progress{flex:none;width:120px}
 .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
 button,select,input{font:inherit}
 button{padding:7px 13px;border:1px solid CanvasText;background:Canvas;color:CanvasText;border-radius:5px;cursor:pointer}
@@ -26,16 +30,14 @@ button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-vis
 .message-warning{background:color-mix(in srgb, CanvasText 6%, Canvas)}
 .message-error{background:color-mix(in srgb, CanvasText 6%, Canvas);color:CanvasText}
 table{width:100%;min-width:0;border-collapse:collapse;background:Canvas;table-layout:fixed}
-.table-wrap{overflow-y:auto;overflow-x:hidden;max-height:65vh;min-height:160px;overscroll-behavior:contain}
+.table-wrap{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
 th,td{border-bottom:1px solid color-mix(in srgb, CanvasText 20%, Canvas);padding:6px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 th{position:sticky;top:0;background:color-mix(in srgb, CanvasText 6%, Canvas);z-index:1;font-weight:400}
 /* 默认一行（省略号），点行展开下方详情行显示完整内容 */
 tbody tr{cursor:pointer}
 td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 tr[data-expanded="true"]{background:color-mix(in srgb, CanvasText 6%, Canvas)}
-tr[data-expanded="true"] .title-text{white-space:normal;overflow:visible;text-overflow:clip}
-/* 展开后整行都不再省略：标题、国家、机构、期刊名称、分区都要看全 */
-tr[data-expanded="true"] td{white-space:normal;overflow:visible;text-overflow:clip}
+/* 展开仅显示下方详情，主行始终保持一行省略。 */
 .cell-progress{display:block;color:CanvasText;font-weight:400}
 .cell-message{display:block;font-size:11px;color:GrayText;margin-top:4px;overflow-wrap:anywhere}
 .detail-row{cursor:default}
@@ -65,25 +67,30 @@ h1,h2,h3,h4,strong,b,th,label,select,option{font-weight:400}
 a{color:inherit}
 input{accent-color:auto}
 thead label{display:inline-flex;align-items:center;gap:4px}
+.column-number,.cell-number{width:3em;font-variant-numeric:tabular-nums}
+[data-change="added"]{font-weight:600;color:light-dark(#0969da,#79b8ff)}
+[data-change="updated"]{font-weight:600;color:light-dark(#167238,#75d596)}
 </style>
 <link rel="stylesheet" href="chrome://paper-enricher/content/controls.css"/>
 </head>
 <body>
 <div class="top">
 <h1>条目信息补全</h1>
-<p class="status-line" id="config-status" role="status" aria-live="polite">正在载入配置…</p>
 <div class="toolbar">
 <button id="btn-fill" type="button" class="primary">信息补全</button>
 <button id="btn-cancel" type="button" disabled="disabled">停止</button>
 <button id="btn-reset-options" type="button">恢复默认选项</button>
-<progress id="progress-meter" value="0" max="1" aria-label="信息补全进度"></progress>
+<div class="progress-area"><progress id="progress-meter" value="0" max="1" aria-label="信息补全进度"></progress>
 <span class="progress" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">0/0</span>
+<a id="progress-log" class="progress-log" href="#" hidden="hidden" aria-label="定位正在处理的条目"></a>
+<span class="status-line" id="config-status" role="status" aria-live="polite">正在载入配置…</span>
+</div>
 </div>
 </div>
 <div class="table-wrap">
 <table class="header-fit-table" aria-label="文献信息">
 <thead>
-<tr><th scope="col">文献</th><th scope="col"><label><input id="field-abstract" type="checkbox" checked="checked"/>原文摘要</label></th><th scope="col"><label><input id="field-fulltext" type="checkbox" checked="checked"/>全文</label></th><th scope="col"><label><input id="field-citations" type="checkbox" checked="checked"/>被引</label></th><th scope="col"><label><input id="field-referenced" type="checkbox" checked="checked"/>参考文献</label></th><th scope="col"><label><input id="field-top" type="checkbox" checked="checked"/>Top</label></th><th scope="col"><label><input id="field-country" type="checkbox" checked="checked"/>国家</label></th><th scope="col"><label><input id="field-affiliation" type="checkbox" checked="checked"/>机构</label></th><th scope="col"><label><input id="field-journalName" type="checkbox" checked="checked"/>期刊名称</label></th><th scope="col"><label><input id="field-metrics" type="checkbox" checked="checked"/>分区</label></th><th scope="col"><label><input id="field-impactFactor" type="checkbox" checked="checked"/>IF</label></th></tr>
+<tr><th scope="col" class="column-number">序号</th><th scope="col">文献</th><th scope="col"><label><input id="field-abstract" type="checkbox" checked="checked"/>摘要</label></th><th scope="col"><label><input id="field-fulltext" type="checkbox" checked="checked"/>全文</label></th><th scope="col"><label><input id="field-citations" type="checkbox" checked="checked"/>被引</label></th><th scope="col"><label><input id="field-referenced" type="checkbox" checked="checked"/>参考文献</label></th><th scope="col"><label><input id="field-top" type="checkbox" checked="checked"/>Top</label></th><th scope="col"><label><input id="field-country" type="checkbox" checked="checked"/>国家</label></th><th scope="col"><label><input id="field-affiliation" type="checkbox" checked="checked"/>机构</label></th><th scope="col"><label><input id="field-journalName" type="checkbox" checked="checked"/>期刊名称</label></th><th scope="col"><label><input id="field-metrics" type="checkbox" checked="checked"/>分区</label></th><th scope="col"><label><input id="field-impactFactor" type="checkbox" checked="checked"/>IF</label></th></tr>
 </thead>
 <tbody id="rows"></tbody>
 </table>

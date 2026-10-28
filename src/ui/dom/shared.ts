@@ -117,3 +117,22 @@ export function fitHeaderColumns(doc: DomDocument, bodyId: string): void {
     if (width && Number.isFinite(width)) header.style.width = `${Math.max(Math.ceil(width) + 4, Number(header.getAttribute('data-min-width')) || 0)}px`;
   }
 }
+
+/** Jump to the active row without toggling details or taking focus from an editor. */
+export function bindProgressItemLink(doc:DomDocument,bodyId:string,activeKey:()=>string|null):void {
+ const link=doc.getElementById('progress-log');
+ link?.addEventListener('click',event=>{event.preventDefault();const key=activeKey();if(!key)return;const body=doc.getElementById(bodyId);const row=body&&[...body.children].find(row=>row.getAttribute('data-key')===key);row?.scrollIntoView?.({block:'center',behavior:'smooth'});});
+}
+
+/** Keep the title's truncation width identical to the list; never truncate the field. */
+export function renderProgressItemLog(doc:DomDocument,bodyId:string,key:string|null,label:string|null):void {
+ const link=doc.getElementById('progress-log');if(!link)return;
+ const visible=label?.split('\n')[0]??'',separator=visible.lastIndexOf('—');
+ let title=link.querySelector('.progress-log-title'),field=link.querySelector('.progress-log-field');
+ if(!title||!field){title=createElement(doc,'span',{className:'progress-log-title'});field=createElement(doc,'span',{className:'progress-log-field'});link.replaceChildren(title,field);}
+ const body=doc.getElementById(bodyId),row=body&&[...body.children].find(row=>row.getAttribute('data-key')===key);
+ const node=row?.querySelector('.title-text') as (DomElement&{getBoundingClientRect?():{width:number}})|null;
+ title.textContent=node?.textContent??(separator<0?visible:visible.slice(0,separator));field.textContent=separator<0?'':visible.slice(separator);
+ const width=node?.getBoundingClientRect?.().width;if(width&&Number.isFinite(width))title.style.width=`${width}px`;
+ link.title=label??'';link.hidden=!key||!label;
+}

@@ -37,7 +37,7 @@ import type { ItemAddOutcome } from '../../contracts/storage.js';
 import { describeDraftCoverage, resolveDraftCitations } from './draft.js';
 import { describeRecommendation } from './explain.js';
 import { addRecommendationToLibrary, planLibraryAdd } from './library.js';
-import { buildCandidates, collectionLinkStrength, dedupeEdges, type SeedGraph } from './graph.js';
+import { buildCandidates, collectionLinkStrength, directSeedCount, dedupeEdges, type SeedGraph } from './graph.js';
 import { orderRecommendations, resolveRecommendationWeights, scoreCandidate } from './scoring.js';
 import {
   DEFAULT_ALGORITHM_VERSION,
@@ -726,6 +726,8 @@ export function createRecommendationsService(
 
     candidates = candidates.filter(candidate => !seen.has(workKeyOrTitle(candidate.work)));
     candidates.sort((left, right) => {
+      const directDiff = directSeedCount(right.reasons) - directSeedCount(left.reasons);
+      if (directDiff !== 0) return directDiff;
       const diff = collectionLinkStrength(right.reasons) - collectionLinkStrength(left.reasons);
       if (diff !== 0) return diff;
       return left.key < right.key ? -1 : left.key > right.key ? 1 : 0;
@@ -864,7 +866,8 @@ export function createRecommendationsService(
       return notFound<Recommendation[]>(attempts, notes.join('；') || '没有符合条件的新候选');
     }
 
-    const ordered = orderRecommendations(recommendations);
+    // 先看与多少篇已选论文直接相连，旧评分只作同关联数下的次级排序。
+    const ordered = orderRecommendations(recommendations).sort((a,b) => directSeedCount(b.reasons)-directSeedCount(a.reasons));
     ordered.forEach((recommendation, index) => {
       recommendation.rank = index + 1;
     });

@@ -96,7 +96,7 @@ export const DEFAULT_RECOMMENDATION_SETTINGS: Readonly<
 /** 单次推荐最多返回的候选数上限，避免异常请求拖垮界面。 */
 export const MAX_CANDIDATE_CAP = 200;
 
-export const DEFAULT_ALGORITHM_VERSION = 'recommendations/1.1.0';
+export const DEFAULT_ALGORITHM_VERSION = 'recommendations/1.2.0-network';
 
 export interface CandidateGraphStats {
   unresolvedEdges: number;

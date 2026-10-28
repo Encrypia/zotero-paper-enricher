@@ -25,7 +25,7 @@ import {
 } from '../../contracts/results.js';
 import type { CitationsService } from '../../contracts/services.js';
 import type { OutcomeStatus } from '../../contracts/status.js';
-import { isAborted, sleepWithSignal } from '../../core/cancellation.js';
+import { TaskCancelledError, isAborted, sleepWithSignal } from '../../core/cancellation.js';
 import { ProviderFailureError, failureFrom } from '../../core/failure.js';
 import { backoffDelay } from '../../core/retry.js';
 import type { CitationServiceDependencies, SleepFn } from './deps.js';
@@ -96,7 +96,14 @@ export function createCitationsService(deps: CitationServiceDependencies): Citat
   ): Promise<T> {
     for (let attempt = 1; ; attempt += 1) {
       try {
-        return await action();
+        if (ctx.signal.aborted) throw new TaskCancelledError();
+        // Some injected/native providers do not reject promptly on abort. End the
+        // caller immediately; their late result cannot reach checkpoint writes.
+        return await new Promise<T>((resolve,reject) => {
+          const abort = () => reject(new TaskCancelledError());
+          ctx.signal.addEventListener('abort',abort,{once:true});
+          Promise.resolve().then(() => { if(ctx.signal.aborted) throw new TaskCancelledError(); return action(); }).then(resolve,reject).finally(() => ctx.signal.removeEventListener('abort',abort));
+        });
       } catch (error) {
         if (isAborted(ctx.signal)) throw error;
         const providerError = failureFrom(error, providerId);

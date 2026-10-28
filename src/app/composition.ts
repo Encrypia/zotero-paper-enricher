@@ -1,3 +1,9 @@
+import {createPdfMismatchHandler,createPdfIdentityWorkflow} from './adapters/pdf-identity.js';
+import {createPdfIssueStore} from './adapters/pdf-issues.js';
+import {createPdfVerificationRecorder,createPdfVerificationLookup,readPdfVerified} from './adapters/pdf-verification.js';
+import {createPdfReferenceLayoutSource} from './adapters/pdf-reference-layout.js';
+import {createReferenceDoiMatcher} from './adapters/reference-matcher.js';
+import { withPdfReferenceOrder } from './adapters/reference-order.js';
 import { createHeaderSelectionStore } from './adapters/header-selection.js';
 import { createKeywordCatalog } from './keyword-catalog.js';
 import { SERVICE_NAMES, type ServiceMap } from '../contracts/index.js';
@@ -374,7 +380,10 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   });
 
   const gateway = createZoteroFulltextGateway(zotero);
-  const pdfText: PdfTextSource = createPdfTextSource(gateway);
+  const pdfIssues=createPdfIssueStore(prefs);
+  const readPdfLayout=createPdfReferenceLayoutSource(zotero,undefined,createPdfMismatchHandler(zotero,storage,pdfIssues),createPdfVerificationRecorder(zotero,pdfIssues),createPdfVerificationLookup(zotero,pdfIssues));
+  const pdfIdentity=createPdfIdentityWorkflow(zotero,storage,gateway,readPdfLayout,pdfIssues);
+  const pdfText: PdfTextSource = createPdfTextSource(gateway,{guardedExtract:pdfIdentity.guardExtract});
   const fetcher = createZoteroFileFetcher(zotero);
 
   const abstract =
@@ -440,13 +449,13 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
 
   const citations =
     options.overrides?.citations ??
-    createCitationsService({
+    withPdfReferenceOrder(createCitationsService({
       storage,
       settings:withSourceCredentials(settings,sourceCredentials),
       http,
       credentials: { resolve: (ref: string) => credentials.resolve(ref) },
       rateLimiter: createRateLimiter({ minIntervalMs: 1100, blockDurationMs: 60_000 }),
-    });
+    }), storage, gateway, {readLayout:readPdfLayout,match:createReferenceDoiMatcher({http,credential:async provider=>{const ref=await sourceCredentials.activeRef(provider,null);return ref?credentials.resolve(ref):null}})});
 
   const metrics =
     options.overrides?.metrics ??
@@ -657,6 +666,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   };
 
   const paneHandle = {
+    storageBackend: backend.id,
     openExternal:(url:string)=>zotero.launchURL?.(url),
     cloudSyncSettings,
     services,
@@ -708,7 +718,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
         prefs,
         backend,
         credentialStore: credentials,
-        pluginVersion: options.pluginVersion ?? '0.3.97',
+        pluginVersion: options.pluginVersion ?? '0.3.108',
         contractsVersion: CONTRACTS_VERSION,
         pdfText,
         now,
@@ -725,10 +735,14 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     preferences,
     logger: logger.child('ui'),
     pdfText,
-    createContext: (jobId: string) => createJobContext(jobId, new AbortController().signal),
+    verifyPdf:pdfIdentity.verifyItem,
+    createContext: (jobId, signal, onProgress) => createJobContext(jobId, signal ?? new AbortController().signal,onProgress),
     extraTools: () => agentIntegration?.menuItems ?? [],
     extraWindowArgs: () =>
       ({
+        readPdfIssue:pdfIdentity.readIssue,
+        readPdfVerified:(item:import('../contracts/identity.js').ItemRef)=>readPdfVerified(zotero,pdfIssues,item),
+        resolvePdfIssue:pdfIdentity.resolveIssue,
         cloudSyncSettings,
         sourceCredentials,
         openExternal:paneHandle.openExternal,
@@ -892,6 +906,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       itemColumns.unregister();
       ui.unregisterAllWindows();
       await registry.stopAll({ services: container, logger });
+      await backend.close?.();
       events.clear();
       delete sharedZotero.paperEnricherApp;
       started = false;

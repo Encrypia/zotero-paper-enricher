@@ -73,3 +73,15 @@ test('仅国家的记录可独立保存，随后补机构不丢失已存国家',
   const stored=(await fixture.storage.affiliations!.readAffiliation(ref,fixture.ctx)).value!;
   assert.deepEqual(stored.countries,['US']);assert.equal(stored.institutions[0]!.institutionName,'University');
 });
+
+test('机构已有但国家查无结果：保留机构，跳过无新增信息的写入与审计',async()=>{
+  const fixture=setup();const known=value('Existing Historical Institute');
+  known.countries=[];known.institutions[0]!.countryCode=null;known.institutions[0]!.countryName=null;
+  await fixture.storage.affiliations!.writeAffiliation(ref,known,fixture.ctx);
+  const before=JSON.stringify(await fixture.backend.listRecords('affiliation'));
+  const history=await fixture.backend.listHistory('record:affiliation:1/ITEM0001');
+  const result=await fixture.storage.affiliations!.writeAffiliation(ref,createWorkAffiliation(),fixture.ctx);
+  assert.equal(result.value?.status,'skipped');
+  assert.equal(JSON.stringify(await fixture.backend.listRecords('affiliation')),before);
+  assert.equal((await fixture.backend.listHistory('record:affiliation:1/ITEM0001')).length,history.length);
+});

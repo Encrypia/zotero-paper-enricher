@@ -11,6 +11,7 @@ import { createMemoryPreferenceStore } from '../../ui/settings-state.js';
 import type { TermLibrary } from '../../ui/terms.js';
 
 interface AiArgs {
+  readPdfVerified?:(item:import('../../contracts/identity.js').ItemRef)=>Promise<boolean>;
   headerSelections?: HeaderSelectionStore;
   termLibrary?: TermLibrary;
   onItemSaved?: (item: import('../../contracts/identity.js').ItemRef) => void;
@@ -33,6 +34,7 @@ if (!args?.services) {
   const services = args.services;
   const store = args.preferenceStore ?? createMemoryPreferenceStore(args.preferences);
   const controller = createAiController({ headerSelections: args.headerSelections, services, preferences: store, loadMaterial: args.loadAiMaterial,
+    readPdfVerified:args.readPdfVerified,
     termLibrary: args.termLibrary,
     onItemSaved: args.onItemSaved,
     generateKeywords: (material, ctx) => generateAiKeywordIndex(material, services.ai, ctx),
@@ -44,7 +46,9 @@ if (!args?.services) {
   async function withStoredFacts(items: readonly AiWindowItemInput[]): Promise<AiWindowItemInput[]> {
     const ctx = args?.createContext?.('window-ai-read') ?? null;
     if (!ctx) return [...items];
-    return enrichAiItems(items, services, ctx);
+    const enriched=await enrichAiItems(items, services, ctx);
+    if(args?.readPdfVerified)for(const entry of enriched)entry.pdfVerified=await args.readPdfVerified(entry.item);
+    return enriched;
   }
 
   void withStoredFacts(inputs).then((items) => {

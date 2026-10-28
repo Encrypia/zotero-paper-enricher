@@ -1,3 +1,4 @@
+import {renderCitationCountCell} from '../../src/ui/display.js';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { createProviderError } from '../../src/contracts/errors.js';
@@ -233,4 +234,10 @@ describe('材料哈希', () => {
     );
     assert.notEqual(sha256Hex('摘要 A'), sha256Hex('摘要 B'));
   });
+});
+
+it('空和零不带续抓或未排序标记，非零可同时显示*+',()=>{
+ assert.equal(renderCitationCountCell(null,'referenced',true,true).text,'无');
+ assert.equal(renderCitationCountCell(0,'referenced',true,true).text,'0');
+ assert.equal(renderCitationCountCell(12,'referenced',true,true).text,'12*+');
 });

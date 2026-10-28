@@ -211,6 +211,17 @@ export function createZoteroLibraryGateway(zotero: RuntimeZotero): ZoteroGateway
       await save(item);
     },
 
+    async splitPdfAttachment(parentRef,attachmentRef,title,doi){
+      const parent=await itemByRef(parentRef),pdf=await itemByRef(attachmentRef) as (RuntimeItem&{parentID:number|null;save():Promise<number>})|null;
+      const db=(zotero as RuntimeZotero&{DB?:{executeTransaction<T>(fn:()=>Promise<T>):Promise<T>}}).DB;
+      if(!parent||!pdf||!db||!zotero.Item||pdf.attachmentContentType!=='application/pdf'||pdf.parentID!==parent.id)throw Error('PDF 归属已改变或事务通道不可用，未拆分');
+      const oldParent=pdf.parentID;
+      try{return await db.executeTransaction(async()=>{
+        const item=new zotero.Item!('journalArticle') as RuntimeItem&{save():Promise<number>};item.libraryID=parent.libraryID;item.setField('title',title);if(doi)item.setField('DOI',doi);for(const id of parent.getCollections())item.addToCollection?.(id);
+        await item.save();pdf.parentID=item.id;await pdf.save();return {libraryId:item.libraryID,itemKey:item.key};
+      });}catch(error){pdf.parentID=oldParent;throw error;}
+    },
+
     async createItem(input: NewZoteroItem) {
       const ctor = zotero.Item;
       if (!ctor) throw new Error('Zotero.Item 构造器不可用');

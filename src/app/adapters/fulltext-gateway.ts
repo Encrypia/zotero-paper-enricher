@@ -115,6 +115,7 @@ export function createZoteroFulltextGateway(zotero: RuntimeZotero): FulltextGate
 }
 
 export interface PdfTextSourceOptions {
+  guardedExtract?: (attachment:AttachmentRef,maxPages:number|null,ctx:JobContext)=>Promise<PdfTextLayer|null>;
   /** 片段上限；默认 40（与 fulltext 默认一致）。 */
   maxFragments?: number;
   fragmentSize?: number;
@@ -147,7 +148,7 @@ export function createPdfTextSource(
       if (!candidate) {
         return notFound<LocatedText>([], '没有可用的本地 PDF 附件');
       }
-      const layer = await gateway.extractPdfText(candidate.attachment, maxPages);
+      const layer = options.guardedExtract ? await options.guardedExtract(candidate.attachment,maxPages,ctx) : await gateway.extractPdfText(candidate.attachment, maxPages);
       if (!layer) {
         return notFound<LocatedText>([], '无法抽取文本层（文件缺失、非 PDF 或解析失败）');
       }

@@ -142,3 +142,12 @@ describe('写入预览：只读扫描与写入分离', () => {
     assert.match(describePlanForItem(plan, key), /写入原文摘要/);
   });
 });
+
+it('抓完来源不等于完成排序：有PDF的*参考文献仍须进入执行计划',()=>{
+ const row=scanned({localFulltext:true,citations:{status:'success',value:{statistics:null,cachedCiting:true,cachedReferenced:true},error:null,note:null}});
+ row.stored.citationCounts.referenced=3;row.stored.referenceOrderConfirmed=false;
+ const selected=createFieldSelection({abstract:false,fulltext:false,metrics:false,affiliation:false,citations:true,columns:{referenced:true,citing:false}});
+ assert.equal(planWrites([row],{fields:selected}).writes.length,1);
+ assert.equal(planWrites([{...row,localFulltext:false}],{fields:selected}).writes.length,0);
+ assert.equal(planWrites([row],{fields:{...selected,columns:{referenced:false,citing:true}}}).writes.length,0);
+});

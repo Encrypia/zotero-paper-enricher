@@ -8,6 +8,7 @@
 import type { DomDocument, DomEvent } from '../../../src/ui/dom/dom-types.js';
 
 export class FakeElement {
+  readonly style={width:'',display:''};
   textContent = '';
   className = '';
   title = '';
@@ -20,7 +21,10 @@ export class FakeElement {
   readonly attributes = new Map<string, string>();
   readonly children: FakeElement[] = [];
   focusCount = 0;
+  scrollCount = 0;
+  scrollIntoView() { this.scrollCount += 1; }
   private readonly listeners = new Map<string, Array<(event: DomEvent) => void>>();
+  private parent: FakeElement | null = null;
 
   constructor(readonly tag: string) {
     this.tagName = tag.toUpperCase();
@@ -36,11 +40,27 @@ export class FakeElement {
     this.attributes.delete(name);
   }
   append(...nodes: FakeElement[]): void {
+    for (const node of nodes) { node.remove(); node.parent = this; }
     this.children.push(...nodes);
   }
   replaceChildren(...nodes: FakeElement[]): void {
+    for (const node of this.children) node.parent = null;
     this.children.length = 0;
-    this.children.push(...nodes);
+    this.append(...nodes);
+  }
+  remove(): void {
+    if (!this.parent) return;
+    const index = this.parent.children.indexOf(this);
+    if (index >= 0) this.parent.children.splice(index, 1);
+    this.parent = null;
+  }
+  replaceWith(...nodes: FakeElement[]): void {
+    const parent = this.parent;
+    if (!parent) return;
+    const index = parent.children.indexOf(this);
+    for (const node of nodes) { node.remove(); node.parent = parent; }
+    parent.children.splice(index, 1, ...nodes);
+    this.parent = null;
   }
   addEventListener(type: string, listener: (event: DomEvent) => void): void {
     const list = this.listeners.get(type) ?? [];

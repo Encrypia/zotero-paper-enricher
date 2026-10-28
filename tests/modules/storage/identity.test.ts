@@ -322,3 +322,10 @@ describe('记录键', () => {
     assert.equal(workIdentityKey({}), null);
   });
 });
+
+it('出版社HTML页面路由不制造DOI冲突，真正不同DOI仍拒绝', () => {
+ const result=harvestIdentifiers({fields:{DOI:'10.1515/zna-1968-1247',url:'https://www.degruyter.com/document/doi/10.1515/zna-1968-1247/html'}});
+ assert.equal(result.doi,'10.1515/zna-1968-1247');assert.deepEqual(result.conflicts,[]);
+ assert.ok(harvestIdentifiers({fields:{DOI:'10.1515/zna-1968-1247',url:'https://www.degruyter.com/document/doi/10.1515/another/html'}}).conflicts.length);
+ assert.equal(normalizeDoi('10.1234/valid/html'),'10.1234/valid/html','raw DOI suffix must remain intact');
+});

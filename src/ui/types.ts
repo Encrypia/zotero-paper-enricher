@@ -86,7 +86,7 @@ export const SCAN_FIELDS = ['abstract', 'fulltext', 'citations', 'metrics', 'aff
 export type ScanField = (typeof SCAN_FIELDS)[number];
 
 export const SCAN_FIELD_LABELS: Readonly<Record<ScanField, string>> = {
-  abstract: '原文摘要',
+  abstract: '摘要',
   fulltext: '全文',
   citations: '引用与被引',
   metrics: '期刊指标',
@@ -102,7 +102,7 @@ export const SCAN_FIELD_HINTS: Readonly<Record<ScanField, string>> = {
 };
 
 export const SCAN_COLUMNS = [
-  { key: 'abstract', group: 'abstract', id: 'field-abstract', label: '原文摘要' },
+  { key: 'abstract', group: 'abstract', id: 'field-abstract', label: '摘要' },
   { key: 'fulltext', group: 'fulltext', id: 'field-fulltext', label: '全文' },
   { key: 'citing', group: 'citations', id: 'field-citations', label: '被引' },
   { key: 'referenced', group: 'citations', id: 'field-referenced', label: '参考文献' },
@@ -184,6 +184,7 @@ export interface StoredFacts {
   citationCounts: { citing: number | null; referenced: number | null };
   /** 总次数已知也可能仍需继续抓取文献关系；旧调用方可不提供。 */
   citationPending?: { citing: boolean; referenced: boolean };
+  referenceOrderConfirmed?: boolean;
 }
 
 export function emptyStoredFacts(): StoredFacts {
@@ -195,6 +196,8 @@ export function emptyStoredFacts(): StoredFacts {
 }
 
 export interface ScannedItem {
+  pdfVerified?:boolean;
+  pdfIssue?:PdfIdentityIssue|null;
   unsupportedReason?: string | null;
   fieldMessages?: Partial<Record<ScanField, string>>;
   item: ItemRef;
@@ -218,6 +221,11 @@ export interface ScannedItem {
   localFulltextPages: number | null;
   /** 指标来自本地期刊缓存时为 true（不必再写一次）。 */
   metricsFromCache: boolean;
+}
+
+export interface PdfIdentityIssue {
+  attachment:{libraryId:number;itemKey:string};
+  itemTitle:string;itemDoi:string|null;pdfTitle:string;pdfDoi:string|null;checkedAt:string;
 }
 
 export function itemKeyOf(item: ItemRef): string {

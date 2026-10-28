@@ -45,7 +45,7 @@ export const MENU_CONTRIBUTIONS: readonly MenuContribution[] = [
   },
   {
     id: 'pe-recommend-menu',
-    label: '推荐相关文献',
+    label: '引文网络发现',
     window: 'recommend',
     contexts: ['item', 'collection'],
     order: 30,
@@ -98,11 +98,11 @@ export const WINDOW_DESCRIPTORS: Readonly<Record<UiWindowKind, WindowDescriptor>
   recommend: {
     kind: 'recommend',
     id: 'pe-recommend-window',
-    title: '推荐相关文献',
+    title: '引文网络发现',
     contentPath: 'content/recommend.xhtml',
     scriptPath: 'content/recommend-window.js',
-    width: 940,
-    height: 700,
+    width: 1200,
+    height: 800,
     resizable: true,
   },
   settings: {

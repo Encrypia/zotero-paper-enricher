@@ -54,6 +54,7 @@ export interface NewZoteroItem {
 
 /** 唯一的 Zotero 写入接口；只有 storage 服务可以调用。 */
 export interface ZoteroWriter {
+  splitPdfAttachment?(parent:ItemRef,attachment:ItemRef,title:string,doi:string|null):Promise<ItemRef>;
   /** value 为 null 时清除字段。 */
   setField(ref: ItemRef, field: string, value: string | null): Promise<void>;
   addTags(ref: ItemRef, tags: readonly string[]): Promise<void>;
