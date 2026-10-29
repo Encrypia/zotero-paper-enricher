@@ -1,3 +1,5 @@
+import {readPdfBibliography} from './pdf-bibliography.js';
+import {throwIfAborted} from '../../core/cancellation.js';
 import type { CollectionRef, ItemRef } from '../../contracts/identity.js';
 import { itemRefKey } from '../../contracts/identity.js';
 import type { JobContext } from '../../contracts/jobs.js';
@@ -211,14 +213,22 @@ export function createZoteroLibraryGateway(zotero: RuntimeZotero): ZoteroGateway
       await save(item);
     },
 
-    async splitPdfAttachment(parentRef,attachmentRef,title,doi){
+    async splitPdfAttachment(parentRef,attachmentRef,title,doi,ctx){
       const parent=await itemByRef(parentRef),pdf=await itemByRef(attachmentRef) as (RuntimeItem&{parentID:number|null;save():Promise<number>})|null;
       const db=(zotero as RuntimeZotero&{DB?:{executeTransaction<T>(fn:()=>Promise<T>):Promise<T>}}).DB;
       if(!parent||!pdf||!db||!zotero.Item||pdf.attachmentContentType!=='application/pdf'||pdf.parentID!==parent.id)throw Error('PDF 归属已改变或事务通道不可用，未拆分');
-      const oldParent=pdf.parentID;
+      const oldParent=pdf.parentID,expectedTitle=String(parent.getField('title'));
+      const selected=zotero.getMainWindow?.()?.ZoteroPane?.getSelectedCollection?.(false);
+      const targets=selected&&typeof selected==='object'&&selected.libraryID===parent.libraryID?[selected.id]:parent.getCollections();
+      const metadata=await readPdfBibliography(zotero,title,doi,ctx);throwIfAborted(ctx?.signal);
+      if(pdf.parentID!==oldParent||String(parent.getField('title'))!==expectedTitle)throw Error('解析期间原条目或 PDF 归属已变化，未拆分');
       try{return await db.executeTransaction(async()=>{
-        const item=new zotero.Item!('journalArticle') as RuntimeItem&{save():Promise<number>};item.libraryID=parent.libraryID;item.setField('title',title);if(doi)item.setField('DOI',doi);for(const id of parent.getCollections())item.addToCollection?.(id);
-        await item.save();pdf.parentID=item.id;await pdf.save();return {libraryId:item.libraryID,itemKey:item.key};
+        throwIfAborted(ctx?.signal);
+        const item=new zotero.Item!('journalArticle') as RuntimeItem&{save():Promise<number>};item.libraryID=parent.libraryID;
+        for(const [field,value]of Object.entries(metadata.fields))item.setField(field,value);
+        if(metadata.creators.length)item.setCreators?.(metadata.creators);
+        for(const id of targets)item.addToCollection?.(id);
+        await item.save();throwIfAborted(ctx?.signal);pdf.parentID=item.id;await pdf.save();return {libraryId:item.libraryID,itemKey:item.key};
       });}catch(error){pdf.parentID=oldParent;throw error;}
     },
 

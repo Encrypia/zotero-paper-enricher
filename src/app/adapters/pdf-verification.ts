@@ -1,3 +1,4 @@
+import {primaryLocalPdf} from './primary-pdf.js';
 import type {ItemRef,WorkIdentity} from '../../contracts/identity.js';
 import type {AttachmentRef} from '../../contracts/fulltext.js';
 import type {JobContext} from '../../contracts/jobs.js';
@@ -23,8 +24,7 @@ export function createPdfVerificationRecorder(zotero:RuntimeZotero,issues:PdfIss
 export async function readPdfVerified(zotero:RuntimeZotero,issues:PdfIssueStore,item:ItemRef):Promise<boolean>{
  const record=issues.readVerified?.(item);if(!record)return false;
  const parent=await zotero.Items?.getByLibraryAndKeyAsync(item.libraryId,item.itemKey);if(!parent)return false;
- let primary:RuntimeItem|undefined;
- for(const id of parent.getAttachments()){const raw=await zotero.Items?.getAsync(id),pdf=Array.isArray(raw)?raw[0]:raw;if(pdf?.attachmentContentType==='application/pdf'&&await pdf.fileExists()){primary=pdf;break;}}
+ const primary=await primaryLocalPdf(zotero,parent);
  const doi=String(parent.getField('DOI')||'').trim().replace(/^https?:\/\/(?:dx\.)?doi\.org\//i,'').toLowerCase();
  const valid=primary?.key===record.attachment.itemKey&&primary.libraryID===record.attachment.libraryId&&String(parent.getField('title'))===record.itemTitle&&doi===(record.itemDoi??'').toLowerCase()&&await pdfModifiedTime(zotero,record.attachment)===record.modifiedTime;
  if(!valid)issues.writeVerified?.(item,null);return valid;

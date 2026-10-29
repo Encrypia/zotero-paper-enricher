@@ -81,6 +81,7 @@ export type ScanAction =
   | { type: 'fill_started'; total: number }
   | { type: 'item_started'; key: string; label: string }
   | { type: 'item_updated'; row: ScannedItem }
+  | { type:'pdf_items_inserted';after:ItemRef;rows:ScannedItem[] }
   | { type: 'scope_changed'; scope: ScopeSelection }
   | { type: 'field_toggled'; field: ScanField; enabled: boolean }
   | { type: 'options_reset'; fields: FieldSelection }
@@ -162,7 +163,17 @@ export function reduceScan(state: ScanWindowState, action: ScanAction): ScanWind
     case 'item_updated': {
       const key = itemKeyOf(action.row.item);
       const exists = state.rows.some(row => itemKeyOf(row.item) === key);
-      return { ...state, rows: exists ? state.rows.map(row => itemKeyOf(row.item) === key ? action.row : row) : [...state.rows, action.row] };
+      return { ...state, rows: exists ? state.rows.map(row => itemKeyOf(row.item) === key ? {...action.row,newlyCreated:row.newlyCreated||action.row.newlyCreated} : row) : [...state.rows, action.row] };
+    }
+    case 'pdf_items_inserted': {
+      const keys=new Set(action.rows.map(row=>itemKeyOf(row.item)));
+      const rows=state.rows.filter(row=>!keys.has(itemKeyOf(row.item)));
+      const index=rows.findIndex(row=>itemKeyOf(row.item)===itemKeyOf(action.after));
+      rows.splice(index<0?rows.length:index+1,0,...action.rows);
+      const items=state.scope.items.filter(item=>!keys.has(itemKeyOf(item)));
+      const position=items.findIndex(item=>itemKeyOf(item)===itemKeyOf(action.after));
+      items.splice(position<0?items.length:position+1,0,...action.rows.map(row=>row.item));
+      return {...state,rows,scope:{...state.scope,items}};
     }
     case 'scope_changed': {
       if (busy(state)) return state;

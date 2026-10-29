@@ -7,8 +7,8 @@ import { currentWindow } from '../../ui/dom/dom-types.js';
 import type { ItemRef } from '../../contracts/identity.js';interface ScanArgs {
   readPdfVerified?:(item:ItemRef)=>Promise<boolean>;
   readPdfIssue?:(item:ItemRef)=>Promise<import('../../ui/types.js').PdfIdentityIssue|null>;
-  resolvePdfIssue?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string}>;
-  verifyPdf?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;hasPdf:boolean}>;
+  resolvePdfIssue?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;createdItems?:ItemRef[]}>;
+  verifyPdf?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;hasPdf:boolean;createdItems?:ItemRef[]}>;
   refreshLocalFacts?: (item:ItemRef)=>Promise<{hasFulltext:boolean;fulltextPages?:number|null}>;
   headerSelections?: HeaderSelectionStore;
   supportsItem?: (item: ItemRef) => Promise<boolean>;

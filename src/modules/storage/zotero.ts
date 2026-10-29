@@ -5,6 +5,7 @@
  * 测试与离线开发不得接触真实文库。
  */
 
+import type {JobContext} from '../../contracts/jobs.js';
 import type { CollectionRef, ItemRef } from '../../contracts/identity.js';
 import { itemRefKey } from '../../contracts/identity.js';
 import type { IdentifierQuery } from './doi.js';
@@ -54,7 +55,7 @@ export interface NewZoteroItem {
 
 /** 唯一的 Zotero 写入接口；只有 storage 服务可以调用。 */
 export interface ZoteroWriter {
-  splitPdfAttachment?(parent:ItemRef,attachment:ItemRef,title:string,doi:string|null):Promise<ItemRef>;
+  splitPdfAttachment?(parent:ItemRef,attachment:ItemRef,title:string,doi:string|null,ctx?:JobContext):Promise<ItemRef>;
   /** value 为 null 时清除字段。 */
   setField(ref: ItemRef, field: string, value: string | null): Promise<void>;
   addTags(ref: ItemRef, tags: readonly string[]): Promise<void>;

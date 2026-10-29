@@ -259,18 +259,10 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
   const rendered = new Map<string, { source: ScannedItem; stamp: string; tr: DomElement;
     detail: ReturnType<typeof detailRow> | null; manual: ManualSection | null; hasAbstract: boolean }>();
   let order = '';
-  let lastPhase = controller.state.phase;
+  const changeMarks=new Map<string,Map<number,string>>();
 
   const render = (): void => {
     const state = controller.state;
-    if (state.phase === 'running' && lastPhase !== 'running') {
-      for (const [key, value] of rendered) {
-        const cells = [...value.tr.children].slice(2);
-        initialValues.set(key,cells.map(cell => cell.textContent ?? ''));
-        for (const cell of cells) cell.removeAttribute('data-change');
-      }
-    }
-    lastPhase = state.phase;
     for (const { column, input } of fieldInputs) if (input) { input.checked = columnEnabled(state.fields, column); input.disabled = canCancel(state); }
     fillButton.disabled = !canFill(state);
     cancelButton.disabled = !canCancel(state);
@@ -280,7 +272,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
     status.hidden = !notice;
     setProgress(progress, state.progress.completed, state.progress.total, doc.getElementById('progress-log') ? null : state.progress.currentLabel);
     const position=state.activeItemKey ? state.scope.items.findIndex(item=>itemKeyOf(item)===state.activeItemKey)+1 : 0;
-    if(position>0)progress.textContent=`第 ${position}/${state.progress.total} 篇`;
+    if(position>0)progress.textContent=`第 ${position}/${state.rows.length} 篇`;
     const meter = doc.getElementById('progress-meter');
     meter?.setAttribute('max', String(Math.max(1, state.progress.total)));
     meter?.setAttribute('value', String(state.progress.completed));
@@ -299,6 +291,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       if (previous?.source === row && previous.stamp === stamp) continue;
       const tr = doc.createElement('tr');
       tr.setAttribute('data-key', itemKeyOf(row.item));
+      if(row.newlyCreated)tr.setAttribute('data-new-item','true');
       tr.setAttribute('data-row-parity', rowIndex % 2 ? 'odd' : 'even');
       const title = options.resolveTitle?.(row.item) ?? row.label;
       const titleNode = titleCell(doc, title, row.label, [formatYear(row.year), row.journalTitle ?? '期刊未知']);
@@ -494,10 +487,13 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
         const clean = (value: string) => value.replace(/[+*]/g, '').trim();
         const present = (value: string) => !/^(?:|无|无粘贴|—|失败|查询失败|未查询|\?)$/.test(clean(value));
         if (values[i] !== baseline[i] && present(values[i] ?? '') && cell.className.includes('cell-value')) {
-          cell.setAttribute('data-change', present(baseline[i] ?? '') ? 'updated' : 'added');
+          const mark=present(baseline[i] ?? '') ? 'updated' : 'added';
+          let marks=changeMarks.get(key);if(!marks){marks=new Map();changeMarks.set(key,marks)}marks.set(i+2,mark);
+          cell.setAttribute('data-change',mark);
         }
       });
-      if(referenceOrderBaseline.get(key)===false&&row.stored.referenceOrderConfirmed===true){tr.children[5]?.setAttribute('data-change','updated');}
+      if(referenceOrderBaseline.get(key)===false&&row.stored.referenceOrderConfirmed===true){let marks=changeMarks.get(key);if(!marks){marks=new Map();changeMarks.set(key,marks)}marks.set(5,'updated');}
+      for(const [index,mark]of changeMarks.get(key)??[])tr.children[index]?.setAttribute('data-change',mark);
       rendered.set(key, { source: row, stamp, tr, detail, manual, hasAbstract });
     }
     renderProgressItemLog(doc,'rows',state.activeItemKey,state.progress.currentLabel);
@@ -527,7 +523,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
   let disposed = false;
   const unsubscribe = controller.subscribe(() => {
     const state=controller.state;
-    if(state.phase==='running'&&observedPhase!=='running'){referenceOrderBaseline.clear();for(const row of state.rows)referenceOrderBaseline.set(itemKeyOf(row.item),row.stored.referenceOrderConfirmed);}
+    if(state.phase==='running'&&observedPhase!=='running'){for(const [key,value]of rendered)initialValues.set(key,[...value.tr.children].slice(2).map(cell=>cell.textContent??''));referenceOrderBaseline.clear();for(const row of state.rows)referenceOrderBaseline.set(itemKeyOf(row.item),row.stored.referenceOrderConfirmed);}
     observedPhase=state.phase;
     if (!win?.requestAnimationFrame) { render(); return; }
     if (frame !== null) return;

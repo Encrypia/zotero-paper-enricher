@@ -532,10 +532,10 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
         const parent=await reader.getItem(request.item);
         if(!parent||await reader.isReadOnly(request.item.libraryId)||request.attachment.libraryId!==request.item.libraryId)return notFound<ItemRef>([],'条目不可写或PDF不在同一文库');
         if((parent.fields.title??'').trim()!==request.expectedTitle.trim())return notFound<ItemRef>([],'确认后条目题名已改变，未拆分');
-        const title=request.pdfTitle.trim();if(title.length<5||!writer.splitPdfAttachment)return notFound<ItemRef>([],'PDF题名缺失或拆分通道不可用');
+        const title=request.pdfTitle.trim();if(title.length<1||!writer.splitPdfAttachment)return notFound<ItemRef>([],'PDF题名缺失或拆分通道不可用');
         const doi=request.pdfDoi?normalizeDoi(request.pdfDoi):null;
         if(ctx.signal.aborted)return cancelled<ItemRef>();
-        const item=await writer.splitPdfAttachment(request.item,request.attachment,title,doi);
+        const item=await writer.splitPdfAttachment(request.item,request.attachment,title,doi,ctx);
         await backend.appendHistory(itemScope(request.item),historyEntry(ctx,auditFor(ctx),'split_pdf_attachment','attachment',request.attachment.itemKey,item.itemKey,null));
         return succeeded(item,localProvenance(ctx,'user-confirmed-pdf-split'));
       });

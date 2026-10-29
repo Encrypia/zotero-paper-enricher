@@ -196,6 +196,7 @@ export function emptyStoredFacts(): StoredFacts {
 }
 
 export interface ScannedItem {
+  newlyCreated?:boolean;
   pdfVerified?:boolean;
   pdfIssue?:PdfIdentityIssue|null;
   unsupportedReason?: string | null;

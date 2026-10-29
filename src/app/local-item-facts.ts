@@ -1,3 +1,4 @@
+import {primaryLocalPdf} from './adapters/primary-pdf.js';
 import type { ItemRef } from '../contracts/identity.js';
 import type { RuntimeZotero } from './runtime.js';
 
@@ -20,17 +21,14 @@ export async function inspectLocalItem(zotero: RuntimeZotero, ref: ItemRef): Pro
   const journalFields = {
     journalTitle: String(item.getField('publicationTitle') ?? '').trim() || null,
   };
-  for (const id of item.getAttachments()) {
-    const raw = await zotero.Items?.getAsync(id);
-    const attachment = Array.isArray(raw) ? raw[0] : raw;
-    if (attachment?.attachmentContentType === 'application/pdf' && await attachment.fileExists()) {
+  const attachment=await primaryLocalPdf(zotero,item);
+  if(attachment){
       let fulltextPages: number | null = null;
       try {
-        const pages = await zotero.Fulltext?.getPages(id);
+        const pages = await zotero.Fulltext?.getPages(attachment.id);
         if (pages && Number.isInteger(pages.total) && pages.total! > 0) fulltextPages = pages.total!;
       } catch { /* Page metadata may not be indexed; never extract the PDF here. */ }
       return { itemType: item.itemType, title: item.getField('title'), hasFulltext: true, fulltextPages, ...journalFields };
-    }
   }
   return {
     itemType: item.itemType,

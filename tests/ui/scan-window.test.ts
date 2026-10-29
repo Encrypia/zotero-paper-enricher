@@ -566,3 +566,40 @@ it('全文默认有*，题名核实后去掉，重开读取已有确认状态',a
  assert.equal(fulltext(),'有*');for(const field of ['abstract','citations','metrics','affiliation']as const)controller.toggleField(field,false);
  await controller.fillGaps();assert.equal(fulltext(),'有');await controller.refreshLocal();assert.equal(fulltext(),'有');dispose();
 });
+
+it('未勾选全文列也先核验本地PDF，未确认前不查询其他字段',async()=>{
+ let checks=0,queries=0;
+ const {controller,dispose,mock}=setup({localFacts:{'1/K1':{hasFulltext:true}},controller:{verifyPdf:async()=>{checks++;return{ok:false,message:'保留 *',hasPdf:true}}}});
+ mock.services.abstract.findAbstract=async()=>{queries++;return notFound()};
+ await controller.refreshLocal();controller.toggleField('fulltext',false);
+ await controller.fillGaps();assert.equal(checks,1);assert.equal(queries,0);dispose();
+});
+
+it('PDF拆分新条目紧接原条目显示、整行新建标识，刷新仍保留且不重复插入',async()=>{
+ const added=fixtureItemRef({itemKey:'NEWPDF'});
+ const {doc,controller,dispose}=setup({localFacts:{'1/K1':{hasFulltext:true}},controller:{verifyPdf:async()=>({ok:true,message:'PDF已独立',hasPdf:false,createdItems:[added]}),refreshLocalFacts:async()=>({hasFulltext:true})}});
+ await controller.refreshLocal();for(const field of ['abstract','citations','metrics','affiliation']as const)controller.toggleField(field,false);
+ // Refresh reports the original PDF before the split; the verification result then removes it.
+ await controller.fillGaps();assert.deepEqual(controller.state.rows.map(row=>row.item.itemKey),['K1','NEWPDF']);assert.equal(controller.state.rows[1]!.newlyCreated,true);
+ let rows=node(doc,'rows').findAll(el=>el.getAttribute('data-new-item')==='true');assert.equal(rows.length,1);assert.equal(rows[0]!.getAttribute('data-key'),'1/NEWPDF');
+ await controller.refreshLocal();assert.deepEqual(controller.state.rows.map(row=>row.item.itemKey),['K1','NEWPDF']);assert.equal(controller.state.rows[1]!.newlyCreated,true);assert.equal(controller.state.rows[1]!.label,'题名 NEWPDF');rows=node(doc,'rows').findAll(el=>el.getAttribute('data-new-item')==='true');assert.equal(rows.length,1);dispose();
+});
+
+it('全文异常菜单拆分同样插入蓝色新条目，原条目全文状态刷新',async()=>{
+ const added=fixtureItemRef({itemKey:'NEWPDF'});
+ const {doc,controller,dispose}=setup({localFacts:{'1/K1':{hasFulltext:true}},controller:{resolvePdfIssue:async()=>({ok:true,message:'已独立',createdItems:[added]}),refreshLocalFacts:async item=>({hasFulltext:item.itemKey==='NEWPDF',fulltextPages:item.itemKey==='NEWPDF'?11:null})}});
+ await controller.refreshLocal();await controller.resolvePdfIssue(items[0]!);
+ assert.deepEqual(controller.state.rows.map(row=>row.item.itemKey),['K1','NEWPDF']);assert.equal(controller.state.rows[0]!.localFulltext,false);assert.equal(controller.state.rows[1]!.localFulltextPages,11);assert.equal(node(doc,'rows').findAll(el=>el.getAttribute('data-new-item')==='true').length,1);
+ dispose();
+});
+
+it('补全结束、刷新及再次补全不清除已更新字体颜色',async()=>{
+ const callbacks:Array<()=>void>=[],win={addEventListener(){},requestAnimationFrame:(fn:()=>void)=>{callbacks.push(fn);return callbacks.length},cancelAnimationFrame(){}}as unknown as DomWindow;
+ const {doc,controller,dispose,mock}=setup({win,localFacts:{'1/K1':{hasFulltext:true}}});let ordered=false;
+ mock.services.storage.readCitationSummary=async(identity,direction)=>succeeded({identity,direction,counts:[],coverage:[],schemaVersion:'1.3.8',count:direction==='references'?3:0,edgeCount:3,pending:false,referenceOrderConfirmed:ordered},provenance);
+ mock.services.citations.fetchEdges=async()=>{ordered=true;return notFound()};
+ const flush=()=>{while(callbacks.length)callbacks.shift()!()};await controller.refreshLocal();flush();
+ for(const field of ['abstract','fulltext','metrics','affiliation']as const)controller.toggleField(field,false);controller.toggleColumn('citing',false);flush();
+ await controller.fillGaps();flush();const mark=()=>node(doc,'rows').children[0]!.children[5]!.getAttribute('data-change');assert.equal(mark(),'updated');
+ await controller.refreshLocal();flush();assert.equal(mark(),'updated');await controller.fillGaps();flush();assert.equal(mark(),'updated');dispose();
+});

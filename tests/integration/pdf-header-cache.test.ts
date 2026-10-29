@@ -31,3 +31,15 @@ test('已保存确认的PDF跨任务不打开首页，参考文献仍可提取�
  const layout=await source(attachment,createMockJobContext(),identity);assert.equal(layout.complete,true);assert.equal(layout.references.length,1);assert.equal(opens,1);assert.equal(pages,1,'只读取参考文献页');assert.equal(metadata,0);assert.equal(rechecks,0);
  const cancelled=createMockJobContext(),cancelSource=createPdfReferenceLayoutSource(zotero,undefined,undefined,undefined,async()=>{cancelled.cancel();return true});await assert.rejects(cancelSource(attachment,cancelled,identity,true),error=>(error as Error).name==='TaskCancelledError');assert.equal(opens,1);
 });
+
+
+test('同一任务人工确认后，旧的首页错配缓存不再阻止参考文献读取',async()=>{
+ const id=fixtureIdentity({title:'Original article title'}),ctx=createMockJobContext();let trusted=false,opens=0,metadata=0;
+ class Worker{onmessage:((event:{data:unknown})=>void)|null=null;onerror=null;postMessage(m:{id:number;method:string}){queueMicrotask(()=>this.onmessage?.({data:{id:m.id,value:m.method==='page'?[{text:'References'}]:{references:[{number:1,text:'A reference',dois:[]}],complete:true,pagesRead:1,note:'编号连续'}}}))}terminate(){}}
+ const browser={setAttribute(){},contentWindow:{wrappedJSObject:{createReader(){}}},remove(){}};
+ const viewer={PDFViewerApplication:{pagesCount:1},eval:async(code:string)=>{if(code.includes('getMetadata')){metadata++;return{title:'An entirely different paper'}}return{}}};
+ const zotero={Items:{getByLibraryAndKeyAsync:async()=>({id:9,fileExists:async()=>true,attachmentModificationTime:Promise.resolve(1000)})},getMainWindow:()=>({ChromeWorker:Worker,document:{createXULElement:()=>browser,documentElement:{appendChild(){}}}}),Reader:{openPreview:async()=>{opens++;return{_open:async()=>{},uninit(){},_internalReader:{_primaryView:{_iframeWindow:viewer}}}}}}as unknown as RuntimeZotero;
+ const source=createPdfReferenceLayoutSource(zotero,undefined,undefined,undefined,async()=>trusted),attachment={libraryId:1,itemKey:'PDF'};
+ assert.equal((await source(attachment,ctx,id,true)).identityMatched,false);trusted=true;
+ const result=await source(attachment,ctx,id);assert.equal(result.identityMatched,true);assert.equal(result.references.length,1);assert.equal(opens,2);assert.equal(metadata,1);
+});

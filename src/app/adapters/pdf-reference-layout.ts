@@ -15,7 +15,7 @@ export function createPdfReferenceLayoutSource(zotero:RuntimeZotero,workerUrl='c
  return async(attachment:AttachmentRef,ctx:JobContext,identity?:WorkIdentity,headerOnly=false):Promise<ReferenceLayout>=>{
   if(ctx.signal.aborted)throw new TaskCancelledError();
   const verificationKey=JSON.stringify([attachment,identity?.title,identity?.doi,await pdfModifiedTime(zotero,attachment)]);let cached=verifications.get(ctx.signal)?.get(verificationKey);
-  if(!cached&&identity&&await isVerified?.(attachment,identity)){
+  if((!cached||cached.identityMatched===false)&&identity&&await isVerified?.(attachment,identity)){
    if(ctx.signal.aborted)throw new TaskCancelledError();
    cached={references:[],complete:false,pagesRead:0,note:'复用已确认的 PDF 对应关系',identityMatched:true,identityNote:'PDF 对应关系已确认'};
    let map=verifications.get(ctx.signal);if(!map){map=new Map();verifications.set(ctx.signal,map)}map.set(verificationKey,cached);

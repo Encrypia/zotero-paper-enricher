@@ -5,7 +5,7 @@ import {succeeded} from '../../src/contracts/results.js';import type {RuntimeZot
 import {createPdfIssueStore} from '../../src/app/adapters/pdf-issues.js';
 import {createMemoryPrefAccess} from '../../src/app/adapters/prefs.js';
 
-test('检测异常只保存标记；重开仍可见，只有菜单确认才拆分且失效记录不执行',async()=>{
+test('异常保留且可重开菜单，三选确认后拆分，失效记录不执行',async()=>{
  const mock=createMockServices(),ctx=createMockJobContext(),ref=fixtureItemRef(),id=fixtureIdentity({item:ref,title:'Original article title'});
  const prefs=createMemoryPrefAccess(),issues=createPdfIssueStore(prefs);let confirms=0,writes=0,choice=false,parentID=2;
  const parent={id:2,getField:(field:string)=>field==='title'?id.title:id.doi};
@@ -15,7 +15,7 @@ test('检测异常只保存标记；重开仍可见，只有菜单确认才拆�
  await createPdfMismatchHandler(zotero,mock.services.storage,issues)({libraryId:1,itemKey:'PDF'},id,'Other PDF paper title',null,ctx);
  assert.equal(confirms,0);assert.equal(writes,0);
  const reopened=createPdfIssueStore(prefs);assert.equal(reopened.read(ref)?.pdfTitle,'Other PDF paper title');
- const flow=createPdfIdentityWorkflow(zotero,mock.services.storage,{} as FulltextGateway,async()=>{throw Error('菜单不应读取全文')},reopened);
+ const flow=createPdfIdentityWorkflow(zotero,mock.services.storage,{} as FulltextGateway,async()=>{throw Error('菜单不应读取全文')},reopened,async()=>{confirms++;return choice?'split':'unknown'});
  assert.ok(await flow.readIssue(ref));assert.equal((await flow.resolveIssue(ref,ctx)).ok,false);assert.equal(writes,0);assert.ok(reopened.read(ref));
  choice=true;assert.equal((await flow.resolveIssue(ref,ctx)).ok,true);assert.equal(writes,1);assert.equal(reopened.read(ref),null);
  assert.equal((await flow.resolveIssue(ref,ctx)).ok,false);assert.equal(writes,1);assert.equal(confirms,2);
@@ -36,4 +36,44 @@ test('全文提取在标题核对失败时不会读取正文；通过后才读�
  const flow=createPdfIdentityWorkflow(zotero,mock.services.storage,base,async(_a,_ctx,_id,only)=>{assert.equal(only,true);return{references:[],complete:false,pagesRead:1,note:'',identityMatched:ok,identityNote:'Mismatch'}});
  assert.equal((await flow.verifyItem(ref,ctx)).ok,false);assert.equal(await flow.guardExtract({libraryId:1,itemKey:'PDF'},null,ctx),null);assert.equal(body,0);
  ok=true;await flow.guardExtract({libraryId:1,itemKey:'PDF'},null,ctx);assert.equal(body,1);
+});
+
+
+test('待确认PDF：暂不清楚反复提示、人工符合持久去星、已确认不再读首页',async()=>{
+ const mock=createMockServices(),ctx=createMockJobContext(),ref=fixtureItemRef(),attachment={libraryId:1,itemKey:'PDF'},identity=fixtureIdentity({item:ref,title:'Original article title'});
+ const store=createPdfIssueStore(createMemoryPrefAccess());let reads=0,asks=0,choice:'match'|'unknown'='unknown';
+ const pdf={id:3,key:'PDF',libraryID:1,parentID:2,attachmentContentType:'application/pdf',fileExists:async()=>true,attachmentModificationTime:Promise.resolve(1000)};
+ const parent={id:2,getAttachments:()=>[3],getField:(field:string)=>field==='title'?identity.title:identity.doi};
+ const zotero={Items:{getByLibraryAndKeyAsync:async(_lib:number,key:string)=>key==='PDF'?pdf:parent,getAsync:async()=>pdf}}as unknown as RuntimeZotero;
+ mock.services.storage.resolveIdentity=async()=>succeeded(identity,fixtureProvenance());
+ const base={listLocalAttachments:async()=>[{attachment,fileExists:true,contentType:'application/pdf'}]}as unknown as FulltextGateway;
+ const flow=createPdfIdentityWorkflow(zotero,mock.services.storage,base,async()=>{reads++;return{references:[],complete:false,pagesRead:1,note:'',documentTitle:'Different PDF title',identityMatched:false}},store,async issue=>{asks++;assert.equal(issue.itemTitle,identity.title);return choice;});
+ assert.equal((await flow.verifyItem(ref,ctx)).ok,false);assert.equal((await flow.verifyItem(ref,createMockJobContext())).ok,false);assert.equal(asks,2);assert.equal(store.readVerified?.(ref),null);
+ choice='match';assert.equal((await flow.verifyItem(ref,ctx)).ok,true);assert.equal(asks,3);assert.ok(store.readVerified?.(ref));
+ assert.equal((await flow.verifyItem(ref,createMockJobContext())).ok,true);assert.equal(asks,3);assert.equal(reads,3);
+});
+test('抓取错配弹窗明确拆分才移动PDF；取消任务不保存人工符合',async()=>{
+ const mock=createMockServices(),ctx=createMockJobContext(),ref=fixtureItemRef(),attachment={libraryId:1,itemKey:'PDF'},id=fixtureIdentity({item:ref,title:'Original article title'});let parentID=2,writes=0;
+ const pdf={id:3,parentID:2,fileExists:async()=>true,attachmentModificationTime:Promise.resolve(1000)};
+ const parent={id:2,getField:(field:string)=>field==='title'?id.title:id.doi};
+ const zotero={Items:{getByLibraryAndKeyAsync:async(_lib:number,key:string)=>key==='PDF'?{...pdf,parentID}:parent}}as unknown as RuntimeZotero;
+ mock.services.storage.resolveIdentity=async()=>succeeded(id,fixtureProvenance());
+ mock.services.storage.splitMismatchedPdf=async request=>{writes++;assert.equal(request.userConfirmed,true);parentID=4;return succeeded(fixtureItemRef({itemKey:'NEWPDF'}),fixtureProvenance())};
+ const base={listLocalAttachments:async()=>parentID===2?[{attachment,fileExists:true,contentType:'application/pdf'}]:[]}as unknown as FulltextGateway;
+ const read=async()=>({references:[],complete:false,pagesRead:1,note:'',documentTitle:'Different PDF title',identityMatched:false});
+ const store=createPdfIssueStore(createMemoryPrefAccess());const flow=createPdfIdentityWorkflow(zotero,mock.services.storage,base,read,store,async()=>'split');
+ const result=await flow.verifyItem(ref,ctx);assert.equal(result.ok,true);assert.equal(result.hasPdf,false);assert.equal(writes,1);assert.equal(store.read(ref),null);
+ parentID=2;const cancelled=createMockJobContext();const cancelFlow=createPdfIdentityWorkflow(zotero,mock.services.storage,base,read,store,async()=>{cancelled.cancel();return'match'});
+ await assert.rejects(cancelFlow.verifyItem(ref,cancelled),error=>(error as Error).name==='TaskCancelledError');assert.equal(store.readVerified?.(ref),null);assert.equal(writes,1);
+});
+
+test('解析无题名时可手动粘贴题名，拆分使用输入值而非空元数据',async()=>{
+ const mock=createMockServices(),ctx=createMockJobContext(),ref=fixtureItemRef(),id=fixtureIdentity({item:ref,title:'Original article title'}),attachment={libraryId:1,itemKey:'PDF'};let attached=true,savedTitle='';
+ const pdf={id:3,parentID:2,fileExists:async()=>true,attachmentModificationTime:Promise.resolve(100)};
+ const parent={id:2,getField:(field:string)=>field==='title'?id.title:id.doi};
+ const zotero={Items:{getByLibraryAndKeyAsync:async(_lib:number,key:string)=>key==='PDF'?pdf:parent}}as unknown as RuntimeZotero;
+ mock.services.storage.resolveIdentity=async()=>succeeded(id,fixtureProvenance());mock.services.storage.splitMismatchedPdf=async request=>{savedTitle=request.pdfTitle;attached=false;return succeeded(fixtureItemRef({itemKey:'NEWPDF'}),fixtureProvenance())};
+ const base={listLocalAttachments:async()=>attached?[{attachment,fileExists:true,contentType:'application/pdf'}]:[]}as unknown as FulltextGateway;
+ const flow=createPdfIdentityWorkflow(zotero,mock.services.storage,base,async()=>({references:[],complete:false,pagesRead:1,note:'',identityMatched:false,documentTitle:''}),createPdfIssueStore(createMemoryPrefAccess()),async() => ({choice:'split',pdfTitle:'Manually copied actual PDF article title'}));
+ const result=await flow.verifyItem(ref,ctx);assert.equal(result.ok,true);assert.equal(savedTitle,'Manually copied actual PDF article title');assert.equal(result.createdItems?.length,1);
 });

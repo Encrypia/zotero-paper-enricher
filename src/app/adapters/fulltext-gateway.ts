@@ -1,3 +1,4 @@
+import {orderedArticleAttachments} from './primary-pdf.js';
 import { isAborted } from '../../core/index.js';
 import { createProviderError } from '../../contracts/errors.js';
 import type { AttachmentRef, LocatedText, LocatedTextResult } from '../../contracts/fulltext.js';
@@ -49,9 +50,7 @@ export function createZoteroFulltextGateway(zotero: RuntimeZotero): FulltextGate
       const parent = await resolveItem(item);
       if (!parent) return [];
       const records: LocalAttachmentRecord[] = [];
-      for (const attachmentId of parent.getAttachments()) {
-        const ready = await itemsApi.getAsync(attachmentId);
-        const attachment = Array.isArray(ready) ? ready[0] : ready;
+      for (const attachment of await orderedArticleAttachments(zotero,parent)) {
         if (!attachment || attachment.deleted) continue;
         let fileExists = false;
         try {

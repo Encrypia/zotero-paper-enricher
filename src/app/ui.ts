@@ -47,7 +47,7 @@ export interface UiBridgeOptions {
   preferences: UiPreferenceStore;
   logger: JobLogger;
   pdfText: PdfTextSource;
-  verifyPdf?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;hasPdf:boolean}>;
+  verifyPdf?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;hasPdf:boolean;createdItems?:ItemRef[]}>;
   createContext: (jobId: string, signal?:AbortSignal, onProgress?:(update:Partial<import('../contracts/jobs.js').JobProgress>)=>void) => JobContext;
   /** 每次注册窗口时求值，允许菜单项在启动后变化（13 的运行时在模块启动时创建）。 */
   extraTools?: () => readonly ExtraToolMenuItem[];

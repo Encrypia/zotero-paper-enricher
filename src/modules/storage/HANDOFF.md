@@ -228,3 +228,9 @@ StorageBackend 新增可选 recordPayloadMatches、canSnapshotRecord、close，�
 
 
 最终批量实测：544 条检查结束；211 个期刊 PDF 覆盖完整，主 PDF 183 篇核验通过，1 篇题名不符、5 篇未核实、2 篇解析失败，330 篇无 PDF、23 条非期刊跳过。183 篇参考文献：本次确认46、有效缓存8，129篇仍保留*。183篇既有DOI集合全部保留，字段与附件归属不变，未自动拆分。最终相关测试10文件95项，实机版本0.3.106。
+
+## 0.3.110 集成接线
+
+内部 ZoteroWriter.splitPdfAttachment 增加可选 JobContext，storage 服务原样传递当前上下文。公共 contracts 不变。app 原生 writer 使用上下文控制元数据查询和事务取消，既有原子拆分/历史仍经本服务。直接相关 storage/pdf-split 测试通过，详见集成发布记录。
+
+0.3.111：显式用户确认的手动PDF题名允许非空短标题，原自动解析题名守卫保留；storage/pdf-split相关测试通过。

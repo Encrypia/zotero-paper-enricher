@@ -51,8 +51,8 @@ import { sanitizeForUser } from './messages.js';
 export interface ScanControllerOptions {
   readPdfVerified?:(item:ItemRef)=>Promise<boolean>;
   readPdfIssue?:(item:ItemRef)=>Promise<import('./types.js').PdfIdentityIssue|null>;
-  resolvePdfIssue?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string}>;
-  verifyPdf?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;hasPdf:boolean}>;
+  resolvePdfIssue?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;createdItems?:ItemRef[]}>;
+  verifyPdf?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;hasPdf:boolean;createdItems?:ItemRef[]}>;
   refreshLocalFacts?: (item:ItemRef)=>Promise<{hasFulltext:boolean;fulltextPages?:number|null}>;
   headerSelections?: HeaderSelectionStore;
   supportsItem?: (item: ItemRef) => Promise<boolean>;
@@ -65,6 +65,7 @@ export interface ScanControllerOptions {
   /** 打开窗口时收集的本地事实（`libraryId/itemKey` → 是否有全文）。 */
   localFacts?: Record<string, {
     hasFulltext: boolean;
+    fulltextPages?:number|null;
     unsupportedReason?: string | null;
     journalTitle?: string | null;
   }>;
@@ -79,7 +80,7 @@ export interface ScanControllerOptions {
 }
 
 export interface ScanController {
-  resolvePdfIssue(item:ItemRef):Promise<{ok:boolean;message:string}>;
+  resolvePdfIssue(item:ItemRef):Promise<{ok:boolean;message:string;createdItems?:ItemRef[]}>;
   readonly state: ScanWindowState;
   readonly currentJobId: string | null;
   subscribe(listener: (state: ScanWindowState) => void): () => void;
@@ -196,7 +197,10 @@ export function fieldMessageFor(field: ScanField, reason: string | null | undefi
   return text;
 }
 
-export function createScanController(options: ScanControllerOptions): ScanController {  let state = createScanState({
+export function createScanController(options: ScanControllerOptions): ScanController {
+  const createdPdfTitles=new Map<string,string>();
+  const labelOf=(item:ItemRef)=>createdPdfTitles.get(itemKeyOf(item))??options.label?.(item)??null;
+  let state = createScanState({
     scope: createScopeSelection(options.initialScope),
     fields: createFieldSelection(options.initialFields ?? options.headerSelections?.readScan()),
   });
@@ -607,6 +611,16 @@ export function createScanController(options: ScanControllerOptions): ScanContro
     return state;
   }
 
+  const createdPdfKeys=new Set<string>();
+  async function insertPdfItems(after:ItemRef,items:ItemRef[]|undefined,ctx:JobContext){
+    if(!items?.length||ctx.signal.aborted)return;
+    const pending=items.filter(item=>!createdPdfKeys.has(itemKeyOf(item)));if(!pending.length)return;
+    for(const item of pending){const key=itemKeyOf(item),facts=await options.refreshLocalFacts?.(item);if(facts){options.localFacts??={};options.localFacts[key]={hasFulltext:facts.hasFulltext,fulltextPages:facts.fulltextPages??null};}}
+    const loaded=await scanLocalItems(pending,{...ctx,reportProgress:()=>{}},{services:options.services,localFacts:options.localFacts,supportsItem:options.supportsItem});
+    const rows:ScannedItem[]=[];
+    for(const row of loaded.items){createdPdfTitles.set(itemKeyOf(row.item),row.identity.value?.title??row.label);createdPdfKeys.add(itemKeyOf(row.item));rows.push({...row,label:row.identity.value?.title??row.label,newlyCreated:true,pdfVerified:await options.readPdfVerified?.(row.item)??false,pdfIssue:await options.readPdfIssue?.(row.item)??null});}
+    if(rows.length)dispatch({type:'pdf_items_inserted',after,rows});
+  }
   let resolvingPdf=false;
   return {
     async resolvePdfIssue(item){
@@ -616,6 +630,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
       try {
         const ctx=makeContext(`pe-pdf-split-${++jobCounter}`,new AbortController().signal);
         const result=await options.resolvePdfIssue(item,ctx);
+        await insertPdfItems(item,result.createdItems,ctx);
         const row=state.rows.find(row=>itemKeyOf(row.item)===itemKeyOf(item));
         if(row){const facts=await options.refreshLocalFacts?.(item);const issue=await options.readPdfIssue?.(item)??null;
           dispatch({type:'item_updated',row:{...row,pdfIssue:issue,pdfVerified:await options.readPdfVerified?.(item)??false,...(facts?{localFulltext:facts.hasFulltext,localFulltextPages:facts.fulltextPages??null}:{}),fieldMessages:{...row.fieldMessages,fulltext:result.message}}});}
@@ -664,7 +679,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
       try {
         const outcome = await scanItems(state.scope.items, state.fields, ctx, {
           services: options.services,
-          resolveLabel: options.label,
+          resolveLabel: labelOf,
           localFacts: options.localFacts, supportsItem: options.supportsItem,
           journalCache: journalCacheForRun,
         });
@@ -689,7 +704,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
       try {
         const outcome = await scanLocalItems(state.scope.items, ctx, {
           services: options.services,
-          resolveLabel: options.label,
+          resolveLabel: labelOf,
           localFacts: options.localFacts, supportsItem: options.supportsItem,
         });
         if (!ctx.signal.aborted && controller === localController) {
@@ -707,6 +722,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
           const ordered = state.scope.items
             .map((item) => pick(item))
             .filter((row): row is ScannedItem => Boolean(row));
+          for(let i=0;i<ordered.length;i++)if(createdPdfKeys.has(itemKeyOf(ordered[i]!.item)))ordered[i]={...ordered[i]!,newlyCreated:true};
           if(options.readPdfIssue)for(let i=0;i<ordered.length;i++)ordered[i]={...ordered[i]!,pdfIssue:await options.readPdfIssue(ordered[i]!.item)};
           if(options.readPdfVerified)for(let i=0;i<ordered.length;i++)ordered[i]={...ordered[i]!,pdfVerified:await options.readPdfVerified(ordered[i]!.item)};
           dispatch({
@@ -753,7 +769,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
           total: refs.length, completed: index + 1,
           succeeded: outcomes.filter(outcome => outcome.status === 'success').length,
           failed: outcomes.filter(outcome => outcome.status === 'failed').length,
-          currentLabel: options.label?.(item) ?? itemKeyOf(item),
+          currentLabel: labelOf(item) ?? itemKeyOf(item),
         } });
       };
       try {
@@ -769,15 +785,15 @@ export function createScanController(options: ScanControllerOptions): ScanContro
             options.localFacts??={};options.localFacts[key]={...options.localFacts[key],...local};
             if(knownRow){knownRow={...knownRow,localFulltext:local.hasFulltext,localFulltextPages:local.fulltextPages??null};dispatch({type:'item_updated',row:knownRow});}
           }
-          dispatch({ type: 'item_started', key, label: options.label?.(item) ?? key });
+          dispatch({ type: 'item_started', key, label: labelOf(item) ?? key });
           try {
             let currentRow = state.rows.find(row => itemKeyOf(row.item) === key);
-            if(!currentRow){const local=await scanLocalItems([item],itemCtx,{services:options.services,localFacts:options.localFacts,resolveLabel:options.label,supportsItem:options.supportsItem});currentRow=local.items[0];if(currentRow)dispatch({type:'item_updated',row:currentRow});}
+            if(!currentRow){const local=await scanLocalItems([item],itemCtx,{services:options.services,localFacts:options.localFacts,resolveLabel:labelOf,supportsItem:options.supportsItem});currentRow=local.items[0];if(currentRow)dispatch({type:'item_updated',row:currentRow});}
             const writes: RunItemOutcome['writes'] = [];
             const messages: string[] = [];
             let queryFailed = false;
             let pdfBlocked=false;let pdfMessage='';
-            if(columnEnabled(fields,'fulltext')&&currentRow?.localFulltext&&options.verifyPdf){currentColumnLabel='全文';dispatch({type:'run_progress',progress:{currentLabel:`${currentRow.label}—全文`}});const check=await options.verifyPdf(item,itemCtx);if(ctx.signal.aborted)break;pdfBlocked=!check.ok;pdfMessage=check.message;if(pdfBlocked){messages.push(pdfMessage);currentRow={...currentRow,fieldMessages:{...currentRow.fieldMessages,fulltext:pdfMessage}};dispatch({type:'item_updated',row:currentRow});}}
+            if(currentRow?.localFulltext&&!currentRow.unsupportedReason&&options.verifyPdf){currentColumnLabel='全文';dispatch({type:'run_progress',progress:{currentLabel:`${currentRow.label}—全文`}});const check=await options.verifyPdf(item,itemCtx);if(ctx.signal.aborted)break;await insertPdfItems(item,check.createdItems,itemCtx);pdfBlocked=!check.ok;pdfMessage=check.message;if(!check.hasPdf){currentRow={...currentRow,localFulltext:false,localFulltextPages:null,pdfIssue:null,pdfVerified:false};options.localFacts??={};options.localFacts[key]={...options.localFacts[key],hasFulltext:false};dispatch({type:'item_updated',row:currentRow});}if(pdfBlocked){messages.push(pdfMessage);currentRow={...currentRow,fieldMessages:{...currentRow.fieldMessages,fulltext:pdfMessage}};dispatch({type:'item_updated',row:currentRow});}}
             const update = (incoming: ScannedItem, field: ScanField): ScannedItem => {
               const latest = state.rows.find(row => itemKeyOf(row.item) === key);
               currentRow = { ...incoming,
@@ -818,10 +834,10 @@ export function createScanController(options: ScanControllerOptions): ScanContro
               if(column.key==='journalName')continue; // local publicationTitle is read-only
               if(field==='citations'&&pausedCitationDirections.has(column.key==='referenced'?'references':'citations')&&!(currentRow&&needsReferenceOrder(currentRow,only)&&!currentRow.stored.citationPending?.referenced))continue;
               currentColumnLabel=column.label;
-              dispatch({ type: 'run_progress', progress: { currentLabel: `${options.label?.(item) ?? currentRow?.label ?? key}—${column.label}` } });
+              dispatch({ type: 'run_progress', progress: { currentLabel: `${labelOf(item) ?? currentRow?.label ?? key}—${column.label}` } });
               try {
                 const scanned = await scanItems([item], field === 'metrics' ? metricsOnly : only, itemCtx, {
-                  services: options.services, resolveLabel: options.label,
+                  services: options.services, resolveLabel: labelOf,
                   localFacts: options.localFacts, supportsItem: options.supportsItem, journalCache: journalCacheForRun,
                   onField: (row, _field, running) => {
                     const merged = update(row, field);
@@ -846,7 +862,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
                   messages.push(`${SCAN_FIELD_LABELS[field]}：${sanitizeForUser(source?.error?.message ?? row.identity.error?.message ?? '查询失败')}`);
                 }
                 if (ctx.signal.aborted) break;
-                const local = await scanLocalItems([item], itemCtx, { services: options.services, resolveLabel: options.label, localFacts: options.localFacts, supportsItem: options.supportsItem });
+                const local = await scanLocalItems([item], itemCtx, { services: options.services, resolveLabel: labelOf, localFacts: options.localFacts, supportsItem: options.supportsItem });
                 const fresh = local.items[0];
                 currentRow = fresh && fresh.identity.status !== 'not_requested'
                   ? { ...row, ...fresh, stored: {...fresh.stored,metrics:fresh.stored.metrics.length ? fresh.stored.metrics : row.stored.metrics,affiliation:fresh.stored.affiliation ?? row.stored.affiliation}, abstract: row.abstract, fulltext: row.fulltext, metrics: row.metrics, citations: row.citations, affiliation: row.affiliation, fieldMessages: row.fieldMessages,
@@ -872,7 +888,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
             outcomes.push({ item, label: currentRow?.label ?? key, writes, messages, status: ctx.signal.aborted ? 'cancelled' : queryFailed || totals.failed ? 'failed' : totals.written ? 'success' : 'partial' });
             if (ctx.signal.aborted) break;
           } catch (error) {
-            outcomes.push({ item, label: options.label?.(item) ?? key, status: 'failed', writes: [], messages: [sanitizeForUser(String(error))] });
+            outcomes.push({ item, label: labelOf(item) ?? key, status: 'failed', writes: [], messages: [sanitizeForUser(String(error))] });
           }
           reportDone(item, index);
         }

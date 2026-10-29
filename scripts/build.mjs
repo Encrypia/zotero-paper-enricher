@@ -41,6 +41,7 @@ const ESBUILD_OPTIONS = {
 };
 
 const ENTRIES = [
+  ['src/app/windows/pdf-identity.ts', 'content/pdf-identity-window.js', null],
   ['src/app/workers/reference-layout.ts', 'content/reference-layout-worker.js', null],
   ['src/app/workers/storage.ts', 'content/storage-worker.js', null],
   // [入口, 产物, 全局名]
