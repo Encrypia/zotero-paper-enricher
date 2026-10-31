@@ -17,7 +17,7 @@ test('设置仅展示默认开启选项；后台恢复阻止旧表单覆盖并�
   doc.createElement = tag => { const element = originalCreate(tag); element.querySelectorAll = selector => element.findAll(child => selector.split(',').includes(child.tag)); return element; };
   doc.createElementNS = (_namespace, tag) => doc.createElement(tag);
   root.querySelectorAll = selector => root.findAll(child => selector.split(',').includes(child.tag));
-  const dispose = mountCloudSyncSettings(doc.asDomDocument(), root as unknown as DomElement, { sync, describe: () => ({ directory: 'https://example.invalid/dav/paper-enricher-sync/', username: 'test-only@example.invalid' }) });
+  const dispose = mountCloudSyncSettings(doc.asDomDocument(), root as unknown as DomElement, { sync, describe: () => ({ directory: 'https://example.invalid/dav/zotero/paper-enricher-sync/', username: 'test-only@example.invalid' }) });
   const text = root.findAll(() => true).map(node => node.textContent).join(' ');
   assert.equal(text.trim(), '开启云同步');
   assert.equal(root.findAll(node => node.tag === 'button').length, 0);

@@ -108,9 +108,21 @@ test('记录 URL 认证信息过滤，云端未知类型和数字本地文库编
 });
 
 class Dav implements CloudTransport {
-  identity = 'account'; files = new Map<string, string>(); calls: string[] = []; rev = 0;
-  async request(method: 'GET'|'PUT'|'MKCOL'|'MOVE'|'DELETE', name: string) { this.calls.push(method + ':' + name); return { status: method === 'MKCOL' ? 201 : this.files.has(name) ? 200 : 404, body: this.files.get(name) ?? '', etag: `"${this.rev}"` }; }
-  async guardedWrite(body: string, expected: string | null) { assert.equal(expected, this.files.has('data-v2.json') ? `"${this.rev}"` : null); this.files.set('data-v2.json', body); this.rev++; this.calls.push('WRITE'); }
+  identity = 'account'; files = new Map<string, { body: string; etag: string }>(); calls: string[] = []; rev = 0;
+  async request(method: 'GET'|'PUT'|'MKCOL'|'MOVE'|'DELETE', name: string, body?: string, condition: Record<string,string> = {}) {
+    this.calls.push(method + ':' + name);
+    const saved = this.files.get(name);
+    if (method === 'MKCOL') return { status: 201, body: '', etag: null };
+    if (method === 'GET') return saved ? { status: 200, body: saved.body, etag: saved.etag } : { status: 404, body: '', etag: null };
+    if (method === 'PUT') {
+      if (condition['If-Match'] && condition['If-Match'] !== saved?.etag) return { status: 412, body: '', etag: null };
+      if (condition['If-None-Match'] === '*' && saved) return { status: 412, body: '', etag: null };
+      const etag = `"${++this.rev}"`; this.files.set(name, { body: body ?? '', etag }); return { status: saved ? 204 : 201, body: '', etag };
+    }
+    if (method === 'DELETE') { this.files.delete(name); return { status: 204, body: '', etag: null }; }
+    return { status: 405, body: '', etag: null };
+  }
+  put(name: string, body: string) { this.files.set(name, { body, etag: `"${++this.rev}"` }); }
 }
 function pc(dav: Dav, initial: SyncSnapshot) {
   let data = structuredClone(initial); const saved = state();
@@ -119,19 +131,26 @@ function pc(dav: Dav, initial: SyncSnapshot) {
 }
 test('升级自动迁移 v1 设置并首次上传记录；新电脑默认值不覆盖云端', async () => {
   const dav = new Dav(), legacy = encodeSyncDocument({ 'ui:batchSize': 19, 'term:sers': { term: 'SERS', groups: ['topics'] } });
-  dav.files.set('settings-v1.json', legacy);
+  dav.put('settings-v1.json', legacy);
   const a = pc(dav, { 'ui:batchSize': 5, ...snap(note()) });
   assert.equal((await a.sync.start()).kind, 'ok'); await a.sync.stop(); assert.equal(a.read()['ui:batchSize'], 19);
-  assert.equal(dav.files.get('settings-v1.json'), legacy); assert.equal(JSON.parse(dav.files.get('data-v2.json')!).version, 2);
+  assert.equal(dav.files.get('settings-v1.json')!.body, legacy);
+  const snapshotName = [...dav.files.keys()].find(name => name.startsWith('snapshot-'));
+  assert.ok(snapshotName, 'first sync stores one immutable snapshot');
+  const saved = parseSyncDocument(dav.files.get(snapshotName!)!.body);
+  assert.equal(saved['ui:batchSize'], 19); assert.ok(saved[Object.keys(snap(note()))[0]!]);
+  assert.equal(JSON.parse(dav.files.get('head-v3.json')!.body).revision, 1);
   dav.calls = []; const b = pc(dav, { 'ui:batchSize': 5 }); assert.equal((await b.sync.start()).kind, 'ok'); await b.sync.stop();
-  assert.equal(b.read()['ui:batchSize'], 19); assert.ok(b.read()[Object.keys(snap(note()))[0]!]); assert.deepEqual(dav.calls, ['GET:data-v2.json']);
+  assert.equal(b.read()['ui:batchSize'], 19); assert.ok(b.read()[Object.keys(snap(note()))[0]!]);
+  assert.deepEqual(dav.calls, ['GET:head-v3.json', `GET:${snapshotName}`]);
 });
 test('双端周期同步传播新增和删除，无变化不重复上传，冲突副本再次同步收敛', async () => {
   const dav = new Dav(), a = pc(dav, snap(note())), b = pc(dav, {});
   await a.sync.sync(true); await b.sync.sync(true);
   a.change({ ...a.read(), ...snap(note(undefined, 'two', later)) }); b.change({ ...b.read(), ...snap(note(undefined, 'three', later)) });
   assert.equal((await a.sync.sync(true)).kind, 'ok'); assert.equal((await b.sync.sync(true)).kind, 'ok'); await a.sync.sync(true);
-  assert.equal(stable(a.read()), stable(b.read())); dav.calls = []; await a.sync.sync(true); assert.equal(dav.calls.includes('WRITE'), false);
+  assert.equal(stable(a.read()), stable(b.read())); dav.calls = []; await a.sync.sync(true);
+  assert.equal(dav.calls.some(call => call.startsWith('PUT:')), false); assert.deepEqual(dav.calls, ['GET:head-v3.json']);
   const key = Object.keys(snap(note()))[0]!; const next = { ...a.read() }; delete next[key]; a.change(next); await a.sync.sync(true); await b.sync.sync(true); assert.equal(b.read()[key], undefined);
 });
 test('同步状态损坏或不可读时停止；不能当作首次安装重新上传', async () => {
@@ -146,7 +165,7 @@ test('默认开启且每两分钟自动同步；关闭后定时任务不访问�
   const dav = new Dav(), computer = pc(dav, { 'ui:batchSize': 5 });
   await computer.sync.start(); dav.calls = [];
   t.mock.timers.tick(120000); await computer.sync.sync(true);
-  assert.deepEqual(dav.calls, ['GET:data-v2.json']);
+  assert.deepEqual(dav.calls, ['GET:head-v3.json']);
   computer.sync.setEnabled(false); dav.calls = []; t.mock.timers.tick(120000);
   await Promise.resolve(); assert.equal(dav.calls.length, 0); await computer.sync.stop();
 });
