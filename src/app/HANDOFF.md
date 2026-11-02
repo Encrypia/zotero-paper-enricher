@@ -1111,3 +1111,12 @@ affiliation实例接入withSourceCredentials，对OpenAlex/Crossref使用安全�
 - [x] 安装0.3.114 active=true；单篇真实窗口只取一个参考DOI，标题/2020/期刊成功显示，取消前后图不变；原生隔离三行移动、并发、焦点与DOM稳定、无横向溢出通过。
 
 见 docs/release/0.3.114-reference-order-metadata.md。
+## 2026-11-02：0.3.115 无题名参考文献的书目组合匹配
+
+- [x] 补充第一作者、期刊缩写、年份、卷号、起页/文章号五项核对，兼容括号年和常见紧凑排列；原有DOI与完整题名核对保留。
+- [x] API只临时补充组合字段，歧义和DOI冲突保留空编号，先+后*流程不变。
+- [x] 3文件18个不同相关测试通过，新增父文献reference兼容用例后仅重跑compact7项；类型/导入/构建/11 XHTML检查通过，无新增依赖或公共契约修改。
+- [x] 截图第一条真实Crossref检索3候选唯一匹配10.1002/andp.19474360704；非整篇PDF排序实测，没有写入真实引文。
+- [x] 已安装0.3.115，active=true。
+
+见 docs/release/0.3.115-compact-reference-matching.md。
