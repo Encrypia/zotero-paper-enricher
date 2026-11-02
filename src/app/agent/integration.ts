@@ -186,6 +186,7 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
    * 只走插件自己的存储（storage），不触发任何模型调用。
    */
   const content: AgentContentReader = {
+    ...(services.storage.affiliations ? { readAffiliation: (item: import('../../contracts/identity.js').ItemRef, ctx: import('../../contracts/jobs.js').JobContext) => services.storage.affiliations!.readAffiliation(item, ctx) } : {}),
     readAbstract: (item, ctx) => services.storage.readAbstract(item, ctx),
     ...(options.pdfText ? { readText: (item: import('../../contracts/identity.js').ItemRef, maxPages: number, ctx: import('../../contracts/jobs.js').JobContext) => options.pdfText!.readFirstPages(item, maxPages, ctx) } : {}),
     async readNote(item, ctx) {

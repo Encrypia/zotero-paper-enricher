@@ -143,3 +143,5 @@
   - 真实 `nsIServerSocket` 绑定、菜单注册、发现文件写入、端口启停（12）
   - 正文片段读取与安全撤销（等 04/02 契约能力）
   - 与 01 复核并冻结协议文本
+
+- [x] 0.3.112：机构/国家只读 get_affiliations、权限与资格过滤、MCP发现、状态区分和storage接线；4文件26个不同相关用例。原生安装单篇验证完成前不勾选，见 docs/release/0.3.112-author-affiliations.md。

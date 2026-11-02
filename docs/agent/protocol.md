@@ -97,7 +97,7 @@ JSON-RPC `error.data` 是结构化 `AgentError`：
 
 ### 3.2 `tools/list`
 
-列出已实现的 14 个工具；可选端口是否接线由 get_capabilities 表达。未来工具不在 tools/list 中，get_capabilities 里标为 available:false。
+列出已实现的 15 个工具；可选端口是否接线由 get_capabilities 表达。未来工具不在 tools/list 中，get_capabilities 里标为 available:false。
 
 ### 3.3 `tools/call`
 
@@ -121,6 +121,7 @@ JSON-RPC `error.data` 是结构化 `AgentError`：
 | `get_items` | `read` | `items: ItemRef[]`（≤100） | `AgentPage<{item,title,doi}>` |
 | `get_note` | `read` | `items: ItemRef[]`（≤100） | `AgentPage<AgentNoteView>`（`variants`、`remark`、`hasNote`） |
 | `get_keywords` | `read` | `items: ItemRef[]`（≤100） | `AgentPage<AgentKeywordView>`（`index` 可为 `null`） |
+| `get_affiliations` | `read` | `items: ItemRef[]`（≤100） | `AgentPage<AgentAffiliationView>`（`affiliation`、`hasAffiliation`） |
 | `get_abstract` | `read` | `item`、`maxCharacters?` | `AbstractView`（原摘要与来源、字符数、截断标记） |
 | `get_text_chunks` | `read` | `item`、`maxPages?`、`startFragment?`、`maxFragments?`、`maxCharacters?` | `TextChunkView`（片段与 locator、续读偏移、来源不完整标记） |
 | `start_enrichment` | `read` + `fill_missing` | `requestId`、`snapshotId`/`items`、`fields`、`dryRun?` | `AgentEnrichmentAccepted` |
@@ -137,6 +138,21 @@ JSON-RPC `error.data` 是结构化 `AgentError`：
 与 MCP 接入相互独立——关闭 AI 接入不影响插件生成，外部客户端也不能消耗你的额度。
 
 每个工具名也可以直接作为 JSON-RPC 方法调用（`method: "get_job"`），返回与 `tools/call` 的 `structuredContent` 相同的内容。
+
+### 作者机构与国家（0.3.112 / contracts 1.3.9）
+
+`get_items` 只返回题名与 DOI。读取插件新增的“机构／国家”词条必须使用独立的只读工具：
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_affiliations","arguments":{"items":[{"libraryId":1,"itemKey":"ABCD1234"}]}}}
+```
+
+每项包含 `item`、`affiliation`、`hasAffiliation`。`affiliation` 沿用 WorkAffiliation：`institutions[]` 返回机构名称、ROR、国家代码／名称、原始机构字符串、通讯作者标记及来源；`countries[]`、`evidence[]`、`manualEdited` 与整体来源分别保留。机构可能对应多名作者，但当前存储没有逐作者映射，本接口不补造此关系。
+
+- 数据只来自插件机构存储，不把学位论文 `university` 等授予单位当作作者机构。
+- 已有文献但没有保存的机构时返回 `affiliation:null`、`hasAffiliation:false`，只表示插件缺少数据，不代表论文本身没有机构。
+- 不存在或非文献条目排除并说明；一部分读取失败为 partial，全失败为 failed，通道未接线为 not_ready，不能解释成机构缺失。
+- 只需要 read 权限，不重新抓取、不调用 AI、不写文献。审计仅记录工具名及请求数量，不复制机构原始证据。
 
 ## 4. 可空值、状态与分页
 

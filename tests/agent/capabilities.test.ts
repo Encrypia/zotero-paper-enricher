@@ -38,7 +38,7 @@ describe('能力发现', () => {
     assert.deepEqual(capabilities.permissions, ['read', 'fill_missing']);
 
     const available = capabilities.tools.filter((tool) => tool.available).map((tool) => tool.name);
-    assert.deepEqual(new Set(available), new Set(AGENT_TOOL_NAMES.filter((name) => name !== 'get_abstract' && name !== 'get_text_chunks')));
+    assert.deepEqual(new Set(available), new Set(AGENT_TOOL_NAMES.filter((name) => !['get_abstract', 'get_text_chunks', 'get_affiliations'].includes(name))));
 
     for (const name of AGENT_FUTURE_TOOL_NAMES) {
       const tool = capabilities.tools.find((entry) => entry.name === name);

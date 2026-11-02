@@ -196,3 +196,13 @@ searchItemsPage(client, { text, collection, missingField, limit, cursor }, ctx)
 7. **`AgentPairingCode` 没有"使用状态"**：一次性语义只能由实现记住；建议补 `consumedAt: string | null`（可选）。
 8. **缺少"用户显式跳过审计"的表达**：13 用配置项 `auditOnFailure` 表达；建议契约补一个具名设置键，
    以便 11 渲染、12 落 prefs 时命名一致（当前键名 `allowAuditSkip` 是 13 自定）。
+
+## 2026-11-02：0.3.112 作者机构只读接口
+
+新增 get_affiliations / AgentSurface.getAffiliations / AgentContentReader 可选 readAffiliation / AgentAffiliationView（契约 1.3.9）。13 只处理权限、参数、文献资格、批量状态和审计；12 注入 StorageService.affiliations.readAffiliation，不读取 university，不抓取、不调用 AI。保留国家/机构配对、ROR、原始机构字符串、通讯标记、来源和手工编辑状态；缺失、失败和未接线各自表达。READ_TOOLS 与 MCP readOnlyHint 均标只读。
+
+依赖版本不变：TypeScript ^7.0.2、esbuild ^0.28.2、@types/node ^24.19.2；MCP 2025-06-18，Agent 协议 1.1.0。没有新增依赖。
+
+验证：npx tsc -p tsconfig.test.json；node --test dist-test/tests/agent/affiliations.test.js dist-test/tests/agent/capabilities.test.js dist-test/tests/agent/protocol.test.js dist-test/tests/integration/agent-affiliations.test.js。4 文件 26 个不同用例通过（能力/协议/集成复用通过结果，机构文件修复测试夹具并增加取消异常用例后重跑10/10），未执行全量。npm run check:imports、python build.py、32 ZIP条目/10 XHTML解析通过。详见 docs/release/0.3.112-author-affiliations.md。
+
+限制：存储没有逐作者-机构映射，不推断；当前客户端只调用 get_items 不会得到机构，需重新发现工具并调用 get_affiliations。原生安装和 MCP 单篇验证在完成前保持未验证，不将包内测试算作已安装验证。

@@ -67,6 +67,7 @@ import {
 } from './types.js';
 import { createAgentUiContribution } from './ui.js';
 import { createMaterialReader } from './material.js';
+import { createAffiliationReader } from './affiliations.js';
 import { cursorFilterHash, decodeCursor, encodeCursor } from './validation.js';
 
 /**
@@ -86,6 +87,7 @@ const READ_TOOLS: ReadonlySet<string> = new Set([
   'get_selection',
   'search_items',
   'get_items',
+  'get_affiliations',
   'get_job',
   'query_activity',
   'get_changes',
@@ -98,6 +100,7 @@ const TOOL_REQUIRED_PERMISSIONS: Readonly<Record<string, AgentPermission[]>> = {
   get_items: ['read'],
   get_note: ['read'],
   get_keywords: ['read'],
+  get_affiliations: ['read'],
   start_enrichment: ['read', 'fill_missing'],
   get_job: ['read'],
   cancel_job: ['read'],
@@ -513,14 +516,22 @@ export function createAgentRuntime(options: AgentSurfaceOptions): AgentRuntime {
     library: options.library,
     audit: async (client, item, details) => { await auditSafely(client, { kind: 'request_accepted', item, summary: `工具调用：${String(details.tool)}`, details }); },
   });
+  const affiliation = createAffiliationReader({
+    content: options.content,
+    library: options.library,
+    maxItems: limits.maxItemsPerLookup,
+    audit: async (client, requested) => { await auditSafely(client, { kind: 'request_accepted', summary: '工具调用：get_affiliations', details: { tool: 'get_affiliations', requested } }); },
+  });
   const surface: AgentRuntimeSurface = {
     ...material,
+    ...affiliation,
     async capabilities(client, _ctx): Promise<AgentCapabilities> {
       assertAgentAllowed(checkPermission(client, 'read'));
       const state = await readiness();
       const fields = supportedFields();
       const tools = AGENT_TOOL_DEFINITIONS.map((definition) => {
         const tool = describeTool(definition, client, state, fields);
+        if (tool.available && definition.name === 'get_affiliations' && !options.content?.readAffiliation) return { ...tool, available: false, unavailableReason: '未接线作者机构读取通道' };
         if (tool.available && ((definition.name === 'get_abstract' && !options.content?.readAbstract) || (definition.name === 'get_text_chunks' && !options.content?.readText))) {
           return { ...tool, available: false, unavailableReason: '未接线材料读取通道' };
         }

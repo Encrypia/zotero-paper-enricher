@@ -115,7 +115,7 @@ export const AGENT_TOOL_DEFINITIONS: readonly AgentToolDefinition[] = [
     name: 'get_items',
     implemented: true,
     mutating: false,
-    description: '按 libraryId + itemKey 批量读取文献题名与 DOI；不存在的条目会说明差异。',
+    description: '按 libraryId + itemKey 批量读取文献题名与 DOI；不存在的条目会说明差异。作者机构与国家请使用 get_affiliations，不要用学位授予单位推断。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -151,6 +151,18 @@ export const AGENT_TOOL_DEFINITIONS: readonly AgentToolDefinition[] = [
       properties: {
         items: { type: 'array', minItems: 1, maxItems: 100, items: ITEM_REF_SCHEMA },
       },
+      required: ['items'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_affiliations',
+    implemented: true,
+    mutating: false,
+    description: '只读插件已保存的论文作者机构与国家（机构词条），返回机构名称、ROR、国家、来源证据及人工编辑状态；不是学位论文的 university 授予单位。未保存时 affiliation=null、hasAffiliation=false，不代表论文没有机构；不抓取、不调用 AI、不写文库。',
+    inputSchema: {
+      type: 'object',
+      properties: { items: { type: 'array', minItems: 1, maxItems: 100, items: ITEM_REF_SCHEMA } },
       required: ['items'],
       additionalProperties: false,
     },
@@ -391,6 +403,10 @@ export async function invokeAgentTool(
     case 'get_note': {
       const refs = parseItemRefs(args.items, { max: limits.maxItemsPerLookup });
       return envelopeFromResult(await surface.getNote(client, refs, jobContext));
+    }
+    case 'get_affiliations': {
+      const refs = parseItemRefs(args.items, { max: limits.maxItemsPerLookup });
+      return envelopeFromResult(await surface.getAffiliations(client, refs, jobContext));
     }
     case 'get_keywords': {
       const refs = parseItemRefs(args.items, { max: limits.maxItemsPerLookup });

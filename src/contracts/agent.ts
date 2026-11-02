@@ -3,6 +3,7 @@ import type { JobProgress } from './jobs.js';
 import type { KeywordIndex } from './keywords.js';
 import type { NoteVariant } from './notes.js';
 import type { LocatedText } from './fulltext.js';
+import type { WorkAffiliation } from './affiliation.js';
 import type { StoredAbstract } from './storage.js';
 import type { ProviderError } from './errors.js';
 import { isIsoDateTime } from './provenance.js';
@@ -37,6 +38,7 @@ export const AGENT_TOOL_NAMES = [
   'get_items',
   'get_note',
   'get_keywords',
+  'get_affiliations',
   'get_abstract',
   'get_text_chunks',
   'start_enrichment',
@@ -78,8 +80,19 @@ export interface AgentKeywordView {
   index: KeywordIndex | null;
 }
 
+/** 论文作者发表机构；与学位论文的 university 字段无关。 */
+export interface AgentAffiliationView {
+  item: ItemRef;
+  /** 插件已保存的机构、国家、来源及人工编辑状态；未保存为 null。 */
+  affiliation: WorkAffiliation | null;
+  /** false 仅表示插件没有保存可用机构或国家，不代表论文没有作者机构。 */
+  hasAffiliation: boolean;
+}
+
 /** 由 12 注入的读取端口；实现只读，不得写入。 */
 export interface AgentContentReader {
+  /** 只读插件机构词条，不从 university 字段推断，不抓取或调用 AI。 */
+  readAffiliation?(item: ItemRef, ctx: import('./jobs.js').JobContext): Promise<ProviderResult<WorkAffiliation | null>>;
   /** 只读现有摘要；不得调用生成或补全服务。未接线时能力不可用。 */
   readAbstract?(item: ItemRef, ctx: import('./jobs.js').JobContext): Promise<ProviderResult<StoredAbstract>>;
   /** 只读取已有本地 PDF，不查找、下载附件或调用 AI。页码未知时保留片段定位。 */
@@ -433,6 +446,11 @@ export interface UiContribution {
  * 所有数据返回沿用 `ProviderResult`，使"未就绪""未找到""失败"与业务模块一致。
  */
 export interface AgentSurface {
+  getAffiliations(
+    client: AgentClientIdentity,
+    refs: ItemRef[],
+    ctx: import('./jobs.js').JobContext,
+  ): Promise<ProviderResult<AgentPage<AgentAffiliationView>>>;
   capabilities(client: AgentClientIdentity, ctx: import('./jobs.js').JobContext): Promise<AgentCapabilities>;
   getSelection(
     client: AgentClientIdentity,

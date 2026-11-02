@@ -1,6 +1,8 @@
 # 公共契约 v1.1（已冻结）
 
-版本：`1.3.7`，见 [version.ts](version.ts) 的 `CONTRACTS_VERSION`。
+版本：`1.3.9`，见 [version.ts](version.ts) 的 `CONTRACTS_VERSION`。
+
+1.3.9：AgentSurface 新增只读 getAffiliations；AgentContentReader 可选 readAffiliation 与 AgentAffiliationView 返回插件已有作者机构、国家、来源及人工编辑状态。未保存为 null，不从学位授予单位推断，不触发抓取或 AI；无通道和读取失败不冒充数据缺失。
 
 1.3.7：新增可选引文摘要读取、增量分页写入及 persistOnly 请求；参考文献显式编号和空位列表，citationRecord 的 DOI 列表允许 null。持久缓存为 DOI 列表及续抓状态，未知原文编号保持未确认，不以接口返回顺序伪造原文编号。
 
