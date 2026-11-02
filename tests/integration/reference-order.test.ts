@@ -89,11 +89,18 @@ test('PDF身份不匹配时不调用匹配API，也不写缓存',async()=>{
  assert.equal(matches,0);assert.equal(writes,0);assert.match(result.note??'',/身份无法核实/);
 });
 
-test('PDF有连续编号但已有DOI一个都未定位时，不得消除*',async()=>{
- const f=setup(),mock=createMockServices();let stored=graph();
+test('PDF有连续编号但已有DOI一个都未定位时，不改原数量与排序，不得消除*',async()=>{
+ const f=setup(),mock=createMockServices();let stored=graph();const before=JSON.stringify(stored);
  f.storage.readCitationSummary=async()=>succeeded({identity,direction:'references',counts:stored.counts,coverage:stored.coverage,schemaVersion:'1.3.8',count:3,edgeCount:2,pending:false,referenceOrderConfirmed:stored.referenceOrderConfirmed},fixtureProvenance());
  f.storage.readCitationGraph=async()=>succeeded(stored,fixtureProvenance());f.storage.writeCitationGraph=async value=>{stored=value;return succeeded({status:'written',writtenFields:[],reason:null,conflictPreview:null,undoToken:null},fixtureProvenance())};
  const gateway={listLocalAttachments:async()=>[{attachment:{libraryId:1,itemKey:'PDF'},fileExists:true,contentType:'application/pdf'}]} as unknown as FulltextGateway;
  const result=await withPdfReferenceOrder(mock.services.citations,f.storage,gateway,{readLayout:async()=>({references:[],complete:true,pagesRead:1,note:''}),match:async()=>({doiList:[null,null,null],verified:0,conflicts:0,unmatchedApiDois:[],candidateCount:2})}).fetchEdges(identity,'references',{depth:1,maxEdges:100},createMockJobContext());
- assert.equal(stored.referenceOrderConfirmed,false);assert.deepEqual(stored.referenceDoiList,[null,null,null]);assert.equal(stored.unpositionedDois?.length,2);assert.match(result.note??'',/均未定位，保留 \*/);
+ assert.equal(stored.referenceOrderConfirmed,false);assert.equal(JSON.stringify(stored),before);assert.match(result.note??'',/均未定位.*保留 \*/);
+});
+test('只识别一个假编号但已有多个DOI时，不查询API且不覆盖缓存数量',async()=>{
+ const f=setup(),mock=createMockServices();let matches=0,writes=0;
+ f.storage.readCitationSummary=async()=>succeeded({identity,direction:'references',counts:graph().counts,coverage:graph().coverage,schemaVersion:'1.3.8',count:3,edgeCount:2,pending:false,referenceOrderConfirmed:false},fixtureProvenance());
+ f.storage.readCitationGraph=async()=>succeeded(graph(),fixtureProvenance());f.storage.writeCitationGraph=async()=>{writes++;throw Error('不得写入')};
+ const gateway={listLocalAttachments:async()=>[{attachment:{libraryId:1,itemKey:'PDF'},fileExists:true,contentType:'application/pdf'}]}as unknown as FulltextGateway;
+ const result=await withPdfReferenceOrder(mock.services.citations,f.storage,gateway,{readLayout:async()=>({references:[{number:1,text:', 16.',dois:[]}],complete:true,pagesRead:1,note:''}),match:async()=>{matches++;throw Error('不得查询')}}).fetchEdges(identity,'references',{depth:1,maxEdges:100},createMockJobContext());assert.equal(matches,0);assert.equal(writes,0);assert.match(result.note??'',/少于已保存/);
 });

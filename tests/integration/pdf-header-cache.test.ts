@@ -43,3 +43,11 @@ test('同一任务人工确认后，旧的首页错配缓存不再阻止参考�
  assert.equal((await source(attachment,ctx,id,true)).identityMatched,false);trusted=true;
  const result=await source(attachment,ctx,id);assert.equal(result.identityMatched,true);assert.equal(result.references.length,1);assert.equal(opens,2);assert.equal(metadata,1);
 });
+test('无标题但末页已有连续书目时只读末页，不反向扫描全部正文',async()=>{
+ let pages=0,metadata=0;const references=[{number:1,text:'I. Newton, Opticks (1952).',dois:[]},{number:2,text:'F. Goos, Ann. Phys. 1, 333 (1947).',dois:[]}];
+ class Worker{onmessage:((event:{data:unknown})=>void)|null=null;onerror=null;postMessage(m:{id:number;method:string}){queueMicrotask(()=>this.onmessage?.({data:{id:m.id,value:m.method==='page'?[{text:'1I. Newton, Opticks (1952).'}]:{references,complete:true,pagesRead:1,note:'编号连续'}}}))}terminate(){}}
+ const browser={setAttribute(){},contentWindow:{wrappedJSObject:{createReader(){}}},remove(){}};
+ const viewer={PDFViewerApplication:{pagesCount:20},eval:async(code:string)=>{if(code.includes('getMetadata'))metadata++;else pages++;return{}}};
+ const zotero={Items:{getByLibraryAndKeyAsync:async()=>({id:9,fileExists:async()=>true,attachmentModificationTime:Promise.resolve(1000)})},getMainWindow:()=>({ChromeWorker:Worker,document:{createXULElement:()=>browser,documentElement:{appendChild(){}}}}),Reader:{openPreview:async()=>({_open:async()=>{},uninit(){},_internalReader:{_primaryView:{_iframeWindow:viewer}}})}}as unknown as RuntimeZotero;
+ const source=createPdfReferenceLayoutSource(zotero,undefined,undefined,undefined,async()=>true),result=await source({libraryId:1,itemKey:'PDF'},createMockJobContext(),fixtureIdentity());assert.equal(result.complete,true);assert.equal(result.references.length,2);assert.equal(pages,1);assert.equal(metadata,0);
+});

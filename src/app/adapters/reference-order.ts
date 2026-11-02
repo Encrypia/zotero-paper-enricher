@@ -83,6 +83,7 @@ export function withPdfReferenceOrder<T extends CitationsService>(base:T,storage
        if(!layout.complete)return orderNote(`${layout.note}，保留 *`);
        const saved=await storage.readCitationGraph(identity,direction,ctx);if(!saved.value)return orderNote('已有 DOI 缓存无法读取，保留 *');
        const known=[...new Set(saved.value.edges.map(e=>e.citedWork.doi).filter((v):v is string=>!!v))];
+       if(layout.references.length>0&&layout.references.length<known.length)return orderNote(`PDF 仅识别 ${layout.references.length} 个编号，少于已保存的 ${known.length} 个 DOI，未覆盖原有数量与排序，保留 *`);
        const match=await options.match(identity,layout.references,known,ctx);
        if(ctx.signal.aborted)return cancelled();
        // Re-read after network matching; preserve all concurrent cached DOI additions.
@@ -90,6 +91,7 @@ export function withPdfReferenceOrder<T extends CitationsService>(base:T,storage
        const live=await storage.readCitationSummary?.(identity,direction,ctx);if(live?.value?.pending)return orderNote('引文又有未完成分页，先继续 +');
        const placed=new Set(match.doiList.filter((d):d is string=>!!d));
        const unknown=[...new Set(current.value.edges.map(e=>e.citedWork.doi).filter((d):d is string=>!!d&&!placed.has(d)))];
+       if(!placed.size&&known.length)return orderNote(`PDF ${match.doiList.length} 条，已有 ${unknown.length} 个 API DOI 均未定位，未覆盖原有数量与排序，保留 *`);
        const provenance=createProvenance({provider:'pdf-reference-order',fetchedAt:ctx.now(),method:'pdf-layout+api-verification'});
        // A numbered PDF alone does not locate any of the known API DOI records.
        // Keep * if every position is null despite a non-empty known DOI pool.

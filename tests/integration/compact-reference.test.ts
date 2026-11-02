@@ -40,3 +40,7 @@ test('父文献reference字段的author字符串、journal-title和first-page也
  const {client}=createFakeHttp(url=>({body:url.includes(encodeURIComponent(identity.doi!))?{message:{DOI:identity.doi,reference:[{DOI:doi,author:'H. Hänchen','journal-title':'Ann. Phys.',volume:'436','first-page':333,year:'1947'}]}}:{}}));
  const result=await createReferenceDoiMatcher({http:client,delayMs:0})(identity,[{number:1,text:'H. Hänchen, Ann. Phys. (Berlin) 436, 333 (1947).',dois:[]}],[doi],createMockJobContext());assert.deepEqual(result.doiList,[doi]);
 });
+test('ACS年份前无逗号、No.文章号和Unicode减号页码可按书目匹配',()=>{
+ assert.equal(compactReferenceMatches('Bliokh, K. Y.; Aiello, A. Beam shifts: an overview. J. Opt. 2013, 15, No. 014001.',{authors:['Bliokh'],journals:['Journal of Optics'],year:2013,volume:'15',articleNumber:'014001'}),true);
+ assert.equal(compactReferenceMatches('Artmann, K. Ann. Phys. 1948, 437, 87−102.',{authors:['Artmann'],journals:['Annalen der Physik'],year:1948,volume:'437',firstPage:'87-102'}),true);
+});

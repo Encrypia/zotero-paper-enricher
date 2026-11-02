@@ -6,11 +6,11 @@ const words=(value:string)=>value.normalize('NFKD').replace(/\p{M}/gu,'').toLowe
 const ignored=new Set(['of','the','and','der','de','des']);
 /** No-title physics (volume, page (year)), Vancouver and year-first compact records. */
 export function parseCompactReference(text:string):CompactReference|null{
- const clean=text.replace(/\s+/g,' ').trim().replace(/[.\s]+$/,'');
+ const clean=text.replace(/−/g,'–').replace(/\s+/g,' ').trim().replace(/[.\s]+$/,'');
  const patterns=[
   /^(.*?)\s*(\d+[a-z]?)\s*(?:\(\d+[^)]*\))?\s*[,;:]\s*([a-z]?\d+[a-z]?)(?:\s*[-–—]\s*[a-z]?\d+[a-z]?)?\s*[,;]?\s*\(([12]\d{3})\)$/i,
   /^(.*?)\s*([12]\d{3})\s*;\s*(\d+[a-z]?)\s*(?:\(\d+[^)]*\))?\s*:\s*([a-z]?\d+[a-z]?)(?:\s*[-–—]\s*[a-z]?\d+[a-z]?)?$/i,
-  /^(.*?)\s*[,;]\s*([12]\d{3})\s*[,;]\s*(\d+[a-z]?)\s*[,;:]\s*([a-z]?\d+[a-z]?)(?:\s*[-–—]\s*[a-z]?\d+[a-z]?)?$/i,
+  /^(.*?)\s*(?:[,;]\s*|\s+)([12]\d{3})\s*[,;]\s*(\d+[a-z]?)\s*[,;:]\s*(?:No\.?\s*)?([a-z]?\d+[a-z]?)(?:\s*[-–—]\s*[a-z]?\d+[a-z]?)?$/i,
  ];
  for(const [index,pattern]of patterns.entries()){const m=pattern.exec(clean);if(m)return index===0?{prefix:m[1]!,volume:m[2]!.toLowerCase(),locator:m[3]!.toLowerCase(),year:Number(m[4])}:{prefix:m[1]!,volume:m[3]!.toLowerCase(),locator:m[4]!.toLowerCase(),year:Number(m[2])};}
  return null;
@@ -23,7 +23,7 @@ function abbreviation(short:string,long:string):boolean{
 /** Require all five bibliographic clues and the first author's family name; never use volume/year alone. */
 export function compactReferenceMatches(text:string,candidate:CompactCandidate):boolean{
  const ref=parseCompactReference(text);if(!ref||ref.year!==candidate.year||!candidate.volume||ref.volume!==candidate.volume.trim().toLowerCase())return false;
- const locators=[candidate.firstPage?.split(/[-–—]/)[0],candidate.articleNumber].filter((v):v is string=>!!v).map(v=>v.trim().toLowerCase());
+ const locators=[candidate.firstPage?.split(/[-–—−]/)[0],candidate.articleNumber].filter((v):v is string=>!!v).map(v=>v.trim().toLowerCase());
  if(!locators.includes(ref.locator))return false;
  const first=candidate.authors?.[0];if(!first)return false;const family=words(first);if(!family.length||family.every(word=>word.length<2))return false;
  const prefix=words(ref.prefix.replace(/\([^)]*\)/g,' '));

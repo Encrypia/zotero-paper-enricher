@@ -62,14 +62,16 @@ export function createPdfReferenceLayoutSource(zotero:RuntimeZotero,workerUrl='c
     const summary:ReferenceLayout={references:[],complete:false,pagesRead:1,note:'PDF 身份核对',...evidence};let map=verifications.get(ctx.signal);if(!map){map=new Map();verifications.set(ctx.signal,map)}map.set(verificationKey,summary);
    }
    if(headerOnly||evidence.identityMatched===false)return {references:[],complete:false,pagesRead:1,note:'PDF 身份核对',...evidence};
-   const pages:PdfLine[][]=[];
+   const pages:PdfLine[][]=[];let parsedTail:ReferenceLayout|null=null;
    for(let page=total-1;page>=0;page--){active();ctx.reportProgress({currentLabel:`参考文献排序 · PDF 第 ${page+1}/${total} 页`});
     const data=await wait(viewer.eval(`PDFViewerApplication.pdfDocument._transport.messageHandler.sendWithPromise("GetPageData",{pageIndex:${page}})`));active();
     const lines=await rpc<PdfLine[]>('page',[data,page]);pages.push(lines);
     if(lines.some(l=>referenceHeading(l.text)))break;
+    // Some APL papers have no heading; a complete tail bibliography does not require reading earlier body pages.
+    if(pages.length===1){const tail=await rpc<ReferenceLayout>('finish',[pages]);if(tail.complete&&tail.references.length>=2){parsedTail=tail;break}}
     await sleepWithSignal(1,ctx.signal);
    }
-   const result=await rpc<ReferenceLayout>('finish',[pages]);
+   const result=parsedTail??await rpc<ReferenceLayout>('finish',[pages]);
    return {...result,...evidence};
 
   }finally{ctx.signal.removeEventListener('abort',abort);abort();worker.terminate();try{reader?.uninit()}catch{}finally{browser.remove()}}
