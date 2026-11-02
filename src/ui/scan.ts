@@ -100,7 +100,7 @@ async function scanCitations(
   }
   const citing = await services.storage.readCitationGraph(identity, 'citations', ctx);
   const referenced = await services.storage.readCitationGraph(identity, 'references', ctx);
-  const statistics = graphCount(citing) !== null && graphCount(referenced) !== null
+  const statistics = (!columnEnabled(fields,'citing')&&!columnEnabled(fields,'referenced')) || graphCount(citing) !== null && graphCount(referenced) !== null
     ? {status:'success' as const,value:null,error:null,note:null}
     : await services.citations.statistics(identity, ctx);
   const cachedCiting = graphCount(citing) !== null && !citationGraphPending(citing.value);

@@ -280,8 +280,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
     const nextOrder = state.rows.map(row => itemKeyOf(row.item)).join('|');
     if (order !== nextOrder) { rows.replaceChildren(); rendered.clear(); order = nextOrder; }
     if (!state.rows.length) {
-      // 列数固定为 11（文献 + 10 个字段列），与表头保持一致。
-      rows.replaceChildren(emptyRow(doc, 12, state.phase === 'idle' ? '正在读取本地状态…' : '没有可显示的条目。'));
+      rows.replaceChildren(emptyRow(doc, SCAN_COLUMNS.length+2, state.phase === 'idle' ? '正在读取本地状态…' : '没有可显示的条目。'));
       return;
     }
     for (const [rowIndex, row] of state.rows.entries()) {
@@ -302,7 +301,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       tr.append(createElement(doc, 'td', {text:String(rowIndex + 1),className:'cell cell-number'}), titleNode);
       if (row.unsupportedReason) {
         const unsupported = createElement(doc, 'td', { text: row.unsupportedReason, className: 'cell cell-partial' });
-        unsupported.setAttribute('colspan', '10');
+        unsupported.setAttribute('colspan', String(SCAN_COLUMNS.length));
         tr.append(unsupported);
         if (previous) { previous.tr.replaceWith(tr); previous.detail?.row.remove(); }
         else rows.append(tr);
@@ -349,7 +348,8 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       const quartileView = renderQuartileCell(metrics, metricState, metricTemplate, quartilePending);
       const ifView = renderImpactFactorCell(metrics, metricState);
       const citingView = renderCitationCountCell(citing, 'citing', row.stored.citationPending?.citing === true);
-      const referencedView = renderCitationCountCell(referenced, 'referenced', row.stored.citationPending?.referenced === true, row.stored.referenceOrderConfirmed === false);
+      const referencedView = renderCitationCountCell(referenced, 'referenced', row.stored.citationPending?.referenced === true);
+      const referenceOrderView:CellView=(referenced??0)>0?{tone:'value',text:row.stored.referenceOrderConfirmed===true?'✓':'*',hint:row.stored.referenceOrderConfirmed===true?'已按实际参考文献编号排序':'未按实际参考文献编号排序'}:{tone:'empty',text:'—',hint:null};
       // 期刊名称：直接取条目里的 publicationTitle（每个期刊论文都有），不补写。
       const journalName = row.journalName?.trim() ?? '';
       const journalNameView: CellView = journalName
@@ -371,6 +371,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       for (const [view, field, quiet] of [
         [citingView, 'citations', true],
         [referencedView, 'citations', true],
+        [referenceOrderView, 'citations', true],
         [topView, 'metrics', false],
         [countryView, 'affiliation', false],
         [institutionView, 'affiliation', false],
@@ -383,7 +384,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       }
 
       if((referenced??0)>0){
-        const cell=tr.children[5]!;const sort=createElement(doc,'button',{text:'排序',className:'reference-sort-button'});sort.setAttribute('type','button');sort.disabled=canCancel(state)||state.phase==='cancelling';
+        const cell=tr.children[6]!;const sort=createElement(doc,'button',{text:'排序',className:'reference-sort-button'});sort.setAttribute('type','button');sort.disabled=canCancel(state)||state.phase==='cancelling';
         sort.addEventListener('click',event=>{event.preventDefault();event.stopPropagation?.();void controller.sortReferences(row.item).then(result=>{if(!result.ok)sort.title=result.message})});cell.append(sort);
       }
 
@@ -402,7 +403,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
         },
       ];
       const reuseDetail = previous?.detail && previous.hasAbstract === hasAbstract;
-      const detail = reuseDetail ? previous.detail! : detailRow(doc, 12, sections);
+      const detail = reuseDetail ? previous.detail! : detailRow(doc, SCAN_COLUMNS.length+2, sections);
       if (reuseDetail) detail.update(sections);
       detail.cell.querySelector('.pdf-issue-menu')?.remove();
       let pdfMenu:DomElement|null=null;
@@ -501,7 +502,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
           cell.setAttribute('data-change',mark);
         }
       });
-      if((referenceOrderBaseline.get(key)===false||previous?.source.stored.referenceOrderConfirmed===false)&&row.stored.referenceOrderConfirmed===true){let marks=changeMarks.get(key);if(!marks){marks=new Map();changeMarks.set(key,marks)}marks.set(5,'updated');}
+      if((referenceOrderBaseline.get(key)===false||previous?.source.stored.referenceOrderConfirmed===false)&&row.stored.referenceOrderConfirmed===true){let marks=changeMarks.get(key);if(!marks){marks=new Map();changeMarks.set(key,marks)}marks.set(6,'updated');}
       for(const [index,mark]of changeMarks.get(key)??[])tr.children[index]?.setAttribute('data-change',mark);
       rendered.set(key, { source: row, stamp, tr, detail, manual, hasAbstract });
     }

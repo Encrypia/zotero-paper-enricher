@@ -49,6 +49,8 @@ import { sanitizeForUser } from './messages.js';
  * - 重试只处理失败或未执行的条目。
  */
 export interface ScanControllerOptions {
+  fetchCitationEdges?:ServiceMap['citations']['fetchEdges'];
+  orderReferenceList?:ServiceMap['citations']['fetchEdges'];
   sortReferences?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string}>;
   readPdfVerified?:(item:ItemRef)=>Promise<boolean>;
   readPdfIssue?:(item:ItemRef)=>Promise<import('./types.js').PdfIdentityIssue|null>;
@@ -326,9 +328,18 @@ export function createScanController(options: ScanControllerOptions): ScanContro
         used: 0,
       };
     }
+    if(columnEnabled(fields,'referenceOrder')&&!columnEnabled(fields,'referenced')&&!columnEnabled(fields,'citing')){
+      const summary=(await options.services.storage.readCitationSummary?.(identity,'references',ctx))?.value;
+      const pending=summary?.pending??scanned.stored.citationPending?.referenced;
+      if(pending||(summary?.count??scanned.stored.citationCounts.referenced)===null)return{outcome:{status:'skipped',writtenFields:[],reason:'参考文献尚未补齐，请先勾选文献继续抓取',conflictPreview:null,undoToken:null},used:0};
+      if(!options.orderReferenceList)return{outcome:{status:'failed',writtenFields:[],reason:'参考文献排序通道未接入',conflictPreview:null,undoToken:null},used:0};
+      const result=await options.orderReferenceList(identity,'references',CITATION_BUDGET,ctx);
+      if(ctx.signal.aborted)return{outcome:'cancelled',used:1};
+      return{outcome:{status:result.value?'written':'failed',writtenFields:[],reason:result.note??result.error?.message??null,conflictPreview:null,undoToken:null},used:1};
+    }
     const statistics = scanned.citations.value?.statistics;
     const directions: CitationDirection[] = (['references', 'citations'] as const).filter(direction => direction === 'references'
-      ? columnEnabled(fields, 'referenced') && (scanned.stored.citationCounts.referenced === null || scanned.stored.citationPending?.referenced || (scanned.localFulltext && scanned.stored.citationCounts.referenced! > 0 && scanned.stored.referenceOrderConfirmed === false)) : columnEnabled(fields, 'citing') && (scanned.stored.citationCounts.citing === null || scanned.stored.citationPending?.citing));
+      ? columnEnabled(fields, 'referenced') && (scanned.stored.citationCounts.referenced === null || scanned.stored.citationPending?.referenced) : columnEnabled(fields, 'citing') && (scanned.stored.citationCounts.citing === null || scanned.stored.citationPending?.citing));
     let last: WriteOutcome | 'cancelled' = 'cancelled';
     let failure: WriteOutcome | null = null;
     let used = 0;
@@ -338,7 +349,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
       if (options.services.storage.readCitationSummary && options.services.storage.appendCitationPage) {
         const summary = await options.services.storage.readCitationSummary(identity,direction,ctx);
         if (summary.status === 'failed') throw Error(summary.error?.message ?? '引文摘要读取失败');
-        if (summary.value?.count !== null && summary.value?.count !== undefined && !summary.value.pending && !(direction==='references' && scanned.localFulltext && summary.value.count>0 && summary.value.referenceOrderConfirmed===false)) continue;
+        if (summary.value?.count !== null && summary.value?.count !== undefined && !summary.value.pending) continue;
         const count = direction === 'references' ? statistics?.referencedWorks : statistics?.citingWorks;
         if (summary.value?.count == null && count != null && statistics?.preferredSource) {
           const savedCount = await options.services.storage.appendCitationPage({identity,direction,edges:[],counts:[{provider:statistics.preferredSource,count,fetchedAt:ctx.now()}],coverage:summary.value?.coverage ?? [],schemaVersion:CONTRACTS_VERSION},ctx);
@@ -346,7 +357,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
           used++;
           if (count === 0) { last = {status:'written',writtenFields:[],reason:null,conflictPreview:null,undoToken:null}; continue; }
         }
-        const fetched = await options.services.citations.fetchEdges(identity,direction,CITATION_BUDGET,ctx);
+        const fetched = await (options.fetchCitationEdges??options.services.citations.fetchEdges)(identity,direction,CITATION_BUDGET,ctx);
         used++;
         if (ctx.signal.aborted) return {outcome:'cancelled',used};
         if (!fetched.value) { failure={status:'failed',writtenFields:[],reason:fetched.error?.message ?? fetched.note ?? '引文抓取未完成',conflictPreview:null,undoToken:null}; continue; }
@@ -388,7 +399,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
         if (count === 0) continue;
       }
       let page;
-      try { page = await options.services.citations.fetchEdges(identity, direction, CITATION_BUDGET, ctx); }
+      try { page = await (options.fetchCitationEdges??options.services.citations.fetchEdges)(identity, direction, CITATION_BUDGET, ctx); }
       catch (error) {
         if (ctx.signal.aborted) return { outcome: 'cancelled', used };
         page = { value: null, note: sanitizeForUser(String(error)), error: null };
@@ -812,7 +823,10 @@ export function createScanController(options: ScanControllerOptions): ScanContro
             const messages: string[] = [];
             let queryFailed = false;
             let pdfBlocked=false;let pdfMessage='';
-            if(currentRow?.localFulltext&&!currentRow.unsupportedReason&&options.verifyPdf){currentColumnLabel='全文';dispatch({type:'run_progress',progress:{currentLabel:`${currentRow.label}—全文`}});const check=await options.verifyPdf(item,itemCtx);if(ctx.signal.aborted)break;await insertPdfItems(item,check.createdItems,itemCtx);pdfBlocked=!check.ok;pdfMessage=check.message;if(!check.hasPdf){currentRow={...currentRow,localFulltext:false,localFulltextPages:null,pdfIssue:null,pdfVerified:false};options.localFacts??={};options.localFacts[key]={...options.localFacts[key],hasFulltext:false};dispatch({type:'item_updated',row:currentRow});}if(pdfBlocked){messages.push(pdfMessage);currentRow={...currentRow,fieldMessages:{...currentRow.fieldMessages,fulltext:pdfMessage}};dispatch({type:'item_updated',row:currentRow});}}
+            let pdfChecked=false;
+            const verifyPdf=async(label:string)=>{if(!currentRow?.localFulltext||currentRow.unsupportedReason||!options.verifyPdf||pdfChecked)return;pdfChecked=true;currentColumnLabel=label;dispatch({type:'run_progress',progress:{currentLabel:`${currentRow.label}—${label}`}});const check=await options.verifyPdf(item,itemCtx);if(ctx.signal.aborted)return;await insertPdfItems(item,check.createdItems,itemCtx);pdfBlocked=!check.ok;pdfMessage=check.message;if(!check.hasPdf){currentRow={...currentRow,localFulltext:false,localFulltextPages:null,pdfIssue:null,pdfVerified:false};options.localFacts??={};options.localFacts[key]={...options.localFacts[key],hasFulltext:false};dispatch({type:'item_updated',row:currentRow});}if(pdfBlocked){messages.push(pdfMessage);currentRow={...currentRow,fieldMessages:{...currentRow.fieldMessages,fulltext:pdfMessage}};dispatch({type:'item_updated',row:currentRow});}};
+            if(SCAN_COLUMNS.some(column=>column.group!=='citations'&&columnEnabled(fields,column.key)))await verifyPdf('全文');
+            if(ctx.signal.aborted)break;
             const update = (incoming: ScannedItem, field: ScanField): ScannedItem => {
               const latest = state.rows.find(row => itemKeyOf(row.item) === key);
               currentRow = { ...incoming,
@@ -850,8 +864,9 @@ export function createScanController(options: ScanControllerOptions): ScanContro
               const field:ScanField=column.group;
               const only=createFieldSelection({abstract:false,fulltext:false,citations:false,metrics:false,affiliation:false,[field]:true,columns:Object.fromEntries(SCAN_COLUMNS.map(def=>[def.key,def.key===column.key]))});
               if(currentRow&&!missingInformation(currentRow,only).includes(field))continue;
+              if(column.key==='referenceOrder'&&!currentRow?.stored.citationPending?.referenced){await verifyPdf('排序');if(ctx.signal.aborted)break;if(pdfBlocked)continue;}
               if(column.key==='journalName')continue; // local publicationTitle is read-only
-              if(field==='citations'&&pausedCitationDirections.has(column.key==='referenced'?'references':'citations')&&!(currentRow&&needsReferenceOrder(currentRow,only)&&!currentRow.stored.citationPending?.referenced))continue;
+              if(field==='citations'&&pausedCitationDirections.has(column.key==='referenced'||column.key==='referenceOrder'?'references':'citations')&&!(currentRow&&needsReferenceOrder(currentRow,only)&&!currentRow.stored.citationPending?.referenced))continue;
               currentColumnLabel=column.label;
               dispatch({ type: 'run_progress', progress: { currentLabel: `${labelOf(item) ?? currentRow?.label ?? key}—${column.label}` } });
               try {

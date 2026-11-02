@@ -105,7 +105,8 @@ export const SCAN_COLUMNS = [
   { key: 'abstract', group: 'abstract', id: 'field-abstract', label: '摘要' },
   { key: 'fulltext', group: 'fulltext', id: 'field-fulltext', label: '全文' },
   { key: 'citing', group: 'citations', id: 'field-citations', label: '被引' },
-  { key: 'referenced', group: 'citations', id: 'field-referenced', label: '参考文献' },
+  { key: 'referenced', group: 'citations', id: 'field-referenced', label: '文献' },
+  { key: 'referenceOrder', group: 'citations', id: 'field-referenceOrder', label: '排序' },
   { key: 'top', group: 'metrics', id: 'field-top', label: 'Top' },
   { key: 'country', group: 'affiliation', id: 'field-country', label: '国家' },
   { key: 'institution', group: 'affiliation', id: 'field-affiliation', label: '机构' },
@@ -117,7 +118,7 @@ export const SCAN_COLUMNS = [
 export type ScanColumn = (typeof SCAN_COLUMNS)[number]['key'];
 export function columnEnabled(fields: FieldSelection, column: ScanColumn): boolean {
   const group = SCAN_COLUMNS.find(def => def.key === column)!.group;
-  return fields[group] !== false && fields.columns?.[column] !== false;
+  return fields[group] !== false && (fields.columns?.[column] ?? column !== 'referenceOrder');
 }
 
 export type FieldSelection = Record<Exclude<ScanField, 'affiliation'>, boolean> & { affiliation?: boolean; columns?: Partial<Record<ScanColumn, boolean>> };

@@ -30,7 +30,7 @@ test('恢复默认选项会保存默认值；不覆盖 AI 选择、来源或密�
   const before=prefs.get('ui.preferences');const c=createScanController({services:createMockServices().services,headerSelections:headers});
   c.toggleColumn('country',false);c.resetOptions();c.dispose();
   const again=createHeaderSelectionStore(prefs);
-  for(const def of SCAN_COLUMNS)assert.equal(columnEnabled(again.readScan(),def.key),true);
+  for(const def of SCAN_COLUMNS)assert.equal(columnEnabled(again.readScan(),def.key),def.key!=='referenceOrder');
   assert.deepEqual(again.readAi(),{note:false,keywords:true,useFulltext:true,autoAcceptTerms:false});assert.equal(prefs.get('ui.preferences'),before);
 });
 test('AI 简记、标签、全文选择立即保存，重开不读取材料或发 AI 请求', () => {
@@ -48,4 +48,10 @@ test('损坏和旧格式偏好安全回退，字符串 false 不作为布尔值�
   prefs.set(SCAN_HEADER_KEY,JSON.stringify({citing:false,referenced:'false'}));prefs.set(AI_HEADER_KEY,JSON.stringify({note:false,keywords:'false',useFulltext:'true'}));h=createHeaderSelectionStore(prefs);
   assert.equal(columnEnabled(h.readScan(),'citing'),false);assert.equal(columnEnabled(h.readScan(),'referenced'),true);
   assert.deepEqual(h.readAi(),{note:false,keywords:true,useFulltext:false,autoAcceptTerms:false});
+});
+test('文献与排序独立保存，新排序默认关闭，旧文献开关不变',()=>{
+ const prefs=createMemoryPrefAccess({[SCAN_HEADER_KEY]:JSON.stringify({referenced:true,citing:false})}),headers=createHeaderSelectionStore(prefs);
+ assert.equal(columnEnabled(headers.readScan(),'referenced'),true);assert.equal(columnEnabled(headers.readScan(),'referenceOrder'),false);
+ const first=createScanController({services:createMockServices().services,headerSelections:headers});first.toggleColumn('referenced',false);first.toggleColumn('referenceOrder',true);first.dispose();
+ const second=reopen(JSON.stringify(Object.fromEntries(prefs.values)));assert.equal(columnEnabled(second.readScan(),'referenced'),false);assert.equal(columnEnabled(second.readScan(),'referenceOrder'),true);assert.equal(columnEnabled(second.readScan(),'citing'),false);
 });

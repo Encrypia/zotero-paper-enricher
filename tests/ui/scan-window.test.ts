@@ -43,6 +43,7 @@ function setup(options: {
 
   const controller = createScanController({
     services: mock.services,
+    orderReferenceList:(...args)=>mock.services.citations.fetchEdges(...args),
     label: (item) => `文献 ${item.itemKey}`,
     now: () => '2026-01-02T03:04:05.000Z',
     localFacts: options.localFacts,
@@ -264,10 +265,10 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
     const main = table.children.find((row) => row.getAttribute('data-key'))!;
     const cells = main.findAll((cell) => cell.tag === 'td');
     // 文献 + 摘要/全文/被引/参考文献/Top/国家/机构/期刊名称/分区/IF
-    assert.equal(cells.length, 12, '共 12 列');
+    assert.equal(cells.length, 13, '共 13 列');
     const text = (cell: FakeElement): string => cell.findAll(() => true).map((node) => node.textContent).join('');
     assert.deepEqual(
-      cells.map(text).slice(8, 11),
+      cells.map(text).slice(9, 12),
       ['无', '示例期刊', ''],
       '机构之后依次是期刊名称、分区（分区未查询时按三态留空）',
     );
@@ -553,11 +554,11 @@ it('一帧内完成参考文献排序，仅移除*也标绿并在后续绘制保
  mock.services.storage.readCitationSummary=async(identity,direction)=>succeeded({identity,direction,counts:[],coverage:[],schemaVersion:'1.3.8',count:direction==='references'?3:0,edgeCount:3,pending:false,referenceOrderConfirmed:ordered},provenance);
  mock.services.citations.fetchEdges=async(identity,direction)=>{ordered=true;return succeeded({identity,direction,edges:[],coverage:[],budgetReached:false,provenance},provenance)};
  await controller.refreshLocal();while(callbacks.length)callbacks.shift()!();
- const before=node(doc,'rows').children[0]!.children[5]!;assert.ok(before.findAll(el=>el.textContent==='3*').length);
- for(const field of ['abstract','fulltext','metrics','affiliation'] as const)controller.toggleField(field,false);controller.toggleColumn('citing',false);
+ const before=node(doc,'rows').children[0]!.children[6]!;assert.ok(before.findAll(el=>el.textContent==='*').length);
+ for(const field of ['abstract','fulltext','metrics','affiliation'] as const)controller.toggleField(field,false);controller.toggleColumn('citing',false);controller.toggleColumn('referenceOrder',true);
  await controller.fillGaps();while(callbacks.length)callbacks.shift()!();
- let cell=node(doc,'rows').children[0]!.children[5]!;assert.ok(cell.findAll(el=>el.textContent==='3').length);assert.equal(cell.getAttribute('data-change'),'updated');
- controller.confirmReview('1/K1');while(callbacks.length)callbacks.shift()!();cell=node(doc,'rows').children[0]!.children[5]!;assert.equal(cell.getAttribute('data-change'),'updated');dispose();
+ let cell=node(doc,'rows').children[0]!.children[6]!;assert.ok(cell.findAll(el=>el.textContent==='✓').length);assert.equal(cell.getAttribute('data-change'),'updated');
+ controller.confirmReview('1/K1');while(callbacks.length)callbacks.shift()!();cell=node(doc,'rows').children[0]!.children[6]!;assert.equal(cell.getAttribute('data-change'),'updated');dispose();
 });
 
 it('全文默认有*，题名核实后去掉，重开读取已有确认状态',async()=>{
@@ -599,8 +600,8 @@ it('补全结束、刷新及再次补全不清除已更新字体颜色',async()=
  mock.services.storage.readCitationSummary=async(identity,direction)=>succeeded({identity,direction,counts:[],coverage:[],schemaVersion:'1.3.8',count:direction==='references'?3:0,edgeCount:3,pending:false,referenceOrderConfirmed:ordered},provenance);
  mock.services.citations.fetchEdges=async()=>{ordered=true;return notFound()};
  const flush=()=>{while(callbacks.length)callbacks.shift()!()};await controller.refreshLocal();flush();
- for(const field of ['abstract','fulltext','metrics','affiliation']as const)controller.toggleField(field,false);controller.toggleColumn('citing',false);flush();
- await controller.fillGaps();flush();const mark=()=>node(doc,'rows').children[0]!.children[5]!.getAttribute('data-change');assert.equal(mark(),'updated');
+ for(const field of ['abstract','fulltext','metrics','affiliation']as const)controller.toggleField(field,false);controller.toggleColumn('citing',false);controller.toggleColumn('referenceOrder',true);flush();
+ await controller.fillGaps();flush();const mark=()=>node(doc,'rows').children[0]!.children[6]!.getAttribute('data-change');assert.equal(mark(),'updated');
  await controller.refreshLocal();flush();assert.equal(mark(),'updated');await controller.fillGaps();flush();assert.equal(mark(),'updated');dispose();
 });
 
@@ -608,7 +609,7 @@ it('未排序参考文献出现排序按钮，保存后去*保留+和绿色，�
  let ordered=false,calls=0;const {doc,controller,dispose,mock}=setup({controller:{sortReferences:async()=>{calls++;ordered=true;return{ok:true,message:'已手动排序'}}}});
  mock.services.storage.readCitationSummary=async(identity,direction)=>succeeded({identity,direction,counts:[],coverage:[],schemaVersion:'1.3.8',count:direction==='references'?3:0,edgeCount:2,pending:direction==='references',referenceOrderConfirmed:ordered},provenance);
  await controller.refreshLocal();const table=node(doc,'rows'),main=table.children[0]!;assert.ok(table.buttonByText('排序'));table.buttonByText('排序')!.fire('click');for(let i=0;i<30&&!ordered;i++)await new Promise(r=>setTimeout(r,0));await new Promise(r=>setTimeout(r,0));
- assert.equal(calls,1);assert.equal(controller.state.rows[0]!.stored.referenceOrderConfirmed,true);assert.ok(table.findAll(el=>el.textContent==='3+').length);assert.ok(table.buttonByText('排序'));assert.equal(table.buttonByText('排序')!.disabled,false);assert.equal(table.children[0]!.children[5]!.getAttribute('data-change'),'updated');assert.equal(main.getAttribute('data-expanded'),'false');table.buttonByText('排序')!.fire('click');for(let i=0;i<30&&calls<2;i++)await new Promise(r=>setTimeout(r,0));assert.equal(calls,2);dispose();
+ assert.equal(calls,1);assert.equal(controller.state.rows[0]!.stored.referenceOrderConfirmed,true);assert.ok(table.findAll(el=>el.textContent==='3+').length);assert.ok(table.buttonByText('排序'));assert.equal(table.buttonByText('排序')!.disabled,false);assert.equal(table.children[0]!.children[6]!.getAttribute('data-change'),'updated');assert.equal(main.getAttribute('data-expanded'),'false');table.buttonByText('排序')!.fire('click');for(let i=0;i<30&&calls<2;i++)await new Promise(r=>setTimeout(r,0));assert.equal(calls,2);dispose();
 });
 it('取消手动排序保留*和按钮，排序期间阻止补全且停止可以传到窗口',async()=>{
  let release!:()=>void;const {doc,controller,dispose,mock}=setup({controller:{sortReferences:async(_item,ctx)=>{await new Promise<void>(done=>{release=done;ctx.signal.addEventListener('abort',()=>done(),{once:true})});return{ok:false,message:'已取消'}}}});

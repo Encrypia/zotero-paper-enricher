@@ -449,15 +449,14 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       },
     });
 
-  const citations =
-    options.overrides?.citations ??
-    withPdfReferenceOrder(createCitationsService({
+  const citationSource = options.overrides?.citations ?? createCitationsService({
       storage,
       settings:withSourceCredentials(settings,sourceCredentials),
       http,
       credentials: { resolve: (ref: string) => credentials.resolve(ref) },
       rateLimiter: createRateLimiter({ minIntervalMs: 1100, blockDurationMs: 60_000 }),
-    }), storage, gateway, {readLayout:readPdfLayout,match:createReferenceDoiMatcher({http,credential:async provider=>{const ref=await sourceCredentials.activeRef(provider,null);return ref?credentials.resolve(ref):null}})});
+    });
+  const citations=options.overrides?.citations??withPdfReferenceOrder(citationSource, storage, gateway, {readLayout:readPdfLayout,match:createReferenceDoiMatcher({http,credential:async provider=>{const ref=await sourceCredentials.activeRef(provider,null);return ref?credentials.resolve(ref):null}})});
 
   const metrics =
     options.overrides?.metrics ??
@@ -743,6 +742,8 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     extraWindowArgs: () =>
       ({
         sortReferences:manualReferenceOrder,
+        fetchCitationEdges:citationSource.fetchEdges,
+        orderReferenceList:citations.fetchEdges,
         readPdfIssue:pdfIdentity.readIssue,
         readPdfVerified:(item:import('../contracts/identity.js').ItemRef)=>readPdfVerified(zotero,pdfIssues,item),
         resolvePdfIssue:pdfIdentity.resolveIssue,
