@@ -288,7 +288,11 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       const key = itemKeyOf(row.item);
       const stamp = `${state.phase==='running'&&state.activeItemKey===key?'active':'idle'}|${state.activeItemKey === key ? state.activeFields.join(',') : ''}|${metricTemplate}|${JSON.stringify(row.fieldMessages)}|${pdfMessages.get(key)??''}`;
       const previous = rendered.get(key);
-      if (previous?.source === row && previous.stamp === stamp) continue;
+      if (previous?.source === row && previous.stamp === stamp) {
+        const sort=previous.tr.querySelector('.reference-sort-button');
+        if(sort)sort.disabled=canCancel(state)||state.phase==='cancelling';
+        continue;
+      }
       const tr = doc.createElement('tr');
       tr.setAttribute('data-key', itemKeyOf(row.item));
       if(row.newlyCreated)tr.setAttribute('data-new-item','true');
@@ -378,7 +382,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
         tr.append(withProgress(cellFromView(doc, view), field, quiet));
       }
 
-      if((referenced??0)>0&&row.stored.referenceOrderConfirmed===false){
+      if((referenced??0)>0){
         const cell=tr.children[5]!;const sort=createElement(doc,'button',{text:'排序',className:'reference-sort-button'});sort.setAttribute('type','button');sort.disabled=canCancel(state)||state.phase==='cancelling';
         sort.addEventListener('click',event=>{event.preventDefault();event.stopPropagation?.();void controller.sortReferences(row.item).then(result=>{if(!result.ok)sort.title=result.message})});cell.append(sort);
       }

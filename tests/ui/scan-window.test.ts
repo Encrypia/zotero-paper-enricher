@@ -604,11 +604,11 @@ it('补全结束、刷新及再次补全不清除已更新字体颜色',async()=
  await controller.refreshLocal();flush();assert.equal(mark(),'updated');await controller.fillGaps();flush();assert.equal(mark(),'updated');dispose();
 });
 
-it('未排序参考文献出现排序按钮，保存后去*保留+和绿色，点击不展开条目',async()=>{
+it('未排序参考文献出现排序按钮，保存后去*保留+和绿色，按钮保留可再次打开',async()=>{
  let ordered=false,calls=0;const {doc,controller,dispose,mock}=setup({controller:{sortReferences:async()=>{calls++;ordered=true;return{ok:true,message:'已手动排序'}}}});
  mock.services.storage.readCitationSummary=async(identity,direction)=>succeeded({identity,direction,counts:[],coverage:[],schemaVersion:'1.3.8',count:direction==='references'?3:0,edgeCount:2,pending:direction==='references',referenceOrderConfirmed:ordered},provenance);
  await controller.refreshLocal();const table=node(doc,'rows'),main=table.children[0]!;assert.ok(table.buttonByText('排序'));table.buttonByText('排序')!.fire('click');for(let i=0;i<30&&!ordered;i++)await new Promise(r=>setTimeout(r,0));await new Promise(r=>setTimeout(r,0));
- assert.equal(calls,1);assert.equal(controller.state.rows[0]!.stored.referenceOrderConfirmed,true);assert.ok(table.findAll(el=>el.textContent==='3+').length);assert.equal(table.buttonByText('排序'),null);assert.equal(table.children[0]!.children[5]!.getAttribute('data-change'),'updated');assert.equal(main.getAttribute('data-expanded'),'false');dispose();
+ assert.equal(calls,1);assert.equal(controller.state.rows[0]!.stored.referenceOrderConfirmed,true);assert.ok(table.findAll(el=>el.textContent==='3+').length);assert.ok(table.buttonByText('排序'));assert.equal(table.buttonByText('排序')!.disabled,false);assert.equal(table.children[0]!.children[5]!.getAttribute('data-change'),'updated');assert.equal(main.getAttribute('data-expanded'),'false');table.buttonByText('排序')!.fire('click');for(let i=0;i<30&&calls<2;i++)await new Promise(r=>setTimeout(r,0));assert.equal(calls,2);dispose();
 });
 it('取消手动排序保留*和按钮，排序期间阻止补全且停止可以传到窗口',async()=>{
  let release!:()=>void;const {doc,controller,dispose,mock}=setup({controller:{sortReferences:async(_item,ctx)=>{await new Promise<void>(done=>{release=done;ctx.signal.addEventListener('abort',()=>done(),{once:true})});return{ok:false,message:'已取消'}}}});

@@ -11,8 +11,7 @@ export function referenceOrderDraft(graph:StoredCitationGraph):ReferenceOrderDra
  const size=Math.max(slots.length,count??known.size);if(size>1000000)throw Error('参考文献编号数量过大');
  while(slots.length<size)slots.push(null);
  const placed=new Set(slots.filter((doi):doi is string=>!!doi)),remaining=[...known].filter(doi=>!placed.has(doi));
- let cursor=0;for(let i=0;i<slots.length&&cursor<remaining.length;i++)if(!slots[i])slots[i]=remaining[cursor++]!;
- return {slots,unplaced:remaining.slice(cursor)};
+ return {slots,unplaced:remaining};
 }
 export function moveReference(draft:ReferenceOrderDraft,from:number,to:number):void{
  if(!Number.isInteger(to)||to<0||to>=draft.slots.length||from<0||from>=draft.slots.length)throw Error('请输入有效参考文献编号');

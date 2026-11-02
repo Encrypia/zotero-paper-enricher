@@ -1120,3 +1120,12 @@ affiliation实例接入withSourceCredentials，对OpenAlex/Crossref使用安全�
 - [x] 已安装0.3.115，active=true。
 
 见 docs/release/0.3.115-compact-reference-matching.md。
+## 2026-11-02：0.3.116 自动处理后手动补齐编号
+
+- [x] 非零参考文献始终提供排序按钮，修复复用DOM行时完成后按钮仍禁用。
+- [x] 保留已定位编号和空位，未定位DOI单列并可指定编号；不再任意填入空位。
+- [x] 3文件43个不同相关用例通过，按变动只重跑相应文件；类型/导入/构建/11 XHTML检查通过。
+- [x] 原生隔离自动处理后按钮可用、手动补第2位、保存后再次打开通过；安装0.3.116 active=true。
+- [ ] 用户授权的毕业论文548条生产参考文献/PDF排序批量检查与失败分析（进行中，非单篇测试）。
+
+见 docs/release/0.3.116-reopen-reference-order.md。

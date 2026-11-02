@@ -29,3 +29,10 @@ test('后台更新或丢失 DOI 时拒绝旧草稿，失败仍保留排序窗口
  await f.storage.writeCitationGraph({...f.graph,counts:[{provider:'crossref',count:4,fetchedAt:f.ctx.now()}]},f.ctx);
  const stale=await editor!.save(editor!.draft);assert.equal(stale.ok,false);assert.match(stale.message,/后台更新/);editor!.cancel();await pending;
 });
+test('自动确认后仍可手动补入未定位DOI，保留已识别编号并持久化',async()=>{
+ const f=await fixture();await f.storage.writeCitationGraph({...f.graph,referenceDoiList:['10.1000/a',null,null],unpositionedDois:['10.1000/b'],referenceOrderConfirmed:true,edges:f.graph.edges.map(edge=>({...edge,...(edge.citedWork.doi==='10.1000/a'?{referenceNumber:1}:{})}))},f.ctx);
+ let editor:ReferenceOrderEditor|undefined;const open=createManualReferenceOrder(f.storage,{}as RuntimeZotero,args=>{editor=args;return{close(){}}});const pending=open(f.item,f.ctx);await until(()=>!!editor);
+ assert.deepEqual(editor!.draft,{slots:['10.1000/a',null,null],unplaced:['10.1000/b']});
+ assert.equal((await editor!.save({slots:['10.1000/a','10.1000/b',null],unplaced:[]})).ok,true);await pending;
+ assert.deepEqual((await f.storage.readCitationGraph(f.identity,'references',f.ctx)).value?.referenceDoiList,['10.1000/a','10.1000/b',null]);
+});

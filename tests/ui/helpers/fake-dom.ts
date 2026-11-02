@@ -70,8 +70,8 @@ export class FakeElement {
   focus(): void {
     this.focusCount += 1;
   }
-  querySelector(): null {
-    return null;
+  querySelector(selector: string): FakeElement | null {
+    return selector.startsWith('.') ? this.findAll(node=>node!==this&&node.className.split(/\s+/).includes(selector.slice(1)))[0]??null : null;
   }
   querySelectorAll(selector: string): FakeElement[] {
     const cells = (this as unknown as { thCells?: FakeElement[] }).thCells;
