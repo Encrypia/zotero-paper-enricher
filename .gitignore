@@ -12,6 +12,9 @@ backups/
 __pycache__/
 *.sqlite*
 credentials*
+# 构建必需的凭据适配器源码不是本地密钥文件。
+!src/app/adapters/credentials.ts
+!src/modules/ai/credentials.ts
 
 # 所有版本的安装包统一放在 release/；0.1.3–0.1.5 是早期调试包，只在本地保留。
 /release/paper-enricher-0.1.3.xpi
