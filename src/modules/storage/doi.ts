@@ -7,7 +7,7 @@
 
 export const DOI_PATTERN = /^10\.\d{4,9}\/[^\s<>"\u0000-\u001f]+$/i;
 
-const DOI_IN_TEXT = /10\.\d{4,9}\/[^\s<>"',;)\]]+/gi;
+const DOI_IN_TEXT = /10\.\d{4,9}\/[^\s<>"',;\]]+/gi;
 const PMID_PATTERN = /^\d{1,8}$/;
 const ARXIV_NEW_PATTERN = /^\d{4}\.\d{4,5}$/;
 const ARXIV_OLD_PATTERN = /^[a-z][a-z-]*(?:\.[A-Za-z]{2})?\/\d{7}$/;
@@ -39,7 +39,13 @@ export function extractDoiCandidates(text: string | null | undefined): string[] 
   const matches = String(text).match(DOI_IN_TEXT) ?? [];
   const result: string[] = [];
   for (const match of matches) {
-    const candidate = normalizeDoi(match.replace(TRAILING_PUNCTUATION, ''));
+    let cleaned = match.replace(TRAILING_PUNCTUATION, '');
+    // Parentheses belong to many registered DOI suffixes. Remove only an
+    // unmatched closing wrapper, never an internal or balanced parenthesis.
+    while (cleaned.endsWith(')') && (cleaned.match(/\)/g)?.length ?? 0) > (cleaned.match(/\(/g)?.length ?? 0)) {
+      cleaned = cleaned.slice(0, -1).replace(TRAILING_PUNCTUATION, '');
+    }
+    const candidate = normalizeDoi(cleaned);
     if (candidate && !result.includes(candidate)) result.push(candidate);
   }
   return result;

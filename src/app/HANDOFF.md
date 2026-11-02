@@ -1144,6 +1144,15 @@ affiliation实例接入withSourceCredentials，对OpenAlex/Crossref使用安全�
 - [x] 补全窗口增加独立排序列与表头复选框，文献列只显示数量/+，排序列*/✓及手动入口，13列紧凑布局。
 - [x] 窗口注入原始抓取与PDF排序两个通道；只抓不读PDF、只排不补抓，两项选中先+后排序；新排序默认关闭并独立持久化。
 - [x] 7文件78个不同相关用例通过，类型/导入/构建/11 XHTML检查通过；未改公共契约，无新增依赖。
-- [ ] 安装及单篇原生窗口核验，待Zotero完全退出。
+- [x] 安装0.3.118；单篇原生13列表头、独立勾选重开、仅文献零PDF读取/核验/学术请求通过；隔离排序窗verify→order、绿色标记、手动按钮及无横向溢出通过，真实引文图不变。
 
 见docs/release/0.3.118-reference-order-columns.md。
+## 2026-11-03：0.3.119 含括号DOI与标题显示
+
+- [x] 用户指出完整标题变为内部编号；定位为Extra/URL提取在右括号截断DOI造成假冲突，最小修正storage/doi并保留真实冲突保护。
+- [x] 标识待复核时显示已有本地标题并保留原因，仍不组装可发送材料。
+- [x] 仅identity与window-materials两文件34项相关测试通过；类型/导入/15 bundle/34 ZIP构建通过。
+- [x] 安装active=true；单篇B4UY6YIK身份success、无冲突，原生窗口题名正常，Crossref实际API题名一致，标题/DOI未改写，未读PDF。
+- [x] 正常重启健康ok、版本0.3.119、安装包哈希一致；临时user.js移除、原调试首选项恢复、64051端口关闭。
+
+见docs/release/0.3.119-parenthesized-doi-title.md。

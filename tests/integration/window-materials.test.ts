@@ -4,13 +4,21 @@ import { createFakeZotero } from './helpers/fake-runtime.js';
 import { createMockServices, fixtureItemRef, fixtureMaterial, fixtureLocatedText, fixtureProvenance } from '../../src/contracts/mocks/index.js';
 import { createMockJobContext } from '../../src/contracts/mocks/job-context.js';
 import { createKeywordIndex } from '../../src/contracts/keywords.js';
-import { succeeded } from '../../src/contracts/results.js';
+import { succeeded, partial } from '../../src/contracts/results.js';
 import { inspectLocalItem } from '../../src/app/local-item-facts.js';
 import { collectLocalMaterials, toAiWindowItems } from '../../src/app/material.js';
 import { recommendationSeeds } from '../../src/app/recommend-seeds.js';
 import { buildKeywordAiRequest } from '../../src/modules/keywords/index.js';
 import { resolveNoteMaterial } from '../../src/modules/notes/material.js';
 const p=fixtureProvenance(),ctx=createMockJobContext();
+
+test('标识待复核或解析失败时仍显示本地标题，不把内部键当成完整标题', async () => {
+  const mock=createMockServices(),identity=fixtureMaterial().identity;
+  mock.services.identity.resolve=async()=>partial(identity,p,'标识冲突，需人工复核');
+  const options={services:mock.services,includeFulltext:false,inspectItem:async()=>({itemType:'journalArticle',hasFulltext:false,title:'Local real title'}),pdfText:{readFirstPages:async()=>{throw Error('No PDF reads')}}};
+  const entries=await collectLocalMaterials([fixtureItemRef()],ctx,options);
+  assert.equal(entries[0]!.label,'Local real title');assert.equal(entries[0]!.material,null);assert.match(entries[0]!.notes[0]!,/人工复核/);
+});
 
 test('页数只读 fulltextItems.total 元数据，不抽取 PDF，不把已索引页数当总页数', async () => {
   const zotero=createFakeZotero({items:[{key:'PAPER',itemType:'journalArticle',attachments:[{key:'PDF',contentType:'application/pdf',fileExists:true}]}]});

@@ -55,6 +55,14 @@ describe('DOI 规范化（沿用 legacy/0.1.2 规则）', () => {
       '10.7777/xyz',
     ]);
   });
+
+  it('保留 DOI 内部括号，仅去掉外层未配对的右括号', () => {
+    const doi = '10.1016/s0022-2860(99)00226-4';
+    assert.deepEqual(extractDoiCandidates(`(${doi}).`), [doi]);
+    assert.deepEqual(extractDoiCandidates('10.1000/abc(def)'), ['10.1000/abc(def)']);
+    assert.deepEqual(harvestIdentifiers({fields:{DOI:doi,extra:`DOI: ${doi}`,url:`https://doi.org/${doi}`}}).conflicts, []);
+    assert.equal(harvestIdentifiers({fields:{DOI:doi,extra:'DOI: 10.1000/different'}}).conflicts.length,1);
+  });
 });
 
 describe('其他强标识规范化', () => {

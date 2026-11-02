@@ -59,7 +59,7 @@ export async function collectLocalMaterials(
     }
     const identity = await options.services.identity.resolve(ref, ctx);
     if (identity.status !== 'success' || !identity.value) {
-      results.push({ item: ref, label: null, material: null, notes: ['无法解析条目身份'] });
+      results.push({ item: ref, label: local?.title?.trim() || identity.value?.title || null, material: null, notes: [identity.note ?? '无法解析条目身份'] });
       continue;
     }
     let abstractText: string | null = null;

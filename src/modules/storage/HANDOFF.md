@@ -234,3 +234,5 @@ StorageBackend 新增可选 recordPayloadMatches、canSnapshotRecord、close，�
 内部 ZoteroWriter.splitPdfAttachment 增加可选 JobContext，storage 服务原样传递当前上下文。公共 contracts 不变。app 原生 writer 使用上下文控制元数据查询和事务取消，既有原子拆分/历史仍经本服务。直接相关 storage/pdf-split 测试通过，详见集成发布记录。
 
 0.3.111：显式用户确认的手动PDF题名允许非空短标题，原自动解析题名守卫保留；storage/pdf-split相关测试通过。
+
+0.3.119：本地DOI文本提取保留成对括号，仅剥离多余外层右括号，修复假冲突；真实不同DOI仍拒绝。identity及窗口材料路径共34项相关测试通过，单篇原生解析success，无字段改写。未改公共契约。
