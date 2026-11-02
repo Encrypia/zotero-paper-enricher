@@ -5,6 +5,7 @@ import { createScanController } from '../../ui/scan-controller.js';
 import { mountScanWindow } from '../../ui/dom/scan-window.js';
 import { currentWindow } from '../../ui/dom/dom-types.js';
 import type { ItemRef } from '../../contracts/identity.js';interface ScanArgs {
+  sortReferences?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string}>;
   readPdfVerified?:(item:ItemRef)=>Promise<boolean>;
   readPdfIssue?:(item:ItemRef)=>Promise<import('../../ui/types.js').PdfIdentityIssue|null>;
   resolvePdfIssue?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;createdItems?:ItemRef[]}>;
@@ -50,6 +51,7 @@ if (!services) {
   const titles = args?.titles ?? {};
   const controller = createScanController({
     readPdfVerified:args?.readPdfVerified,
+    sortReferences:args?.sortReferences,
     readPdfIssue:args?.readPdfIssue,
     resolvePdfIssue:args?.resolvePdfIssue,
     refreshLocalFacts: args?.refreshLocalFacts,

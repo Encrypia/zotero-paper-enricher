@@ -378,6 +378,11 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
         tr.append(withProgress(cellFromView(doc, view), field, quiet));
       }
 
+      if((referenced??0)>0&&row.stored.referenceOrderConfirmed===false){
+        const cell=tr.children[5]!;const sort=createElement(doc,'button',{text:'排序',className:'reference-sort-button'});sort.setAttribute('type','button');sort.disabled=canCancel(state)||state.phase==='cancelling';
+        sort.addEventListener('click',event=>{event.preventDefault();event.stopPropagation?.();void controller.sortReferences(row.item).then(result=>{if(!result.ok)sort.title=result.message})});cell.append(sort);
+      }
+
       // 详情行：展开时补上被列宽省略的内容（完整标题、国家、机构、期刊名称、分区），
       // 并放手动粘贴摘要的输入区。
       const sections = [
@@ -492,7 +497,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
           cell.setAttribute('data-change',mark);
         }
       });
-      if(referenceOrderBaseline.get(key)===false&&row.stored.referenceOrderConfirmed===true){let marks=changeMarks.get(key);if(!marks){marks=new Map();changeMarks.set(key,marks)}marks.set(5,'updated');}
+      if((referenceOrderBaseline.get(key)===false||previous?.source.stored.referenceOrderConfirmed===false)&&row.stored.referenceOrderConfirmed===true){let marks=changeMarks.get(key);if(!marks){marks=new Map();changeMarks.set(key,marks)}marks.set(5,'updated');}
       for(const [index,mark]of changeMarks.get(key)??[])tr.children[index]?.setAttribute('data-change',mark);
       rendered.set(key, { source: row, stamp, tr, detail, manual, hasAbstract });
     }

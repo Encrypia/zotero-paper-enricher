@@ -1094,3 +1094,12 @@ affiliation实例接入withSourceCredentials，对OpenAlex/Crossref使用安全�
 限制：存储没有逐作者-机构映射，不推断；当前客户端只调用 get_items 不会得到机构，需重新发现工具并调用 get_affiliations。原生安装和 MCP 单篇验证在完成前保持未验证，不将包内测试算作已安装验证。
 
 0.3.112实机补证：用户安装后，登记active、manifest、MCP运行版本及包哈希一致。只读一篇1/3BZPGAVX，get_affiliations可发现，返回2机构/1国家；完整数据与插件存储一致、读取前后不变，无抓取或AI。证据work/0.3.112-native-affiliation-verification.json。发布分支codex/author-affiliations-0.3.112保留远端main独立云同步改动；补入此前误忽略的两个构建必需凭据模块源码，保持本机已测实现，不含真实密钥。
+
+## 2026-11-02：0.3.113 参考文献手动排序
+
+- [x] 带 * 的参考文献新增排序入口，独立窗口编号移动、上下调整、留空和打开PDF。
+- [x] 确认经已有存储写回并核验后去 *，保留 + 与更新颜色；取消/停止不确认、旧草稿冲突保护，已有历史与撤销。
+- [x] 每页100行；3文件41个不同相关测试、类型/导入/构建和11 XHTML检查通过。未改公共契约，无新增依赖。
+- [x] 0.3.113 active=true；单篇真实40编号打开/取消不写入，原生隔离编号调整/空位/确认去*保留+及绿色600字重通过，无PDF读取。
+
+见 docs/release/0.3.113-manual-reference-order.md。

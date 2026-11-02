@@ -1,3 +1,4 @@
+import {createManualReferenceOrder} from './adapters/manual-reference-order.js';
 import {createPdfMismatchHandler,createPdfIdentityWorkflow} from './adapters/pdf-identity.js';
 import {createPdfIssueStore} from './adapters/pdf-issues.js';
 import {createPdfVerificationRecorder,createPdfVerificationLookup,readPdfVerified} from './adapters/pdf-verification.js';
@@ -382,6 +383,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   const gateway = createZoteroFulltextGateway(zotero);
   const pdfIssues=createPdfIssueStore(prefs);
   const readPdfLayout=createPdfReferenceLayoutSource(zotero,undefined,createPdfMismatchHandler(zotero,storage,pdfIssues),createPdfVerificationRecorder(zotero,pdfIssues),createPdfVerificationLookup(zotero,pdfIssues));
+  const manualReferenceOrder=createManualReferenceOrder(storage,zotero);
   const pdfIdentity=createPdfIdentityWorkflow(zotero,storage,gateway,readPdfLayout,pdfIssues);
   const pdfText: PdfTextSource = createPdfTextSource(gateway,{guardedExtract:pdfIdentity.guardExtract});
   const fetcher = createZoteroFileFetcher(zotero);
@@ -740,6 +742,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     extraTools: () => agentIntegration?.menuItems ?? [],
     extraWindowArgs: () =>
       ({
+        sortReferences:manualReferenceOrder,
         readPdfIssue:pdfIdentity.readIssue,
         readPdfVerified:(item:import('../contracts/identity.js').ItemRef)=>readPdfVerified(zotero,pdfIssues,item),
         resolvePdfIssue:pdfIdentity.resolveIssue,

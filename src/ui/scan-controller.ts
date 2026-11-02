@@ -49,6 +49,7 @@ import { sanitizeForUser } from './messages.js';
  * - 重试只处理失败或未执行的条目。
  */
 export interface ScanControllerOptions {
+  sortReferences?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string}>;
   readPdfVerified?:(item:ItemRef)=>Promise<boolean>;
   readPdfIssue?:(item:ItemRef)=>Promise<import('./types.js').PdfIdentityIssue|null>;
   resolvePdfIssue?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;createdItems?:ItemRef[]}>;
@@ -80,6 +81,7 @@ export interface ScanControllerOptions {
 }
 
 export interface ScanController {
+  sortReferences(item:ItemRef):Promise<{ok:boolean;message:string}>;
   resolvePdfIssue(item:ItemRef):Promise<{ok:boolean;message:string;createdItems?:ItemRef[]}>;
   readonly state: ScanWindowState;
   readonly currentJobId: string | null;
@@ -623,6 +625,23 @@ export function createScanController(options: ScanControllerOptions): ScanContro
   }
   let resolvingPdf=false;
   return {
+    async sortReferences(item){
+      if(disposed||resolvingPdf||['running','scanning','cancelling'].includes(state.phase))return{ok:false,message:'请先停止当前任务再排序'};
+      if(!options.sortReferences)return{ok:false,message:'手动排序入口不可用'};
+      const phase=state.phase,progress=state.progress,key=itemKeyOf(item);
+      controller=new AbortController();const ctx=makeContext(`pe-manual-reference-order-${++jobCounter}`,controller.signal);
+      dispatch({type:'reference_sort_started',key,label:labelOf(item)??key});
+      try{
+        const result=await options.sortReferences(item,ctx);
+        const row=state.rows.find(value=>itemKeyOf(value.item)===key);
+        if(row){const identity=(await options.services.storage.resolveIdentity(item,{...ctx,signal:new AbortController().signal})).value;
+          const summary=identity?await options.services.storage.readCitationSummary?.(identity,'references',{...ctx,signal:new AbortController().signal}):null;
+          if(summary?.value)dispatch({type:'item_updated',row:{...row,stored:{...row.stored,citationCounts:{...row.stored.citationCounts,referenced:summary.value.count},citationPending:{citing:row.stored.citationPending?.citing??false,referenced:summary.value.pending},referenceOrderConfirmed:summary.value.referenceOrderConfirmed},fieldMessages:{...row.fieldMessages,citations:result.message}}});
+        }
+        return result;
+      }catch(error){return{ok:false,message:sanitizeForUser(String(error))}}
+      finally{controller=null;dispatch({type:'reference_sort_finished',phase,progress})}
+    },
     async resolvePdfIssue(item){
       if(disposed||resolvingPdf||['running','scanning','cancelling'].includes(state.phase))return {ok:false,message:'请先停止当前任务再处理全文异常'};
       if(!options.resolvePdfIssue)return {ok:false,message:'PDF 拆分入口不可用'};

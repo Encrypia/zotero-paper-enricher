@@ -24,6 +24,8 @@ SKIP_SUFFIXES = {'.md', '.map', '.bak'}
 FORBIDDEN_PARTS = {'node_modules', '__pycache__'}
 
 REQUIRED_ENTRIES = {
+    'content/reference-order.xhtml',
+    'content/reference-order-window.js',
     'content/pdf-identity.xhtml',
     'content/pdf-identity-window.js',
     'content/storage-worker.js',
