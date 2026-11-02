@@ -1156,3 +1156,13 @@ affiliation实例接入withSourceCredentials，对OpenAlex/Crossref使用安全�
 - [x] 正常重启健康ok、版本0.3.119、安装包哈希一致；临时user.js移除、原调试首选项恢复、64051端口关闭。
 
 见docs/release/0.3.119-parenthesized-doi-title.md。
+
+## 2026-11-03：0.3.120 毕业论文标题/DOI来源检查
+
+- [x] 用户指定生产范围只读检查549条（含子收藏夹去重），无空题名、实际内部编号题名、DOI题名、不平衡括号或当前DOI冲突，无需改写字段。
+- [x] 复现旧规则影响8篇；7篇Crossref题名与DOI一致，1篇404保留原值。私人明细仅保存在work/title-audit-20261103/report.md。
+- [x] 追查重复提取规则：app布局/编号与后台worker复用storage公开extractDoiCandidates，保留内部括号和分号、清理外层标点；真冲突保护不变。
+- [x] 4文件51项直接相关测试通过；测试编译/导入/15bundle/34ZIP构建通过，未读真实PDF，未新增公共契约或依赖。
+- [x] 安装0.3.120 active=true；原生549身份全部success，PDF读取0；单篇窗口标题正确且字段不变。正常重启健康/哈希一致，临时调试恢复。
+
+见docs/release/0.3.120-doi-source-audit.md。

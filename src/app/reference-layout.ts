@@ -1,3 +1,4 @@
+import {extractDoiCandidates} from '../modules/storage/index.js';
 export interface PdfChar {c:string;rect:number[];fontSize:number;spaceAfter?:boolean;lineBreakAfter?:boolean;paragraphBreakAfter?:boolean;hyphenated?:boolean}
 export interface PdfPageData {viewBox:number[];chars:PdfChar[]}
 export interface PdfLine {text:string;left:number;right:number;top:number;bottom:number;height:number;page:number;width:number}
@@ -11,7 +12,7 @@ export function pageLines(data:PdfPageData,page:number):PdfLine[]{
  for(const char of data.chars){if(!char.rect||char.rect.length<4)continue;const last=chars.at(-1);if(last&&(Math.abs(char.rect[1]!-last.rect[1]!)>Math.max(char.fontSize,last.fontSize)*0.65 || char.rect[0]!-last.rect[2]!>Math.max(char.fontSize,last.fontSize)*4))flush();chars.push(char);if(char.lineBreakAfter||char.paragraphBreakAfter)flush();}flush();return lines;
 }
 export function normalizeReferenceText(text:string):string{return text.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')}
-export function referenceDois(text:string):string[]{return [...new Set((text.match(/10\.\d{4,9}\/[^\s<>"\]]+/gi)??[]).map(s=>s.replace(/[.,;，。)]+$/g,'').toLowerCase()))]}
+export function referenceDois(text:string):string[]{return extractDoiCandidates(text)}
 /** Independently implemented layout rules: columns, repeated page edges and explicit numbering. */
 export function parseReferenceLayout(pages:PdfLine[][]):ReferenceLayout{
  const all=pages.flat(),signature=(l:PdfLine)=>normalizeReferenceText(l.text.replace(/\d+/g,''));

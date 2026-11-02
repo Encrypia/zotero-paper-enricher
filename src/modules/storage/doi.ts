@@ -7,13 +7,13 @@
 
 export const DOI_PATTERN = /^10\.\d{4,9}\/[^\s<>"\u0000-\u001f]+$/i;
 
-const DOI_IN_TEXT = /10\.\d{4,9}\/[^\s<>"',;\]]+/gi;
+const DOI_IN_TEXT = /10\.\d{4,9}\/[^\s<>"',，。；\]]+/gi;
 const PMID_PATTERN = /^\d{1,8}$/;
 const ARXIV_NEW_PATTERN = /^\d{4}\.\d{4,5}$/;
 const ARXIV_OLD_PATTERN = /^[a-z][a-z-]*(?:\.[A-Za-z]{2})?\/\d{7}$/;
 const OPENALEX_PATTERN = /^[Ww]\d{1,12}$/;
 const SEMANTIC_SCHOLAR_PATTERN = /^[0-9a-f]{40}$/i;
-const TRAILING_PUNCTUATION = /[.\u3002]+$/u;
+const TRAILING_PUNCTUATION = /[.;\u3002]+$/u;
 
 export function normalizeDoi(value: string | null | undefined): string | null {
   if (value === null || value === undefined) return null;

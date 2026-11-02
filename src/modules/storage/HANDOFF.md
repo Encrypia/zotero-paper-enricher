@@ -236,3 +236,5 @@ StorageBackend 新增可选 recordPayloadMatches、canSnapshotRecord、close，�
 0.3.111：显式用户确认的手动PDF题名允许非空短标题，原自动解析题名守卫保留；storage/pdf-split相关测试通过。
 
 0.3.119：本地DOI文本提取保留成对括号，仅剥离多余外层右括号，修复假冲突；真实不同DOI仍拒绝。identity及窗口材料路径共34项相关测试通过，单篇原生解析success，无字段改写。未改公共契约。
+
+0.3.120：集成侧统一DOI提取入口；extractDoiCandidates保留合法内部分号、支持中文分隔符。4文件51项相关测试通过，原生549条身份解析成功，无PDF读取/字段改写；公共接口不变。

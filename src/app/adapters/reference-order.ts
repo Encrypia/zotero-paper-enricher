@@ -10,6 +10,7 @@ import type { FulltextGateway } from '../../modules/fulltext/index.js';
 import { createProvenance } from '../../contracts/provenance.js';
 import { succeeded, cancelled } from '../../contracts/results.js';
 import { TaskCancelledError } from '../../core/cancellation.js';
+import {extractDoiCandidates} from '../../modules/storage/index.js';
 
 /** Parse only explicitly numbered reference blocks. Unresolved positions stay null. */
 export function numberedReferenceDois(text:string): Array<string|null>|null {
@@ -29,8 +30,7 @@ export function numberedReferenceDois(text:string): Array<string|null>|null {
   }
   if(!blocks.size)return null;
   return [...blocks.values()].map(block=>{
-    const values=block.match(/10\.\d{4,9}\/[^\s<>"]+/gi)??[];
-    const dois=[...new Set(values.map(value=>value.replace(/[.,;，。]+$/g,'').toLowerCase()))];
+    const dois=extractDoiCandidates(block);
     return dois.length===1?dois[0]!:null;
   });
 }
