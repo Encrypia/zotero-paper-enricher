@@ -19,6 +19,7 @@ test('取消/停止不写回，窗口重复打开受限',async()=>{
  const f=await fixture();let editor:ReferenceOrderEditor|undefined,writes=0;const original=f.storage.writeCitationGraph;f.storage.writeCitationGraph=async(...args)=>{writes++;return original(...args)};
  const open=createManualReferenceOrder(f.storage,{}as RuntimeZotero,args=>{editor=args;return{close(){}}}),ctx=createMockJobContext(),pending=open(f.item,ctx);await until(()=>!!editor);
  assert.equal((await open(f.item,f.ctx)).ok,false);editor!.cancel();assert.equal((await pending).ok,false);assert.equal(writes,0);
+ await assert.rejects(editor!.loadMetadata!('10.1000/a'));
  editor=undefined;const cancelled=createMockJobContext(),second=open(f.item,cancelled);await until(()=>!!editor);cancelled.cancel();assert.equal((await second).ok,false);assert.equal(writes,0);
  assert.equal((await editor!.save({slots:['10.1000/b','10.1000/a',null],unplaced:[]})).ok,false);
 });

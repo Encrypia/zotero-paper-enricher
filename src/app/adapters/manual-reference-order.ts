@@ -7,12 +7,14 @@ import {createProvenance} from '../../contracts/provenance.js';
 import {throwIfAborted} from '../../core/cancellation.js';
 import {referenceOrderDraft,validateReferenceOrder,type ReferenceOrderDraft} from '../../ui/reference-order.js';
 import {primaryLocalPdf} from './primary-pdf.js';
+import {createReferenceMetadataReader,type ReferenceMetadata} from './reference-metadata.js';
 export interface ManualOrderResult{ok:boolean;message:string}
-export interface ReferenceOrderEditor{title:string;draft:ReferenceOrderDraft;save(draft:ReferenceOrderDraft):Promise<ManualOrderResult>;openPdf():Promise<void>;openDoi(doi:string):void;cancel():void}
+export interface ReferenceOrderEditor{title:string;draft:ReferenceOrderDraft;loadMetadata?(doi:string):Promise<ReferenceMetadata>;save(draft:ReferenceOrderDraft):Promise<ManualOrderResult>;openPdf():Promise<void>;openDoi(doi:string):void;cancel():void}
 export type ReferenceOrderPresenter=(editor:ReferenceOrderEditor)=>{close():void}|null;
 function fingerprint(graph:StoredCitationGraph):string{return JSON.stringify([graph.referenceDoiList,graph.unpositionedDois,graph.edges.map(edge=>[edge.citedWork.doi,edge.referenceNumber]),graph.counts,graph.coverage])}
 export function createManualReferenceOrder(storage:StorageService,zotero:RuntimeZotero,present?:ReferenceOrderPresenter){
  const active=new Set<string>();
+ const readMetadata=createReferenceMetadataReader(zotero);
  return async(item:ItemRef,ctx:JobContext):Promise<ManualOrderResult>=>{
   const key=item.libraryId+'/'+item.itemKey;if(active.has(key))return{ok:false,message:'这篇文献的排序窗口已打开'};
   active.add(key);
@@ -23,10 +25,13 @@ export function createManualReferenceOrder(storage:StorageService,zotero:Runtime
    const draft=referenceOrderDraft(original);if(!draft.slots.length)return{ok:false,message:'没有可排序的参考文献'};
    const before=fingerprint(original);
    return await new Promise<ManualOrderResult>(resolve=>{
-    let done=false,saving=false,dialog:{close():void}|null=null;
-    const finish=(result:ManualOrderResult)=>{if(done)return;done=true;ctx.signal.removeEventListener('abort',abort);resolve(result);dialog?.close()};
+    let done=false,saving=false,dialog:{close():void}|null=null;const metadataController=new AbortController();
+    const finish=(result:ManualOrderResult)=>{if(done)return;done=true;metadataController.abort();ctx.signal.removeEventListener('abort',abort);resolve(result);dialog?.close()};
     const abort=()=>finish({ok:false,message:'已取消排序，原顺序未确认'});
-    const editor:ReferenceOrderEditor={title:identity.title??'',draft,cancel:abort,openDoi:doi=>zotero.launchURL?.('https://doi.org/'+doi),openPdf:async()=>{
+    const editor:ReferenceOrderEditor={title:identity.title??'',draft,cancel:abort,loadMetadata:doi=>{
+     const work=original.edges.find(edge=>edge.citedWork.doi===doi)?.citedWork;
+     return readMetadata(doi,item.libraryId,{...ctx,signal:metadataController.signal},{title:work?.title??null,year:work?.year??null,journal:work?.journal.title??null});
+    },openDoi:doi=>zotero.launchURL?.('https://doi.org/'+doi),openPdf:async()=>{
      const parent=await zotero.Items?.getByLibraryAndKeyAsync(item.libraryId,item.itemKey);if(!parent)return;
      const pdf=await primaryLocalPdf(zotero,parent);if(!pdf)throw Error('这篇文献没有可打开的正文 PDF');
      const pane=zotero.getMainWindow?.()?.ZoteroPane as unknown as {viewAttachment(ids:number[]):Promise<unknown>};await pane?.viewAttachment([pdf.id]);
@@ -51,7 +56,7 @@ export function createManualReferenceOrder(storage:StorageService,zotero:Runtime
     }};
     ctx.signal.addEventListener('abort',abort,{once:true});
     try{
-     dialog=present?present(editor):zotero.getMainWindow?.()?.openDialog?.('chrome://paper-enricher/content/reference-order.xhtml','','chrome,centerscreen,resizable,dialog=no,width=880,height=650',editor) as unknown as {close():void;addEventListener(type:string,fn:(event:{target?:{URL?:string}})=>void):void}|null;
+     dialog=present?present(editor):zotero.getMainWindow?.()?.openDialog?.('chrome://paper-enricher/content/reference-order.xhtml','','chrome,centerscreen,resizable,dialog=no,width=1120,height=650',editor) as unknown as {close():void;addEventListener(type:string,fn:(event:{target?:{URL?:string}})=>void):void}|null;
      const view=dialog as {close():void;addEventListener?(type:string,fn:(event:{target?:{URL?:string}})=>void):void}|null;
      view?.addEventListener?.('unload',event=>{if(event.target?.URL!=='about:blank')abort()});
      if(!dialog)finish({ok:false,message:'无法打开排序窗口'});if(ctx.signal.aborted)abort();
