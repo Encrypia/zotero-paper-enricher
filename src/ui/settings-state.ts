@@ -192,7 +192,7 @@ export interface UiPreferences {
   aiConfig: AiConfigView;
   /** 是否写入 Zotero 标签；默认关闭。 */
   writeZoteroTags: boolean;
-  /** 单批材料字符数上限；null 表示不限制。 */
+  /** 单篇材料字符数上限（AI 总结逐篇发送，多篇不相加）；null 表示不限制。 */
   usageLimitCharacters: number | null;
 }
 
@@ -299,7 +299,7 @@ export function validatePreferencesPatch(patch: Partial<UiPreferences>): string[
     patch.usageLimitCharacters !== null &&
     (!Number.isFinite(patch.usageLimitCharacters) || patch.usageLimitCharacters <= 0)
   ) {
-    issues.push('用量上限必须是正数，或留空表示不限制');
+    issues.push('用量上限必须是正数，或留空表示不限制（按单篇材料统计）');
   }
   if (patch.journalAliases) {
     for (const alias of patch.journalAliases) {

@@ -271,6 +271,41 @@ describe('AI 窗口：预览与确认闸门', () => {
     assert.match(controller.state.messages.at(-1)?.text ?? '', /超过用量上限/);
   });
 
+  it('合计超过上限但单篇不超时照常预览：AI 总结逐篇单独发送', async () => {
+    const material = fixtureMaterial();
+    const perPaper = (material.abstractText?.length ?? 0) + (material.identity.title?.length ?? 0) + '论文标题：\n\n'.length;
+    // 三篇合计是单篇的三倍：按旧逻辑（合计比上限）必然被拦。
+    const { controller, mock } = aiSetup({ limit: perPaper * 2 });
+    controller.setItems([
+      { item: fixtureItemRef({ itemKey: 'A1' }), material },
+      { item: fixtureItemRef({ itemKey: 'A2' }), material },
+      { item: fixtureItemRef({ itemKey: 'A3' }), material },
+    ]);
+    await controller.previewMaterials();
+    assert.equal(controller.state.phase, 'ready', '合计超限不应拦截逐篇发送');
+    assert.equal(mock.recorder.countOf('ai', 'previewMaterials'), 1);
+    assert.equal(controller.state.usage.inputCharacters, perPaper, '用量按单篇记，不是合计');
+    const message = controller.state.messages.at(-1)?.text ?? '';
+    assert.match(message, /3 篇，逐篇单独发送/);
+    assert.match(message, new RegExp(`单篇最多 ${perPaper} 字符`));
+    assert.match(message, new RegExp(`合计 ${perPaper * 3} 字符`));
+  });
+
+  it('单篇超过上限时指出是哪一篇，并说明逐篇发送', async () => {
+    const material = fixtureMaterial();
+    const perPaper = (material.abstractText?.length ?? 0) + (material.identity.title?.length ?? 0) + '论文标题：\n\n'.length;
+    const { controller } = aiSetup({ limit: perPaper - 1 });
+    controller.setItems([
+      { item: fixtureItemRef({ itemKey: 'A1' }), material },
+      { item: fixtureItemRef({ itemKey: 'A2' }), material },
+    ]);
+    await controller.previewMaterials();
+    assert.equal(controller.state.phase, 'failed');
+    const message = controller.state.messages.at(-1)?.text ?? '';
+    assert.match(message, /单篇材料/);
+    assert.match(message, /逐篇发送/);
+  });
+
   it('新词容器满时暂停整批', async () => {
     const { controller } = aiSetup({ topics: ['甲', '乙', '丙'], capacity: 2 });
     controller.setItems([

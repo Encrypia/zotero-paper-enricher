@@ -417,7 +417,7 @@ function createPersistentSections(
   capacity.setAttribute('max', '500');
   capacity.setAttribute('aria-label', '新词容器容量');
   const usage = input(doc, '', 'number');
-  usage.setAttribute('aria-label', '单批材料字符上限');
+  usage.setAttribute('aria-label', '单篇材料字符上限');
   const writeTags = checkbox(doc, '', false, (next) => {
     void controller.updatePreferences({ writeZoteroTags: next });
   });
@@ -443,7 +443,7 @@ function createPersistentSections(
   preferences.append(
     row(doc, { label: '每批推荐数量', control: batch, hint: '“开始推荐”一次显示的条数。' }),
     row(doc, { label: '新词容器容量', control: capacity, hint: '达到容量即暂停 AI 批次。' }),
-    row(doc, { label: '单批材料字符上限', control: usage, hint: '留空表示不限制。' }),
+    row(doc, { label: '单篇材料字符上限', control: usage, hint: '一次 AI 请求只发一篇文献的标题与摘要（含可选全文），多篇不会相加；留空表示不限制。' }),
     row(doc, { label: '写入 Zotero 标签（pe/ 命名空间）', toggle: writeTags }),
     row(doc, {
       label: 'Top 期刊名单',
