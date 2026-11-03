@@ -1225,3 +1225,5 @@ UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器�
 最终修复：`captureCstClickDownload`（app内部接口）接管当前Springer PDF链接的原生保存位置，actor以正常鼠标事件点击链接；普通脚本click和XHR均不足。原始试验及正式源码模块均自动取得6,186,942字节有效PDF，未弹出另存为；正式源码核验保存器恢复、临时文件清理均成功，未重复导入已有附件。停止传入AbortSignal取消实际下载，其他URL转交原保存器；超过100MB、HTML或下载错误拒绝导入。只在Springer背景请求返回非PDF时启用，不泛化到其他出版商。
 
 本轮`npx tsc -p tsconfig.test.json`、cst-click-download/cst-actor/cst-access/institution-settings共20例、`npm run check:imports`通过；累计6文件27个不同相关用例（此前无改动文件不重跑）。0.3.128已原生安装激活，安装包SHA256 d9171e1394ed680af475526ad8708b660cc55eb457bde2a6254e3df9cf7ca210，已保存机构凭据保留，原条目PDF附件仅1个。独立临时设置窗口已关闭，不再打开。
+
+发布收尾完成：源码7768729推送至原分支，私人GitHub Release v0.3.128及XPI上传成功。Agent /health报告0.3.128；恢复原4项devtools偏好、关闭64051监听，逐字节确认后移除本任务临时user.js。未完成各出版商82篇清单，不应自动恢复大批测试；本轮只测试同一篇Springer。
