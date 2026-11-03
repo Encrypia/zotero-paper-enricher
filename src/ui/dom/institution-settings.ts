@@ -1,6 +1,7 @@
 import type {InstitutionAccess,InstitutionConfig} from '../institution-access.js';
 import type {DomDocument,DomElement} from './dom-types.js';
 import {createElement} from './shared.js';
+import {cstSettings} from './cst-settings.js';
 
 export function institutionSettings(doc:DomDocument,access:InstitutionAccess):DomElement {
  const host=createElement(doc,'div',{className:'field'});host.setAttribute('id','institution-access');host.append(createElement(doc,'h3',{text:'机构认证通道'}));
@@ -14,11 +15,13 @@ export function institutionSettings(doc:DomDocument,access:InstitutionAccess):Do
  const login=createElement(doc,'button',{text:'机构登录'}),find=createElement(doc,'button',{text:'查找选中文献全文'}),stop=createElement(doc,'button',{text:'停止'}),status=createElement(doc,'span');stop.disabled=true;
  status.setAttribute('role','status');
  const controls=createElement(doc,'div',{className:'row'});controls.append(provider,label,login,find,stop);host.append(controls,proxy,status);
- const sync=()=>{const config=access.read();provider.value=config.provider;open.checked=config.openDoi;open.disabled=config.provider!=='proxy';loginUrl.value=config.loginUrl;template.value=config.proxyTemplate;proxy.hidden=config.provider!=='proxy';login.disabled=find.disabled=config.provider==='none';};
+ const cst=access.cst?cstSettings(doc,access.cst):null;if(cst)host.append(cst);
+ const sync=()=>{const config=access.read();provider.value=config.provider;open.checked=config.openDoi;open.disabled=config.provider!=='proxy';loginUrl.value=config.loginUrl;template.value=config.proxyTemplate;proxy.hidden=config.provider!=='proxy';if(cst)cst.hidden=config.provider!=='cstcloud';login.disabled=find.disabled=config.provider==='none';if(config.provider==='cstcloud'&&access.cst){const phase=access.cst.status().phase;stop.disabled=!['running','scanning','paused'].includes(phase);find.disabled=['running','scanning'].includes(phase);}};
+ if(access.cst){const unsub=access.cst.subscribe(()=>sync());(doc as DomDocument&{defaultView?:{addEventListener(name:string,fn:()=>void,options?:unknown):void}}).defaultView?.addEventListener('unload',unsub,{once:true});}
  const save=()=>{try{access.write({provider:provider.value as InstitutionConfig['provider'],openDoi:open.checked,loginUrl:loginUrl.value,proxyTemplate:template.value});sync();status.textContent='配置已保存；登录状态由机构和出版社管理';return true}catch(error){status.textContent=String((error as Error).message);return false}};
  provider.addEventListener('change',()=>{proxy.hidden=provider.value!=='proxy';if(provider.value!=='proxy')save();else{login.disabled=find.disabled=true;status.textContent='填写机构登录地址和代理模板，按回车保存';}});
  open.addEventListener('change',save);for(const field of [loginUrl,template])field.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();save();}});
- login.addEventListener('click',()=>{try{access.openLogin();status.textContent='请在出版社选择机构并完成认证；浏览器登录不一定与 Zotero 共享'}catch(error){status.textContent=String((error as Error).message)}});
+ login.addEventListener('click',()=>{try{access.openLogin();status.textContent=provider.value==='cstcloud'&&access.cst?'请在认证窗口完成验证后继续':'请在出版社选择机构并完成认证'}catch(error){status.textContent=String((error as Error).message)}});
  find.addEventListener('click',()=>{find.disabled=provider.disabled=open.disabled=login.disabled=loginUrl.disabled=template.disabled=true;stop.disabled=false;status.textContent='正在查找全文';void access.findSelected().then(message=>{status.textContent=message}).catch(error=>{status.textContent=String((error as Error).message)}).finally(()=>{provider.disabled=open.disabled=login.disabled=loginUrl.disabled=template.disabled=false;stop.disabled=true;sync();});});
  stop.addEventListener('click',()=>{access.stop();stop.disabled=true;status.textContent='正在停止…';});sync();return host;
 }

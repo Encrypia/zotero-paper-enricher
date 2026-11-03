@@ -15,11 +15,12 @@ export function institutionDoiUrl(config:InstitutionConfig,doi:string):string {
  if(!config.proxyTemplate.includes('{url}')&&!config.proxyTemplate.includes('{doi}'))throw Error('机构代理模板需要包含 {url} 或 {doi}');
  return httpsUrl(config.proxyTemplate.replaceAll('{url}',encodeURIComponent(url)).replaceAll('{doi}',encodeURIComponent(clean)));
 }
-export function createInstitutionAccess(prefs:PrefAccess,zotero:RuntimeZotero){
+export function createInstitutionAccess(prefs:PrefAccess,zotero:RuntimeZotero,cst?:InstitutionAccess['cst']){
  let busy=false,stopped=false;
  const record=(action:string,details:Record<string,unknown>)=>{const rows=readJsonPref<unknown[]>(prefs,'fulltext.institution.history',[]);writeJsonPref(prefs,'fulltext.institution.history',[...rows,{at:new Date().toISOString(),action,...details}].slice(-50));};
  const read=():InstitutionConfig=>{const value=readJsonPref<Partial<InstitutionConfig>>(prefs,INSTITUTION_KEY,{});return{provider:['none','cstcloud','carsi','proxy'].includes(value.provider??'')?value.provider!:defaults.provider,openDoi:value.openDoi!==false,loginUrl:typeof value.loginUrl==='string'?value.loginUrl:'',proxyTemplate:typeof value.proxyTemplate==='string'?value.proxyTemplate:''};};
  const access:InstitutionAccess={
+ cst,
  read,
  write(config){
   if(!['none','cstcloud','carsi','proxy'].includes(config.provider))throw Error('未知机构认证通道');
@@ -27,9 +28,10 @@ export function createInstitutionAccess(prefs:PrefAccess,zotero:RuntimeZotero){
   const safe={provider:config.provider,openDoi:!!config.openDoi,loginUrl:config.provider==='proxy'?config.loginUrl.trim():'',proxyTemplate:config.provider==='proxy'?config.proxyTemplate.trim():''};
   writeJsonPref(prefs,INSTITUTION_KEY,safe);record('config_saved',{provider:safe.provider,openDoi:safe.openDoi});
  },
- openLogin(){const config=read();if(config.provider==='none')throw Error('请先选择机构认证通道');const url=config.provider==='proxy'?httpsUrl(config.loginUrl):portals[config.provider];if(!zotero.launchURL)throw Error('浏览器打开通道不可用');zotero.launchURL(url);record('login_page_opened',{provider:config.provider});},
+ openLogin(){const config=read();if(config.provider==='none')throw Error('请先选择机构认证通道');if(config.provider==='cstcloud'&&cst){cst.openVerification();return}const url=config.provider==='proxy'?httpsUrl(config.loginUrl):portals[config.provider];if(!zotero.launchURL)throw Error('浏览器打开通道不可用');zotero.launchURL(url);record('login_page_opened',{provider:config.provider});},
  async findSelected(){
   if(busy)throw Error('全文查找正在运行');const config=read();if(config.provider==='none')throw Error('请先选择机构认证通道');
+  if(config.provider==='cstcloud'&&cst){await cst.startSelected();return cst.status().message;}
   const attachments=zotero.Attachments;if(!attachments)throw Error('Zotero 全文查找接口不可用');
   const selected=zotero.getMainWindow?.()?.ZoteroPane?.getSelectedItems?.()??[];
   const items=selected.filter(i=>i.itemType==='journalArticle'&&!i.deleted);if(!items.length)throw Error('请先在条目列表选择期刊论文');
@@ -50,7 +52,7 @@ export function createInstitutionAccess(prefs:PrefAccess,zotero:RuntimeZotero){
   }}finally{busy=false;record('find_selected',{provider:config.provider,total:items.length,saved,existing,failed,stopped});}
   return `${stopped?'已停止；':''}已添加 ${saved} 篇，已有全文 ${existing} 篇，未获取 ${failed} 篇${failed?'；请通过出版社完成机构登录并确认订购权限后重试':''}`;
  },
- stop(){stopped=true;},
+ stop(){stopped=true;cst?.stop();},
  };
  return {...access,openUrl(url:string){const config=read();let target=url;if(config.openDoi&&config.provider!=='none'){const match=/^https:\/\/(?:dx\.)?doi\.org\/(.+)$/i.exec(url);if(match)target=institutionDoiUrl(config,match[1]!);}if(!zotero.launchURL)throw Error('浏览器打开通道不可用');zotero.launchURL(target);}};
 }

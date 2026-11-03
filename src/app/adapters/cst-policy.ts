@@ -1,0 +1,27 @@
+export interface CstPublisher {id:string;label:string;prefixes:string[];hosts:string[];institutionNames:string[];pdfSelectors:string[]}
+const names=['CSTCloud ID','CSTCloud','China Science and Technology Network','China/CAS Access Federation'];
+export const CST_PUBLISHERS:CstPublisher[]=[
+ {id:'elsevier',label:'Elsevier',prefixes:['10.1016'],hosts:['sciencedirect.com','linkinghub.elsevier.com','auth.elsevier.com','pdf.sciencedirectassets.com'],institutionNames:names,pdfSelectors:['a[href*="/pdfft"]','a[href*="sciencedirectassets.com"]']},
+ {id:'springer',label:'Springer Nature',prefixes:['10.1007','10.1140','10.1038','10.1186'],hosts:['link.springer.com','link.springernature.com','nature.com','wayf.springernature.com','idp.springernature.com'],institutionNames:names,pdfSelectors:['a[href*="/content/pdf/"]','a[href$=".pdf"]']},
+ {id:'wiley',label:'Wiley',prefixes:['10.1002','10.1111'],hosts:['onlinelibrary.wiley.com','wiley.com'],institutionNames:names,pdfSelectors:['a[href*="/doi/pdf/"]','a[href*="/doi/pdfdirect/"]']},
+ {id:'acs',label:'ACS',prefixes:['10.1021'],hosts:['pubs.acs.org','acs.org'],institutionNames:names,pdfSelectors:['a[href*="/doi/pdf/"]']},
+ {id:'ieee',label:'IEEE',prefixes:['10.1109'],hosts:['ieeexplore.ieee.org','ieee.org'],institutionNames:names,pdfSelectors:['iframe[src*="/ielx"]','a[href*="/stampPDF/"]','a[href*="/ielx"]']},
+ {id:'aip',label:'AIP',prefixes:['10.1063'],hosts:['pubs.aip.org','aip.org','sso.aip.org'],institutionNames:names,pdfSelectors:['a[href*="/article-pdf/"]','a[href*="/doi/pdf/"]']},
+ {id:'aps',label:'APS',prefixes:['10.1103'],hosts:['journals.aps.org','link.aps.org','aps.org'],institutionNames:names,pdfSelectors:['a[href*="/pdf/"]','a[href*="/doi/pdf/"]']},
+ {id:'iop',label:'IOP',prefixes:['10.1088'],hosts:['iopscience.iop.org','iop.org'],institutionNames:names,pdfSelectors:['a[href$="/pdf"]']},
+ {id:'optica',label:'Optica / OSA',prefixes:['10.1364'],hosts:['opg.optica.org','optica.org','auth.osa.org','osapublishing.org'],institutionNames:names,pdfSelectors:['a[href*="viewmedia.cfm"]','a[href*="directpdf.cfm"]']},
+ {id:'spie',label:'SPIE',prefixes:['10.1117'],hosts:['spiedigitallibrary.org','spie.org'],institutionNames:names,pdfSelectors:['a[href*="/proceedings/Download"]','a[href*="/journals/Download"]','a[href$=".pdf"]']},
+ {id:'rsc',label:'RSC',prefixes:['10.1039'],hosts:['pubs.rsc.org','rsc.org'],institutionNames:names,pdfSelectors:['a[href*="/content/articlepdf/"]']},
+ {id:'science',label:'Science',prefixes:['10.1126'],hosts:['science.org'],institutionNames:names,pdfSelectors:['a[href*="/doi/pdf/"]']},
+ {id:'taylor',label:'Taylor & Francis',prefixes:['10.1080'],hosts:['tandfonline.com'],institutionNames:names,pdfSelectors:['a[href*="/doi/pdf/"]']},
+ {id:'degruyter',label:'De Gruyter',prefixes:['10.1515'],hosts:['degruyter.com','degruyterbrill.com'],institutionNames:names,pdfSelectors:['a[href$="/pdf"]']},
+ {id:'pnas',label:'PNAS',prefixes:['10.1073'],hosts:['pnas.org'],institutionNames:names,pdfSelectors:['a[href*="/doi/pdf/"]']},
+];
+export function cstPublisher(doi:string):CstPublisher|null{return CST_PUBLISHERS.find(p=>p.prefixes.includes(doi.toLowerCase().split('/')[0]!))??null;}
+export function matchesHost(host:string,allowed:readonly string[]):boolean{return allowed.some(h=>host===h||host.endsWith('.'+h));}
+export const CST_IDP_ORIGINS=['https://passport.escience.cn'];
+export function trustedCstIdp(url:string):boolean{try{return CST_IDP_ORIGINS.includes(new URL(url).origin)}catch{return false}}
+export function publisherUrlAllowed(url:string,publisher:CstPublisher):boolean{try{const u=new URL(url);return u.protocol==='https:'&&!u.username&&!u.password&&matchesHost(u.hostname,publisher.hosts)}catch{return false}}
+export function signedPdfExpired(url:string,now=Date.now()):boolean{
+ try{const q=new URL(url).searchParams,raw=q.get('X-Amz-Date'),seconds=Number(q.get('X-Amz-Expires'));if(!raw||!seconds)return false;const m=/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(raw);if(!m)return true;return now+5000>=Date.UTC(+m[1]!,+m[2]!-1,+m[3]!,+m[4]!,+m[5]!,+m[6]!)+seconds*1000;}catch{return true}
+}

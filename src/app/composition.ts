@@ -89,6 +89,9 @@ import { createItemTreeColumns, type ItemTreeColumnHandle } from './item-tree-co
 import { assertRuntimeCapabilities, type RuntimeMainWindow, type RuntimeScope, type RuntimeZotero } from './runtime.js';
 import { createUiBridge } from './ui.js';
 import {createInstitutionAccess} from './adapters/institution-access.js';
+import {createCstVault} from './adapters/cst-vault.js';
+import {createCstBatch} from './adapters/cst-batch.js';
+import {createCstNativeGateway,cstNativeCipher} from './adapters/cst-native.js';
 import { CONTRACTS_VERSION } from '../contracts/version.js';
 import { createCloudSync, type CloudSync } from './cloud-sync.js';
 import { createCloudSyncData } from './cloud-sync-data.js';
@@ -363,7 +366,6 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   let invalidateMetricColumns = () => {};
   const settings: SettingsStore = options.overrides?.settings ?? createPrefsSettingsStore(prefs, moduleId => { if (moduleId === 'metrics') invalidateMetricColumns(); });
   const preferences = createPrefsUiPreferenceStore(prefs);
-  const institutionAccess=createInstitutionAccess(prefs,zotero);
   const customSources = createPrefsCustomSourceRegistry(prefs);
   const credentials = createCredentialStore({ zotero, services: options.services });
   const http = options.http ?? createZoteroHttpClient(zotero);
@@ -382,6 +384,13 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     metrics: createBackendMetricsStore(backend),
   });
 
+  const cstVault=createCstVault(prefs,()=>cstNativeCipher(zotero));
+  const cst=createCstBatch({prefs,vault:cstVault,gateway:createCstNativeGateway(zotero,cstVault),
+    selected:()=> (zotero.getMainWindow?.()?.ZoteroPane?.getSelectedItems?.()??[]).filter(i=>i.itemType==='journalArticle'&&!i.deleted).map(i=>({libraryId:i.libraryID,itemKey:i.key})),
+    currentCollection:()=>{const c=zotero.getMainWindow?.()?.ZoteroPane?.getSelectedCollection?.();return c&&typeof c!=='number'?{libraryId:c.libraryID,collectionKey:c.key}:null},
+    list:async collection=>{const result=await storage.collections!.listCollectionItems(collection,{includeSubcollections:true},createJobContext('cst-collection',new AbortController().signal));if(result.error)throw Error('收藏夹读取失败');return result.value??[]},
+  });
+  const institutionAccess=createInstitutionAccess(prefs,zotero,cst);
   const gateway = createZoteroFulltextGateway(zotero);
   const pdfIssues=createPdfIssueStore(prefs);
   const readPdfLayout=createPdfReferenceLayoutSource(zotero,undefined,createPdfMismatchHandler(zotero,storage,pdfIssues),createPdfVerificationRecorder(zotero,pdfIssues),createPdfVerificationLookup(zotero,pdfIssues));
@@ -906,6 +915,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       }
     },
     async stop() {
+      cst.dispose();
       await cloudSync?.stop();
       // 先取消在跑的任务，再注销界面，最后逆序停止模块。
       queue.cancelAll('插件正在停用');

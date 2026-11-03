@@ -41,6 +41,7 @@ const ESBUILD_OPTIONS = {
 };
 
 const ENTRIES = [
+  ['src/app/actors/cst-access-child.mjs', 'content/cst-access-child.mjs', null],
   ['src/app/windows/reference-order.ts', 'content/reference-order-window.js', null],
   ['src/app/windows/pdf-identity.ts', 'content/pdf-identity-window.js', null],
   ['src/app/workers/reference-layout.ts', 'content/reference-layout-worker.js', null],
@@ -135,6 +136,7 @@ export async function buildDist() {
 
   for (const [entry, outfile, globalName] of ENTRIES) {
     const options = { ...ESBUILD_OPTIONS, entryPoints: [path.join(root, entry)], outfile: path.join(dist, outfile) };
+    if (outfile.endsWith('.mjs')) options.format = 'esm';
     if (globalName) options.globalName = globalName;
     await build(options);
   }

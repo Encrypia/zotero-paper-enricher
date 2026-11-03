@@ -1203,3 +1203,9 @@ affiliation实例接入withSourceCredentials，对OpenAlex/Crossref使用安全�
 - [x] 正常重启健康ok/0.3.122，安装包哈希一致，临时user.js移除、原调试首选项恢复、64051关闭。
 
 私人过程见work/institution-live-20261103/report.md；版本说明见docs/release/0.3.122-institution-resolver-scope.md。
+
+## CSTCloud 会话交接（0.3.125）
+
+`createCstBatch` 提供 UI 内接口 `CstAccess`，`createCstNativeGateway` 隔离浏览器、actor 和同会话二进制下载，`createCstVault` 仅允许 NSS 密文写入。公共 contracts 不变，未新增依赖。CST 接线在 composition/institution-access；条目补全勾选全文仍只检查附件。
+
+直接测试：`npx tsc -p tsconfig.test.json`，再运行 dist-test 下 integration/cst-access、cst-actor、institution-access 和 ui/institution-settings，共14个不同用例通过（按变化分批运行）；`npm run check:imports`通过。原生 NSS 往返、actor 元数据、单篇 Elsevier 暂停验证通过，未读取正文。尚未完成网站人机验证及真实共享会话自动下载；不得把选择器配置或 mock 导入测试作为逐出版社下载验收。

@@ -1,0 +1,56 @@
+import type {ItemRef,CollectionRef} from '../../contracts/identity.js';
+import type {CstAccess,CstProgress} from '../../ui/cst-access.js';
+import {readJsonPref,writeJsonPref,type PrefAccess} from './prefs.js';
+import {createCstVault} from './cst-vault.js';
+
+export interface CstAttempt {status:'saved'|'existing'|'skipped'|'paused'|'failed';label:string;provider:string;message:string}
+export interface CstGateway {
+ attempt(item:ItemRef,signal:AbortSignal,confirmed:boolean,position?:{number:number;total:number}):Promise<CstAttempt>;
+ openVerification():void; dispose():void;
+}
+const KEY='fulltext.cstcloud.queue';
+interface Checkpoint {items:ItemRef[];index:number;saved:number;existing:number;failed:number}
+/** Checkpoints contain identifiers and counters only; never auth tokens or signed URLs. */
+export function createCstBatch(options:{prefs:PrefAccess;gateway:CstGateway;vault:ReturnType<typeof createCstVault>;selected():ItemRef[];currentCollection():CollectionRef|null;list(collection:CollectionRef):Promise<ItemRef[]>}):CstAccess{
+ const {prefs,gateway,vault}=options;
+ const raw=readJsonPref<Checkpoint|null>(prefs,KEY,null);
+ let job:Checkpoint|null=raw&&Array.isArray(raw.items)&&Number.isInteger(raw.index)&&raw.index>=0&&raw.index<=raw.items.length?raw:null;
+ let state:CstProgress={phase:job&&job.index<job.items.length?'stopped':'idle',total:job?.items.length??0,completed:job?.index??0,saved:job?.saved??0,existing:job?.existing??0,failed:job?.failed??0,pending:job?job.items.length-job.index:0,currentLabel:'',provider:'',message:job?'可继续上次任务':''};
+ const listeners=new Set<(state:CstProgress)=>void>();let controller:AbortController|null=null,active=false,disposed=false,epoch=0;
+ const emit=(patch:Partial<CstProgress>)=>{state={...state,...patch};for(const listener of listeners)try{listener({...state})}catch{}};
+ const save=()=>{if(job)writeJsonPref(prefs,KEY,job)};
+ const run=async(confirmed=false)=>{
+  if(disposed)throw Error('插件已停止');if(active)throw Error('机构下载正在运行');if(!job)return;
+  active=true;controller=new AbortController();const signal=controller.signal,token=++epoch;
+  try{
+   emit({phase:'running',message:'正在检查附件'});
+   while(job.index<job.items.length&&!signal.aborted){
+    const result=await gateway.attempt(job.items[job.index]!,signal,confirmed,{number:job.index+1,total:job.items.length});confirmed=false;
+    if(signal.aborted||token!==epoch)break;
+    const history=readJsonPref<unknown[]>(prefs,'fulltext.cstcloud.history',[]);
+    writeJsonPref(prefs,'fulltext.cstcloud.history',[...history,{at:new Date().toISOString(),item:job.items[job.index],status:result.status,provider:result.provider,message:result.message}].slice(-200));
+    emit({currentLabel:result.label,provider:result.provider,message:result.message});
+    if(result.status==='paused'){save();emit({phase:'paused'});gateway.openVerification();return;}
+    if(result.status==='saved')job.saved++;else if(result.status==='existing')job.existing++;else if(result.status==='failed')job.failed++;
+    job.index++;save();emit({completed:job.index,pending:job.items.length-job.index,saved:job.saved,existing:job.existing,failed:job.failed});
+   }
+   if(!signal.aborted&&token===epoch)emit({phase:'completed',message:`完成：保存 ${job.saved} 篇，已有 ${job.existing} 篇，未获取 ${job.failed} 篇`});
+  }catch{if(!signal.aborted&&token===epoch){save();emit({phase:'paused',message:'请求失败，任务已保留；稍后继续或打开认证窗口检查'});}}
+  finally{active=false;controller=null;if(signal.aborted)emit({phase:'stopped',message:'已停止，可继续上次任务'});}
+ };
+ const startItems=async(items:ItemRef[])=>{
+  if(active)throw Error('机构下载正在运行');
+  const seen=new Set<string>();const refs=items.filter(i=>{const id=i.libraryId+'/'+i.itemKey;if(seen.has(id))return false;seen.add(id);return true}).map(i=>({libraryId:i.libraryId,itemKey:i.itemKey}));
+  if(!refs.length)throw Error('请选择文献或收藏夹');
+  job={items:refs,index:0,saved:0,existing:0,failed:0};save();emit({total:refs.length,completed:0,pending:refs.length,saved:0,existing:0,failed:0});await run();
+ };
+ const startCollection=async(collection:CollectionRef)=>{if(active)throw Error('机构下载正在运行');emit({phase:'scanning',message:'正在读取收藏夹'});try{await startItems(await options.list(collection))}catch(e){emit({phase:'stopped'});throw e}};
+ return{
+  status:()=>({...state}),subscribe(listener){listeners.add(listener);listener({...state});return()=>{listeners.delete(listener)}},
+  credentialStatus:()=>vault.status(),saveCredential:(a,p,auto)=>vault.save(a,p,auto),clearCredential:()=>vault.clear(),
+  startItems,startCollection,startSelected:()=>startItems(options.selected()),
+  async startCurrentCollection(){const collection=options.currentCollection();if(!collection)throw Error('请先选择收藏夹');await startCollection(collection)},
+  resume:()=>run(state.phase==='paused'),stop(){controller?.abort();if(!active)emit({phase:'stopped',message:'已停止，可继续上次任务'})},
+  openVerification:()=>gateway.openVerification(),dispose(){disposed=true;epoch++;controller?.abort();gateway.dispose();listeners.clear()},
+ };
+}
