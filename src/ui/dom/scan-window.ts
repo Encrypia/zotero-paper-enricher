@@ -71,25 +71,35 @@ function abstractCell(row: ScannedItem): CellView {
   return { tone: 'value', text: `${text.length} 字`, hint: text };
 }
 
-/** 摘要为空时，单元格右侧挂一个「粘贴」按钮，点开就是手动粘贴入口。 */
-function missingAbstractCell(doc: DomDocument, onOpen: () => void): DomElement {
-  const cell = doc.createElement('td');
-  cell.className = 'cell cell-empty';
-  cell.append(createElement(doc, 'span', { text: '无', className: 'cell-main' }));
-  const button = createElement(doc, 'button', { text: '粘贴', className: 'mini' });
-  button.setAttribute('type', 'button');
-  button.title = '打开 DOI 页面复制摘要，粘贴到这里的输入框';
-  // 补全过程中列表会随进度重画，按钮可能在鼠标按下和抬起之间被替换掉，
-  // 那样 click 事件就落不到按钮上。按下即打开，避免「点了没反应」。
-  button.addEventListener('click', (event) => { event.stopPropagation?.(); onOpen(); });
-  cell.append(button);
-  return cell;
-}
-
 /** 条目的 DOI 页面；没有 DOI 时为 null。 */
 function doiUrlOf(row: ScannedItem): string | null {
   const doi = row.identity.value?.doi?.trim();
   return doi ? `https://doi.org/${doi}` : null;
+}
+
+/**
+ * 把单元格变成「点开就编辑」的入口。
+ *
+ * 摘要与参考文献排序不再挂小按钮：整格可点，随时打开对应界面（有内容时带出来改，
+ * 没有时就是新建），也不用管当前是否已经补全或已经排好序。
+ */
+function makeClickable(cell: DomElement, hint: string, onOpen: () => void): DomElement {
+  cell.className = `${cell.className} cell-clickable`;
+  cell.title = [hint, cell.title].filter(Boolean).join('；');
+  cell.setAttribute('role', 'button');
+  cell.setAttribute('tabindex', '0');
+  cell.addEventListener('click', (event) => {
+    // 别让点击冒泡成「展开/收起详情行」。
+    event.preventDefault?.();
+    event.stopPropagation?.();
+    onOpen();
+  });
+  cell.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    onOpen();
+  });
+  return cell;
 }
 
 interface ManualSection {
@@ -99,14 +109,15 @@ interface ManualSection {
 }
 
 /**
- * 手动粘贴摘要：打开 DOI 页面复制，再粘到这里保存。
+ * 摘要编辑区：随时可用。
  *
- * 只在条目还没有摘要时出现，避免覆盖库里已有的内容。
+ * 没有摘要时是「粘贴新的」，已有摘要时把原文带出来直接改（保存会覆盖库里的内容）。
  */
 function manualAbstractSection(options: {
   doc: DomDocument;
   doiUrl: string | null;
   draft: string;
+  existingText: string | null;
   message: string | null;
   onDraft: (text: string) => void;
   onOpen: () => void;
@@ -116,12 +127,11 @@ function manualAbstractSection(options: {
 }): ManualSection {
   const doc = options.doc;
   const box = createElement(doc, 'div', { className: 'manual-box' });
-  box.append(
-    createElement(doc, 'p', {
-      text: '点「打开 DOI 页面」在浏览器里复制摘要，粘贴到下面后保存。',
-      className: 'manual-hint',
-    }),
-  );
+  const existing = options.existingText?.trim() ?? '';
+  const hint = existing
+    ? `当前摘要 ${existing.length} 字，直接在下面修改，保存后覆盖库里这一条；点「打开 DOI 页面」可回原文核对。`
+    : '点「打开 DOI 页面」在浏览器里复制摘要，粘贴到下面后保存。';
+  box.append(createElement(doc, 'p', { text: hint, className: 'manual-hint' }));
 
   const openRow = createElement(doc, 'div', { className: 'manual-actions' });
   const open = createElement(doc, 'button', { text: '打开 DOI 页面' });
@@ -138,7 +148,7 @@ function manualAbstractSection(options: {
   const textarea = createElement(doc, 'textarea', { className: 'manual-input' });
   textarea.setAttribute('placeholder', '在这里粘贴摘要正文（1–20000 字符）');
   textarea.setAttribute('aria-label', '手动粘贴的摘要');
-  textarea.value = options.draft;
+  textarea.value = options.draft || existing;
   textarea.addEventListener('input', () => options.onDraft(textarea.value));
   textarea.addEventListener('focus', () => options.onFocus?.());
   textarea.addEventListener('blur', () => options.onBlur?.());
@@ -247,6 +257,8 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
   /** 手动摘要输入框的草稿：重画列表时保留用户已经粘贴的内容。 */
   const manualDrafts = new Map<string, string>();
   const manualMessages = new Map<string, string>();
+  /** 打开编辑区时条目里的摘要，用于保存前判断别处有没有改过。 */
+  const manualBaselines = new Map<string, string | null>();
   /** 已展开的条目：重画列表后仍保持展开，正在粘贴的输入框不会被收起。 */
   const expandedKeys = new Set<string>();
   const manualKeys = new Set<string>();
@@ -288,8 +300,6 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       const stamp = `${state.phase==='running'&&state.activeItemKey===key?'active':'idle'}|${state.activeItemKey === key ? state.activeFields.join(',') : ''}|${metricTemplate}|${JSON.stringify(row.fieldMessages)}|${pdfMessages.get(key)??''}`;
       const previous = rendered.get(key);
       if (previous?.source === row && previous.stamp === stamp) {
-        const sort=previous.tr.querySelector('.reference-sort-button');
-        if(sort)sort.disabled=canCancel(state)||state.phase==='cancelling';
         continue;
       }
       const tr = doc.createElement('tr');
@@ -356,13 +366,9 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
         ? { tone: 'value', text: journalName, hint: journalName }
         : { tone: 'empty', text: '无', hint: '条目里没有期刊名称' };
 
-      // 摘要列没有摘要时给一个「粘贴」入口；点它展开详情行并聚焦输入框。
+      // 摘要列整格可点：不论有没有摘要，点一下都打开摘要编辑区（有内容就带出来改）。
       let openManual = (): void => undefined;
-      if (hasAbstract) {
-        tr.append(withProgress(cellFromView(doc, abstractView), 'abstract'));
-      } else {
-        tr.append(withProgress(missingAbstractCell(doc, () => openManual()), 'abstract'));
-      }
+      tr.append(withProgress(makeClickable(cellFromView(doc, abstractView), row.existingAbstract?.trim() ? '点击查看并修改摘要' : '点击粘贴摘要', () => openManual()), 'abstract'));
 
       let openPdfMenu=():void=>undefined;
       const fulltextTd=withProgress(cellFromView(doc,fulltextView),'fulltext');
@@ -384,8 +390,13 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       }
 
       if((referenced??0)>0){
-        const cell=tr.children[6]!;const sort=createElement(doc,'button',{text:'排序',className:'reference-sort-button'});sort.setAttribute('type','button');sort.disabled=canCancel(state)||state.phase==='cancelling';
-        sort.addEventListener('click',event=>{event.preventDefault();event.stopPropagation?.();void controller.sortReferences(row.item).then(result=>{if(!result.ok)sort.title=result.message})});cell.append(sort);
+        // 排序列整格可点：已排好序（✓）也能再点开调整，不再挂「排序」小按钮。
+        const cell=tr.children[6]!;
+        makeClickable(cell,'点击查看并调整参考文献排序',()=>{
+          const phase=controller.state.phase;
+          if(phase==='running'||phase==='scanning'||phase==='cancelling'){cell.title='请先停止当前任务再排序';return;}
+          void controller.sortReferences(row.item).then(result=>{if(!result.ok)cell.title=result.message});
+        });
       }
 
       // 详情行：展开时补上被列宽省略的内容（完整标题、国家、机构、期刊名称、分区），
@@ -422,11 +433,14 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       }else pdfMenuKeys.delete(key);
       detail.row.setAttribute('data-row-parity', rowIndex % 2 ? 'odd' : 'even');
       let manual: ManualSection | null = reuseDetail ? previous.manual : null;
-      if (!hasAbstract && !manual) {
+      if (!manual) {
+        // 打开编辑区时条目里的摘要就是「基准」：保存时用它判断别处有没有改过。
+        manualBaselines.set(key, row.existingAbstract ?? null);
         manual = manualAbstractSection({
           doc,
           doiUrl,
           draft: manualDrafts.get(key) ?? '',
+          existingText: row.existingAbstract ?? null,
           message: manualMessages.get(key) ?? null,
           onDraft: (text) => manualDrafts.set(key, text),
           onOpen: () => {
@@ -445,11 +459,13 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
                 item: row.item,
                 text: manual?.textarea.value ?? manualDrafts.get(key) ?? '',
                 sourceUrl: doiUrl,
+                expectedCurrentValue: manualBaselines.get(key) ?? null,
               });
               if (save) save.disabled = false;
               if (result.ok) {
                 manualDrafts.delete(key);
                 manualMessages.delete(key);
+                manualBaselines.set(key, row.existingAbstract ?? null);
                 return;
               }
               manualMessages.set(key, result.message);

@@ -112,6 +112,13 @@ export interface ManualAbstractInput {
   text: string;
   /** 用户复制摘要的来源页面（一般是 doi.org 链接）；没有 DOI 时为 null。 */
   sourceUrl: string | null;
+  /**
+   * 打开编辑区时条目里的摘要。
+   *
+   * 保存前用它判断「这期间摘要有没有被别处改过」：一致才写，不一致就只刷新列表，
+   * 避免把用户没看到的自动抓取结果覆盖掉。缺省按「打开时没有摘要」处理。
+   */
+  expectedCurrentValue?: string | null;
 }
 
 export interface ManualAbstractOutcome {
@@ -126,9 +133,10 @@ export const MANUAL_ABSTRACT_MAX = 20000;
 /**
  * 手动摘要的校验（纯函数，便于测试）。
  * 返回 null 表示通过，否则是给用户看的原因。
+ *
+ * 已有摘要也可以改：覆盖与否由调用方按 `expectedCurrentValue` 判断并发冲突。
  */
-export function validateManualAbstract(text: string, hasExisting: boolean): string | null {
-  if (hasExisting) return '条目已有摘要，已保留；如需修改请直接在 Zotero 里编辑';
+export function validateManualAbstract(text: string): string | null {
   const value = text.replace(/\r\n?/g, '\n').trim();
   if (value.length < MANUAL_ABSTRACT_MIN || value.length > MANUAL_ABSTRACT_MAX) {
     return `请只粘贴摘要正文（${MANUAL_ABSTRACT_MIN}–${MANUAL_ABSTRACT_MAX} 字符，当前 ${value.length}）`;
@@ -967,7 +975,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
       if (disposed) return { ok: false, message: '窗口已关闭，摘要未写入。' };
       const key = itemKeyOf(input.item);
       const row = state.rows.find((entry) => itemKeyOf(entry.item) === key) ?? null;
-      const invalid = validateManualAbstract(input.text, false);
+      const invalid = validateManualAbstract(input.text);
       if (invalid) return { ok: false, message: invalid };
       const text = input.text.replace(/\r\n?/g, '\n').trim();
       jobCounter += 1;
@@ -983,11 +991,14 @@ export function createScanController(options: ScanControllerOptions): ScanContro
       };
       try {
       const current = await readLatest();
-      if (current?.trim()) {
+      // 用户能随时改摘要，但只在「编辑的是同一份内容」时才写：
+      // 打开编辑区后别的流程补上了摘要（或用户改了别处），这里只刷新列表，避免覆盖。
+      const expected = input.expectedCurrentValue ?? null;
+      if ((current ?? '').trim() !== (expected ?? '').trim()) {
         updateAbstract(current);
-        return current.trim() === text
+        return current?.trim() === text
           ? { ok: true, message: '该摘要已保存。' }
-          : { ok: false, message: '条目已有摘要，已刷新列表并保留现有内容。' };
+          : { ok: false, message: '摘要已在别处改动，已刷新为最新内容；请确认后再保存。' };
       }
       const request: AbstractWriteRequest = {
         item: input.item,
@@ -999,7 +1010,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
           fetchedAt: now(),
           schemaVersion: CONTRACTS_VERSION,
           method: 'manual-paste',
-          note: '用户从来源页面复制摘要后粘贴，写入即视为人工确认',
+          note: current?.trim() ? '用户在补全窗口里手动修改摘要，覆盖原内容' : '用户从来源页面复制摘要后粘贴，写入即视为人工确认',
         }),
         userConfirmed: true,
       };

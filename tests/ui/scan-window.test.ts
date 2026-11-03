@@ -187,7 +187,7 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
     await controller.refreshLocal();
     const key = controller.state.rows[0]!.item;
     let table = node(doc, 'rows');
-    table.buttonByText('粘贴')?.fire('click');
+    table.children.find(row => row.getAttribute('data-key'))!.children[2]!.fire('click');
     const textarea = table.firstByTag('textarea');
     assert.ok(textarea);
     textarea.value = '已经粘好的摘要内容';
@@ -350,16 +350,17 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
     assert.equal(isQuietSkipReason('期刊缓存读取失败'), false);
     dispose();
   });
-  it('没有摘要的行给出「粘贴」按钮，展开后有 DOI 按钮与输入框', async () => {
+  it('摘要单元格可点：没有摘要时点开就有 DOI 按钮与输入框', async () => {
     const { doc, controller, dispose } = setup();
     await controller.refreshLocal();
     assert.equal(controller.state.rows.length, 1);
 
     const table = node(doc, 'rows');
-    const paste = table.buttonByText('粘贴');
-    assert.ok(paste, '摘要列应有「粘贴」按钮');
+    const main = table.children.find(row => row.getAttribute('data-key'))!;
+    // 编号、标题之后的第 3 格就是摘要列；没有独立的「粘贴」按钮，整格可点。
+    assert.equal(table.buttonByText('粘贴'), null, '不再有独立的粘贴按钮');
+    main.children[2]!.fire('click');
 
-    paste.fire('click');
     const doiButton = table.buttonByText('打开 DOI 页面');
     assert.ok(doiButton, '展开后应有打开 DOI 页面的按钮');
     assert.equal(doiButton.disabled, false);
@@ -368,23 +369,40 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
     dispose();
   });
 
+  it('已有摘要时点同一格，输入框带出原文可以直接改', async () => {
+    const { doc, controller, dispose, mock } = setup();
+    const saved = '库里已有的摘要正文，用来验证带出来的是它本身。'.repeat(2);
+    mock.services.storage.readAbstract = async () =>
+      succeeded({ text: saved, provenance: null, schemaVersion: '1.0.0' }, provenance);
+    await controller.refreshLocal();
+    const table = node(doc, 'rows');
+    const main = table.children.find(row => row.getAttribute('data-key'))!;
+    main.children[2]!.fire('click');
+
+    const textarea = table.firstByTag('textarea');
+    assert.ok(textarea, '有摘要也要能打开编辑区');
+    assert.equal(textarea.value, saved, '输入框里应是库里现有的摘要');
+    dispose();
+  });
+
   it('点「打开 DOI 页面」用 doi.org 链接打开浏览器', async () => {
     const { doc, controller, dispose, opened } = setup();
     await controller.refreshLocal();
     const table = node(doc, 'rows');
-    table.buttonByText('粘贴')?.fire('click');
+    const main = table.children.find(row => row.getAttribute('data-key'))!;
+    main.children[2]!.fire('click');
     table.buttonByText('打开 DOI 页面')?.fire('click');
     assert.deepEqual(opened, ['https://doi.org/10.1000/k1']);
     dispose();
   });
 
-  it('粘贴后保存写库，行内摘要变成字数并收起手动入口', async () => {
+  it('粘贴后保存写库，行内摘要变成字数，单元格仍可再打开改', async () => {
     const { doc, controller, dispose } = setup();
     await controller.refreshLocal();
     const table = node(doc, 'rows');
     const text = '手动粘贴的摘要正文，长度足够通过校验。'.repeat(3);
 
-    table.buttonByText('粘贴')?.fire('click');
+    table.children.find(row => row.getAttribute('data-key'))!.children[2]!.fire('click');
     const textarea = table.firstByTag('textarea');
     assert.ok(textarea);
     textarea.value = text;
@@ -398,11 +416,14 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
       cells.some((cell) => cell.textContent === `${text.length} 字`),
       '摘要列应显示字数',
     );
-    assert.equal(node(doc, 'rows').buttonByText('粘贴'), null, '有摘要后不再显示手动入口');
+    // 保存后入口依然在：再点一次能把刚存的内容带出来继续改。
+    const main = node(doc, 'rows').children.find(row => row.getAttribute('data-key'))!;
+    main.children[2]!.fire('click');
+    assert.equal(node(doc, 'rows').firstByTag('textarea')?.value, text, '改完仍能再打开');
     dispose();
   });
 
-  it('补全过程中按下「粘贴」也能打开手动入口，且重画后不关闭', async () => {
+  it('补全过程中点摘要格也能打开编辑区，且重画后不关闭', async () => {
     const { doc, controller, dispose, mock } = setup();
     await controller.refreshLocal();
     const table = node(doc, 'rows');
@@ -415,9 +436,8 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
     const running = controller.fillGaps();
     await waiting;
 
-    // 补全中列表会随进度重画：按下即打开，不依赖鼠标抬起时的 click。
-    table.buttonByText('粘贴')!.fire('click');
-    assert.ok(table.firstByTag('textarea'), '补全中也能展开粘贴输入框');
+    table.children.find(row => row.getAttribute('data-key'))!.children[2]!.fire('click');
+    assert.ok(table.firstByTag('textarea'), '补全中也能展开摘要编辑区');
 
     release();
     await running;
@@ -435,7 +455,7 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
     const { doc, controller, dispose, mock } = setup();
     await controller.refreshLocal();
     const table = node(doc, 'rows');
-    table.buttonByText('粘贴')!.fire('click');
+    table.children.find(row => row.getAttribute('data-key'))!.children[2]!.fire('click');
     const input = table.firstByTag('textarea')!;
     const text = '用户手动补齐的摘要，后台同时查询其他信息时也应立即保存。'.repeat(3);
     input.value = text;
@@ -485,7 +505,7 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
     await controller.refreshLocal();
     assert.equal(callbacks.length,1,'多次状态通知只安排一次绘制');
     callbacks.shift()!();
-    assert.ok(node(doc,'rows').buttonByText('粘贴'));
+    assert.ok(node(doc,'rows').findAll(el => el.className.includes('cell-clickable')).length, '摘要格可点');
     controller.toggleField('fulltext',false);
     controller.toggleField('abstract',false);
     assert.equal(callbacks.length,1);
@@ -514,7 +534,7 @@ it('编号、详情和粘贴互不混淆，刷新后输入框保持展开', asyn
  let detail=rows.findAll(row=>row.className==='detail-row')[0]!;
  let manual=rows.findAll(row=>row.className==='manual-box')[0]!;
  assert.equal(detail.hidden,false);assert.equal(detail.children[0]!.children[0]!.hidden,false);assert.equal(manual.hidden,true);
- rows.buttonByText('粘贴')!.fire('click');
+ rows.children.find(row=>row.getAttribute('data-key'))!.children[2]!.fire('click');
  assert.equal(manual.hidden,false);assert.equal(detail.children[0]!.children[0]!.hidden,true);
  controller.confirmReview(main.getAttribute('data-key')!);
  assert.equal(rows.findAll(row=>row.className==='manual-box')[0],manual);assert.equal(manual.hidden,false);
@@ -605,14 +625,25 @@ it('补全结束、刷新及再次补全不清除已更新字体颜色',async()=
  await controller.refreshLocal();flush();assert.equal(mark(),'updated');await controller.fillGaps();flush();assert.equal(mark(),'updated');dispose();
 });
 
-it('未排序参考文献出现排序按钮，保存后去*保留+和绿色，按钮保留可再次打开',async()=>{
+it('未排序时点排序列即可打开排序窗口，确认后去*保留+，仍可再点开调整',async()=>{
  let ordered=false,calls=0;const {doc,controller,dispose,mock}=setup({controller:{sortReferences:async()=>{calls++;ordered=true;return{ok:true,message:'已手动排序'}}}});
  mock.services.storage.readCitationSummary=async(identity,direction)=>succeeded({identity,direction,counts:[],coverage:[],schemaVersion:'1.3.8',count:direction==='references'?3:0,edgeCount:2,pending:direction==='references',referenceOrderConfirmed:ordered},provenance);
- await controller.refreshLocal();const table=node(doc,'rows'),main=table.children[0]!;assert.ok(table.buttonByText('排序'));table.buttonByText('排序')!.fire('click');for(let i=0;i<30&&!ordered;i++)await new Promise(r=>setTimeout(r,0));await new Promise(r=>setTimeout(r,0));
- assert.equal(calls,1);assert.equal(controller.state.rows[0]!.stored.referenceOrderConfirmed,true);assert.ok(table.findAll(el=>el.textContent==='3+').length);assert.ok(table.buttonByText('排序'));assert.equal(table.buttonByText('排序')!.disabled,false);assert.equal(table.children[0]!.children[6]!.getAttribute('data-change'),'updated');assert.equal(main.getAttribute('data-expanded'),'false');table.buttonByText('排序')!.fire('click');for(let i=0;i<30&&calls<2;i++)await new Promise(r=>setTimeout(r,0));assert.equal(calls,2);dispose();
+ await controller.refreshLocal();const table=node(doc,'rows'),main=table.children[0]!;
+ assert.equal(table.buttonByText('排序'),null,'不再有独立的「排序」按钮');
+ assert.ok(main.children[6]!.className.includes('cell-clickable'),'排序列整格可点');
+ main.children[6]!.fire('click');for(let i=0;i<30&&!ordered;i++)await new Promise(r=>setTimeout(r,0));await new Promise(r=>setTimeout(r,0));
+ assert.equal(calls,1);assert.equal(controller.state.rows[0]!.stored.referenceOrderConfirmed,true);
+ assert.ok(table.findAll(el=>el.textContent==='3+').length);
+ assert.equal(main.getAttribute('data-expanded'),'false','点格子不展开详情行');
+ // 已确认（不再有 *）也要能再点开调整
+ table.children[0]!.children[6]!.fire('click');for(let i=0;i<30&&calls<2;i++)await new Promise(r=>setTimeout(r,0));
+ assert.equal(calls,2);dispose();
 });
-it('取消手动排序保留*和按钮，排序期间阻止补全且停止可以传到窗口',async()=>{
+it('取消手动排序保留*，排序期间阻止补全且停止可以传到窗口',async()=>{
  let release!:()=>void;const {doc,controller,dispose,mock}=setup({controller:{sortReferences:async(_item,ctx)=>{await new Promise<void>(done=>{release=done;ctx.signal.addEventListener('abort',()=>done(),{once:true})});return{ok:false,message:'已取消'}}}});
  mock.services.storage.readCitationSummary=async(identity,direction)=>succeeded({identity,direction,counts:[],coverage:[],schemaVersion:'1.3.8',count:3,edgeCount:3,pending:false,referenceOrderConfirmed:false},provenance);
- await controller.refreshLocal();const pending=controller.sortReferences(items[0]!);assert.equal(controller.state.phase,'scanning');assert.equal(node(doc,'btn-fill').disabled,true);controller.cancel();await pending;release();assert.ok(node(doc,'rows').buttonByText('排序'));assert.equal(controller.state.rows[0]!.stored.referenceOrderConfirmed,false);dispose();
+ await controller.refreshLocal();const pending=controller.sortReferences(items[0]!);assert.equal(controller.state.phase,'scanning');assert.equal(node(doc,'btn-fill').disabled,true);controller.cancel();await pending;release();
+ const cell=node(doc,'rows').children[0]!.children[6]!;
+ assert.ok(cell.className.includes('cell-clickable'),'取消后格子仍可再点');
+ assert.equal(controller.state.rows[0]!.stored.referenceOrderConfirmed,false);dispose();
 });

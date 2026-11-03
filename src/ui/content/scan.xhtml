@@ -57,6 +57,10 @@ tbody tr:hover{background:Canvas}
 .cell-review{font-size:.85em}
 .cell-empty[colspan]{text-align:center;color:GrayText;padding:18px}
 button.mini{padding:1px 6px;font-size:.85em;margin-left:6px;border-radius:4px;vertical-align:middle}
+/* 整格可点的列（摘要、参考文献排序）：不挂按钮，靠悬停底色和虚线提示可点。 */
+.cell-clickable{cursor:pointer}
+.cell-clickable:hover{background:color-mix(in srgb, CanvasText 8%, Canvas);box-shadow:inset 0 0 0 1px color-mix(in srgb, CanvasText 25%, transparent)}
+.cell-clickable:focus-visible{outline:3px solid CanvasText;outline-offset:-3px}
 .manual-box{margin-top:6px;padding:6px 8px;background:Canvas;border:1px solid color-mix(in srgb, CanvasText 20%, Canvas);border-radius:5px}
 .manual-hint{margin:0 0 6px;color:GrayText}
 .manual-actions{display:flex;gap:8px;align-items:center;margin:4px 0}
@@ -71,7 +75,6 @@ thead label{display:inline-flex;align-items:center;gap:4px}
 html.pe-plugin-window table tbody tr[data-new-item="true"] td,html.pe-plugin-window table tbody tr[data-new-item="true"] td *{font-weight:600;color:light-dark(#0969da,#79b8ff)}
 [data-change="added"]{font-weight:600;color:light-dark(#0969da,#79b8ff)}
 [data-change="updated"]{font-weight:600;color:light-dark(#167238,#75d596)}
-button.reference-sort-button{padding:0 3px!important;min-height:18px;font-size:.9em;margin-left:3px}
 </style>
 <link rel="stylesheet" href="chrome://paper-enricher/content/controls.css"/>
 </head>

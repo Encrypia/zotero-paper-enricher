@@ -322,13 +322,14 @@ describe('补全窗口：手动粘贴摘要', () => {
   const longText = '用户从出版社页面复制的摘要正文，足够长以通过校验。'.repeat(3);
 
   it('校验长度与网页代码', () => {
-    assert.equal(validateManualAbstract(longText, false), null);
-    assert.match(validateManualAbstract('', false) ?? '', /1–20000/);
-    assert.equal(validateManualAbstract('None', false), null);
-    assert.match(validateManualAbstract(`${longText}<script>x</script>`, false) ?? '', /不要粘贴网页代码/);
-    assert.match(validateManualAbstract(longText, true) ?? '', /已有摘要/);
+    assert.equal(validateManualAbstract(longText), null);
+    assert.match(validateManualAbstract('') ?? '', /1–20000/);
+    assert.equal(validateManualAbstract('None'), null);
+    assert.match(validateManualAbstract(`${longText}<script>x</script>`) ?? '', /不要粘贴网页代码/);
+    // 已有摘要也可以改：是否覆盖由并发的 expectedCurrentValue 判断，不在这里拦。
+    assert.equal(validateManualAbstract(longText), null);
     // 换行归一化后长度才算准
-    assert.equal(validateManualAbstract(longText.replace(/\n/g, '\r\n'), false), null);
+    assert.equal(validateManualAbstract(longText.replace(/\n/g, '\r\n')), null);
   });
 
   it('粘贴后写入 abstractNote，并把行内摘要更新为字数', async () => {
@@ -355,25 +356,56 @@ describe('补全窗口：手动粘贴摘要', () => {
     assert.equal(mock.recorder.countOf('storage', 'writeAbstract'), before + 1);
   });
 
-  it('已有摘要时拒绝覆盖', async () => {
+  it('已有摘要也能直接改：编辑期间没被别处改动就覆盖写入', async () => {
+    const harness = setup();
+    const { controller, counters } = harness;
+    const original = '库里已有摘要'.repeat(10);
+    const originalReadAbstract = harness.mock.services.storage.readAbstract;
+    harness.mock.services.storage.readAbstract = async (ref, ctx) =>
+      ref.itemKey === 'K1'
+        ? succeeded({ text: original, provenance, schemaVersion: '1.0.0' }, provenance)
+        : originalReadAbstract(ref, ctx);
+    await controller.refreshLocal();
+    const target = controller.state.rows.find((row) => row.item.itemKey === 'K1');
+    assert.equal(target?.existingAbstract, original);
+
+    const before = counters.writeAbstract;
+    const rewritten = `${longText}（用户改写过）`;
+    const result = await controller.manualAbstract({
+      item: target!.item,
+      text: rewritten,
+      sourceUrl: null,
+      expectedCurrentValue: original,
+    });
+    assert.equal(result.ok, true);
+    assert.equal(counters.writeAbstract, before + 1, '允许覆盖已有摘要');
+    assert.equal(
+      controller.state.rows.find((row) => row.item.itemKey === 'K1')?.existingAbstract,
+      rewritten,
+    );
+  });
+
+  it('打开编辑区后摘要被别处改动时只刷新，不覆盖', async () => {
     const harness = setup();
     const { controller, counters } = harness;
     const originalReadAbstract = harness.mock.services.storage.readAbstract;
     harness.mock.services.storage.readAbstract = async (ref, ctx) =>
       ref.itemKey === 'K1'
-        ? succeeded(
-            { text: '库里已有摘要'.repeat(10), provenance, schemaVersion: '1.0.0' },
-            provenance,
-          )
+        ? succeeded({ text: '库里已有摘要'.repeat(10), provenance, schemaVersion: '1.0.0' }, provenance)
         : originalReadAbstract(ref, ctx);
     await controller.refreshLocal();
     const target = controller.state.rows.find((row) => row.item.itemKey === 'K1');
-    assert.ok(target?.existingAbstract);
 
     const before = counters.writeAbstract;
-    const result = await controller.manualAbstract({ item: target.item, text: longText, sourceUrl: null });
+    // 打开时看到的是空摘要，保存时库里已经有内容 —— 说明这期间别处补上了。
+    const result = await controller.manualAbstract({
+      item: target!.item,
+      text: longText,
+      sourceUrl: null,
+      expectedCurrentValue: null,
+    });
     assert.equal(result.ok, false);
-    assert.match(result.message, /已有摘要/);
+    assert.match(result.message, /已在别处改动/);
     assert.equal(counters.writeAbstract, before, '不应写入');
   });
 
@@ -400,7 +432,7 @@ describe('补全窗口：手动粘贴摘要', () => {
     const before = counters.writeAbstract;
     const result = await controller.manualAbstract({item:target.item,text:longText,sourceUrl:null});
     assert.equal(result.ok,false);
-    assert.match(result.message,/已有摘要/);
+    assert.match(result.message,/已在别处改动/);
     assert.equal(counters.writeAbstract,before);
     assert.equal(controller.state.rows.find(row => row.item.itemKey === 'K2')!.existingAbstract,saved);
   });
