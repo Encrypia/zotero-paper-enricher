@@ -1,39 +1,66 @@
-import {trustedCstIdp,matchesHost} from '../adapters/cst-policy.js';
+import {trustedCstIdp,matchesHost,cstInstitutionScore} from '../adapters/cst-policy.js';
 
 const challengeSelectors=['iframe[src*="recaptcha"]','iframe[src*="hcaptcha"]','iframe[src*="challenges.cloudflare.com"]','input[name*="captcha" i]','input[id*="captcha" i]','input[autocomplete="one-time-code"]','#challenge-running','#challenge-stage'];
 function challenge(doc){return challengeSelectors.some(s=>[...doc.querySelectorAll(s)].some(e=>e.getClientRects().length));}
 function setValue(win,input,value){const setter=Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype,'value')?.set;if(setter)setter.call(input,value);else input.value=value;input.dispatchEvent(new win.Event('input',{bubbles:true}));input.dispatchEvent(new win.Event('change',{bubbles:true}));}
+const institutionEntry=/institution(?:al)?\s+(?:log|sign)|(?:log|sign)\s*in\s+(?:via|through|with).*institution|access\s+through\s+your\s+(?:institution|organi[sz]ation)|机构登录|机构访问|shibboleth/i;
+function destination(win,element){try{const raw=element.href;if(typeof raw!=='string'||!raw||raw.startsWith('javascript:'))return null;const u=new URL(raw,win.location.href),current=new URL(win.location.href);if(u.protocol!=='https:'||u.username||u.password)return null;if(u.origin===current.origin&&u.pathname===current.pathname&&u.search===current.search)return null;return u.href}catch{return null}}
+/** Ordinary institutional links stay in the existing cookie context, including target=_blank links. */
+export function clickInCstSession(win,element){const url=destination(win,element);if(url){win.location.assign(url);return}if(element.form)element.form.target='_self';if('target'in element)element.target='_self';element.click();}
 
 export class PaperEnricherCstChild extends JSWindowActorChild {
  async receiveMessage(message){
   const doc=this.document,win=this.contentWindow,url=doc.location.href;
+  if(this._routingDocument!==doc){this._routingDocument=doc;doc.addEventListener?.('click',event=>{const link=event.target?.closest?.('a[href]');if(!link)return;const label=link.textContent?.trim()??'';if(label.length>160||(!cstInstitutionScore(label)&&!institutionEntry.test(label)))return;const target=destination(win,link);if(target){event.preventDefault();win.location.assign(target)}},true)}
   if(message.name==='inspect'){
    const meta=name=>doc.head?.querySelector(`meta[name="${name}" i]`)?.content??'';
    const candidates=[];const pdf=meta('citation_pdf_url');if(pdf)candidates.push(pdf);
    for(const selector of message.data?.pdfSelectors??[]){for(const a of doc.querySelectorAll(selector)){const link=a.href??a.src;if(link)candidates.push(link);if(candidates.length>=6)break;}}
    let doi=meta('citation_doi')||meta('dc.identifier');
    const password=!!doc.querySelector('input[type="password"]');
-   return{url,title:doc.title,doi,pdfUrls:[...new Set(candidates)].slice(0,6),challenge:challenge(doc)||/just a moment|verify.*human|access denied|attention required|请稍候|人机验证|正在验证|安全验证/i.test(doc.title),passwordForm:password,trustedIdp:trustedCstIdp(url)};
+   const authenticated=trustedCstIdp(url)&&!password&&[...doc.querySelectorAll('a,button')].some(a=>a.getClientRects?.().length>0&&win.getComputedStyle?.(a).visibility!=='hidden'&&/^(退出|退出登录|注销|sign out|log out)$/i.test(a.textContent?.trim()??''));
+   return{url,title:doc.title,doi,pdfUrls:[...new Set(candidates)].slice(0,6),challenge:challenge(doc)||/just a moment|verify.*human|access denied|attention required|请稍候|人机验证|正在验证|安全验证/i.test(doc.title),passwordForm:password,trustedIdp:trustedCstIdp(url),authenticated};
   }
+  if(message.name==='clickPdf'){
+   if(!matchesHost(new URL(url).hostname,message.data?.allowedHosts??[])||challenge(doc))return{status:'blocked'};
+   const expected=message.data?.url;
+   if(typeof expected!=='string')return{status:'not_found'};
+   try{const u=new URL(expected);if(u.protocol!=='https:'||u.username||u.password||!matchesHost(u.hostname,message.data?.allowedHosts??[]))return{status:'blocked'}}catch{return{status:'blocked'}}
+   const a=[...doc.querySelectorAll('a[href]')].find(a=>a.getClientRects().length&&a.href===expected);
+   if(!a||!win.windowUtils?.sendMouseEvent)return{status:'not_found'};
+   a.scrollIntoView({block:'center'});const r=a.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+   if(!r.width||!r.height||!Number.isFinite(x)||!Number.isFinite(y))return{status:'not_found'};
+   const target=doc.elementFromPoint?.(x,y);if(target&&!a.contains(target))return{status:'blocked'};
+   // Reply before navigation destroys this actor; dispatch a normal trusted link click.
+   this._pdfClick=win.setTimeout(()=>{this._pdfClick=null;win.windowUtils.sendMouseEvent('mousedown',x,y,0,1,0);win.windowUtils.sendMouseEvent('mouseup',x,y,0,1,0)},100);
+   return{status:'clicked'};
+  }
+  if(message.name==='cancelPdfClick'){if(this._pdfClick){win.clearTimeout(this._pdfClick);this._pdfClick=null}return null;}
   if(message.name==='fillCst'){
    if(!trustedCstIdp(url)||win.top!==win)return{status:'untrusted'};
    if(challenge(doc))return{status:'challenge'};
    const password=doc.querySelector('input[type="password"]'),form=password?.form;
    if(!form||!trustedCstIdp(new URL(form.action||url,url).href))return{status:'untrusted'};
-   const account=form.querySelector('input[name="username" i],input[name="userName" i],input[name="loginName" i],input[name="email" i],input[type="email"]');
+   const account=form.querySelector('input[name="j_username" i],input[name="username" i],input[name="userName" i],input[name="loginName" i],input[name="email" i],input[autocomplete="username"],input[type="email"]');
    if(!account)return{status:'unknown_form'};
    setValue(win,account,message.data.account);setValue(win,password,message.data.password);
-   if(form.requestSubmit)form.requestSubmit();else form.querySelector('button[type="submit"],input[type="submit"]')?.click();
+   const submit=form.querySelector('button[name="_eventId_proceed"],input[name="_eventId_proceed"]')??form.querySelector('button[type="submit"],input[type="submit"]');
+   form.target='_self';if(submit)submit.click();else if(form.requestSubmit)form.requestSubmit();
    return{status:'submitted'};
+  }
+  if(message.name==='openCstLogin'){
+   if(!trustedCstIdp(url)||challenge(doc))return{status:'untrusted'};
+   for(const a of doc.querySelectorAll('a,button')){if(/^登[录陆]$|^log\s*in$|^sign\s*in$/i.test(a.textContent?.trim()??'')){if(a.href&&!trustedCstIdp(a.href))continue;clickInCstSession(win,a);return{status:'opened'}}}
+   return{status:'not_found'};
   }
   if(message.name==='chooseCst'){
    if(!matchesHost(new URL(url).hostname,message.data?.allowedHosts??[]))return{status:'untrusted'};
    if(challenge(doc))return{status:'challenge'};
-   const pattern=/CST\s*Cloud|China Science and Technology Network|China\/CAS Access Federation/i;
-   for(const select of doc.querySelectorAll('select')){const option=[...select.options].find(o=>pattern.test(o.text));if(option){select.value=option.value;select.dispatchEvent(new win.Event('change',{bubbles:true}));const submit=select.form?.querySelector('button[type="submit"],input[type="submit"]');submit?.click();return{status:'selected'};}}
-   for(const element of doc.querySelectorAll('a,button,[role="option"]')){const text=element.textContent?.trim()??'';if(text.length<160&&pattern.test(text)){element.click();return{status:'selected'};}}
-   for(const input of doc.querySelectorAll('input[type="search"],input[type="text"]')){if(/institut|organi[sz]ation/i.test([input.placeholder,input.name,input.getAttribute('aria-label')].join(' '))){setValue(win,input,'CSTCloud');return{status:'searching'};}}
-   for(const a of doc.querySelectorAll('a,button')){const text=a.textContent?.trim()??'';if(text.length<130&&/institution(?:al)?\s+(?:log|sign)|(?:log|sign)\s*in\s+(?:via|through|with).*institution|access\s+through\s+your\s+(?:institution|organi[sz]ation)|机构登录|机构访问|shibboleth/i.test(text)){a.click();return{status:'opened'};}}
+   for(const select of doc.querySelectorAll('select')){const option=[...select.options].filter(o=>cstInstitutionScore(o.text,o.value)>0).sort((a,b)=>cstInstitutionScore(b.text,b.value)-cstInstitutionScore(a.text,a.value))[0];if(option&&select.value!==option.value){select.value=option.value;select.dispatchEvent(new win.Event('change',{bubbles:true}));const submit=select.form?.querySelector('button[type="submit"],input[type="submit"]');if(submit)clickInCstSession(win,submit);return{status:'selected'};}}
+   const choices=[...doc.querySelectorAll('a,button,[role="option"]')].filter(e=>(e.textContent?.trim().length??0)<160&&cstInstitutionScore(e.textContent?.trim()??'')>0).sort((a,b)=>cstInstitutionScore(b.textContent??'')-cstInstitutionScore(a.textContent??''));
+   if(choices[0]){clickInCstSession(win,choices[0]);return{status:'selected'}}
+   for(const input of doc.querySelectorAll('input[type="search"],input[type="text"]')){if(/institut|organi[sz]ation|机构|学校/i.test([input.placeholder,input.name,input.getAttribute('aria-label')].join(' '))){if(input.value==='CSTCloud')return{status:'waiting'};setValue(win,input,'CSTCloud');return{status:'searching'};}}
+   for(const a of doc.querySelectorAll('a,button')){const text=a.textContent?.trim()??'';if(text.length<130&&institutionEntry.test(text)){clickInCstSession(win,a);return{status:'opened'};}}
    return{status:'not_found'};
   }
   return null;

@@ -1209,3 +1209,19 @@ affiliation实例接入withSourceCredentials，对OpenAlex/Crossref使用安全�
 `createCstBatch` 提供 UI 内接口 `CstAccess`，`createCstNativeGateway` 隔离浏览器、actor 和同会话二进制下载，`createCstVault` 仅允许 NSS 密文写入。公共 contracts 不变，未新增依赖。CST 接线在 composition/institution-access；条目补全勾选全文仍只检查附件。
 
 直接测试：`npx tsc -p tsconfig.test.json`，再运行 dist-test 下 integration/cst-access、cst-actor、institution-access 和 ui/institution-settings，共14个不同用例通过（按变化分批运行）；`npm run check:imports`通过。原生 NSS 往返、actor 元数据、单篇 Elsevier 暂停验证通过，未读取正文。尚未完成网站人机验证及真实共享会话自动下载；不得把选择器配置或 mock 导入测试作为逐出版社下载验收。
+
+## 0.3.128 全文列获取 / 认证设置精简
+
+UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器全文列，CST `ensureFulltext`在当前列表编号下执行单字段下载；无需修改公共contracts。验证码等待使用原生viewer内的继续/跳过按钮，主窗口取消信号贯穿页面query、XHR及人工等待。设置组件仅配置和测试认证，关闭设置不取消条目下载。旧的独立CST设置控制组件已删除，旧批量方法仅为内部兼容保留。
+
+23个不同直接相关测试通过：integration/cst-access、cst-actor、institution-access、ui/institution-settings、scan-fulltext，分批复验，未运行全量。原生设置两按钮/无复选框、已保存凭据保留；隐藏退出链接导致的认证误判已修复，严格检测结果为待完成机构登录，不能标记真实CST认证通过。一篇Scientific Reports在仅全文勾选的补全窗口自动保存原父条目附件，DOI题名不变，正文提取0、显示有*。其余平台清单未全完成；Elsevier页面能开但PDF验证循环仍受阻。
+
+机构当前固定国科大（CSTCloud），Springer使用CSTCloud ID。认证链接/表单强制同会话；SAML的j_username和proceed提交按钮保留，跳转等待独立于PDF身份校验。23个直接相关测试含同窗口路由、SAML表单提交和隐藏退出链接误判回归。82篇清单前12篇已按用户操作记录验证受阻；批量已停止，待认证问题确认后从第14篇接续，不能标为完整验收。
+
+第14篇单篇接续：用户已手动完成CST手机绑定及Information Release授权，回到Springer原论文详情页。PDF链接同会话XHR返回200/text/html；原viewer直接打开同链接也回到详情页，无附件写入、无正文提取。单篇ensureFulltext仍等待人工继续/跳过；等待用户反馈机构访问状态，不应自动循环认证或宣称PDF下载成功。私人状态见work/0.3.128-after-phone-status.mjs和phone-page.mjs；这些文件不得提交。
+
+后续确认：用户反馈页面显示机构，关闭Cookie弹层后手动Download PDF成功。其本机保存文件已核对%PDF-并导入原父条目，约6.19MB，禁用该父条目导入索引并恢复原函数，未新建文献条目。原单篇等待任务已取消；后台XHR仍返回HTML，不应归为认证失败，也不能标为后台自动下载通过。不要重新打开独立settings.xhtml测试窗口，用户要求只通过原生Zotero设置配置。按钮状态已改为保存/测试各自绿√、蓝?、红x，编辑凭据撤销旧确认；针对设置测试1例复验通过（其余此前相关结果复用）。
+
+最终修复：`captureCstClickDownload`（app内部接口）接管当前Springer PDF链接的原生保存位置，actor以正常鼠标事件点击链接；普通脚本click和XHR均不足。原始试验及正式源码模块均自动取得6,186,942字节有效PDF，未弹出另存为；正式源码核验保存器恢复、临时文件清理均成功，未重复导入已有附件。停止传入AbortSignal取消实际下载，其他URL转交原保存器；超过100MB、HTML或下载错误拒绝导入。只在Springer背景请求返回非PDF时启用，不泛化到其他出版商。
+
+本轮`npx tsc -p tsconfig.test.json`、cst-click-download/cst-actor/cst-access/institution-settings共20例、`npm run check:imports`通过；累计6文件27个不同相关用例（此前无改动文件不重跑）。0.3.128已原生安装激活，安装包SHA256 d9171e1394ed680af475526ad8708b660cc55eb457bde2a6254e3df9cf7ca210，已保存机构凭据保留，原条目PDF附件仅1个。独立临时设置窗口已关闭，不再打开。

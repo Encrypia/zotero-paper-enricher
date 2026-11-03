@@ -21,6 +21,7 @@ export function createInstitutionAccess(prefs:PrefAccess,zotero:RuntimeZotero,cs
  const read=():InstitutionConfig=>{const value=readJsonPref<Partial<InstitutionConfig>>(prefs,INSTITUTION_KEY,{});return{provider:['none','cstcloud','carsi','proxy'].includes(value.provider??'')?value.provider!:defaults.provider,openDoi:value.openDoi!==false,loginUrl:typeof value.loginUrl==='string'?value.loginUrl:'',proxyTemplate:typeof value.proxyTemplate==='string'?value.proxyTemplate:''};};
  const access:InstitutionAccess={
  cst,
+ async ensureFulltext(item,ctx,position){if(read().provider!=='cstcloud'||!cst)return{ok:false,added:false,message:'请在设置中选择 CSTCloud 机构认证'};return cst.ensureFulltext(item,ctx.signal,position,ctx.jobId)},
  read,
  write(config){
   if(!['none','cstcloud','carsi','proxy'].includes(config.provider))throw Error('未知机构认证通道');

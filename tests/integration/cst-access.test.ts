@@ -4,7 +4,7 @@ import {createMemoryPrefAccess} from '../../src/app/adapters/prefs.js';
 import {createCstVault} from '../../src/app/adapters/cst-vault.js';
 import {createCstBatch,type CstGateway} from '../../src/app/adapters/cst-batch.js';
 import {cstPublisher,publisherUrlAllowed,trustedCstIdp,signedPdfExpired} from '../../src/app/adapters/cst-policy.js';
-import {cstBinaryRequest,cstImportWithoutIndex,bindCstViewerTitle} from '../../src/app/adapters/cst-native.js';
+import {cstBinaryRequest,cstImportWithoutIndex,bindCstViewerTitle,cstActorRequest} from '../../src/app/adapters/cst-native.js';
 import {createFakeZotero} from './helpers/fake-runtime.js';
 
 const item=(key:string)=>({libraryId:1,itemKey:key});
@@ -37,6 +37,22 @@ test('认证窗口始终保留编号与论文题名，页面跳转不把它改�
 function setup(gateway:CstGateway,prefs=createMemoryPrefAccess()){
  return {prefs,access:createCstBatch({prefs,gateway,vault:createCstVault(prefs,()=>cipher),selected:()=>[item('A')],currentCollection:()=>({libraryId:1,collectionKey:'C'}),list:async()=>[item('A'),item('A'),item('B')]})};
 }
+test('单字段下载等待弹窗继续；跳过同出版商后本次不再请求，下次任务可重试',async()=>{
+ let calls=0,waits=0;const {access}=setup({async providerForItem(){return 'ACS'},async attempt(){calls++;return{status:'paused',label:'A',provider:'ACS',message:'验证码'}},openVerification(){},async waitForVerification(){waits++;return false},dispose(){}});
+ const signal=new AbortController().signal;
+ await access.ensureFulltext(item('A'),signal,{number:1,total:2},'run1');await access.ensureFulltext(item('B'),signal,{number:2,total:2},'run1');assert.equal(calls,1);assert.equal(waits,1);
+ await access.ensureFulltext(item('A'),new AbortController().signal,{number:1,total:2},'run1');assert.equal(calls,2);
+});
+test('单字段下载完成验证码后自动保存；挂起的页面查询可以即时取消',async()=>{
+ let calls=0;const {access}=setup({async attempt(_i,_s,confirmed){calls++;return{status:confirmed?'saved':'paused',label:'A',provider:'Springer Nature',message:''}},openVerification(){},async waitForVerification(){return true},dispose(){}});
+ const result=await access.ensureFulltext(item('A'),new AbortController().signal,{number:2,total:5},'run');assert.equal(result.added,true);assert.equal(calls,2);
+ const controller=new AbortController(),query=cstActorRequest({sendQuery:async()=>new Promise(()=>{})},'inspect',{},controller.signal);controller.abort();await assert.rejects(query,/已停止/);
+});
+test('关闭设置仅取消认证测试，不中断补全窗口的下载',async()=>{
+ let finish!:(r:Awaited<ReturnType<CstGateway['attempt']>>)=>void;let aborted=false;
+ const {access}=setup({async attempt(_i,signal){signal.addEventListener('abort',()=>{aborted=true});return new Promise(r=>{finish=r})},openVerification(){},dispose(){}});
+ const run=access.ensureFulltext(item('A'),new AbortController().signal,{number:1,total:1},'run');await new Promise(r=>setImmediate(r));access.cancelAuthenticationTest();assert.equal(aborted,false);finish({status:'saved',provider:'Nature',label:'A',message:''});await run;
+});
 test('人机验证只暂停当前文献；继续从同一条开始，后续条目不提前请求',async()=>{
  const calls:string[]=[],confirmed:boolean[]=[];let opened=0;
  const {access,prefs}=setup({async attempt(ref,_s,c){calls.push(ref.itemKey);confirmed.push(c);return{status:calls.length===1?'paused':'saved',label:ref.itemKey,provider:'Elsevier',message:'verify'}},openVerification(){opened++},dispose(){}});

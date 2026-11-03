@@ -1,27 +1,28 @@
-import type {InstitutionAccess,InstitutionConfig} from '../institution-access.js';
+import type {InstitutionAccess} from '../institution-access.js';
 import type {DomDocument,DomElement} from './dom-types.js';
 import {createElement} from './shared.js';
-import {cstSettings} from './cst-settings.js';
+const INSTITUTION_LABEL='中国科学院大学（CSTCloud）';
 
-export function institutionSettings(doc:DomDocument,access:InstitutionAccess):DomElement {
- const host=createElement(doc,'div',{className:'field'});host.setAttribute('id','institution-access');host.append(createElement(doc,'h3',{text:'机构认证通道'}));
- const provider=createElement(doc,'select',{className:'provider-select',ariaLabel:'机构认证通道'});
- for(const [value,label]of [['none','不启用'],['cstcloud','中国科技云（CSTCloud）'],['carsi','CARSI'],['proxy','机构代理']]){const option=createElement(doc,'option',{text:label});option.value=value!;provider.append(option);}
- const open=createElement(doc,'input',{ariaLabel:'打开 DOI 时使用机构代理'});open.setAttribute('type','checkbox');
- const label=createElement(doc,'label',{text:'打开 DOI 时使用机构代理'});label.append(open);
- const loginUrl=createElement(doc,'input',{ariaLabel:'机构登录地址'}),template=createElement(doc,'input',{ariaLabel:'机构代理模板'});
- loginUrl.setAttribute('type','text');loginUrl.setAttribute('placeholder','机构登录 HTTPS 地址');template.setAttribute('type','text');template.setAttribute('placeholder','代理模板：{url} 或 {doi}（自动进行 URL 编码）');
- const proxy=createElement(doc,'div');proxy.append(loginUrl,template);
- const login=createElement(doc,'button',{text:'机构登录'}),find=createElement(doc,'button',{text:'查找选中文献全文'}),stop=createElement(doc,'button',{text:'停止'}),status=createElement(doc,'span');stop.disabled=true;
- status.setAttribute('role','status');
- const controls=createElement(doc,'div',{className:'row'});controls.append(provider,label,login,find,stop);host.append(controls,proxy,status);
- const cst=access.cst?cstSettings(doc,access.cst):null;if(cst)host.append(cst);
- const sync=()=>{const config=access.read();provider.value=config.provider;open.checked=config.openDoi;open.disabled=config.provider!=='proxy';loginUrl.value=config.loginUrl;template.value=config.proxyTemplate;proxy.hidden=config.provider!=='proxy';if(cst)cst.hidden=config.provider!=='cstcloud';login.disabled=find.disabled=config.provider==='none';if(config.provider==='cstcloud'&&access.cst){const phase=access.cst.status().phase;stop.disabled=!['running','scanning','paused'].includes(phase);find.disabled=['running','scanning'].includes(phase);}};
- if(access.cst){const unsub=access.cst.subscribe(()=>sync());(doc as DomDocument&{defaultView?:{addEventListener(name:string,fn:()=>void,options?:unknown):void}}).defaultView?.addEventListener('unload',unsub,{once:true});}
- const save=()=>{try{access.write({provider:provider.value as InstitutionConfig['provider'],openDoi:open.checked,loginUrl:loginUrl.value,proxyTemplate:template.value});sync();status.textContent='配置已保存；登录状态由机构和出版社管理';return true}catch(error){status.textContent=String((error as Error).message);return false}};
- provider.addEventListener('change',()=>{proxy.hidden=provider.value!=='proxy';if(provider.value!=='proxy')save();else{login.disabled=find.disabled=true;status.textContent='填写机构登录地址和代理模板，按回车保存';}});
- open.addEventListener('change',save);for(const field of [loginUrl,template])field.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();save();}});
- login.addEventListener('click',()=>{try{access.openLogin();status.textContent=provider.value==='cstcloud'&&access.cst?'请在认证窗口完成验证后继续':'请在出版社选择机构并完成认证'}catch(error){status.textContent=String((error as Error).message)}});
- find.addEventListener('click',()=>{find.disabled=provider.disabled=open.disabled=login.disabled=loginUrl.disabled=template.disabled=true;stop.disabled=false;status.textContent='正在查找全文';void access.findSelected().then(message=>{status.textContent=message}).catch(error=>{status.textContent=String((error as Error).message)}).finally(()=>{provider.disabled=open.disabled=login.disabled=loginUrl.disabled=template.disabled=false;stop.disabled=true;sync();});});
- stop.addEventListener('click',()=>{access.stop();stop.disabled=true;status.textContent='正在停止…';});sync();return host;
+/** Authentication only; downloads belong to the scan's Fulltext column. */
+export function institutionSettings(doc:DomDocument,access:InstitutionAccess):DomElement{
+ const host=createElement(doc,'div',{className:'field'});host.setAttribute('id','institution-access');host.append(createElement(doc,'h3',{text:'机构认证'}));
+ const row=createElement(doc,'div',{className:'row'}),provider=createElement(doc,'select',{ariaLabel:'机构选择'});
+ for(const [value,label]of [['none','不启用'],['cstcloud',INSTITUTION_LABEL]]){const option=createElement(doc,'option',{text:label});option.value=value!;provider.append(option)}
+ provider.value=access.read().provider;
+ const account=createElement(doc,'input',{ariaLabel:'机构账号'}),password=createElement(doc,'input',{ariaLabel:'机构密码'});
+ account.setAttribute('type','text');account.setAttribute('placeholder','账号');password.setAttribute('type','password');password.setAttribute('placeholder','密码');
+ account.setAttribute('autocomplete','off');password.setAttribute('autocomplete','off');
+ const save=createElement(doc,'button',{text:'保存'}),test=createElement(doc,'button',{text:'测试'}),status=createElement(doc,'span',{ariaLabel:'认证状态'});status.setAttribute('role','status');
+ type Result='unknown'|'success'|'failure';
+ const saveMark=createElement(doc,'span'),testMark=createElement(doc,'span');save.append(saveMark);test.append(testMark);
+ const mark=(button:DomElement,icon:DomElement,result:Result)=>{const symbols={unknown:'?',success:'√',failure:'x'},colors={unknown:'#0969da',success:'#1a7f37',failure:'#cf222e'};icon.textContent=` ${symbols[result]}`;icon.setAttribute('style',`color:${colors[result]};font-weight:normal`);icon.setAttribute('aria-hidden','true');button.setAttribute('data-state',result);button.title=result==='success'?'已确认':result==='failure'?'失败':'未确认'};
+ let revision=0,pending=false;mark(test,testMark,'unknown');
+ row.append(provider,account,password,save,test,status);host.append(row);
+ const sync=()=>{const s=access.cst?.credentialStatus();account.setAttribute('placeholder',s?.accountHint||'账号');status.textContent=provider.value==='none'?'未启用':s?.saved?'已保存，未测试':'未保存';mark(save,saveMark,s?.saved?'success':'unknown');save.disabled=!s?.available;test.disabled=pending||!s?.saved||provider.value!=='cstcloud'||!!account.value||!!password.value;};
+ const persist=()=>{revision++;mark(test,testMark,'unknown');try{access.write({...access.read(),provider:provider.value==='cstcloud'?'cstcloud':'none'});if(account.value||password.value){if(!access.cst)throw Error('本机加密服务不可用');access.cst.saveCredential(account.value,password.value,true);if(!access.cst.credentialStatus().saved)throw Error('账号密码未保存');account.value=password.value=''}sync()}catch(e){mark(save,saveMark,'failure');status.textContent=(e as Error).message}};
+ save.addEventListener('click',persist);provider.addEventListener('change',()=>{revision++;mark(test,testMark,'unknown');access.write({...access.read(),provider:provider.value==='cstcloud'?'cstcloud':'none'});sync()});
+ for(const input of [account,password])input.addEventListener('input',()=>{revision++;mark(save,saveMark,'unknown');mark(test,testMark,'unknown');status.textContent='未保存';test.disabled=true});
+ for(const input of [account,password])input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();persist()}});
+ test.addEventListener('click',()=>{if(!access.cst||test.disabled)return;const current=revision;pending=true;test.disabled=true;mark(test,testMark,'unknown');status.textContent='正在认证';void access.cst.testAuthentication().then(message=>{if(current!==revision)return;status.textContent=message;mark(test,testMark,message==='机构认证通过'?'success':/验证码|待完成|请完成|需完成/.test(message)?'unknown':'failure')}).catch(e=>{if(current!==revision)return;mark(test,testMark,'failure');status.textContent=(e as Error).message}).finally(()=>{pending=false;test.disabled=!access.cst?.credentialStatus().saved||provider.value!=='cstcloud'||!!account.value||!!password.value})});
+ sync();return host;
 }

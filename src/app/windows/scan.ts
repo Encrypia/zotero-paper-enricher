@@ -5,6 +5,7 @@ import { createScanController } from '../../ui/scan-controller.js';
 import { mountScanWindow } from '../../ui/dom/scan-window.js';
 import { currentWindow } from '../../ui/dom/dom-types.js';
 import type { ItemRef } from '../../contracts/identity.js';interface ScanArgs {
+  institutionAccess?:import('../../ui/institution-access.js').InstitutionAccess;
   fetchCitationEdges?:ServiceMap['citations']['fetchEdges'];
   orderReferenceList?:ServiceMap['citations']['fetchEdges'];
   sortReferences?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string}>;
@@ -52,6 +53,7 @@ if (!services) {
 } else {
   const titles = args?.titles ?? {};
   const controller = createScanController({
+    ensureFulltext:args?.institutionAccess?.ensureFulltext,
     fetchCitationEdges:args?.fetchCitationEdges,
     orderReferenceList:args?.orderReferenceList,
     readPdfVerified:args?.readPdfVerified,

@@ -290,7 +290,7 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
   void controller.load();
   return () => {
     disposed=true;
-    options.institutionAccess?.stop();
+    options.institutionAccess?.cst?.cancelAuthenticationTest();
     unsubscribe();
     controller.dispose();
   };

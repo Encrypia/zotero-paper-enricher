@@ -37,6 +37,7 @@ export interface ItemWriteResult {
 }
 
 export interface RunItemOutcome {
+  fulltextAdded?:boolean;
   item: ItemRef;
   label: string;
   status: OutcomeStatus;

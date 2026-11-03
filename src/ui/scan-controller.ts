@@ -49,6 +49,7 @@ import { sanitizeForUser } from './messages.js';
  * - 重试只处理失败或未执行的条目。
  */
 export interface ScanControllerOptions {
+  ensureFulltext?:import('./institution-access.js').InstitutionAccess['ensureFulltext'];
   fetchCitationEdges?:ServiceMap['citations']['fetchEdges'];
   orderReferenceList?:ServiceMap['citations']['fetchEdges'];
   sortReferences?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string}>;
@@ -168,7 +169,7 @@ function summarize(
   const totals = tallyWrites(outcomes.flatMap((outcome) => outcome.writes));
   return {
     total: outcomes.length,
-    written: totals.written,
+    written: totals.written+outcomes.filter(outcome=>outcome.fulltextAdded).length,
     skipped: totals.skipped + alreadyComplete,
     failed: totals.failed + outcomes.filter(outcome => outcome.status === 'failed' && !outcome.writes.some(write => write.status === 'failed' || write.status === 'denied')).length,
     cancelledCount,
@@ -830,6 +831,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
             const writes: RunItemOutcome['writes'] = [];
             const messages: string[] = [];
             let queryFailed = false;
+            let fulltextAdded=false;
             let pdfBlocked=false;let pdfMessage='';
             let pdfChecked=false;
             const verifyPdf=async(label:string)=>{if(!currentRow?.localFulltext||currentRow.unsupportedReason||!options.verifyPdf||pdfChecked)return;pdfChecked=true;currentColumnLabel=label;dispatch({type:'run_progress',progress:{currentLabel:`${currentRow.label}—${label}`}});const check=await options.verifyPdf(item,itemCtx);if(ctx.signal.aborted)return;await insertPdfItems(item,check.createdItems,itemCtx);pdfBlocked=!check.ok;pdfMessage=check.message;if(!check.hasPdf){currentRow={...currentRow,localFulltext:false,localFulltextPages:null,pdfIssue:null,pdfVerified:false};options.localFacts??={};options.localFacts[key]={...options.localFacts[key],hasFulltext:false};dispatch({type:'item_updated',row:currentRow});}if(pdfBlocked){messages.push(pdfMessage);currentRow={...currentRow,fieldMessages:{...currentRow.fieldMessages,fulltext:pdfMessage}};dispatch({type:'item_updated',row:currentRow});}};
@@ -872,6 +874,20 @@ export function createScanController(options: ScanControllerOptions): ScanContro
               const field:ScanField=column.group;
               const only=createFieldSelection({abstract:false,fulltext:false,citations:false,metrics:false,affiliation:false,[field]:true,columns:Object.fromEntries(SCAN_COLUMNS.map(def=>[def.key,def.key===column.key]))});
               if(currentRow&&!missingInformation(currentRow,only).includes(field))continue;
+              if(field==='fulltext'&&options.ensureFulltext&&currentRow&&!currentRow.unsupportedReason){
+                currentColumnLabel=column.label;dispatch({type:'run_progress',progress:{currentLabel:`${currentRow.label}—${column.label}`}});
+                dispatch({type:'fields_active',fields:['fulltext']});
+                try{
+                const fetched=await options.ensureFulltext(item,itemCtx,{number:Math.max(1,state.rows.findIndex(r=>itemKeyOf(r.item)===key)+1),total:state.rows.length});
+                fulltextAdded ||= fetched.added;
+                if(ctx.signal.aborted)break;
+                const facts=await options.refreshLocalFacts?.(item);if(facts){options.localFacts??={};options.localFacts[key]={...options.localFacts[key],hasFulltext:facts.hasFulltext,fulltextPages:facts.fulltextPages??null};}
+                currentRow={...currentRow,localFulltext:facts?.hasFulltext??fetched.ok,localFulltextPages:facts?.fulltextPages??null,fieldMessages:{...currentRow.fieldMessages,fulltext:fetched.message}};
+                dispatch({type:'item_updated',row:currentRow});messages.push(fetched.message);if(!fetched.ok)queryFailed=true;
+                }catch(error){if(!ctx.signal.aborted){queryFailed=true;const message=sanitizeForUser(String(error));messages.push(message);currentRow={...currentRow,fieldMessages:{...currentRow.fieldMessages,fulltext:message}};dispatch({type:'item_updated',row:currentRow});}}
+                finally{dispatch({type:'fields_active',fields:[]});}
+                continue;
+              }
               if(column.key==='referenceOrder'&&!currentRow?.stored.citationPending?.referenced){await verifyPdf('排序');if(ctx.signal.aborted)break;if(pdfBlocked)continue;}
               if(column.key==='journalName')continue; // local publicationTitle is read-only
               if(field==='citations'&&pausedCitationDirections.has(column.key==='referenced'||column.key==='referenceOrder'?'references':'citations')&&!(currentRow&&needsReferenceOrder(currentRow,only)&&!currentRow.stored.citationPending?.referenced))continue;
@@ -927,7 +943,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
             if(currentRow&&options.readPdfIssue&&!ctx.signal.aborted){currentRow={...currentRow,pdfIssue:await options.readPdfIssue(item)};dispatch({type:'item_updated',row:currentRow});}
             if(currentRow&&options.readPdfVerified&&!ctx.signal.aborted){currentRow={...currentRow,pdfVerified:await options.readPdfVerified(item)};dispatch({type:'item_updated',row:currentRow});}
             const totals = tallyWrites(writes);
-            outcomes.push({ item, label: currentRow?.label ?? key, writes, messages, status: ctx.signal.aborted ? 'cancelled' : queryFailed || totals.failed ? 'failed' : totals.written ? 'success' : 'partial' });
+            outcomes.push({ item, label: currentRow?.label ?? key, writes, messages,...(fulltextAdded?{fulltextAdded:true}:{}), status: ctx.signal.aborted ? 'cancelled' : queryFailed || totals.failed ? 'failed' : totals.written || fulltextAdded ? 'success' : 'partial' });
             if (ctx.signal.aborted) break;
           } catch (error) {
             outcomes.push({ item, label: labelOf(item) ?? key, status: 'failed', writes: [], messages: [sanitizeForUser(String(error))] });

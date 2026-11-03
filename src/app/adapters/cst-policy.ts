@@ -1,5 +1,13 @@
 export interface CstPublisher {id:string;label:string;prefixes:string[];hosts:string[];institutionNames:string[];pdfSelectors:string[]}
 const names=['CSTCloud ID','CSTCloud','China Science and Technology Network','China/CAS Access Federation'];
+export const CST_INSTITUTION_LABEL='中国科学院大学（CSTCloud）';
+export function cstInstitutionScore(label:string,value=''):number{
+ if(trustedCstIdp(value))return 5;
+ const cst=/CST\s*Cloud|CSTNET|China Science and Technology Network|China\/CAS Access Federation|中国科技网|中国科技云|^CST$/i.test(label);
+ if(cst&&/中国科学院大学|University of Chinese Academy of Sciences/i.test(label))return 6;
+ if(cst)return 4;
+ return /(?:@-member@|@)ucas\.ac\.cn/i.test(label+' '+value)?3:0;
+}
 export const CST_PUBLISHERS:CstPublisher[]=[
  {id:'elsevier',label:'Elsevier',prefixes:['10.1016'],hosts:['sciencedirect.com','linkinghub.elsevier.com','auth.elsevier.com','pdf.sciencedirectassets.com'],institutionNames:names,pdfSelectors:['a[href*="/pdfft"]','a[href*="sciencedirectassets.com"]']},
  {id:'springer',label:'Springer Nature',prefixes:['10.1007','10.1140','10.1038','10.1186'],hosts:['link.springer.com','link.springernature.com','nature.com','wayf.springernature.com','idp.springernature.com'],institutionNames:names,pdfSelectors:['a[href*="/content/pdf/"]','a[href$=".pdf"]']},

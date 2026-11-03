@@ -5,8 +5,11 @@ import {createCstVault} from './cst-vault.js';
 
 export interface CstAttempt {status:'saved'|'existing'|'skipped'|'paused'|'failed';label:string;provider:string;message:string}
 export interface CstGateway {
- attempt(item:ItemRef,signal:AbortSignal,confirmed:boolean,position?:{number:number;total:number}):Promise<CstAttempt>;
+ attempt(item:ItemRef,signal:AbortSignal,confirmed:boolean,position?:{number:number;total:number},authenticationRedirected?:boolean):Promise<CstAttempt>;
  openVerification():void; dispose():void;
+ waitForVerification?(signal:AbortSignal):Promise<boolean>;
+ testAuthentication?(signal:AbortSignal):Promise<string>;
+ providerForItem?(item:ItemRef):Promise<string>;
 }
 const KEY='fulltext.cstcloud.queue';
 interface Checkpoint {items:ItemRef[];index:number;saved:number;existing:number;failed:number}
@@ -17,6 +20,8 @@ export function createCstBatch(options:{prefs:PrefAccess;gateway:CstGateway;vaul
  let job:Checkpoint|null=raw&&Array.isArray(raw.items)&&Number.isInteger(raw.index)&&raw.index>=0&&raw.index<=raw.items.length?raw:null;
  let state:CstProgress={phase:job&&job.index<job.items.length?'stopped':'idle',total:job?.items.length??0,completed:job?.index??0,saved:job?.saved??0,existing:job?.existing??0,failed:job?.failed??0,pending:job?job.items.length-job.index:0,currentLabel:'',provider:'',message:job?'可继续上次任务':''};
  const listeners=new Set<(state:CstProgress)=>void>();let controller:AbortController|null=null,active=false,disposed=false,epoch=0;
+ let fieldJob='',fieldSignal:AbortSignal|null=null;const skippedProviders=new Set<string>();
+ let testing=false;
  const emit=(patch:Partial<CstProgress>)=>{state={...state,...patch};for(const listener of listeners)try{listener({...state})}catch{}};
  const save=()=>{if(job)writeJsonPref(prefs,KEY,job)};
  const run=async(confirmed=false)=>{
@@ -46,6 +51,26 @@ export function createCstBatch(options:{prefs:PrefAccess;gateway:CstGateway;vaul
  };
  const startCollection=async(collection:CollectionRef)=>{if(active)throw Error('机构下载正在运行');emit({phase:'scanning',message:'正在读取收藏夹'});try{await startItems(await options.list(collection))}catch(e){emit({phase:'stopped'});throw e}};
  return{
+  async ensureFulltext(item,external,position,jobId){
+   if(active)throw Error('全文任务正在运行');if(disposed||external.aborted)throw Error('已停止');
+   if(fieldJob!==jobId||fieldSignal!==external){fieldJob=jobId;fieldSignal=external;skippedProviders.clear()}
+   active=true;controller=new AbortController();const abort=()=>controller?.abort();external.addEventListener('abort',abort,{once:true});const signal=controller.signal;
+   try{
+    const provider=await gateway.providerForItem?.(item);if(provider&&skippedProviders.has(provider))return{ok:false,added:false,message:'本次已跳过此出版商的认证入口'};
+    let result=await gateway.attempt(item,signal,false,position);
+    if(result.status==='paused'&&skippedProviders.has(result.provider))return{ok:false,added:false,message:'本次已跳过此出版商的认证入口'};
+    while(result.status==='paused'&&!signal.aborted){
+     emit({phase:'paused',currentLabel:result.label,provider:result.provider,message:result.message});gateway.openVerification();
+     if(!gateway.waitForVerification||!await gateway.waitForVerification(signal)){skippedProviders.add(result.provider);break}
+     result=await gateway.attempt(item,signal,true,position);
+    }
+    if(signal.aborted)throw Error('已停止');
+    const history=readJsonPref<unknown[]>(prefs,'fulltext.cstcloud.history',[]);writeJsonPref(prefs,'fulltext.cstcloud.history',[...history,{at:new Date().toISOString(),item,status:result.status,provider:result.provider,message:result.message}].slice(-200));
+    emit({phase:'idle',message:result.message});return{ok:result.status==='saved'||result.status==='existing',added:result.status==='saved',message:result.message};
+   }finally{external.removeEventListener('abort',abort);controller=null;active=false}
+  },
+  async testAuthentication(){if(active)throw Error('请先停止条目补全');if(!gateway.testAuthentication)throw Error('认证测试不可用');active=true;testing=true;controller=new AbortController();try{return await gateway.testAuthentication(controller.signal)}finally{active=false;testing=false;controller=null}},
+  cancelAuthenticationTest(){if(testing)controller?.abort()},
   status:()=>({...state}),subscribe(listener){listeners.add(listener);listener({...state});return()=>{listeners.delete(listener)}},
   credentialStatus:()=>vault.status(),saveCredential:(a,p,auto)=>vault.save(a,p,auto),clearCredential:()=>vault.clear(),
   startItems,startCollection,startSelected:()=>startItems(options.selected()),
