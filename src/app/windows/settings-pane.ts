@@ -18,6 +18,7 @@ import { mountCloudSyncSettings, type CloudSyncSettingsHandle } from './cloud-sy
  */
 
 interface PaneApp {
+  institutionAccess?:import('../../ui/institution-access.js').InstitutionAccess;
   openExternal?:(url:string)=>void;
   sourceCredentials?:import('../../ui/source-credentials.js').SourceCredentialAccess;
   cloudSyncSettings?: CloudSyncSettingsHandle;
@@ -217,10 +218,11 @@ async function main(): Promise<void> {
       preferences: app.preferenceStore ?? createMemoryPreferenceStore(),
       ai: app.services.ai,
     });
-    mountSettingsWindow({
+    const disposeSettings=mountSettingsWindow({
       controller,
       doc,
       sourceCredentials:app.sourceCredentials,
+      institutionAccess:app.institutionAccess,
       openExternal:app.openExternal,
       listModels: (baseUrl, credentialRef) =>
         app.listModels
@@ -249,6 +251,8 @@ async function main(): Promise<void> {
       openTopJournalsWindow: () => app.openTopJournalsWindow?.(),
       openKeywordListWindow: () => app.openKeywordListWindow?.(),
     });
+    const settingsView=(doc as unknown as {defaultView?:{addEventListener(type:string,listener:()=>void):void}}).defaultView;
+    settingsView?.addEventListener('unload',disposeSettings);
     await controller.load();
     if (app.cloudSyncSettings) {
       const dispose = mountCloudSyncSettings(doc, container, app.cloudSyncSettings);

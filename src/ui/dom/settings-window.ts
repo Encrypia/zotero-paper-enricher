@@ -6,6 +6,8 @@ import { currentDocument, requireElement } from './dom-types.js';
 import type { MessageScope, UiMessage } from '../messages.js';
 import { createElement, renderMessages, setStatusLine } from './shared.js';
 import { SOURCE_CREDENTIAL_FIELDS, type SourceCredentialAccess } from '../source-credentials.js';
+import type {InstitutionAccess} from '../institution-access.js';
+import {institutionSettings} from './institution-settings.js';
 
 /**
  * 设置窗口 DOM 绑定（人工验收）。
@@ -28,6 +30,7 @@ export interface AiCredentialSaveResult {
 }
 
 export interface SettingsWindowOptions {
+  institutionAccess?:InstitutionAccess;
   openExternal?:(url:string)=>void;
   sourceCredentials?:SourceCredentialAccess;
   controller: SettingsController;
@@ -270,12 +273,13 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
     // 带归属的消息就地显示在对应区块，顶部只留全局消息（加载失败、恢复默认等）；只留最新一条。
     const global = latestMessage(model.messages, null);
     if (messages && global) renderMessages(doc, messages, [global]);
-    renderModules(doc, modulesHost, controller, model);
+    renderModules(doc, modulesHost, controller, model,options.institutionAccess);
     persistent.onModel(model);
   };
 
   resetButton.addEventListener('click', () => {
     void (async () => {
+      options.institutionAccess?.write({provider:'none',openDoi:true,loginUrl:'',proxyTemplate:''});
       await controller.resetAll();
       // 恢复默认后把持久区块的输入同步回模型值。
       persistent.syncInputs(controller.model);
@@ -286,6 +290,7 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
   void controller.load();
   return () => {
     disposed=true;
+    options.institutionAccess?.stop();
     unsubscribe();
     controller.dispose();
   };
@@ -297,6 +302,7 @@ function renderModules(
   host: DomElement,
   controller: SettingsController,
   model: SettingsFormModel,
+  institutionAccess?:InstitutionAccess,
 ): void {
   host.replaceChildren();
   // 模块级提示（例如模板不合法）就地显示在模块区块最上面，不回到页面顶部；只留最新一条。
@@ -377,6 +383,7 @@ function renderModules(
       }
       section.append(fieldBox);
     }
+    if(module.moduleId==='fulltext'&&institutionAccess)section.append(institutionSettings(doc,institutionAccess));
     host.append(section);
   }
 }

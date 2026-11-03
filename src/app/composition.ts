@@ -88,6 +88,7 @@ import { pruneExpiredHistory } from './store-retention.js';
 import { createItemTreeColumns, type ItemTreeColumnHandle } from './item-tree-columns.js';
 import { assertRuntimeCapabilities, type RuntimeMainWindow, type RuntimeScope, type RuntimeZotero } from './runtime.js';
 import { createUiBridge } from './ui.js';
+import {createInstitutionAccess} from './adapters/institution-access.js';
 import { CONTRACTS_VERSION } from '../contracts/version.js';
 import { createCloudSync, type CloudSync } from './cloud-sync.js';
 import { createCloudSyncData } from './cloud-sync-data.js';
@@ -362,6 +363,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   let invalidateMetricColumns = () => {};
   const settings: SettingsStore = options.overrides?.settings ?? createPrefsSettingsStore(prefs, moduleId => { if (moduleId === 'metrics') invalidateMetricColumns(); });
   const preferences = createPrefsUiPreferenceStore(prefs);
+  const institutionAccess=createInstitutionAccess(prefs,zotero);
   const customSources = createPrefsCustomSourceRegistry(prefs);
   const credentials = createCredentialStore({ zotero, services: options.services });
   const http = options.http ?? createZoteroHttpClient(zotero);
@@ -668,7 +670,8 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
 
   const paneHandle = {
     storageBackend: backend.id,
-    openExternal:(url:string)=>zotero.launchURL?.(url),
+    openExternal:(url:string)=>institutionAccess.openUrl(url),
+    institutionAccess,
     cloudSyncSettings,
     services,
     preferenceStore: preferences,
@@ -749,6 +752,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
         resolvePdfIssue:pdfIdentity.resolveIssue,
         cloudSyncSettings,
         sourceCredentials,
+        institutionAccess,
         openExternal:paneHandle.openExternal,
         ...(agentIntegration
           ? {

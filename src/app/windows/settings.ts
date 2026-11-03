@@ -9,6 +9,7 @@ import { renderAgentSettingsSection, type AgentSettingValue } from './agent-sett
 import { mountCloudSyncSettings, type CloudSyncSettingsHandle } from './cloud-sync-settings.js';
 
 interface SettingsArgs {
+  institutionAccess?:import('../../ui/institution-access.js').InstitutionAccess;
   openExternal?:(url:string)=>void;
   sourceCredentials?:import('../../ui/source-credentials.js').SourceCredentialAccess;
   cloudSyncSettings?: CloudSyncSettingsHandle;
@@ -33,7 +34,8 @@ if (!args?.services) {
     preferences: args.preferenceStore ?? createMemoryPreferenceStore(args.preferences),
     ai: args.services.ai,
   });
-  mountSettingsWindow({ controller,sourceCredentials:args.sourceCredentials,openExternal:args.openExternal });
+  const disposeSettings=mountSettingsWindow({ controller,sourceCredentials:args.sourceCredentials,openExternal:args.openExternal,institutionAccess:args.institutionAccess });
+  win?.addEventListener('unload',disposeSettings);
   void controller.load();
 
   // 13 只给描述符；用 11 的 DOM 辅助渲染到同一个 #sections 容器。
