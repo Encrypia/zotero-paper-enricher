@@ -1177,3 +1177,13 @@ affiliation实例接入withSourceCredentials，对OpenAlex/Crossref使用安全�
 - [x] 正常重启健康ok/0.3.121，安装包哈希一致；临时user.js移除、原调试首选项恢复、64051关闭。
 
 见docs/release/0.3.121-institution-access.md。
+
+## 2026-11-03：0.3.122 单篇机构下载诊断与来源范围
+
+- [x] 用户授权只选一篇缺PDF期刊实测；初始附件为空，出版社403、浏览器人机验证受阻。原附件0、顶层ID集合不变，题名/DOI未改，PDF正文提取0。
+- [x] 发现custom/OA混入机构查找及停止回调覆盖限制；限定doi/url，保留显式机构代理，不修改用户Zotero来源设置。
+- [x] 仅institution-access4项相关测试、编译/导入/构建通过；安装active=true，原生传参methods复核通过，未假称真实下载成功。
+- [ ] 真实受限PDF成功保存原条目验收：用户使用个人注册账号，未确认机构订购权限，论文页面人机验证受阻。
+- [x] 正常重启健康ok/0.3.122，安装包哈希一致，临时user.js移除、原调试首选项恢复、64051关闭。
+
+私人过程见work/institution-live-20261103/report.md；版本说明见docs/release/0.3.122-institution-resolver-scope.md。

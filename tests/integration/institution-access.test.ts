@@ -26,7 +26,7 @@ test('只处理选中的期刊，已有PDF跳过，无正文读取；代理解�
  const z=createFakeZotero({items:[{key:'PAPER',itemType:'journalArticle',fields:{DOI:'10.1000/test'}},{key:'THESIS',itemType:'thesis'}]}),prefs=createMemoryPrefAccess();
  z.windows.push(new FakeWindow({selectedItems:z.items}));let calls=0,parsed:unknown[]=[];
  z.PDFWorker={getFullText:async()=>{throw Error('Forbidden fulltext')}};
- z.Attachments!.getFileResolvers=async()=>[{pageURL:'https://doi.org/10.1000/test',accessMethod:'doi'}];
+ z.Attachments!.getFileResolvers=async(_item,methods)=>{assert.deepEqual(methods,['doi','url']);return[{pageURL:'https://doi.org/10.1000/test',accessMethod:'doi'}]};
  z.Attachments!.addFileFromURLs=async(_item,resolvers)=>{calls++;parsed=resolvers;return null};
  const access=createInstitutionAccess(prefs,z);access.write({provider:'proxy',openDoi:false,loginUrl:'https://library.example/login',proxyTemplate:'https://proxy.example/?url={url}'});
  assert.match(await access.findSelected(),/未获取 1 篇/);assert.equal(calls,1);assert.equal(parsed.length,2);assert.equal((parsed[0] as {accessMethod:string}).accessMethod,'institution');

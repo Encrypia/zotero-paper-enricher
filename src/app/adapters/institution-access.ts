@@ -38,7 +38,10 @@ export function createInstitutionAccess(prefs:PrefAccess,zotero:RuntimeZotero){
    let hasPdf=false;for(const id of item.getAttachments()){const pdf=zotero.Items?.get(id);if(pdf&&pdf.attachmentContentType==='application/pdf'&&await pdf.fileExists()){hasPdf=true;break;}}
    if(hasPdf){existing++;continue;}
    try{
-    const resolvers=await attachments.getFileResolvers(item,['doi','url','oa','custom'],false);
+    // Institution lookup must not run unrelated OA/custom resolvers. In
+    // particular, custom async resolvers may perform requests outside the
+    // native onBeforeRequest cancellation hook.
+    const resolvers=await attachments.getFileResolvers(item,['doi','url'],false);
     const doi=item.getField('DOI');if(config.provider==='proxy'&&doi)resolvers.unshift({pageURL:institutionDoiUrl(config,doi),accessMethod:'institution'});
     if(stopped)break;
     const result=await attachments.addFileFromURLs(item,resolvers,{onBeforeRequest:()=>{if(stopped)throw Error('用户已停止全文查找');}});
