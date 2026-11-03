@@ -101,6 +101,51 @@ describe('条目列表自定义列', () => {
     handle.unregister();
   });
 
+  /**
+   * 列宽必须由 Zotero 持久化，否则点表头排序就会重置。
+   *
+   * Zotero 的 `ItemTree#_handleColumnSort()` 排完序会调用 `_storeColumnPrefs()`，
+   * 这会把列缓存作废；下一次 `_getColumns()` 用「列定义 + 已存列偏好」重建列。
+   * 而列偏好里的 `width` 只有声明了 `zoteroPersist: ['width', …]` 才写得进去
+   * （`virtualized-table.js` 的 `_getColumnPrefsToPersist`）。插件列不声明时，
+   * 用户拖好的宽度不会被记住，排序后回落到注册时给的默认宽度。
+   */
+  it('列宽参与持久化，排序重建列后保留用户拖出的宽度', () => {
+    const { handle, columns } = setup();
+    handle.register();
+    for (const [dataKey, column] of columns) {
+      const persist = (column as unknown as { zoteroPersist?: string[] }).zoteroPersist;
+      assert.ok(persist, `${dataKey} 必须声明 zoteroPersist`);
+      assert.ok(persist.includes('width'), `${dataKey} 的宽度必须被持久化`);
+      assert.ok(persist.includes('hidden'), `${dataKey} 的显隐必须被持久化`);
+    }
+
+    // 复刻 Zotero 的持久化规则：只有 zoteroPersist 含 width 才写入列偏好。
+    const prefsToPersist = (column: RegisteredColumn & { zoteroPersist?: string[]; width?: unknown; hidden?: boolean }) => {
+      const keys = new Set<string>(column.zoteroPersist ?? []);
+      for (const always of ['ordinal', 'hidden', 'sortDirection']) keys.add(always);
+      const stored: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(column)) if (keys.has(key)) stored[key] = value;
+      return stored;
+    };
+    /** 排序后 Zotero 重建列：定义打底，再用列偏好覆盖。 */
+    const rebuild = (definition: Record<string, unknown>, prefs: Record<string, unknown>) =>
+      ({ ...definition, ...prefs }) as Record<string, unknown>;
+
+    const definition = columns.get('peQuartile') as unknown as Record<string, unknown>;
+    assert.equal(definition.width, '130', '注册时给的是默认宽度');
+    const resized = { ...definition, width: 242 };
+    const prefs = prefsToPersist(resized as never);
+    assert.equal(prefs.width, 242, '拖宽后必须写进列偏好');
+    assert.equal(rebuild(definition, prefs).width, 242, '排序重建后仍是你拖的宽度');
+
+    // 对照：不带 zoteroPersist 的老写法，宽度会丢。
+    const legacyPrefs = prefsToPersist({ ...resized, zoteroPersist: undefined } as never);
+    assert.equal(legacyPrefs.width, undefined);
+    assert.equal(rebuild(definition, legacyPrefs).width, '130', '不声明就会回落到默认宽度');
+    handle.unregister();
+  });
+
   it('dataProvider 先返回空串，读到数据后给出文本', async () => {
     const { handle, columns, mock } = setup();
     handle.register();

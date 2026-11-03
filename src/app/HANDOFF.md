@@ -1,5 +1,20 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-03：0.3.124 排序不再重置插件列宽
+
+- 症状：条目列表里拖好列宽后，点表头切换正序/倒序，插件列宽全部回到默认值。
+- 根因（已读本机 Zotero 10 `omni.ja` 核对）：`ItemTree#_handleColumnSort()` 结束时
+  `_storeColumnPrefs()` 会把列缓存作废，下次 `_getColumns()` 用「列定义 + 列偏好」重建；
+  而 `virtualized-table.js` 的 `_getColumnPrefsToPersist()` 只保存 `zoteroPersist` 里列出的属性
+  （`width` 不在内置的强制保存项里）。插件注册列时没声明，用户拖出的宽度从未入库。
+- 修复：`item-tree-columns.ts` 注册列时加 `zoteroPersist: ['width', 'hidden', 'sortDirection']`，
+  与内置列一致；只影响插件自己的 9 个列。
+- 验证：`tests/integration/item-tree-columns.test.ts` 新增「列宽参与持久化，排序重建列后保留
+  用户拖出的宽度」（含不带声明的对照组），该文件 10/10；`tsc` 两个配置 0 错误；
+  `dist/content/app.js` 含 `zoteroPersist`；`release/paper-enricher-0.3.124.xpi` 35 条目、两次
+  构建同哈希 `a28528cf…a96c`。全量 1419/1424，5 条失败在基线提交 `e6f3c6f` 上同样存在。
+- 升级后需重新拖一次列宽：旧宽度从未被保存。
+
 ## 2026-10-28：0.3.108 发布整理
 
 - `createPdfIdentityWorkflow.guardExtract` 在「PDF 页面读取通道不可用」（没有 Reader 预览或

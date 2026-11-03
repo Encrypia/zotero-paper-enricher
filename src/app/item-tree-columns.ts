@@ -300,6 +300,15 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
             // 先落进内置的「更多列」子菜单（可靠），再尝试搬到「列（Paper Enricher）」。
             columnPickerSubMenu: true,
             width: String(column.width),
+            /**
+             * 让用户拖出来的列宽被 Zotero 记住。
+             *
+             * Zotero 只在 `zoteroPersist` 含 `width` 时才把列宽写进列偏好
+             * （`virtualized-table.js` 的 `_getColumnPrefsToPersist`）；内置列都这么声明。
+             * 插件列不声明时，点表头排序会触发 `_storeColumnPrefs()` → 列缓存作废 →
+             * `_getColumns()` 按上面的默认 `width` 重建，用户刚拖好的宽度就被重置。
+             */
+            zoteroPersist: ['width', 'hidden', 'sortDirection'],
             dataProvider: (item: RuntimeItem) => {
               if (typeof item?.isRegularItem === 'function' && !item.isRegularItem()) return '';
               if (typeof item?.key !== 'string' || typeof item?.libraryID !== 'number') return '';
