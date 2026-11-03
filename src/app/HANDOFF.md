@@ -1210,4 +1210,4 @@ affiliation实例接入withSourceCredentials，对OpenAlex/Crossref使用安全�
 
 直接测试：`npx tsc -p tsconfig.test.json`，再运行 dist-test 下 integration/cst-access、cst-actor、institution-access 和 ui/institution-settings，共14个不同用例通过（按变化分批运行）；`npm run check:imports`通过。原生 NSS 往返、actor 元数据、单篇 Elsevier 暂停验证通过，未读取正文。尚未完成网站人机验证及真实共享会话自动下载；不得把选择器配置或 mock 导入测试作为逐出版社下载验收。
 
-最终0.3.125安装active=true，原生设置挂载、窗口在ScienceDirect人机验证页保留“1. 论文题目”通过；5篇Elsevier队列首篇暂停，其余待验证。用户已改为每个平台最多5篇、不足全选，本机已选83篇有DOI样本与4篇缺DOI待定位。最终health/安装哈希一致，临时首选项、user.js恢复且64051关闭，保留认证窗口会话；未宣称已完成批量下载。安装包在独立发布worktree构建，保留主目录其他对话未提交的UI修改。
+最终0.3.125安装active=true，原生设置挂载、窗口在ScienceDirect人机验证页保留“1. 论文题目”通过；5篇Elsevier队列首篇暂停，其余待验证。用户已改为每个平台最多5篇、不足全选，本机初选83篇，经出版商归并后选82篇有DOI样本与4篇缺DOI待定位。最终health/安装哈希一致，临时首选项、user.js恢复且64051关闭，保留认证窗口会话；未宣称已完成批量下载。安装包在独立发布worktree构建，保留主目录其他对话未提交的UI修改。
