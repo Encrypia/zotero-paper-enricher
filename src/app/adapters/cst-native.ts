@@ -120,7 +120,9 @@ export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof c
   const path=h.PathUtils.join(native.getTempDirectory().path,`paper-enricher-click-${Date.now()}.pdf`),file=z.File?.pathToFile?.(path);if(!file)return null;
   const expected=new URL(pdf),allowed=publisher;
   return captureCstClickDownload({picker:nsUnknownContentTypeDialog.prototype,targetFile:file,targetPath:path,list:await Downloads.getList(Downloads.ALL),
-   matchesSource:url=>{try{const u=new URL(url);return publisherUrlAllowed(url,allowed)&&u.origin===expected.origin&&u.pathname===expected.pathname&&u.search===expected.search}catch{return false}},
+   matchesSource:url=>{try{const u=new URL(url);return publisherUrlAllowed(url,allowed)&&u.origin===expected.origin&&u.pathname===expected.pathname&&(allowed.id==='iop'||u.search===expected.search)}catch{return false}},
+   ...(allowed.id==='iop'?{waitForSavePromptMs:60000}:{}),
+   onSavePrompt:elapsedMs=>z.debug?.(`[paper-enricher] CSTCloud: 页面下载收到保存请求，耗时 ${elapsedMs} ms`),
    click:async()=>{const result=await query('clickPdf',{url:pdf,allowedHosts:allowed.hosts},signal) as {status?:string}|null;return result?.status==='clicked'},
    stopNavigation:()=>{void actor()?.sendQuery('cancelPdfClick').catch(()=>{});browser.stop?.()},
    read:path=>h.IOUtils.read(path),remove:path=>h.IOUtils.remove(path,{ignoreAbsent:true})},signal);

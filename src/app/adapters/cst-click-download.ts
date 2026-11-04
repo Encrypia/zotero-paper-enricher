@@ -9,6 +9,8 @@ export interface CstClickCapture {
  picker:{promptForSaveToFileAsync:SavePrompt};targetFile:unknown;targetPath:string;
  matchesSource(url:string):boolean;
  list:{getAll():Promise<CstNativeDownload[]>};click():Promise<boolean>;stopNavigation():void;
+ waitForSavePromptMs?:number;
+ onSavePrompt?(elapsedMs:number):void;
  read(path:string):Promise<Uint8Array>;remove(path:string):Promise<unknown>;
 }
 let capturing=false;
@@ -18,10 +20,13 @@ const delay=(signal:AbortSignal)=>new Promise<void>((resolve,reject)=>{
 });
 export async function captureCstClickDownload(io:CstClickCapture,signal:AbortSignal):Promise<Uint8Array|null>{
  if(signal.aborted)throw Error('已停止');if(capturing)throw Error('已有页面下载正在运行');capturing=true;
- const old=io.picker.promptForSaveToFileAsync;let download:CstNativeDownload|undefined,finished=false,matched=false;
+ const old=io.picker.promptForSaveToFileAsync;let download:CstNativeDownload|undefined,finished=false,matchedAt:number|undefined;
+ const startedAt=Date.now();
  const wrapped:SavePrompt=function(this:unknown,launcher,...args){
   if(!io.matchesSource(launcher.source?.spec??''))return old.call(this,launcher,...args);
-  if(signal.aborted){launcher.cancel?.(0x804b0002);return undefined}matched=true;return launcher.saveDestinationAvailable(io.targetFile);
+  if(signal.aborted){launcher.cancel?.(0x804b0002);return undefined}
+  if(matchedAt===undefined){matchedAt=Date.now();io.onSavePrompt?.(matchedAt-startedAt)}
+  return launcher.saveDestinationAvailable(io.targetFile);
  };
  io.picker.promptForSaveToFileAsync=wrapped;
  try{
@@ -35,7 +40,9 @@ export async function captureCstClickDownload(io:CstClickCapture,signal:AbortSig
     if(download.currentBytes>lastBytes){lastBytes=download.currentBytes;lastProgress=Date.now()}
     if(download.succeeded){const bytes=await io.read(io.targetPath);if(signal.aborted)throw Error('已停止');if(bytes.length>100*1024*1024)throw Error('PDF 超过 100MB，需手动处理');finished=true;return bytes.length>=5&&[37,80,68,70,45].every((v,i)=>bytes[i]===v)?bytes:null}
    }
-   if((!matched&&Date.now()-start>20000)||Date.now()-lastProgress>45000)return null;
+   const now=Date.now();
+   if(matchedAt===undefined){if(now-start>(io.waitForSavePromptMs??20000))return null}
+   else if(now-Math.max(lastProgress,matchedAt)>45000)return null;
    await delay(signal);
   }
   if(signal.aborted)throw Error('已停止');return null;
