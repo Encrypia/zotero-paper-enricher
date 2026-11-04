@@ -112,7 +112,12 @@ export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof c
  const actor=()=>{const b=viewer?.browser??viewer?.document.querySelector('browser');return b?.browsingContext?.currentWindowGlobal?.getActor(ACTOR)};
  const query=async(name:string,data:unknown,signal:AbortSignal)=>{try{return await cstActorRequest(actor(),name,data,signal)}catch{abortCheck(signal);return null}};
  const inspect=async(signal:AbortSignal):Promise<Page|null>=>await query('inspect',{pdfSelectors:publisher?.pdfSelectors??[]},signal) as Page|null;
- const open=(doi:string)=>{init();viewer?.close();viewer=native.openInViewer('https://doi.org/'+doi,{allowJavaScript:true,userContextId:context!.id})};
+ const open=async(doi:string,signal:AbortSignal)=>{
+  init();
+  if(viewer&&!viewer.closed){viewer.close();viewer=null;await delay(signal,150)}
+  abortCheck(signal);
+  viewer=native.openInViewer('https://doi.org/'+doi,{allowJavaScript:true,userContextId:context!.id});
+ };
  const clickDownload=async(pdf:string,signal:AbortSignal):Promise<Uint8Array|null>=>{
   const h=host(),browser=viewer?.browser??viewer?.document.querySelector('browser');if(!browser||!publisher)return null;
   const {nsUnknownContentTypeDialog}=h.ChromeUtils.importESModule('resource://gre/modules/HelperAppDlg.sys.mjs') as {nsUnknownContentTypeDialog:{prototype:CstClickCapture['picker']}};
@@ -139,7 +144,7 @@ export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof c
    const doi=normalizeDoi(item.getField('DOI'));publisher=doi?cstPublisher(doi):null;
    if(!doi||!publisher)return result('failed',doi?'尚无此出版社的 CST 适配入口':'缺少有效 DOI');
    const same=current?.libraryId===ref.libraryId&&current.itemKey===ref.itemKey;
-   if(!same||!viewer||viewer.closed){current={...ref};viewerStage='打开 DOI';open(doi)}
+   if(!same||!viewer||viewer.closed){current={...ref};viewerStage='打开 DOI';await open(doi,signal)}
    let page:Page|null=null,sawIdp=false,loginSubmittedAt=0,reopenedExpiredSession=false;
    for(let step=0;step<40;step++){
     if(viewer)bindCstViewerTitle(viewer,position?.number??1,label,viewerStage);
@@ -150,7 +155,7 @@ export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof c
       if(reopenedExpiredSession)return result('paused','机构认证会话仍然异常，请检查认证页面');
       reopenedExpiredSession=true;loginSubmittedAt=0;sawIdp=false;
       z.debug?.('[paper-enricher] CSTCloud: 重新发起过期认证');
-      open(doi);await delay(signal,750);continue;
+      await open(doi,signal);await delay(signal,750);continue;
      }
      sawIdp=true;let secret=null;try{secret=vault.read()}catch{}
      if(!page.passwordForm){await delay(signal,500);continue;}
