@@ -89,6 +89,7 @@ import { createItemTreeColumns, type ItemTreeColumnHandle } from './item-tree-co
 import { assertRuntimeCapabilities, type RuntimeMainWindow, type RuntimeScope, type RuntimeZotero } from './runtime.js';
 import { createUiBridge } from './ui.js';
 import {createInstitutionAccess} from './adapters/institution-access.js';
+import {bindNativeFulltextMenu} from './adapters/native-fulltext-menu.js';
 import {createCstVault} from './adapters/cst-vault.js';
 import {createCstBatch} from './adapters/cst-batch.js';
 import {createCstNativeGateway,cstNativeCipher} from './adapters/cst-native.js';
@@ -391,6 +392,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     list:async collection=>{const result=await storage.collections!.listCollectionItems(collection,{includeSubcollections:true},createJobContext('cst-collection',new AbortController().signal));if(result.error)throw Error('收藏夹读取失败');return result.value??[]},
   });
   const institutionAccess=createInstitutionAccess(prefs,zotero,cst);
+  let unbindNativeFulltextMenu: (()=>void)|undefined;
   const gateway = createZoteroFulltextGateway(zotero);
   const pdfIssues=createPdfIssueStore(prefs);
   const readPdfLayout=createPdfReferenceLayoutSource(zotero,undefined,createPdfMismatchHandler(zotero,storage,pdfIssues),createPdfVerificationRecorder(zotero,pdfIssues),createPdfVerificationLookup(zotero,pdfIssues));
@@ -898,6 +900,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       await registry.startAll({ services: container, logger });
       const tModules = clock();
       itemColumns.register();
+      if(!options.inMemory)unbindNativeFulltextMenu=bindNativeFulltextMenu(zotero,institutionAccess,createJobContext);
       // 启动时已经打开的主窗口不会收到 onMainWindowLoad，这里补挂。
       for (const window of zotero.getMainWindows?.() ?? []) bindColumnPicker(window);
       started = true;
@@ -915,6 +918,8 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       }
     },
     async stop() {
+      unbindNativeFulltextMenu?.();
+      unbindNativeFulltextMenu=undefined;
       cst.dispose();
       await cloudSync?.stop();
       // 先取消在跑的任务，再注销界面，最后逆序停止模块。

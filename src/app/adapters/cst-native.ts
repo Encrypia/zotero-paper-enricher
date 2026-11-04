@@ -20,7 +20,7 @@ interface NativeHost {
  ChromeUtils:{registerWindowActor(name:string,options:unknown):void;unregisterWindowActor(name:string):void;importESModule(uri:string):unknown};
  Cc:Record<string,{getService(iid:unknown):CstCipher}>;Ci:{nsISecretDecoderRing:unknown};
  XMLHttpRequest:new()=>Request;
- IOUtils:{read(path:string):Promise<Uint8Array>;write(path:string,data:Uint8Array):Promise<unknown>;remove(path:string,options?:unknown):Promise<unknown>};
+ IOUtils:{read(path:string,options?:{maxBytes:number}):Promise<Uint8Array>;write(path:string,data:Uint8Array):Promise<unknown>;remove(path:string,options?:unknown):Promise<unknown>};
  PathUtils:{join(...paths:string[]):string};
 }
 type NativeZotero=RuntimeZotero&{
@@ -80,6 +80,28 @@ export async function cstImportWithoutIndex(z:RuntimeZotero,parent:RuntimeItem,p
  full.indexItems=guardedIndex;full.queueItem=guardedQueue;
  try{abortCheck(signal);return await native.Attachments.importFromFile({file:path,parentItemID:parent.id,title:'全文 PDF',contentType:'application/pdf'})}
  finally{if(full.indexItems===guardedIndex)full.indexItems=index;if(full.queueItem===guardedQueue)full.queueItem=queue}
+}
+
+export async function findNativePdf(z:RuntimeZotero,item:RuntimeItem,signal:AbortSignal):Promise<boolean>{
+ const attachments=z.Attachments as (RuntimeZotero['Attachments']&{
+  downloadFirstAvailableFile?(resolvers:unknown[],path:string,options:unknown):Promise<{url?:string}|false>;
+ });
+ if(!attachments?.getFileResolvers||!attachments.downloadFirstAvailableFile)return false;
+ const resolvers=await attachments.getFileResolvers(item);if(!resolvers.length)return false;
+ const host=nativeHost(z),native=z as NativeZotero,doi=normalizeDoi(item.getField('DOI'));
+ const path=host.PathUtils.join(native.getTempDirectory().path,`paper-enricher-native-${item.id}-${Date.now()}.pdf`);
+ try{
+  abortCheck(signal);
+  const result=await attachments.downloadFirstAvailableFile(resolvers,path,{
+   enforceFileType:true,shouldDisplayCaptcha:false,onBeforeRequest:()=>abortCheck(signal),
+  });
+  abortCheck(signal);if(!result||!result.url)return false;
+  const header=await host.IOUtils.read(path,{maxBytes:5});
+  if(header.length!==5||![37,80,68,70,45].every((byte,i)=>header[i]===byte))return false;
+  await (item as RuntimeItem&{loadDataType?(type:string):Promise<void>}).loadDataType?.('childItems');
+  if(item.deleted||normalizeDoi(item.getField('DOI'))!==doi||await primaryLocalPdf(z,item))return false;
+  await cstImportWithoutIndex(z,item,path,signal);return true;
+ }finally{await host.IOUtils.remove(path,{ignoreAbsent:true}).catch(()=>{})}
 }
 
 export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof createCstVault>):CstGateway{
@@ -175,7 +197,18 @@ export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof c
   async waitForVerification(signal){
    abortCheck(signal);const win=viewer,doc=win?.document;if(!win||win.closed||!doc?.createXULElement||!doc.documentElement)return false;
    return new Promise<boolean>((resolve,reject)=>{
-    const bar=doc.createXULElement!('hbox'),next=doc.createXULElement!('button'),skip=doc.createXULElement!('button');next.setAttribute('label','继续');skip.setAttribute('label','跳过此出版商');bar.appendChild(next);bar.appendChild(skip);doc.documentElement!.appendChild(bar);
+    const bar=doc.createXULElement!('hbox'),next=doc.createXULElement!('button'),skip=doc.createXULElement!('button');next.setAttribute('label','继续');skip.setAttribute('label','跳过此出版商');bar.appendChild(next);bar.appendChild(skip);
+    const ref=current;
+    if(ref&&z.launchURL){
+     const external=doc.createXULElement!('button');external.setAttribute('label','在浏览器中打开');
+     external.addEventListener('command',()=>{void (async()=>{
+      const item=await z.Items?.getByLibraryAndKeyAsync(ref.libraryId,ref.itemKey);
+      const doi=item&&!item.deleted?normalizeDoi(item.getField('DOI')):null;
+      if(doi&&!signal.aborted&&!win.closed)z.launchURL?.('https://doi.org/'+doi);
+     })().catch(()=>{})});
+     bar.appendChild(external);
+    }
+    doc.documentElement!.appendChild(bar);
     let done=false;const finish=(value:boolean,aborted=false)=>{if(done)return;done=true;bar.remove();signal.removeEventListener('abort',cancel);win.removeEventListener?.('unload',closed);if(aborted)reject(Error('已停止'));else resolve(value)};
     const cancel=()=>finish(false,true),closed=()=>finish(false);next.addEventListener('command',()=>finish(true));skip.addEventListener('command',()=>finish(false));signal.addEventListener('abort',cancel,{once:true});win.addEventListener?.('unload',closed);if(signal.aborted)cancel();
    });

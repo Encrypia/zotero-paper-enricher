@@ -1,0 +1,55 @@
+import type {JobContext} from '../../contracts/jobs.js';
+import type {InstitutionAccess} from '../../ui/institution-access.js';
+import type {RuntimeItem,RuntimeZotero} from '../runtime.js';
+
+interface ProgressQueue {
+ addRow(item:RuntimeItem):void;
+ updateRow(id:number,status:number,message:string):void;
+ addListener(event:'cancel',listener:()=>void):void;
+ removeListener(event:'cancel',listener:()=>void):void;
+ getDialog():{open():void};
+}
+
+export function bindNativeFulltextMenu(z:RuntimeZotero,access:InstitutionAccess,context:(id:string,signal:AbortSignal)=>JobContext):()=>void {
+ const native=z as RuntimeZotero&{
+  ProgressQueues?:{get(id:string):ProgressQueue|undefined;create(options:{id:string;title:string;columns:string[]}):ProgressQueue};
+  ProgressQueue?:{ROW_SUCCEEDED:number;ROW_FAILED:number};
+ };
+ const attachments=z.Attachments as {addAvailableFiles?(items:RuntimeItem[],options?:unknown):Promise<unknown>}|undefined;
+ const original=attachments?.addAvailableFiles;
+ if(!attachments||!original||!access.ensureFulltext)return()=>{};
+ const ensure=access.ensureFulltext;
+ let controller:AbortController|undefined,active:Promise<unknown>|undefined;
+ const wrapped=async function(this:unknown,items:RuntimeItem[],options?:unknown):Promise<unknown>{
+  const journals=items.filter(item=>!item.deleted&&item.itemType==='journalArticle');
+  if(options!==undefined||!journals.length)return original.call(this,items,options);
+  if(active){
+   await active;
+   if(attachments.addAvailableFiles!==wrapped)return;
+   return wrapped.call(this,items,options);
+  }
+  const run=new AbortController();controller=run;
+  const id='paper-enricher-find-file';
+  const queue=native.ProgressQueues?.get(id)??native.ProgressQueues?.create({id,title:'pane.items.menu.findAvailableFile',columns:['general.item','attachment.fullText']});
+  const cancel=()=>run.abort();queue?.addListener('cancel',cancel);
+  const ctx=context(`${id}-${Date.now()}`,run.signal);
+  active=(async()=>{
+   for(const item of journals)queue?.addRow(item);
+   queue?.getDialog().open();
+   for(const [index,item] of journals.entries()){
+    if(run.signal.aborted)break;
+    try{
+     const result=await ensure({libraryId:item.libraryID,itemKey:item.key},ctx,{number:index+1,total:journals.length});
+     if(!run.signal.aborted)queue?.updateRow(item.id,result.ok?(native.ProgressQueue?.ROW_SUCCEEDED??4):(native.ProgressQueue?.ROW_FAILED??3),result.message);
+    }catch{
+     if(!run.signal.aborted)queue?.updateRow(item.id,native.ProgressQueue?.ROW_FAILED??3,'全文下载失败');
+    }
+   }
+   const others=items.filter(item=>!journals.includes(item));
+   if(others.length&&!run.signal.aborted)await original.call(this,others);
+  })();
+  try{return await active}finally{queue?.removeListener('cancel',cancel);active=undefined;controller=undefined}
+ };
+ attachments.addAvailableFiles=wrapped;
+ return()=>{controller?.abort();if(attachments.addAvailableFiles===wrapped)attachments.addAvailableFiles=original};
+}

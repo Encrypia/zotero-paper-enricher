@@ -1,5 +1,7 @@
 import type {InstitutionAccess,InstitutionConfig} from '../../ui/institution-access.js';
-import type {RuntimeZotero} from '../runtime.js';
+import type {RuntimeItem,RuntimeZotero} from '../runtime.js';
+import {findNativePdf} from './cst-native.js';
+import {primaryLocalPdf} from './primary-pdf.js';
 import {readJsonPref,writeJsonPref,type PrefAccess} from './prefs.js';
 import {normalizeDoi} from '../../modules/storage/index.js';
 
@@ -17,11 +19,26 @@ export function institutionDoiUrl(config:InstitutionConfig,doi:string):string {
 }
 export function createInstitutionAccess(prefs:PrefAccess,zotero:RuntimeZotero,cst?:InstitutionAccess['cst']){
  let busy=false,stopped=false;
+ let pending:Promise<unknown>=Promise.resolve();
+ const ensureFulltext:NonNullable<InstitutionAccess['ensureFulltext']>=(ref,ctx,position)=>{
+  const task=pending.then(async()=>{
+   if(ctx.signal.aborted)throw Error('已停止');
+   const item=await zotero.Items?.getByLibraryAndKeyAsync(ref.libraryId,ref.itemKey);
+   if(!item||item.deleted||item.itemType!=='journalArticle')return{ok:false,added:false,message:'不支持非期刊论文'};
+   await (item as RuntimeItem&{loadDataType?(type:string):Promise<void>}).loadDataType?.('childItems');
+   if(await primaryLocalPdf(zotero,item))return{ok:true,added:false,message:'已有本地 PDF'};
+   try{if(await findNativePdf(zotero,item,ctx.signal))return{ok:true,added:true,message:'已通过 Zotero 全文来源保存 PDF'}}catch(error){if(ctx.signal.aborted)throw error}
+   if(ctx.signal.aborted)throw Error('已停止');
+   if(read().provider==='cstcloud'&&cst)return cst.ensureFulltext(ref,ctx.signal,position,ctx.jobId);
+   return{ok:false,added:false,message:'Zotero 全文来源未找到可下载 PDF'};
+  });
+  pending=task.catch(()=>{});return task;
+ };
  const record=(action:string,details:Record<string,unknown>)=>{const rows=readJsonPref<unknown[]>(prefs,'fulltext.institution.history',[]);writeJsonPref(prefs,'fulltext.institution.history',[...rows,{at:new Date().toISOString(),action,...details}].slice(-50));};
  const read=():InstitutionConfig=>{const value=readJsonPref<Partial<InstitutionConfig>>(prefs,INSTITUTION_KEY,{});return{provider:['none','cstcloud','carsi','proxy'].includes(value.provider??'')?value.provider!:defaults.provider,openDoi:value.openDoi!==false,loginUrl:typeof value.loginUrl==='string'?value.loginUrl:'',proxyTemplate:typeof value.proxyTemplate==='string'?value.proxyTemplate:''};};
  const access:InstitutionAccess={
  cst,
- async ensureFulltext(item,ctx,position){if(read().provider!=='cstcloud'||!cst)return{ok:false,added:false,message:'请在设置中选择 CSTCloud 机构认证'};return cst.ensureFulltext(item,ctx.signal,position,ctx.jobId)},
+ ensureFulltext,
  read,
  write(config){
   if(!['none','cstcloud','carsi','proxy'].includes(config.provider))throw Error('未知机构认证通道');
