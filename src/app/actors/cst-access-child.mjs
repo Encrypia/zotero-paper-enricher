@@ -38,7 +38,8 @@ export class PaperEnricherCstChild extends JSWindowActorChild {
    let doi=meta('citation_doi')||meta('dc.identifier');
    const password=!!doc.querySelector('input[type="password"]');
    const authenticated=trustedCstIdp(url)&&!password&&[...doc.querySelectorAll('a,button')].some(a=>a.getClientRects?.().length>0&&win.getComputedStyle?.(a).visibility!=='hidden'&&/^(退出|退出登录|注销|sign out|log out)$/i.test(a.textContent?.trim()??''));
-   return{url,title:doc.title,doi,pdfUrls:[...new Set(candidates)].slice(0,6),challenge:challenge(doc)||/just a moment|verify.*human|access denied|attention required|请稍候|人机验证|正在验证|安全验证/i.test(doc.title),passwordForm:password,trustedIdp:trustedCstIdp(url),authenticated};
+   const visibleIopPdf=doc.location.origin==='https://iopscience.iop.org'&&[...doc.querySelectorAll('a[href]')].some(a=>a.getClientRects().length&&isIopArticlePdf(doc,a));
+   return{url,title:doc.title,doi,pdfUrls:[...new Set(candidates)].slice(0,6),visibleIopPdf,challenge:challenge(doc)||/just a moment|verify.*human|access denied|attention required|请稍候|人机验证|正在验证|安全验证/i.test(doc.title),passwordForm:password,trustedIdp:trustedCstIdp(url),authenticated};
   }
   if(message.name==='clickPdf'){
    if(!matchesHost(new URL(url).hostname,message.data?.allowedHosts??[])||challenge(doc))return{status:'blocked'};
@@ -92,7 +93,7 @@ export class PaperEnricherCstChild extends JSWindowActorChild {
    }
    const searchTerm=new URL(url).origin==='https://wayfinder.openathens.net'?'CST':'CSTCloud';
    for(const input of doc.querySelectorAll('input[type="search"],input[type="text"]')){if(/institut|organi[sz]ation|机构|学校/i.test([input.placeholder,input.name,input.getAttribute('aria-label')].join(' '))){if(input.value===searchTerm)return{status:'waiting'};setValue(win,input,searchTerm);return{status:'searching'};}}
-   for(const a of doc.querySelectorAll('a,button')){const text=a.textContent?.trim()??'';if(text.length<130&&institutionEntry.test(text)){clickInCstSession(win,a);return{status:'opened'};}}
+   for(const a of doc.querySelectorAll('a,button,[role="button"]')){const text=a.getAttribute('aria-label')||a.textContent?.trim()||'';if(a.getClientRects().length&&text.length<130&&institutionEntry.test(text)){clickInCstSession(win,a);return{status:'opened'};}}
    return{status:'not_found'};
   }
   return null;

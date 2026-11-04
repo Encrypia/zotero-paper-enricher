@@ -31,7 +31,7 @@ type NativeZotero=RuntimeZotero&{
  Fulltext?:IndexApi;FullText?:IndexApi;
 };
 interface IndexApi {indexItems:(ids:number[]|number,...args:unknown[])=>Promise<unknown>;queueItem:(item:RuntimeItem,...args:unknown[])=>Promise<unknown>}
-interface Page {url:string;title:string;doi:string;pdfUrls:string[];challenge:boolean;passwordForm:boolean;trustedIdp:boolean;authenticated?:boolean}
+interface Page {url:string;title:string;doi:string;pdfUrls:string[];visibleIopPdf?:boolean;challenge:boolean;passwordForm:boolean;trustedIdp:boolean;authenticated?:boolean}
 const ACTOR='PaperEnricherCst';
 const nativeHost=(z:RuntimeZotero)=>z.getMainWindow?.() as unknown as NativeHost;
 export function cstNativeCipher(z:RuntimeZotero):CstCipher|null {
@@ -108,7 +108,7 @@ export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof c
  let context:{id:number;dispose():void}|null=null,viewer:Viewer|null=null,registered=false,current:ItemRef|null=null,publisher:CstPublisher|null=null,disposed=false;
  const host=()=>nativeHost(z),native=z as NativeZotero;
  let viewerStage:'打开 DOI'|'下载 PDF'='打开 DOI';
- const init=()=>{if(disposed)throw Error('已停止');if(!registered){host().ChromeUtils.registerWindowActor(ACTOR,{child:{esModuleURI:'chrome://paper-enricher/content/cst-access-child.mjs?v=134.1'},allFrames:false,matches:['https://*/*']});registered=true}context??=native.HTTP.newCookieContext()};
+ const init=()=>{if(disposed)throw Error('已停止');if(!registered){host().ChromeUtils.registerWindowActor(ACTOR,{child:{esModuleURI:'chrome://paper-enricher/content/cst-access-child.mjs?v=136.1'},allFrames:false,matches:['https://*/*']});registered=true}context??=native.HTTP.newCookieContext()};
  const actor=()=>{const b=viewer?.browser??viewer?.document.querySelector('browser');return b?.browsingContext?.currentWindowGlobal?.getActor(ACTOR)};
  const query=async(name:string,data:unknown,signal:AbortSignal)=>{try{return await cstActorRequest(actor(),name,data,signal)}catch{abortCheck(signal);return null}};
  const inspect=async(signal:AbortSignal):Promise<Page|null>=>await query('inspect',{pdfSelectors:publisher?.pdfSelectors??[]},signal) as Page|null;
@@ -165,7 +165,7 @@ export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof c
      if(route?.status==='selected')z.debug?.('[paper-enricher] CSTCloud: 已选择 OpenAthens 机构');
      if((!route||route.status==='not_found'||route.status==='waiting')&&step>25)return result('paused',`${publisher.label} 机构选择页未找到 CSTCloud，请核对机构选项`);
     }else if(page&&publisherUrlAllowed(page.url,publisher)){
-     if(page.pdfUrls.length)break;
+     if(page.pdfUrls.length&&(publisher.id!=='iop'||page.visibleIopPdf))break;
      if(!sawIdp){
       const route=await query('chooseCst',{allowedHosts:publisher.hosts},signal) as {status:string}|undefined;
       if((!route||route.status==='not_found')&&step>(new URL(page.url).hostname==='wayf.springernature.com'?25:5))return result('paused','请在弹窗完成 CSTCloud 机构认证后点击继续');
@@ -178,6 +178,7 @@ export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof c
    const pageDoi=normalizeDoi(page.doi);
    if(!pageDoi&&(/(^|\.)(?:wayf|idp)\./i.test(new URL(page.url).hostname)||/\/(?:saml|sso|auth|login)(?:\/|$)/i.test(new URL(page.url).pathname)))return result('paused','机构认证尚未完成，请在当前弹窗继续');
    if(pageDoi!==doi)return result('paused',pageDoi?'页面 DOI 与原条目不同，未下载':'页面未提供可核对 DOI，需人工确认原文入口');
+   if(publisher.id==='iop'&&!page.visibleIopPdf)return result('paused','IOP 论文页未显示 PDF 按钮，请检查机构认证入口');
    const pdf=page.pdfUrls.find(url=>publisherUrlAllowed(url,publisher!)&&!signedPdfExpired(url));
    if(!pdf)return result('paused','没有可用 PDF 链接，请重新打开该论文下载入口后继续');
    viewerStage='下载 PDF';
