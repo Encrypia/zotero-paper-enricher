@@ -57,9 +57,20 @@ export class PaperEnricherCstChild extends JSWindowActorChild {
    if(!matchesHost(new URL(url).hostname,message.data?.allowedHosts??[]))return{status:'untrusted'};
    if(challenge(doc))return{status:'challenge'};
    for(const select of doc.querySelectorAll('select')){const option=[...select.options].filter(o=>cstInstitutionScore(o.text,o.value)>0).sort((a,b)=>cstInstitutionScore(b.text,b.value)-cstInstitutionScore(a.text,a.value))[0];if(option&&select.value!==option.value){select.value=option.value;select.dispatchEvent(new win.Event('change',{bubbles:true}));const submit=select.form?.querySelector('button[type="submit"],input[type="submit"]');if(submit)clickInCstSession(win,submit);return{status:'selected'};}}
-   const selector=new URL(url).origin==='https://wayfinder.openathens.net'?'a,button,[role="option"],[role="menuitem"],li':'a,button,[role="option"]';
+   const selector=new URL(url).origin==='https://wayfinder.openathens.net'?'a,button,[role="button"],[role="option"],[role="menuitem"],li':'a,button,[role="option"]';
    const choices=[...doc.querySelectorAll(selector)].filter(e=>e.getClientRects().length&&(e.textContent?.trim().length??0)<160&&cstInstitutionScore(e.textContent?.trim()??'')>0).sort((a,b)=>cstInstitutionScore(b.textContent??'')-cstInstitutionScore(a.textContent??''));
-   if(choices[0]){clickInCstSession(win,choices[0]);return{status:'selected'}}
+   const choice=choices[0];
+   if(choice){
+    if(choice===this._selectedInstitution)return{status:'waiting'};
+    if(choice.getAttribute('role')==='button'&&new URL(url).origin==='https://wayfinder.openathens.net'&&win.windowUtils?.sendMouseEvent){
+     choice.scrollIntoView({block:'center'});
+     const r=choice.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+     if(!choice.contains(doc.elementFromPoint(x,y)))return{status:'waiting'};
+     this._selectedInstitution=choice;
+     win.setTimeout(()=>{win.windowUtils.sendMouseEvent('mousedown',x,y,0,1,0);win.windowUtils.sendMouseEvent('mouseup',x,y,0,1,0)},100);
+    }else{this._selectedInstitution=choice;clickInCstSession(win,choice)}
+    return{status:'selected'};
+   }
    for(const input of doc.querySelectorAll('input[type="search"],input[type="text"]')){if(/institut|organi[sz]ation|机构|学校/i.test([input.placeholder,input.name,input.getAttribute('aria-label')].join(' '))){if(input.value==='CSTCloud')return{status:'waiting'};setValue(win,input,'CSTCloud');return{status:'searching'};}}
    for(const a of doc.querySelectorAll('a,button')){const text=a.textContent?.trim()??'';if(text.length<130&&institutionEntry.test(text)){clickInCstSession(win,a);return{status:'opened'};}}
    return{status:'not_found'};

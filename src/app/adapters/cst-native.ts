@@ -108,7 +108,7 @@ export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof c
  let context:{id:number;dispose():void}|null=null,viewer:Viewer|null=null,registered=false,current:ItemRef|null=null,publisher:CstPublisher|null=null,disposed=false;
  const host=()=>nativeHost(z),native=z as NativeZotero;
  let viewerStage:'打开 DOI'|'下载 PDF'='打开 DOI';
- const init=()=>{if(disposed)throw Error('已停止');if(!registered){host().ChromeUtils.registerWindowActor(ACTOR,{child:{esModuleURI:'chrome://paper-enricher/content/cst-access-child.mjs?v=129.1'},allFrames:false,matches:['https://*/*']});registered=true}context??=native.HTTP.newCookieContext()};
+ const init=()=>{if(disposed)throw Error('已停止');if(!registered){host().ChromeUtils.registerWindowActor(ACTOR,{child:{esModuleURI:'chrome://paper-enricher/content/cst-access-child.mjs?v=133.1'},allFrames:false,matches:['https://*/*']});registered=true}context??=native.HTTP.newCookieContext()};
  const actor=()=>{const b=viewer?.browser??viewer?.document.querySelector('browser');return b?.browsingContext?.currentWindowGlobal?.getActor(ACTOR)};
  const query=async(name:string,data:unknown,signal:AbortSignal)=>{try{return await cstActorRequest(actor(),name,data,signal)}catch{abortCheck(signal);return null}};
  const inspect=async(signal:AbortSignal):Promise<Page|null>=>await query('inspect',{pdfSelectors:publisher?.pdfSelectors??[]},signal) as Page|null;
@@ -147,18 +147,20 @@ export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof c
      if(/uncaught exception|expired|会话.*(?:失效|过期)/i.test(page.title)){
       if(reopenedExpiredSession)return result('paused','机构认证会话仍然异常，请检查认证页面');
       reopenedExpiredSession=true;loginSubmittedAt=0;sawIdp=false;
+      z.debug?.('[paper-enricher] CSTCloud: 重新发起过期认证');
       open(doi);await delay(signal,750);continue;
      }
      sawIdp=true;let secret=null;try{secret=vault.read()}catch{}
      if(!page.passwordForm){await delay(signal,500);continue;}
      if(secret?.autoLogin&&!loginSubmittedAt){
       const filled=await query('fillCst',{account:secret.account,password:secret.password},signal) as {status:string}|null;
-      if(filled?.status==='submitted')loginSubmittedAt=Date.now();
+      if(filled?.status==='submitted'){loginSubmittedAt=Date.now();z.debug?.('[paper-enricher] CSTCloud: 已向官方登录页提交凭据')}
       else if(step>5)return result('paused','请在弹窗完成机构登录；当前登录表单尚未就绪');
      }else if(!loginSubmittedAt||Date.now()-loginSubmittedAt>6000)return result('paused','请完成 CSTCloud 机构登录或二次认证，再继续');
     }else if(page&&(publisher.id==='optica'||publisher.id==='iop')&&new URL(page.url).origin==='https://wayfinder.openathens.net'){
      // This broker is trusted for institution selection only, never for PDF downloads or credentials.
      const route=await query('chooseCst',{allowedHosts:['wayfinder.openathens.net']},signal) as {status:string}|null;
+     if(route?.status==='selected')z.debug?.('[paper-enricher] CSTCloud: 已选择 OpenAthens 机构');
      if((!route||route.status==='not_found'||route.status==='waiting')&&step>25)return result('paused',`${publisher.label} 机构选择页未找到 CSTCloud，请核对机构选项`);
     }else if(page&&publisherUrlAllowed(page.url,publisher)){
      if(page.pdfUrls.length)break;
