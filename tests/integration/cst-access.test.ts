@@ -30,9 +30,9 @@ test('IdP 和 PDF 下载严格限制 HTTPS 来源，签名过期需重新获取'
 test('认证窗口始终保留编号与论文题名，页面跳转不把它改成人机验证标题',()=>{
  const listeners:Array<()=>void>=[],browser={addEventListener:(_name:string,listener:()=>void)=>listeners.push(listener)};
  const viewer={closed:false,focus(){},close(){},document:{title:'',querySelector:()=>browser}};
- bindCstViewerTitle(viewer,27,'Article title');assert.equal(viewer.document.title,'27. Article title');
- viewer.document.title='Just a moment';for(const listener of listeners)listener();assert.equal(viewer.document.title,'27. Article title');
- bindCstViewerTitle(viewer,27,'Article title');assert.equal(listeners.length,1);
+ bindCstViewerTitle(viewer,27,'Article title');assert.equal(viewer.document.title,'27. Article title — 打开 DOI');
+ bindCstViewerTitle(viewer,27,'Article title','下载 PDF');assert.equal(listeners.length,1);
+ viewer.document.title='Just a moment';for(const listener of listeners)listener();assert.equal(viewer.document.title,'27. Article title — 下载 PDF');
 });
 function setup(gateway:CstGateway,prefs=createMemoryPrefAccess()){
  return {prefs,access:createCstBatch({prefs,gateway,vault:createCstVault(prefs,()=>cipher),selected:()=>[item('A')],currentCollection:()=>({libraryId:1,collectionKey:'C'}),list:async()=>[item('A'),item('A'),item('B')]})};
