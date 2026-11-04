@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { CONTRACTS_VERSION } from '../../src/contracts/version.js';
 import { createJournalIdentity, createWorkIdentity } from '../../src/contracts/identity.js';
+import { join } from 'node:path';
 import { createKeywordIndex, type KeywordIndex } from '../../src/contracts/keywords.js';
 import type { AiNote } from '../../src/contracts/notes.js';
 import { createMockJobContext } from '../../src/contracts/mocks/job-context.js';
@@ -203,8 +205,55 @@ describe('AI 窗口：预览与确认闸门', () => {
     assert.equal(doc.getElementById('config-status')!.hidden, true);
     dispose();
   });
-  it('仅选简记时不生成标签，即使新词容器已满仍可完成简记', async () => {
-    const {controller,mock}=aiSetup({capacity:1});
+  it('进度按本次要处理的篇数计，不会出现分子大于分母', async () => {
+    // 4 条：两条已经是「已有简记 + 已有标签」，不在本次处理范围内（分母 2）。
+    const { controller } = aiSetup();
+    const doc = new FakeDocument();
+    for (const id of ['config-status', 'items', 'new-terms', 'progress', 'progress-meter', 'btn-run', 'btn-cancel', 'container-capacity', 'btn-clear-terms', 'use-fulltext', 'progress-log']) doc.addElement(id);
+    const waiting = () => new Promise(resolve => setTimeout(resolve, 5));
+    const dispose = mountAiWindow({
+      controller,
+      doc: doc.asDomDocument(),
+      items: [
+        { item: fixtureItemRef({ itemKey: 'DONE1' }), material: fixtureMaterial(), hasNote: true, keywords: ['已有'] },
+        { item: fixtureItemRef({ itemKey: 'DONE2' }), material: fixtureMaterial(), hasNote: true, keywords: ['已有'] },
+        { item: fixtureItemRef({ itemKey: 'TODO1' }), material: fixtureMaterial() },
+        { item: fixtureItemRef({ itemKey: 'TODO2' }), material: fixtureMaterial() },
+      ],
+    });
+    const seen: string[] = [];
+    const stop = controller.subscribe(() => {
+      const text = doc.getElementById('progress')!.textContent ?? '';
+      if (/第 \d+\/\d+ 篇/.test(text)) seen.push(text);
+    });
+    await controller.startSummary(false);
+    await waiting();
+    stop();
+    const total = controller.state.progress.total;
+    assert.equal(total, 2, '分母只算本次要处理的篇数');
+    assert.ok(seen.length, '运行中应显示「第 x/y 篇」');
+    for (const text of seen) {
+      const [, current, sum] = /第 (\d+)\/(\d+) 篇/.exec(text)!;
+      assert.equal(Number(sum), total);
+      assert.ok(Number(current) >= 1 && Number(current) <= total, `${text} 的分子必须落在 1..${total}`);
+    }
+    assert.deepEqual([...new Set(seen)].sort(), [`第 1/${total} 篇`, `第 2/${total} 篇`].sort());
+    dispose();
+  });
+
+  it('进度条与当前条目标题同处一行（独立的 progress-row）', () => {
+    const { controller } = aiSetup();
+    controller.setItems([{ item: fixtureItemRef(), material: fixtureMaterial() }]);
+    const xhtml = readFileSync(join(process.cwd(), 'src', 'ui', 'content', 'ai.xhtml'), 'utf8');
+    const row = /<div class="progress-row">([\s\S]*?)<\/div>/.exec(xhtml)?.[1] ?? '';
+    assert.match(row, /id="progress-meter"/, '进度条在 progress-row 里');
+    assert.match(row, /id="progress"/, '进度文字在 progress-row 里');
+    assert.match(row, /id="progress-log"/, '当前条目标题与它们同一行');
+    const toolbar = /<div class="toolbar">([\s\S]*?)<\/div>/.exec(xhtml)?.[1] ?? '';
+    assert.equal(/id="progress-meter"/.test(toolbar), false, '进度条不再留在工具栏那一行');
+  });
+
+  it('仅选简记时不生成标签，即使新词容器已满仍可完成简记', async () => {    const {controller,mock}=aiSetup({capacity:1});
     controller.replaceNewTerms(['existing']); controller.setOutput('keywords',false);
     controller.setItems([{item:fixtureItemRef(),material:fixtureMaterial()}]);
     await controller.startSummary(false);

@@ -119,8 +119,16 @@ export function mountAiWindow(options: AiWindowOptions): () => void {
     setStatusLine(status, notice);
     status.hidden = !notice;
     setProgress(progress, state.progress.completed, state.progress.total, doc.getElementById('progress-log') ? null : state.progress.currentLabel);
-    const position=state.activeItemKey ? state.items.findIndex(entry=>itemKeyOf(entry.item)===state.activeItemKey)+1 : 0;
-    if(position>0)progress.textContent=`第 ${position}/${state.progress.total} 篇`;
+    /**
+     * 「第 x/y 篇」必须用同一套数：分母是**本次要处理的篇数**（`progress.total`，
+     * 已排除不支持、已有简记与标签的条目），分子也只能由它推进。
+     * 以前拿 `state.items` 的下标当分子，而 `items` 包含全部条目（含被跳过的），
+     * 于是会出现「第 393/308 篇」这种分子大于分母的读数。
+     */
+    if (state.phase === 'running') {
+      const total = state.progress.total;
+      if (total > 0) progress.textContent = `第 ${Math.min(state.progress.completed + 1, total)}/${total} 篇`;
+    }
     const meter = doc.getElementById('progress-meter');
     meter?.setAttribute('max', String(Math.max(1, state.progress.total)));
     meter?.setAttribute('value', String(state.progress.completed));

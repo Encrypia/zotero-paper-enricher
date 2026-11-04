@@ -10,6 +10,12 @@ h1{font-size:1.45em;margin:0 0 6px}h2{font-size:1.1em;margin:14px 0 6px}
 .top{position:sticky;top:0;background:Canvas;padding-bottom:8px;border-bottom:1px solid color-mix(in srgb, CanvasText 20%, Canvas);z-index:2}
 .status-line{font-weight:400;overflow-wrap:anywhere}
 .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
+/* 进度条与「第 x/y 篇」独立成一行，并与当前条目标题同行显示 */
+.progress-row{display:flex;align-items:center;gap:10px;margin:0 0 10px;min-width:0;flex-wrap:nowrap}
+.progress-row progress{flex:0 0 180px;width:180px}
+.progress-row #progress{flex:none;font-variant-numeric:tabular-nums;color:GrayText}
+.progress-row .progress-log{flex:1 1 auto;min-width:0;overflow:hidden}
+.progress-row .progress-log-title{max-width:calc(100% - 7em)}
 .material-source{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
 .material-source label{display:inline-flex;align-items:center;gap:4px}
 thead label{display:inline-flex;align-items:center;gap:4px}
@@ -56,6 +62,8 @@ input{accent-color:auto}
 <button id="btn-cancel" type="button" disabled="disabled">停止</button>
 <span class="material-source" role="radiogroup" aria-label="AI素材来源"><span>AI素材来源：</span><label><input id="use-abstract" name="ai-material-source" type="radio" checked="checked"/>摘要（用量小）</label><label><input id="use-fulltext" name="ai-material-source" type="radio"/>全文（用量大）</label></span>
 <label class="material-source"><input id="auto-accept-terms" type="checkbox"/>自动加入词表</label>
+</div>
+<div class="progress-row">
 <progress id="progress-meter" value="0" max="1" aria-label="AI 总结进度"></progress>
 <span class="progress" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">0/0</span>
 <a id="progress-log" class="progress-log" href="#" hidden="hidden" aria-label="定位正在处理的条目"></a>
