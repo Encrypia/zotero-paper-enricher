@@ -11,6 +11,7 @@ export interface CstClickCapture {
  list:{getAll():Promise<CstNativeDownload[]>};click():Promise<boolean>;stopNavigation():void;
  waitForSavePromptMs?:number;
  onSavePrompt?(elapsedMs:number):void;
+ needsHumanVerification?():Promise<boolean>;
  read(path:string):Promise<Uint8Array>;remove(path:string):Promise<unknown>;
 }
 let capturing=false;
@@ -31,7 +32,7 @@ export async function captureCstClickDownload(io:CstClickCapture,signal:AbortSig
  io.picker.promptForSaveToFileAsync=wrapped;
  try{
   if(!await io.click())return null;
-  const start=Date.now();let lastProgress=start,lastBytes=0;
+  const start=Date.now();let lastProgress=start,lastBytes=0,lastVerificationCheck=start;
   while(!signal.aborted&&Date.now()-start<180000){
    download=(await io.list.getAll()).find(d=>d.target.path===io.targetPath);
    if(download){
@@ -41,6 +42,10 @@ export async function captureCstClickDownload(io:CstClickCapture,signal:AbortSig
     if(download.succeeded){const bytes=await io.read(io.targetPath);if(signal.aborted)throw Error('已停止');if(bytes.length>100*1024*1024)throw Error('PDF 超过 100MB，需手动处理');finished=true;return bytes.length>=5&&[37,80,68,70,45].every((v,i)=>bytes[i]===v)?bytes:null}
    }
    const now=Date.now();
+   if(matchedAt===undefined&&io.needsHumanVerification&&now-lastVerificationCheck>=1000){
+    lastVerificationCheck=now;
+    if(await io.needsHumanVerification())return null;
+   }
    if(matchedAt===undefined){if(now-start>(io.waitForSavePromptMs??20000))return null}
    else if(now-Math.max(lastProgress,matchedAt)>45000)return null;
    await delay(signal);

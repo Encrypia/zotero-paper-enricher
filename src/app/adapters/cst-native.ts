@@ -32,6 +32,22 @@ type NativeZotero=RuntimeZotero&{
 };
 interface IndexApi {indexItems:(ids:number[]|number,...args:unknown[])=>Promise<unknown>;queueItem:(item:RuntimeItem,...args:unknown[])=>Promise<unknown>}
 interface Page {url:string;title:string;doi:string;pdfUrls:string[];visibleIopPdf?:boolean;challenge:boolean;passwordForm:boolean;trustedIdp:boolean;authenticated?:boolean}
+interface ViewerChrome {
+ minimize?():void;
+ restore?():void;
+ windowState?:number;
+ STATE_MINIMIZED?:number;
+ Services?:{io:{newURI(url:string):unknown}};
+ loadURI?(uri:unknown,options:{allowJavaScript:boolean}):void;
+}
+function setViewerVisible(viewer:Viewer,visible:boolean):void {
+ const chrome=viewer as Viewer&ViewerChrome;
+ if(viewer.closed)return;
+ try{
+  if(visible){if(chrome.windowState===chrome.STATE_MINIMIZED)chrome.restore?.()}
+  else if(chrome.windowState!==chrome.STATE_MINIMIZED)chrome.minimize?.();
+ }catch{}
+}
 const ACTOR='PaperEnricherCst';
 const nativeHost=(z:RuntimeZotero)=>z.getMainWindow?.() as unknown as NativeHost;
 export function cstNativeCipher(z:RuntimeZotero):CstCipher|null {
@@ -117,6 +133,7 @@ export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof c
   if(viewer&&!viewer.closed){viewer.close();viewer=null;await delay(signal,150)}
   abortCheck(signal);
   viewer=native.openInViewer('https://doi.org/'+doi,{allowJavaScript:true,userContextId:context!.id});
+  setViewerVisible(viewer,false);
  };
  const clickDownload=async(pdf:string,signal:AbortSignal):Promise<Uint8Array|null>=>{
   const h=host(),browser=viewer?.browser??viewer?.document.querySelector('browser');if(!browser||!publisher)return null;
@@ -124,12 +141,20 @@ export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof c
   const {Downloads}=h.ChromeUtils.importESModule('resource://gre/modules/Downloads.sys.mjs') as {Downloads:{ALL:unknown;getList(kind:unknown):Promise<CstClickCapture['list']>}};
   const path=h.PathUtils.join(native.getTempDirectory().path,`paper-enricher-click-${Date.now()}.pdf`),file=z.File?.pathToFile?.(path);if(!file)return null;
   const expected=new URL(pdf),allowed=publisher;
+  let needsHuman=false;
   return captureCstClickDownload({picker:nsUnknownContentTypeDialog.prototype,targetFile:file,targetPath:path,list:await Downloads.getList(Downloads.ALL),
    matchesSource:url=>{try{const u=new URL(url);return publisherUrlAllowed(url,allowed)&&u.origin===expected.origin&&u.pathname===expected.pathname&&(allowed.id==='iop'||u.search===expected.search)}catch{return false}},
    ...(allowed.id==='iop'?{waitForSavePromptMs:60000}:{}),
    onSavePrompt:elapsedMs=>z.debug?.(`[paper-enricher] CSTCloud: 页面下载收到保存请求，耗时 ${elapsedMs} ms`),
-   click:async()=>{const result=await query('clickPdf',{url:pdf,allowedHosts:allowed.hosts},signal) as {status?:string}|null;return result?.status==='clicked'},
-   stopNavigation:()=>{void actor()?.sendQuery('cancelPdfClick').catch(()=>{});browser.stop?.()},
+   needsHumanVerification:async()=>{needsHuman=Boolean((await inspect(signal))?.challenge);return needsHuman},
+   click:async()=>{
+    const chrome=viewer as ViewerChrome|null;
+    if(allowed.id==='iop'&&chrome?.loadURI&&chrome.Services){
+     chrome.loadURI(chrome.Services.io.newURI(pdf),{allowJavaScript:true});return true;
+    }
+    const result=await query('clickPdf',{url:pdf,allowedHosts:allowed.hosts},signal) as {status?:string}|null;return result?.status==='clicked';
+   },
+   stopNavigation:()=>{if(needsHuman)return;void actor()?.sendQuery('cancelPdfClick').catch(()=>{});browser.stop?.()},
    read:path=>h.IOUtils.read(path),remove:path=>h.IOUtils.remove(path,{ignoreAbsent:true})},signal);
  };
  return{
@@ -137,7 +162,7 @@ export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof c
   async attempt(ref,signal,_confirmed,position,authenticationRedirected=false):Promise<CstAttempt>{
    const item=await z.Items?.getByLibraryAndKeyAsync(ref.libraryId,ref.itemKey);abortCheck(signal);
    const label=item?item.getField('title'):ref.itemKey;
-   const result=(status:CstAttempt['status'],message:string):CstAttempt=>({status,label,provider:publisher?.label??'',message});
+   const result=(status:CstAttempt['status'],message:string,humanVerification=false):CstAttempt=>({status:status==='paused'&&!humanVerification?'failed':status,label,provider:publisher?.label??'',message});
    if(!item||item.deleted||item.itemType!=='journalArticle')return result('skipped','不支持非期刊论文');
    await (item as RuntimeItem&{loadDataType?(type:string):Promise<void>}).loadDataType?.('childItems');
    if(await primaryLocalPdf(z,item))return result('existing','已有本地 PDF');
@@ -145,11 +170,12 @@ export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof c
    if(!doi||!publisher)return result('failed',doi?'尚无此出版社的 CST 适配入口':'缺少有效 DOI');
    const same=current?.libraryId===ref.libraryId&&current.itemKey===ref.itemKey;
    if(!same||!viewer||viewer.closed){current={...ref};viewerStage='打开 DOI';await open(doi,signal)}
+   else setViewerVisible(viewer,false);
    let page:Page|null=null,sawIdp=false,loginSubmittedAt=0,reopenedExpiredSession=false;
    for(let step=0;step<40;step++){
-    if(viewer)bindCstViewerTitle(viewer,position?.number??1,label,viewerStage);
+    if(viewer){setViewerVisible(viewer,false);bindCstViewerTitle(viewer,position?.number??1,label,viewerStage)}
     abortCheck(signal);page=await inspect(signal);
-    if(page?.challenge)return result('paused','请在弹窗完成验证码后点击继续；反复验证可跳过此出版商');
+    if(page?.challenge)return result('paused','请在弹窗完成验证码后点击继续；反复验证可跳过此出版商',true);
     if(page?.trustedIdp){
      if(/uncaught exception|expired|会话.*(?:失效|过期)/i.test(page.title)){
       if(reopenedExpiredSession)return result('paused','机构认证会话仍然异常，请检查认证页面');
@@ -195,7 +221,11 @@ export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof c
    if(response.status<200||response.status>=300||!publisherUrlAllowed(response.url,publisher)||bytes.length<5||[37,80,68,70,45].some((v,i)=>bytes[i]!==v)){
     // Springer can serve HTML to background requests while an ordinary authenticated click downloads the PDF.
     const captured=['springer','iop'].includes(publisher.id)?await clickDownload(pdf,signal):null;abortCheck(signal);
-    if(!captured)return authenticate('后台未取得 PDF；请检查当前页面的 Download PDF，或跳过此出版商');bytes=captured;
+    if(!captured){
+     if((await inspect(signal))?.challenge)return result('paused','PDF 下载需要人机验证，请完成后点击继续',true);
+     return authenticate('后台未取得 PDF');
+    }
+    bytes=captured;
    }
    // Recheck after the network request, including edits performed in another window.
    await (item as RuntimeItem&{loadDataType?(type:string):Promise<void>}).loadDataType?.('childItems');
@@ -206,7 +236,7 @@ export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof c
    finally{await host().IOUtils.remove(temp,{ignoreAbsent:true}).catch(()=>{})}
    return result('saved','PDF 已保存到原条目下');
   },
-  openVerification(){if(!viewer||viewer.closed)throw Error('请先开始查找选中文献或收藏夹全文');viewer.focus()},
+  openVerification(){if(!viewer||viewer.closed)throw Error('请先开始查找选中文献或收藏夹全文');setViewerVisible(viewer,true);viewer.focus()},
   async waitForVerification(signal){
    abortCheck(signal);const win=viewer,doc=win?.document;if(!win||win.closed||!doc?.createXULElement||!doc.documentElement)return false;
    return new Promise<boolean>((resolve,reject)=>{
