@@ -108,7 +108,7 @@ export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof c
  let context:{id:number;dispose():void}|null=null,viewer:Viewer|null=null,registered=false,current:ItemRef|null=null,publisher:CstPublisher|null=null,disposed=false;
  const host=()=>nativeHost(z),native=z as NativeZotero;
  let viewerStage:'打开 DOI'|'下载 PDF'='打开 DOI';
- const init=()=>{if(disposed)throw Error('已停止');if(!registered){host().ChromeUtils.registerWindowActor(ACTOR,{child:{esModuleURI:'chrome://paper-enricher/content/cst-access-child.mjs?v=133.1'},allFrames:false,matches:['https://*/*']});registered=true}context??=native.HTTP.newCookieContext()};
+ const init=()=>{if(disposed)throw Error('已停止');if(!registered){host().ChromeUtils.registerWindowActor(ACTOR,{child:{esModuleURI:'chrome://paper-enricher/content/cst-access-child.mjs?v=134.1'},allFrames:false,matches:['https://*/*']});registered=true}context??=native.HTTP.newCookieContext()};
  const actor=()=>{const b=viewer?.browser??viewer?.document.querySelector('browser');return b?.browsingContext?.currentWindowGlobal?.getActor(ACTOR)};
  const query=async(name:string,data:unknown,signal:AbortSignal)=>{try{return await cstActorRequest(actor(),name,data,signal)}catch{abortCheck(signal);return null}};
  const inspect=async(signal:AbortSignal):Promise<Page|null>=>await query('inspect',{pdfSelectors:publisher?.pdfSelectors??[]},signal) as Page|null;
@@ -186,7 +186,7 @@ export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof c
    let bytes=response.bytes;
    if(response.status<200||response.status>=300||!publisherUrlAllowed(response.url,publisher)||bytes.length<5||[37,80,68,70,45].some((v,i)=>bytes[i]!==v)){
     // Springer can serve HTML to background requests while an ordinary authenticated click downloads the PDF.
-    const captured=publisher.id==='springer'?await clickDownload(pdf,signal):null;abortCheck(signal);
+    const captured=['springer','iop'].includes(publisher.id)?await clickDownload(pdf,signal):null;abortCheck(signal);
     if(!captured)return authenticate('后台未取得 PDF；请检查当前页面的 Download PDF，或跳过此出版商');bytes=captured;
    }
    // Recheck after the network request, including edits performed in another window.

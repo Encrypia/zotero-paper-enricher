@@ -5,13 +5,32 @@ function challenge(doc){return challengeSelectors.some(s=>[...doc.querySelectorA
 function setValue(win,input,value){const setter=Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype,'value')?.set;if(setter)setter.call(input,value);else input.value=value;input.dispatchEvent(new win.Event('input',{bubbles:true}));input.dispatchEvent(new win.Event('change',{bubbles:true}));}
 const institutionEntry=/institution(?:al)?\s+(?:log|sign)|(?:log|sign)\s*in\s+(?:via|through|with).*institution|access\s+through\s+your\s+(?:institution|organi[sz]ation)|机构登录|机构访问|shibboleth/i;
 function destination(win,element){try{const raw=element.href;if(typeof raw!=='string'||!raw||raw.startsWith('javascript:'))return null;const u=new URL(raw,win.location.href),current=new URL(win.location.href);if(u.protocol!=='https:'||u.username||u.password)return null;if(u.origin===current.origin&&u.pathname===current.pathname&&u.search===current.search)return null;return u.href}catch{return null}}
+function isIopArticlePdf(doc,link){
+ if(doc.location.origin!=='https://iopscience.iop.org')return false;
+ try{
+  const url=new URL(link.href),meta=doc.head?.querySelector('meta[name="citation_pdf_url" i]')?.content;
+  return url.origin===doc.location.origin&&!url.username&&!url.password&&url.pathname.endsWith('/pdf')&&!!meta&&new URL(meta,doc.location.href).href===url.href;
+ }catch{return false}
+}
 /** Ordinary institutional links stay in the existing cookie context, including target=_blank links. */
 export function clickInCstSession(win,element){const url=destination(win,element);if(url){win.location.assign(url);return}if(element.form)element.form.target='_self';if('target'in element)element.target='_self';element.click();}
 
 export class PaperEnricherCstChild extends JSWindowActorChild {
  async receiveMessage(message){
   const doc=this.document,win=this.contentWindow,url=doc.location.href;
-  if(this._routingDocument!==doc){this._routingDocument=doc;doc.addEventListener?.('click',event=>{const link=event.target?.closest?.('a[href]');if(!link)return;const label=link.textContent?.trim()??'';if(label.length>160||(!cstInstitutionScore(label)&&!institutionEntry.test(label)))return;const target=destination(win,link);if(target){event.preventDefault();win.location.assign(target)}},true)}
+  if(this._routingDocument!==doc){
+   this._routingDocument=doc;
+   doc.addEventListener?.('click',event=>{
+    const link=event.target?.closest?.('a[href]');if(!link)return;
+    if(isIopArticlePdf(doc,link)){
+     event.preventDefault();event.stopImmediatePropagation();
+     win.location.assign(link.href);return;
+    }
+    const label=link.textContent?.trim()??'';
+    if(label.length>160||(!cstInstitutionScore(label)&&!institutionEntry.test(label)))return;
+    const target=destination(win,link);if(target){event.preventDefault();win.location.assign(target)}
+   },true);
+  }
   if(message.name==='inspect'){
    const meta=name=>doc.head?.querySelector(`meta[name="${name}" i]`)?.content??'';
    const candidates=[];const pdf=meta('citation_pdf_url');if(pdf)candidates.push(pdf);
@@ -71,7 +90,8 @@ export class PaperEnricherCstChild extends JSWindowActorChild {
     }else{this._selectedInstitution=choice;clickInCstSession(win,choice)}
     return{status:'selected'};
    }
-   for(const input of doc.querySelectorAll('input[type="search"],input[type="text"]')){if(/institut|organi[sz]ation|机构|学校/i.test([input.placeholder,input.name,input.getAttribute('aria-label')].join(' '))){if(input.value==='CSTCloud')return{status:'waiting'};setValue(win,input,'CSTCloud');return{status:'searching'};}}
+   const searchTerm=new URL(url).origin==='https://wayfinder.openathens.net'?'CST':'CSTCloud';
+   for(const input of doc.querySelectorAll('input[type="search"],input[type="text"]')){if(/institut|organi[sz]ation|机构|学校/i.test([input.placeholder,input.name,input.getAttribute('aria-label')].join(' '))){if(input.value===searchTerm)return{status:'waiting'};setValue(win,input,searchTerm);return{status:'searching'};}}
    for(const a of doc.querySelectorAll('a,button')){const text=a.textContent?.trim()??'';if(text.length<130&&institutionEntry.test(text)){clickInCstSession(win,a);return{status:'opened'};}}
    return{status:'not_found'};
   }
