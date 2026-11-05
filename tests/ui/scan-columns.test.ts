@@ -89,9 +89,9 @@ describe('补全窗口新增列', () => {
     assert.match(renderCitationCountCell(12, 'citing', true).hint ?? '', /续抓/);
   });
 
-  it('参考文献未按实际编号排序时加 *，可与 + 并存', () => {
-    assert.equal(renderCitationCountCell(123, 'referenced', false, true).text, '123*');
-    assert.equal(renderCitationCountCell(123, 'referenced', true, true).text, '123*+');
+  it('参考文献未按实际编号排序时加 🟨，可与 + 并存', () => {
+    assert.equal(renderCitationCountCell(123, 'referenced', false, true).text, '123🟨');
+    assert.equal(renderCitationCountCell(123, 'referenced', true, true).text, '123🟨+');
     assert.equal(renderCitationCountCell(123, 'citing', true, true).text, '123+');
     assert.match(renderCitationCountCell(123, 'referenced', false, true).hint ?? '', /未按实际参考文献编号排序/);
   });

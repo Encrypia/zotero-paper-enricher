@@ -289,3 +289,10 @@ describe('条目列表自定义列', () => {
     assert.equal(columns.get('peReferenced')!.dataProvider(target, 'peReferenced'), '0');
   });
 });
+
+it('参考文献列使用黄绿排序状态并保留续抓+，零条目不加标记',async()=>{
+ const {handle,columns,mock}=setup();handle.register();let confirmed=false,count=12;
+ mock.services.storage.readCitationSummary=async(identity,direction)=>succeeded({identity,direction,counts:[],coverage:[],schemaVersion:'1.3.8',count,edgeCount:count,pending:true,referenceOrderConfirmed:confirmed},fixtureProvenance());
+ for(const [key,state,value,expected] of [['ORDER-Y',false,12,'12🟨+'],['ORDER-G',true,12,'12🟩+'],['ORDER-Z',false,0,'0']] as const){confirmed=state;count=value;const target=item(key);columns.get('peReferenced')!.dataProvider(target,'peReferenced');await new Promise(r=>setTimeout(r,30));assert.equal(columns.get('peReferenced')!.dataProvider(target,'peReferenced'),expected)}
+ handle.unregister();
+});

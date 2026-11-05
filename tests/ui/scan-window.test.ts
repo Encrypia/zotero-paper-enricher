@@ -574,10 +574,10 @@ it('一帧内完成参考文献排序，仅移除*也标绿并在后续绘制保
  mock.services.storage.readCitationSummary=async(identity,direction)=>succeeded({identity,direction,counts:[],coverage:[],schemaVersion:'1.3.8',count:direction==='references'?3:0,edgeCount:3,pending:false,referenceOrderConfirmed:ordered},provenance);
  mock.services.citations.fetchEdges=async(identity,direction)=>{ordered=true;return succeeded({identity,direction,edges:[],coverage:[],budgetReached:false,provenance},provenance)};
  await controller.refreshLocal();while(callbacks.length)callbacks.shift()!();
- const before=node(doc,'rows').children[0]!.children[6]!;assert.ok(before.findAll(el=>el.textContent==='*').length);
+ const before=node(doc,'rows').children[0]!.children[6]!;assert.ok(before.findAll(el=>el.textContent==='🟨').length);
  for(const field of ['abstract','fulltext','metrics','affiliation'] as const)controller.toggleField(field,false);controller.toggleColumn('citing',false);controller.toggleColumn('referenceOrder',true);
  await controller.fillGaps();while(callbacks.length)callbacks.shift()!();
- let cell=node(doc,'rows').children[0]!.children[6]!;assert.ok(cell.findAll(el=>el.textContent==='√').length);assert.equal(cell.getAttribute('data-change'),'updated');
+ let cell=node(doc,'rows').children[0]!.children[6]!;assert.ok(cell.findAll(el=>el.textContent==='🟩').length);assert.equal(cell.getAttribute('data-change'),'updated');
  controller.confirmReview('1/K1');while(callbacks.length)callbacks.shift()!();cell=node(doc,'rows').children[0]!.children[6]!;assert.equal(cell.getAttribute('data-change'),'updated');dispose();
 });
 

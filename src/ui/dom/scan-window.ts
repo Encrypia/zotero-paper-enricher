@@ -10,6 +10,7 @@ import {
   renderTopFromMetrics,
 } from '../display.js';
 import type { CellView, StatusLike } from '../display.js';
+import {REFERENCE_ORDER_ICONS} from '../reference-order.js';
 import type { ScanController } from '../scan-controller.js';
 import { canCancel, canFill, statusLine } from '../scan-state.js';
 import { SCAN_COLUMNS, columnEnabled, itemKeyOf, type ScanField, type ScopeMode, type ScannedItem } from '../types.js';
@@ -360,7 +361,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       const ifView = renderImpactFactorCell(metrics, metricState);
       const citingView = renderCitationCountCell(citing, 'citing', row.stored.citationPending?.citing === true);
       const referencedView = renderCitationCountCell(referenced, 'referenced', row.stored.citationPending?.referenced === true);
-      const referenceOrderView:CellView=(referenced??0)>0?{tone:'value',text:row.stored.referenceOrderConfirmed===true?'√':'*',hint:row.stored.referenceOrderConfirmed===true?'已按实际参考文献编号排序':'未按实际参考文献编号排序'}:{tone:'empty',text:'—',hint:null};
+      const referenceOrderView:CellView=(referenced??0)>0?{tone:'value',text:row.stored.referenceOrderConfirmed===true?REFERENCE_ORDER_ICONS.confirmed:REFERENCE_ORDER_ICONS.unconfirmed,hint:row.stored.referenceOrderConfirmed===true?'已按实际参考文献编号排序':'未按实际参考文献编号排序'}:{tone:'empty',text:'—',hint:null};
       // 期刊名称：直接取条目里的 publicationTitle（每个期刊论文都有），不补写。
       const journalName = row.journalName?.trim() ?? '';
       const journalNameView: CellView = journalName

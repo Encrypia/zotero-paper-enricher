@@ -5,6 +5,7 @@ import type { JournalMetric } from '../contracts/metrics.js';
 import type { ServiceMap } from '../contracts/services.js';
 import { citationRecord, normalizeNoteVariants, type StoredCitationGraph } from '../contracts/storage.js';
 import { inheritRemark } from './adapters/remark.js';
+import {REFERENCE_ORDER_ICONS} from '../ui/reference-order.js';
 import {
   renderCountryCell,
   renderInstitutionCell,
@@ -230,7 +231,7 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
         if(services.storage.readCitationSummary){
           const [citing,referenced]=await Promise.all([services.storage.readCitationSummary(identity.value,'citations',ctx),services.storage.readCitationSummary(identity.value,'references',ctx)]);
           values.citing=citing.value?.count==null?'':`${citing.value.count}${citing.value.count>0&&citing.value.pending?'+':''}`;
-          values.referenced=referenced.value?.count==null?'':`${referenced.value.count}${referenced.value.count>0&&referenced.value.referenceOrderConfirmed===false?'*':''}${referenced.value.count>0&&referenced.value.pending?'+':''}`;
+          values.referenced=referenced.value?.count==null?'':`${referenced.value.count}${referenced.value.count>0&&typeof referenced.value.referenceOrderConfirmed==='boolean'?(referenced.value.referenceOrderConfirmed?REFERENCE_ORDER_ICONS.confirmed:REFERENCE_ORDER_ICONS.unconfirmed):''}${referenced.value.count>0&&referenced.value.pending?'+':''}`;
         }else{
         const [citing, referenced] = await Promise.all([
           services.storage.readCitationGraph(identity.value, 'citations', ctx),

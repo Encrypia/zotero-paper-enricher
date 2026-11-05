@@ -5,7 +5,7 @@
 <script src="chrome://paper-enricher/content/reference-order-window.js" defer="defer"></script></head><body>
 <div id="window-kind"></div><h1 id="title"></h1>
 <div class="toolbar"><button id="fill" type="button">补全缺失</button><button id="stop" type="button">停止</button><div class="progress-area"><progress id="bar" max="1" value="0"></progress><span id="progress">0/0</span></div></div>
-<div class="toolbar"><button id="sort-mode" type="button">排序</button><button id="open-pdf" type="button">打开PDF</button><button id="add-empty" type="button">增加空位</button><button id="mark-confirmed" type="button">* 未确认</button><button id="confirm" type="button">保存排序</button><button id="cancel" type="button">关闭</button></div>
+<div class="toolbar"><button id="open-pdf" type="button">打开PDF</button><button id="add-empty" type="button">增加空位</button><button id="mark-confirmed" type="button">🟨 未确认</button><button id="confirm" type="button">保存</button></div>
 <div class="list"><table><thead><tr><th><input id="select-all" type="checkbox" aria-label="选择全部文献"/></th><th>编号</th><th><label><input id="field-title" type="checkbox" checked="checked"/>标题</label></th><th><label><input id="field-journal" type="checkbox" checked="checked"/>期刊</label></th><th><label><input id="field-year" type="checkbox" checked="checked"/>年份</label></th><th>DOI</th><th id="order-heading">排序</th></tr></thead><tbody id="rows"></tbody></table></div>
 <div class="pager"><button id="prev" type="button">上一页</button><span id="page"></span><button id="next" type="button">下一页</button></div><p id="status" role="status"></p>
 </body></html>

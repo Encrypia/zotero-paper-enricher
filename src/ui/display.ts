@@ -1,4 +1,5 @@
 import type { AffiliationRecord } from '../contracts/affiliation.js';
+import {REFERENCE_ORDER_ICONS} from './reference-order.js';
 import { MAX_AI_TAGS, termKey } from './terms.js';
 import { formatCountryLabel, formatInstitutionLabel } from '../contracts/affiliation.js';
 import type { AbstractCandidate } from '../contracts/abstract.js';
@@ -370,8 +371,8 @@ export function renderCitationCountCell(count: number | null, kind: 'citing' | '
   if (count === null) return { tone: 'empty', text: '无', hint: null };
   return {
     tone: 'value',
-    text: `${count}${kind==='referenced' && count>0 && unordered ? '*' : ''}${count>0 && pending ? '+' : ''}`,
-    hint: [count>0&&pending?'DOI列表仍在续抓':null,kind==='referenced'&&count>0&&unordered?'*：未按实际参考文献编号排序':null].filter(Boolean).join('；')||null,
+    text: `${count}${kind==='referenced' && count>0 && unordered ? REFERENCE_ORDER_ICONS.unconfirmed : ''}${count>0 && pending ? '+' : ''}`,
+    hint: [count>0&&pending?'DOI列表仍在续抓':null,kind==='referenced'&&count>0&&unordered?`${REFERENCE_ORDER_ICONS.unconfirmed}：未按实际参考文献编号排序`:null].filter(Boolean).join('；')||null,
   };
 }
 

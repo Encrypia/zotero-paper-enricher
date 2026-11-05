@@ -1,5 +1,6 @@
 import type {StoredCitationGraph} from '../contracts/storage.js';
 export interface ReferenceOrderDraft{slots:Array<string|null>;unplaced:string[]}
+export const REFERENCE_ORDER_ICONS={unconfirmed:'🟨',confirmed:'🟩'} as const;
 export function referenceDoi(value:unknown):string|null{
  if(typeof value!=='string')return null;
  const doi=value.trim().replace(/^https?:\/\/(?:dx\.)?doi\.org\//i,'').replace(/^doi:\s*/i,'').toLowerCase();return /^10\.\d{4,9}\/\S+$/.test(doi)?doi:null;

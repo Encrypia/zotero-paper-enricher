@@ -1274,3 +1274,10 @@ UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器�
 - 原生 0.3.142 已验证四类专用窗口：打开无外查、通用详情未展开。勾选 10.1364/josa.54.001190 后 API 元数据查询 1 次，补齐 Total Reflection: A New Evaluation of the Goos–Hänchen Shift、Journal of the Optical Society of America、1964；进度 1/1，未创建该 DOI 条目，PDF 读取 0。
 - 国家/机构原生窗口已验证添加与输入可编辑，取消后原数据完全一致；保存、冲突及撤销由隔离存储集成测试覆盖，没有为窗口测试改写真实机构国家。
 - 0.3.143 已安装激活，默认参考列表 27 条，排序视图 55 行（28 编号+27 未定位 DOI），集合不丢失。主表排序列直接进入编号模式，打开/切换远程查询 0、PDF 正文读取 0。日志位于私有 work/lists-142 下。
+
+## 0.3.144 排序常显与黄绿方块
+
+- reference-list 不再区分折叠列表模式，参考方向直接显示编号输入、空位及调整操作；移除 sort-mode/cancel 控件依赖和 XHTML 按钮，窗口 unload 仍执行既有 dispose/cancel，保存提交行为保留。
+- ui/reference-order 导出 REFERENCE_ORDER_ICONS，按用户确认映射为 🟨/🟩，供列表、scan、display 和 item-tree-columns 复用；自动排序提示同步。PDF 核验 *、机构/API Key 的 √ 及续抓 + 不变，Storage 布尔状态、DOI 数据与编号不变。
+- npx tsc -p tsconfig.test.json 通过。增量测试 reference-list 5、scan-window 单个排序状态 1、display/scan-columns 指定 2、reference-order/item-tree-columns 指定 2，共 10 项通过；未跑全套，也未读取真实 PDF 正文。
+- 本机 0.3.144 激活，真实 SPR 条目列表 79 行均直接显示编号；两按钮已删除，黄绿切换及原生窗口关闭取消正常，关闭后未改原确认状态，查询/PDF 正文读取 0。

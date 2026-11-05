@@ -236,8 +236,8 @@ describe('材料哈希', () => {
   });
 });
 
-it('空和零不带续抓或未排序标记，非零可同时显示*+',()=>{
+it('空和零不带续抓或未排序标记，非零可同时显示🟨+',()=>{
  assert.equal(renderCitationCountCell(null,'referenced',true,true).text,'无');
  assert.equal(renderCitationCountCell(0,'referenced',true,true).text,'0');
- assert.equal(renderCitationCountCell(12,'referenced',true,true).text,'12*+');
+ assert.equal(renderCitationCountCell(12,'referenced',true,true).text,'12🟨+');
 });

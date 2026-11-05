@@ -62,7 +62,7 @@ export function createManualReferenceOrder(storage:StorageService,zotero:Runtime
       if(!written.value||!['written','skipped'].includes(written.value.status))return{ok:false,message:written.error?.message??written.value?.reason??'排序未保存'};
       const check=await storage.readCitationGraph(currentIdentity,'references',ctx);throwIfAborted(ctx.signal);
       if(check.value?.referenceOrderConfirmed!==confirmed||JSON.stringify(check.value.referenceDoiList)!==JSON.stringify(inputCopy.slots))return{ok:false,message:'排序写回核验未通过'};
-      const result={ok:true,message:confirmed?'已按手动顺序保存参考文献':'已保存参考文献并标为未确认 *'};finish(result);return result;
+      const result={ok:true,message:confirmed?'已按手动顺序保存参考文献':'已保存参考文献并标为未确认 🟨'};finish(result);return result;
      }catch(error){return{ok:false,message:ctx.signal.aborted?'已取消排序':String((error as Error).message??error)}}finally{saving=false;}
     }};
     ctx.signal.addEventListener('abort',abort,{once:true});
