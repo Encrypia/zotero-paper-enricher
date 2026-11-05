@@ -1246,3 +1246,6 @@ UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器�
 - 依据本机 Zotero 10.0.6 app/omni.ja 的 server/server_connector.js、saveSession.js、attachments.js 核对接口，同时核对 Zotero 官方 GitHub main。依赖当前 SessionManager/_items 及端点原型，需要随 Zotero 升级回归。
 - npx tsc -p tsconfig.test.json 通过。Connector 6、原机构 5、手动导入 3、全文扫描 3、补全窗口 37，共 54 项直接相关测试通过，窗口断言修正空格及 fake DOM 子节点读取后复跑该文件 37 项通过。
 - 已安装 0.3.140。真实原条目 WNBNL8GV、DOI 10.1016/j.optcom.2010.03.002，无附件，唯一匹配期刊条目 1 个，保留原收藏夹 5 个。已准备接收并打开单篇正常补全窗口，待用户点击浏览器 Connector 后继续验收，不将准备状态称为下载成功。
+
+
+22 号实测已完成。用户在浏览器 PDF 页面点击 Connector 后，PDF 附件 Y6S32L3L 自动保存到原条目 WNBNL8GV（父条目 ID 3075），本地文件存在。同 DOI 期刊条目仍只有 1 个，原收藏夹 5 个保持一致，全文列自动从“无”更新为“有*”。日志包含 pdf_saved，正文索引页数为 0，未读取正文。星号保留表示尚未执行 PDF 与条目的题名核验。
