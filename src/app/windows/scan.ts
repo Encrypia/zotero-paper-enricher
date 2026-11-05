@@ -8,7 +8,7 @@ import type { ItemRef } from '../../contracts/identity.js';interface ScanArgs {
   institutionAccess?:import('../../ui/institution-access.js').InstitutionAccess;
   fetchCitationEdges?:ServiceMap['citations']['fetchEdges'];
   orderReferenceList?:ServiceMap['citations']['fetchEdges'];
-  sortReferences?:(item:ItemRef,ctx:JobContext,direction?:import('../../contracts/citations.js').CitationDirection)=>Promise<{ok:boolean;message:string}>;
+  sortReferences?:(item:ItemRef,ctx:JobContext,direction?:import('../../contracts/citations.js').CitationDirection,sorting?:boolean)=>Promise<{ok:boolean;message:string}>;
   editAffiliations?:(item:ItemRef,kind:'country'|'institution',ctx:JobContext)=>Promise<{ok:boolean;message:string}>;
   readPdfVerified?:(item:ItemRef)=>Promise<boolean>;
   readPdfIssue?:(item:ItemRef)=>Promise<import('../../ui/types.js').PdfIdentityIssue|null>;

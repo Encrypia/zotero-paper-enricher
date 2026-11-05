@@ -12,13 +12,13 @@ import type {CitationDirection} from '../../contracts/citations.js';
 import type {PrefAccess} from './prefs.js';
 import {readJsonPref,writeJsonPref} from './prefs.js';
 export interface ManualOrderResult{ok:boolean;message:string}
-export interface ReferenceOrderEditor{title:string;direction?:CitationDirection;confirmed?:boolean;fieldSelection?:ReferenceMetadataField[];saveFieldSelection?(fields:ReferenceMetadataField[]):void;draft:ReferenceOrderDraft;loadMetadata?(doi:string):Promise<ReferenceMetadata>;fillMetadata?(doi:string,fields:ReferenceMetadataField[],signal:AbortSignal):Promise<ReferenceMetadata>;flushMetadata?():void;save(draft:ReferenceOrderDraft,confirmed?:boolean):Promise<ManualOrderResult>;openPdf():Promise<void>;openDoi(doi:string):void;cancel():void}
+export interface ReferenceOrderEditor{title:string;direction?:CitationDirection;sorting?:boolean;confirmed?:boolean;fieldSelection?:ReferenceMetadataField[];saveFieldSelection?(fields:ReferenceMetadataField[]):void;draft:ReferenceOrderDraft;loadMetadata?(doi:string):Promise<ReferenceMetadata>;fillMetadata?(doi:string,fields:ReferenceMetadataField[],signal:AbortSignal):Promise<ReferenceMetadata>;flushMetadata?():void;save(draft:ReferenceOrderDraft,confirmed?:boolean):Promise<ManualOrderResult>;openPdf():Promise<void>;openDoi(doi:string):void;cancel():void}
 export type ReferenceOrderPresenter=(editor:ReferenceOrderEditor)=>{close():void}|null;
 function fingerprint(graph:StoredCitationGraph):string{return JSON.stringify([graph.referenceDoiList,graph.unpositionedDois,graph.referenceOrderConfirmed,graph.edges.map(edge=>[edge.citedWork.doi,edge.citingWork.doi,edge.referenceNumber]),graph.counts,graph.coverage])}
 export function createManualReferenceOrder(storage:StorageService,zotero:RuntimeZotero,present?:ReferenceOrderPresenter,prefs?:PrefAccess){
  const active=new Set<string>();
  const readMetadata=createReferenceMetadataReader(zotero,prefs);
- return async(item:ItemRef,ctx:JobContext,direction:CitationDirection='references'):Promise<ManualOrderResult>=>{
+ return async(item:ItemRef,ctx:JobContext,direction:CitationDirection='references',sorting=false):Promise<ManualOrderResult>=>{
   const key=item.libraryId+'/'+item.itemKey+'/'+direction;if(active.has(key))return{ok:false,message:'这篇文献的列表窗口已打开'};
   active.add(key);
   try{
@@ -33,7 +33,7 @@ export function createManualReferenceOrder(storage:StorageService,zotero:Runtime
     const finish=(result:ManualOrderResult)=>{if(done)return;done=true;metadataController.abort();readMetadata.flush();ctx.signal.removeEventListener('abort',abort);resolve(result);dialog?.close()};
     const abort=()=>finish({ok:false,message:direction==='references'?'已关闭参考文献列表，排序状态保持不变':'已关闭被引文献列表'});
     const seed=(doi:string)=>{const work=works.get(doi);return{title:work?.title??null,year:work?.year??null,journal:work?.journal.title??null}};
-    const editor:ReferenceOrderEditor={title:identity.title??'',direction,confirmed:original.referenceOrderConfirmed===true,draft,cancel:abort,flushMetadata:readMetadata.flush,
+    const editor:ReferenceOrderEditor={title:identity.title??'',direction,sorting,confirmed:original.referenceOrderConfirmed===true,draft,cancel:abort,flushMetadata:readMetadata.flush,
      fieldSelection:prefs?readJsonPref<ReferenceMetadataField[]>(prefs,'ui.citationList.columns.'+direction,['title','journal','year']):undefined,
      saveFieldSelection:fields=>{if(prefs)writeJsonPref(prefs,'ui.citationList.columns.'+direction,fields)},loadMetadata:doi=>{
      const work=works.get(doi);

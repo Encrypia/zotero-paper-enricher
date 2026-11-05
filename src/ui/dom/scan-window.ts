@@ -403,7 +403,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
         makeClickable(cell,'点击查看并调整参考文献排序',()=>{
           const phase=controller.state.phase;
           if(phase==='running'||phase==='scanning'||phase==='cancelling'){cell.title='请先停止当前任务再排序';return;}
-          void controller.sortReferences(row.item).then(result=>{if(!result.ok)cell.title=result.message});
+          void controller.sortReferences(row.item,'references',true).then(result=>{if(!result.ok)cell.title=result.message});
         });
       }
 

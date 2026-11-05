@@ -52,7 +52,7 @@ export interface ScanControllerOptions {
   ensureFulltext?:import('./institution-access.js').InstitutionAccess['ensureFulltext'];
   fetchCitationEdges?:ServiceMap['citations']['fetchEdges'];
   orderReferenceList?:ServiceMap['citations']['fetchEdges'];
-  sortReferences?:(item:ItemRef,ctx:JobContext,direction?:CitationDirection)=>Promise<{ok:boolean;message:string}>;
+  sortReferences?:(item:ItemRef,ctx:JobContext,direction?:CitationDirection,sorting?:boolean)=>Promise<{ok:boolean;message:string}>;
   editAffiliations?:(item:ItemRef,kind:'country'|'institution',ctx:JobContext)=>Promise<{ok:boolean;message:string}>;
   readPdfVerified?:(item:ItemRef)=>Promise<boolean>;
   readPdfIssue?:(item:ItemRef)=>Promise<import('./types.js').PdfIdentityIssue|null>;
@@ -86,7 +86,7 @@ export interface ScanControllerOptions {
 }
 
 export interface ScanController {
-  sortReferences(item:ItemRef,direction?:CitationDirection):Promise<{ok:boolean;message:string}>;
+  sortReferences(item:ItemRef,direction?:CitationDirection,sorting?:boolean):Promise<{ok:boolean;message:string}>;
   editAffiliations(item:ItemRef,kind:'country'|'institution'):Promise<{ok:boolean;message:string}>;
   resolvePdfIssue(item:ItemRef):Promise<{ok:boolean;message:string;createdItems?:ItemRef[]}>;
   importLocalPdf(item:ItemRef):Promise<{ok:boolean;message:string}>;
@@ -665,14 +665,14 @@ export function createScanController(options: ScanControllerOptions): ScanContro
       }catch(error){return{ok:false,message:sanitizeForUser(String(error))}}
       finally{controller=null;dispatch({type:'reference_sort_finished',phase,progress})}
     },
-    async sortReferences(item,direction='references'){
+    async sortReferences(item,direction='references',sorting=false){
       if(disposed||resolvingPdf||['running','scanning','cancelling'].includes(state.phase))return{ok:false,message:'请先停止当前任务再排序'};
       if(!options.sortReferences)return{ok:false,message:'手动排序入口不可用'};
       const phase=state.phase,progress=state.progress,key=itemKeyOf(item);
       controller=new AbortController();const ctx=makeContext(`pe-manual-reference-order-${++jobCounter}`,controller.signal);
       dispatch({type:'reference_sort_started',key,label:labelOf(item)??key,...(direction==='citations'?{activity:'被引文献列表'}:{})});
       try{
-        const result=await options.sortReferences(item,ctx,direction);
+        const result=await options.sortReferences(item,ctx,direction,sorting);
         const row=state.rows.find(value=>itemKeyOf(value.item)===key);
         if(row){const identity=(await options.services.storage.resolveIdentity(item,{...ctx,signal:new AbortController().signal})).value;
           const summary=identity?await options.services.storage.readCitationSummary?.(identity,direction,{...ctx,signal:new AbortController().signal}):null;

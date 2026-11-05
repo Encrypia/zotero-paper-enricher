@@ -1266,3 +1266,11 @@ UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器�
 - 为实现用户要求的 √→* 持久化，仅调整 storage/citation-cache 编码：manual-reference-order 首位计数且明确未确认时保持 false，不再凭已有编号自动确认；缓存格式、公共契约不变。
 - npx tsc -p tsconfig.test.json 通过。直接相关 70 项（metadata 6、manual-reference-order 6、manual-affiliation-list 3、reference-order UI 5、scan-window 38、reference-list 4、affiliation-list 1、两份 citation-cache 7）通过。变动后的窗口/适配器及单个确认标记用例已增量复跑，未跑全套。
 - 未读取 PDF 正文，未自动发起 AI 或下载请求。待本机安装与窗口行为核验。
+
+## 0.3.143 默认文献列表与实机验收
+
+- 对尚未分配编号的参考文献，默认列表隐藏空编号，仅展示已有 DOI 文献。新增排序模式切换，显式进入后仍显示原编号空位和未定位池；scan 排序列通过内部 sorting 参数直接进入此模式。不改变 DOI 数据与排序确认状态。
+- 复用先前 70 项直接相关结果，新增默认列表/排序切换测试；显示变动后增量复跑 reference-list、scan-window、manual-reference-order 共 49 项通过，合计 71 个不同相关用例，无全量测试。
+- 原生 0.3.142 已验证四类专用窗口：打开无外查、通用详情未展开。勾选 10.1364/josa.54.001190 后 API 元数据查询 1 次，补齐 Total Reflection: A New Evaluation of the Goos–Hänchen Shift、Journal of the Optical Society of America、1964；进度 1/1，未创建该 DOI 条目，PDF 读取 0。
+- 国家/机构原生窗口已验证添加与输入可编辑，取消后原数据完全一致；保存、冲突及撤销由隔离存储集成测试覆盖，没有为窗口测试改写真实机构国家。
+- 0.3.143 已安装激活，默认参考列表 27 条，排序视图 55 行（28 编号+27 未定位 DOI），集合不丢失。主表排序列直接进入编号模式，打开/切换远程查询 0、PDF 正文读取 0。日志位于私有 work/lists-142 下。
