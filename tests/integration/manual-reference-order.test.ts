@@ -36,3 +36,16 @@ test('自动确认后仍可手动补入未定位DOI，保留已识别编号并�
  assert.equal((await editor!.save({slots:['10.1000/a','10.1000/b',null],unplaced:[]})).ok,true);await pending;
  assert.deepEqual((await f.storage.readCitationGraph(f.identity,'references',f.ctx)).value?.referenceDoiList,['10.1000/a','10.1000/b',null]);
 });
+
+test('参考文献确认状态可以从√改回*并持久保留编号、空位与DOI',async()=>{
+ const f=await fixture();await f.storage.writeCitationGraph({...f.graph,referenceDoiList:['10.1000/a',null,'10.1000/b'],unpositionedDois:[],referenceOrderConfirmed:true},f.ctx);
+ let editor:ReferenceOrderEditor|undefined;const open=createManualReferenceOrder(f.storage,{}as RuntimeZotero,args=>{editor=args;return{close(){}}});const pending=open(f.item,f.ctx);await until(()=>!!editor);
+ assert.equal(editor!.confirmed,true);assert.equal((await editor!.save(editor!.draft,false)).ok,true);await pending;
+ const saved=(await f.storage.readCitationGraph(f.identity,'references',f.ctx)).value!;assert.equal(saved.referenceOrderConfirmed,false);assert.deepEqual(saved.referenceDoiList,['10.1000/a',null,'10.1000/b']);assert.equal(citationCacheSummary(encodeCitationCache(saved)).referenceOrderConfirmed,false);
+});
+test('被引列表使用citing DOI且打开和本地展示不请求网络',async()=>{
+ const f=await fixture();await f.storage.writeCitationGraph({...f.graph,direction:'citations',edges:[{...f.graph.edges[0]!,citingWork:createWorkIdentity({doi:'10.1000/incoming'}),citedWork:f.identity}]},f.ctx);
+ let editor:ReferenceOrderEditor|undefined;const z={Translate:{Search:class{constructor(){throw Error('不应查询外部')}}}}as unknown as RuntimeZotero;
+ const pending=createManualReferenceOrder(f.storage,z,args=>{editor=args;return{close(){}}})(f.item,f.ctx,'citations');await until(()=>!!editor);
+ assert.deepEqual(editor!.draft.slots,['10.1000/incoming']);assert.equal(editor!.direction,'citations');assert.deepEqual(await editor!.loadMetadata!('10.1000/incoming'),{title:null,year:null,journal:null});editor!.cancel();await pending;
+});

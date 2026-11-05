@@ -360,7 +360,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       const ifView = renderImpactFactorCell(metrics, metricState);
       const citingView = renderCitationCountCell(citing, 'citing', row.stored.citationPending?.citing === true);
       const referencedView = renderCitationCountCell(referenced, 'referenced', row.stored.citationPending?.referenced === true);
-      const referenceOrderView:CellView=(referenced??0)>0?{tone:'value',text:row.stored.referenceOrderConfirmed===true?'✓':'*',hint:row.stored.referenceOrderConfirmed===true?'已按实际参考文献编号排序':'未按实际参考文献编号排序'}:{tone:'empty',text:'—',hint:null};
+      const referenceOrderView:CellView=(referenced??0)>0?{tone:'value',text:row.stored.referenceOrderConfirmed===true?'√':'*',hint:row.stored.referenceOrderConfirmed===true?'已按实际参考文献编号排序':'未按实际参考文献编号排序'}:{tone:'empty',text:'—',hint:null};
       // 期刊名称：直接取条目里的 publicationTitle（每个期刊论文都有），不补写。
       const journalName = row.journalName?.trim() ?? '';
       const journalNameView: CellView = journalName
@@ -389,6 +389,14 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
         tr.append(withProgress(cellFromView(doc, view), field, quiet));
       }
 
+      for(const [index,direction,label] of [[4,'citations','被引文献'],[5,'references','参考文献']] as const){
+        const cell=tr.children[index]!;
+        makeClickable(cell,`点击查看${label}列表`,()=>{void controller.sortReferences(row.item,direction).then(result=>{if(!result.ok)cell.title=result.message})});
+      }
+      for(const [index,kind,label] of [[8,'country','国家'],[9,'institution','机构']] as const){
+        const cell=tr.children[index]!;
+        makeClickable(cell,`点击编辑${label}列表`,()=>{void controller.editAffiliations(row.item,kind).then(result=>{if(!result.ok)cell.title=result.message})});
+      }
       if((referenced??0)>0){
         // 排序列整格可点：已排好序（✓）也能再点开调整，不再挂「排序」小按钮。
         const cell=tr.children[6]!;

@@ -77,7 +77,7 @@ export interface ScanWindowState {
 }
 
 export type ScanAction =
-  | {type:'reference_sort_started';key:string;label:string}
+  | {type:'reference_sort_started';key:string;label:string;activity?:string}
   | {type:'reference_sort_finished';phase:ScanPhase;progress:JobProgress}
   | { type: 'citation_sources_paused'; message: string }
   | { type: 'fields_active'; fields: ScanField[] }
@@ -158,7 +158,7 @@ function busy(state: ScanWindowState): boolean {
 
 export function reduceScan(state: ScanWindowState, action: ScanAction): ScanWindowState {
   switch (action.type) {
-    case 'reference_sort_started':return {...state,phase:'scanning',activeItemKey:action.key,progress:{...state.progress,currentLabel:action.label+'—参考文献排序'}};
+    case 'reference_sort_started':return {...state,phase:'scanning',activeItemKey:action.key,progress:{...state.progress,currentLabel:action.label+'—'+(action.activity??'参考文献排序')}};
     case 'reference_sort_finished':return {...state,phase:action.phase,activeItemKey:null,activeFields:[],progress:action.progress};
     case 'fields_active': return { ...state, activeFields: action.fields };
     case 'fill_started':

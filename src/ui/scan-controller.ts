@@ -52,7 +52,8 @@ export interface ScanControllerOptions {
   ensureFulltext?:import('./institution-access.js').InstitutionAccess['ensureFulltext'];
   fetchCitationEdges?:ServiceMap['citations']['fetchEdges'];
   orderReferenceList?:ServiceMap['citations']['fetchEdges'];
-  sortReferences?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string}>;
+  sortReferences?:(item:ItemRef,ctx:JobContext,direction?:CitationDirection)=>Promise<{ok:boolean;message:string}>;
+  editAffiliations?:(item:ItemRef,kind:'country'|'institution',ctx:JobContext)=>Promise<{ok:boolean;message:string}>;
   readPdfVerified?:(item:ItemRef)=>Promise<boolean>;
   readPdfIssue?:(item:ItemRef)=>Promise<import('./types.js').PdfIdentityIssue|null>;
   resolvePdfIssue?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;createdItems?:ItemRef[]}>;
@@ -85,7 +86,8 @@ export interface ScanControllerOptions {
 }
 
 export interface ScanController {
-  sortReferences(item:ItemRef):Promise<{ok:boolean;message:string}>;
+  sortReferences(item:ItemRef,direction?:CitationDirection):Promise<{ok:boolean;message:string}>;
+  editAffiliations(item:ItemRef,kind:'country'|'institution'):Promise<{ok:boolean;message:string}>;
   resolvePdfIssue(item:ItemRef):Promise<{ok:boolean;message:string;createdItems?:ItemRef[]}>;
   importLocalPdf(item:ItemRef):Promise<{ok:boolean;message:string}>;
   refreshFulltext(item:ItemRef,message:string):Promise<void>;
@@ -649,18 +651,32 @@ export function createScanController(options: ScanControllerOptions): ScanContro
   let resolvingPdf=false;
   let manualPdfController:AbortController|null=null;
   return {
-    async sortReferences(item){
+    async editAffiliations(item,kind){
+      if(disposed||resolvingPdf||['running','scanning','cancelling'].includes(state.phase))return{ok:false,message:'请先停止当前任务再编辑列表'};
+      if(!options.editAffiliations)return{ok:false,message:'国家与机构编辑入口不可用'};
+      const phase=state.phase,progress=state.progress,key=itemKeyOf(item);controller=new AbortController();
+      const ctx=makeContext(`pe-affiliation-edit-${++jobCounter}`,controller.signal);
+      dispatch({type:'reference_sort_started',key,label:labelOf(item)??key,activity:kind==='country'?'国家列表':'机构列表'});
+      try{
+        const result=await options.editAffiliations(item,kind,ctx),row=state.rows.find(value=>itemKeyOf(value.item)===key);
+        const value=(await options.services.storage.affiliations?.readAffiliation(item,{...ctx,signal:new AbortController().signal}))?.value;
+        if(row&&value)dispatch({type:'item_updated',row:{...row,stored:{...row.stored,affiliation:value}}});
+        return result;
+      }catch(error){return{ok:false,message:sanitizeForUser(String(error))}}
+      finally{controller=null;dispatch({type:'reference_sort_finished',phase,progress})}
+    },
+    async sortReferences(item,direction='references'){
       if(disposed||resolvingPdf||['running','scanning','cancelling'].includes(state.phase))return{ok:false,message:'请先停止当前任务再排序'};
       if(!options.sortReferences)return{ok:false,message:'手动排序入口不可用'};
       const phase=state.phase,progress=state.progress,key=itemKeyOf(item);
       controller=new AbortController();const ctx=makeContext(`pe-manual-reference-order-${++jobCounter}`,controller.signal);
-      dispatch({type:'reference_sort_started',key,label:labelOf(item)??key});
+      dispatch({type:'reference_sort_started',key,label:labelOf(item)??key,...(direction==='citations'?{activity:'被引文献列表'}:{})});
       try{
-        const result=await options.sortReferences(item,ctx);
+        const result=await options.sortReferences(item,ctx,direction);
         const row=state.rows.find(value=>itemKeyOf(value.item)===key);
         if(row){const identity=(await options.services.storage.resolveIdentity(item,{...ctx,signal:new AbortController().signal})).value;
-          const summary=identity?await options.services.storage.readCitationSummary?.(identity,'references',{...ctx,signal:new AbortController().signal}):null;
-          if(summary?.value)dispatch({type:'item_updated',row:{...row,stored:{...row.stored,citationCounts:{...row.stored.citationCounts,referenced:summary.value.count},citationPending:{citing:row.stored.citationPending?.citing??false,referenced:summary.value.pending},referenceOrderConfirmed:summary.value.referenceOrderConfirmed},fieldMessages:{...row.fieldMessages,citations:result.message}}});
+          const summary=identity?await options.services.storage.readCitationSummary?.(identity,direction,{...ctx,signal:new AbortController().signal}):null;
+          if(summary?.value)dispatch({type:'item_updated',row:{...row,stored:{...row.stored,citationCounts:{...row.stored.citationCounts,[direction==='references'?'referenced':'citing']:summary.value.count},citationPending:{citing:direction==='citations'?summary.value.pending:row.stored.citationPending?.citing??false,referenced:direction==='references'?summary.value.pending:row.stored.citationPending?.referenced??false},...(direction==='references'?{referenceOrderConfirmed:summary.value.referenceOrderConfirmed}:{})},fieldMessages:{...row.fieldMessages,citations:result.message}}});
         }
         return result;
       }catch(error){return{ok:false,message:sanitizeForUser(String(error))}}

@@ -1257,3 +1257,12 @@ UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器�
 - 本轮四篇测试均未新增 PDF，原条目快照不变，同 DOI 期刊条目均为 1。安全测试日志 E:/Zotero/paper-enricher/publisher-four-20261105.json，项目私有副本 work/publisher-four-20261105。用户确认反复验证并要求取消，不再重试。
 - npx tsc -p tsconfig.test.json 通过；node --test 指定 automatic-pdf-policy、institution-access、cst-access、connector-handoff 四个直接相关文件，共 27 项通过。未读取正文，未更改普通 Zotero 标签。
 - 本机 0.3.141 激活核验通过，四条真实条目均跳过，原生解析器请求和 CSTCloud 请求均为 0。未重试下载或读取正文，Connector 入口保留。
+
+## 0.3.142 专用明细列表
+
+- manual-reference-order 接受可选 CitationDirection，复用专用列表窗口展示引用/被引 DOI。reference-metadata 默认仅本地读取；显式 fillMetadata 才走 DOI 检索，合并选中缺失字段，单独持久化最多 2000 条 title/year/journal，保持引文缓存仅 DOI/编号。表头选择按方向保存。
+- reference-list UI 提供行选择、字段勾选、补全与停止、分页；参考方向额外提供编号、空位、确认状态与保存，被引方向只读顺序。默认不发外部请求或导入文献。
+- 新增 manual-affiliation-list、affiliation-list 窗口及 bundle。仅通过 StorageService.affiliations 写入，保存前重查条目身份和数据快照，手动标记保留来源/通讯属性，使用既有历史和撤销通道，不直接写 Zotero 数据库。
+- 为实现用户要求的 √→* 持久化，仅调整 storage/citation-cache 编码：manual-reference-order 首位计数且明确未确认时保持 false，不再凭已有编号自动确认；缓存格式、公共契约不变。
+- npx tsc -p tsconfig.test.json 通过。直接相关 70 项（metadata 6、manual-reference-order 6、manual-affiliation-list 3、reference-order UI 5、scan-window 38、reference-list 4、affiliation-list 1、两份 citation-cache 7）通过。变动后的窗口/适配器及单个确认标记用例已增量复跑，未跑全套。
+- 未读取 PDF 正文，未自动发起 AI 或下载请求。待本机安装与窗口行为核验。

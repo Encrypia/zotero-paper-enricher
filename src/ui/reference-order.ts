@@ -22,10 +22,10 @@ export function placeReference(draft:ReferenceOrderDraft,pool:number,position:nu
  const [doi]=draft.unplaced.splice(pool,1),old=draft.slots[position];draft.slots[position]=doi!;if(old)draft.unplaced.push(old);
 }
 export function clearReferenceSlot(draft:ReferenceOrderDraft,index:number):void{const old=draft.slots[index];if(old){draft.unplaced.push(old);draft.slots[index]=null}else draft.slots.splice(index,1)}
-export function validateReferenceOrder(graph:StoredCitationGraph,draft:ReferenceOrderDraft):void{
+export function validateReferenceOrder(graph:StoredCitationGraph,draft:ReferenceOrderDraft,confirmed=true):void{
  if(!draft.slots.length||draft.slots.length>1000000)throw Error('请保留至少一个参考文献编号');
  const existing=knownReferenceDois(graph),all=[...draft.slots,...draft.unplaced];
  if(all.some(doi=>doi!==null&&(referenceDoi(doi)!==doi||!existing.has(doi))))throw Error('排序只允许调整已有 DOI，不能添加新的 DOI');
  const submitted=new Set(all.filter((doi):doi is string=>!!doi));if([...existing].some(doi=>!submitted.has(doi)))throw Error('排序不能丢失已有 DOI');
- if(!draft.slots.some(Boolean)&&draft.unplaced.length)throw Error('请至少为一个 DOI 指定编号，未编号 DOI 会保留');
+ if(confirmed&&!draft.slots.some(Boolean)&&draft.unplaced.length)throw Error('请至少为一个 DOI 指定编号，未编号 DOI 会保留');
 }

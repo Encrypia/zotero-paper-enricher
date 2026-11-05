@@ -577,7 +577,7 @@ it('一帧内完成参考文献排序，仅移除*也标绿并在后续绘制保
  const before=node(doc,'rows').children[0]!.children[6]!;assert.ok(before.findAll(el=>el.textContent==='*').length);
  for(const field of ['abstract','fulltext','metrics','affiliation'] as const)controller.toggleField(field,false);controller.toggleColumn('citing',false);controller.toggleColumn('referenceOrder',true);
  await controller.fillGaps();while(callbacks.length)callbacks.shift()!();
- let cell=node(doc,'rows').children[0]!.children[6]!;assert.ok(cell.findAll(el=>el.textContent==='✓').length);assert.equal(cell.getAttribute('data-change'),'updated');
+ let cell=node(doc,'rows').children[0]!.children[6]!;assert.ok(cell.findAll(el=>el.textContent==='√').length);assert.equal(cell.getAttribute('data-change'),'updated');
  controller.confirmReview('1/K1');while(callbacks.length)callbacks.shift()!();cell=node(doc,'rows').children[0]!.children[6]!;assert.equal(cell.getAttribute('data-change'),'updated');dispose();
 });
 
@@ -668,4 +668,10 @@ it('Connector保存通知只刷新原行的全文状态，不触发重新补全'
  await controller.refreshLocal();const phase=controller.state.phase;available=true;await controller.refreshFulltext(items[0]!,'Connector PDF 已保存到原条目');
  assert.equal(controller.state.rows.length,1);assert.equal(controller.state.rows[0]!.localFulltext,true);assert.equal(controller.state.rows[0]!.localFulltextPages,8);
  assert.ok(node(doc,'rows').children[0]!.children[3]!.findAll(el=>el.textContent==='8 页*').length);assert.equal(controller.state.phase,phase);dispose();
+});
+
+it('被引、文献、国家、机构格打开专用列表，不展开通用详情',async()=>{
+ const opened:string[]=[];const {doc,controller,dispose}=setup({controller:{sortReferences:async(_item,_ctx,direction)=>{opened.push(direction??'references');return{ok:false,message:'closed'}},editAffiliations:async(_item,kind)=>{opened.push(kind);return{ok:false,message:'closed'}}}});await controller.refreshLocal();
+ for(const index of [4,5,8,9]){const row=node(doc,'rows').children[0]!;assert.equal(row.children[index]!.getAttribute('role'),'button');row.children[index]!.fire('click');for(let n=0;n<20&&controller.state.phase==='scanning';n++)await new Promise(r=>setTimeout(r,0));assert.notEqual(node(doc,'rows').children[0]!.getAttribute('data-expanded'),'true')}
+ assert.deepEqual(opened,['citations','references','country','institution']);dispose();
 });

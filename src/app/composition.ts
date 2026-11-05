@@ -1,4 +1,5 @@
 import {createManualReferenceOrder} from './adapters/manual-reference-order.js';
+import {createManualAffiliationList} from './adapters/manual-affiliation-list.js';
 import {createPdfMismatchHandler,createPdfIdentityWorkflow} from './adapters/pdf-identity.js';
 import {createPdfIssueStore} from './adapters/pdf-issues.js';
 import {createPdfVerificationRecorder,createPdfVerificationLookup,readPdfVerified} from './adapters/pdf-verification.js';
@@ -398,7 +399,8 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   const gateway = createZoteroFulltextGateway(zotero);
   const pdfIssues=createPdfIssueStore(prefs);
   const readPdfLayout=createPdfReferenceLayoutSource(zotero,undefined,createPdfMismatchHandler(zotero,storage,pdfIssues),createPdfVerificationRecorder(zotero,pdfIssues),createPdfVerificationLookup(zotero,pdfIssues));
-  const manualReferenceOrder=createManualReferenceOrder(storage,zotero);
+  const manualReferenceOrder=createManualReferenceOrder(storage,zotero,undefined,prefs);
+  const manualAffiliationList=createManualAffiliationList(storage,zotero);
   const pdfIdentity=createPdfIdentityWorkflow(zotero,storage,gateway,readPdfLayout,pdfIssues);
   const pdfText: PdfTextSource = createPdfTextSource(gateway,{guardedExtract:pdfIdentity.guardExtract});
   const fetcher = createZoteroFileFetcher(zotero);
@@ -759,6 +761,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     extraWindowArgs: () =>
       ({
         sortReferences:manualReferenceOrder,
+        editAffiliations:manualAffiliationList,
         fetchCitationEdges:citationSource.fetchEdges,
         orderReferenceList:citations.fetchEdges,
         readPdfIssue:pdfIdentity.readIssue,

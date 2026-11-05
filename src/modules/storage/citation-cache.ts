@@ -51,7 +51,8 @@ export function encodeCitationCache(graph:StoredCitationGraph|DoiCitationCache):
   if(reported<=1000000)while(result.doiList.length<reported)result.doiList.push(null);
   for(const value of result.doiList)if(value)unknown.delete(value);
   result.unpositionedDois=[...unknown];
-  result.referenceOrderConfirmed=reported===0&&result.doiList.length===0&&unknown.size===0 ? true : !conflicting&&numbered&&(graph.referenceOrderConfirmed===true||unknown.size===0)&&(result.doiList.some(Boolean)||unknown.size===0);
+  const manuallyUnconfirmed=graph.referenceOrderConfirmed===false&&graph.counts[0]?.provider==='manual-reference-order';
+  result.referenceOrderConfirmed=manuallyUnconfirmed?false:reported===0&&result.doiList.length===0&&unknown.size===0 ? true : !conflicting&&numbered&&(graph.referenceOrderConfirmed===true||unknown.size===0)&&(result.doiList.some(Boolean)||unknown.size===0);
   return result;
 }
 export function citationCacheSummary(cache:DoiCitationCache):StoredCitationSummary {
