@@ -1,6 +1,13 @@
 export interface CstPublisher {id:string;label:string;prefixes:string[];hosts:string[];institutionNames:string[];pdfSelectors:string[]}
 const names=['CSTCloud ID','CSTCloud','China Science and Technology Network','China/CAS Access Federation'];
 export const CST_INSTITUTION_LABEL='中国科学院大学（CSTCloud）';
+// User disabled these automatic PDF routes after repeated verification loops.
+const disabledPdfPrefixes=new Set(['10.1364','10.1103','10.1063','10.1080']);
+export const AUTOMATIC_PDF_DISABLED_MESSAGE='此出版社已停用自动全文下载，请在浏览器中打开并用 Connector 保存 PDF';
+export function automaticPdfDisabled(doi:string|null|undefined):boolean{
+ const clean=(doi??'').trim().replace(/^https?:\/\/(?:dx\.)?doi\.org\//i,'').replace(/^doi:\s*/i,'');
+ return disabledPdfPrefixes.has(clean.toLowerCase().split('/')[0]!);
+}
 export function cstInstitutionScore(label:string,value=''):number{
  if(trustedCstIdp(value))return 5;
  const cst=/CST\s*Cloud|CSTNET|China Science and Technology Network|China\/CAS Access Federation|中国科技网|中国科技云|^CST$/i.test(label);

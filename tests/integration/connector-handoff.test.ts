@@ -5,8 +5,8 @@ import {createMemoryPrefAccess} from '../../src/app/adapters/prefs.js';
 import {createFakeZotero,FakeItem} from './helpers/fake-runtime.js';
 import type {RuntimeMainWindow} from '../../src/app/runtime.js';
 type Request={data:unknown;headers:Record<string,string>;searchParams?:{get(key:string):string|null}};
-function setup(){
- const z=createFakeZotero({items:[{key:'PARENT',fields:{DOI:'10.1016/example',title:'The target paper'},tags:['keep-me']}]}),parent=z.items[0]!;
+function setup(doi='10.1016/example'){
+ const z=createFakeZotero({items:[{key:'PARENT',fields:{DOI:doi,title:'The target paper'},tags:['keep-me']}]}),parent=z.items[0]!;
  parent.collectionIds.add(7);const prefs=createMemoryPrefAccess(),files=new Map<string,Uint8Array>();let nativeCalls=0,indexCalls=0,imports=0,confirmCalls=0,accepted=false;
  const sessionMap=new Map<string,Record<string,unknown>>();
  const endpoints=Object.fromEntries(['saveItems','saveAttachment','saveStandaloneAttachment','saveSnapshot','saveSingleFile','hasAttachmentResolvers','saveAttachmentFromResolver'].map(name=>[name,{prototype:{init:async(_request:Request)=>{nativeCalls++;return 202}}}]));
@@ -22,7 +22,7 @@ function setup(){
  const bridge=createConnectorHandoff(z,prefs);assert.equal(bridge.bind(),true);
  const call=(name:keyof typeof endpoints,data:unknown,headers:Record<string,string>={})=>endpoints[name]!.prototype.init({data,headers});
  const arm=()=>bridge.prepare({libraryId:1,itemKey:'PARENT'},{number:22});
- const save=()=>call('saveItems',{sessionID:'session',items:[{id:'page-key',DOI:'10.1016/example',title:'The target paper'}]});
+ const save=()=>call('saveItems',{sessionID:'session',items:[{id:'page-key',DOI:doi,title:'The target paper'}]});
  const upload=(data:Uint8Array=new TextEncoder().encode('%PDF-test'),standalone=false)=>call(standalone?'saveStandaloneAttachment':'saveAttachment',data,{'X-Metadata':JSON.stringify({sessionID:standalone?'standalone':'session',parentItemID:'page-key',url:'https://publisher.example/main.pdf',title:'main.pdf'}),'Content-Type':'application/pdf','Content-Length':String(data.length)});
  return{z,parent,bridge,files,prefs,call,arm,save,upload,sessionMap,accept:()=>{accepted=true},stats:()=>({nativeCalls,indexCalls,imports,confirmCalls})};
 }
@@ -50,4 +50,9 @@ test('直接PDF缺少DOI必须确认归属，取消不保存，确认后只保�
 test('绑定会话忽略网页快照及后台替代下载，附件父标识错误拒绝接收',async()=>{
  const f=setup();await f.arm();await f.save();assert.deepEqual(await f.call('saveSingleFile',{sessionID:'session'}),[200,'application/json']);assert.deepEqual(await f.call('hasAttachmentResolvers',{sessionID:'session'}),[200,'application/json','false']);
  const wrong=await f.call('saveAttachment',new Uint8Array(5),{'X-Metadata':JSON.stringify({sessionID:'session',parentItemID:'wrong'})});assert.equal((wrong as unknown as [number])[0],409);assert.equal(f.stats().nativeCalls,0);f.bridge.dispose();
+});
+
+
+test('禁用自动抓取的Optica仍可通过Connector手动保存到原条目',async()=>{
+ const f=setup('10.1364/example');await f.arm();await f.save();assert.equal(await f.upload(),201);assert.equal(f.stats().imports,1);assert.equal(f.stats().indexCalls,0);assert.equal(f.z.items.filter(i=>i.itemType==='journalArticle').length,1);f.bridge.dispose();
 });

@@ -5,6 +5,7 @@ import {primaryLocalPdf} from './primary-pdf.js';
 import {readJsonPref,writeJsonPref,type PrefAccess} from './prefs.js';
 import {normalizeDoi} from '../../modules/storage/index.js';
 import type {ConnectorHandoff} from './connector-handoff.js';
+import {automaticPdfDisabled,AUTOMATIC_PDF_DISABLED_MESSAGE} from './cst-policy.js';
 
 export const INSTITUTION_KEY='fulltext.institution';
 const defaults:InstitutionConfig={provider:'none',openDoi:true,loginUrl:'',proxyTemplate:''};
@@ -30,6 +31,7 @@ export function createInstitutionAccess(prefs:PrefAccess,zotero:RuntimeZotero,cs
    if(!item||item.deleted||item.itemType!=='journalArticle')return{ok:false,added:false,message:'不支持非期刊论文'};
    await (item as RuntimeItem&{loadDataType?(type:string):Promise<void>}).loadDataType?.('childItems');
    if(await primaryLocalPdf(zotero,item))return{ok:true,added:false,message:'已有本地 PDF'};
+   if(automaticPdfDisabled(item.getField('DOI')))return{ok:false,added:false,message:AUTOMATIC_PDF_DISABLED_MESSAGE};
    try{if(await findNativePdf(zotero,item,ctx.signal))return{ok:true,added:true,message:'已通过 Zotero 全文来源保存 PDF'}}catch(error){if(ctx.signal.aborted)throw error}
    if(ctx.signal.aborted)throw Error('已停止');
    if(read().provider==='cstcloud'&&cst)return cst.ensureFulltext(ref,ctx.signal,position,ctx.jobId);
@@ -53,6 +55,7 @@ export function createInstitutionAccess(prefs:PrefAccess,zotero:RuntimeZotero,cs
  async ensureScanFulltext(ref,ctx,position){
   const item=await zotero.Items?.getByLibraryAndKeyAsync(ref.libraryId,ref.itemKey);
   const prefix=normalizeDoi(item?item.getField('DOI'):'')?.split('/')[0];
+  if(automaticPdfDisabled(item?item.getField('DOI'):''))return{ok:false,added:false,message:AUTOMATIC_PDF_DISABLED_MESSAGE};
   if(!prefix||!verifiedPdfPrefixes.has(prefix))return{ok:false,added:false,message:'本条目需手动补充全文'};
   return ensureFulltext(ref,ctx,position);
  },
@@ -86,6 +89,7 @@ export function createInstitutionAccess(prefs:PrefAccess,zotero:RuntimeZotero,cs
   try{for(const item of items){if(stopped)break;
    let hasPdf=false;for(const id of item.getAttachments()){const pdf=zotero.Items?.get(id);if(pdf&&pdf.attachmentContentType==='application/pdf'&&await pdf.fileExists()){hasPdf=true;break;}}
    if(hasPdf){existing++;continue;}
+   if(automaticPdfDisabled(item.getField('DOI'))){failed++;continue;}
    try{
     // Institution lookup must not run unrelated OA/custom resolvers. In
     // particular, custom async resolvers may perform requests outside the

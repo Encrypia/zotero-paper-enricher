@@ -2,7 +2,7 @@ import type {RuntimeItem,RuntimeZotero} from '../runtime.js';
 import type {ItemRef} from '../../contracts/identity.js';
 import {normalizeDoi} from '../../modules/storage/index.js';
 import {primaryLocalPdf} from './primary-pdf.js';
-import {cstPublisher,publisherUrlAllowed,signedPdfExpired,type CstPublisher} from './cst-policy.js';
+import {cstPublisher,publisherUrlAllowed,signedPdfExpired,automaticPdfDisabled,AUTOMATIC_PDF_DISABLED_MESSAGE,type CstPublisher} from './cst-policy.js';
 import type {CstCipher,createCstVault} from './cst-vault.js';
 import type {CstGateway,CstAttempt} from './cst-batch.js';
 import {captureCstClickDownload,type CstClickCapture} from './cst-click-download.js';
@@ -189,6 +189,7 @@ export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof c
    if(!item||item.deleted||item.itemType!=='journalArticle')return result('skipped','不支持非期刊论文');
    await (item as RuntimeItem&{loadDataType?(type:string):Promise<void>}).loadDataType?.('childItems');
    if(await primaryLocalPdf(z,item))return result('existing','已有本地 PDF');
+   if(automaticPdfDisabled(item.getField('DOI')))return{status:'skipped',label,provider:cstPublisher(normalizeDoi(item.getField('DOI'))??'')?.label??'',message:AUTOMATIC_PDF_DISABLED_MESSAGE};
    const doi=normalizeDoi(item.getField('DOI'));publisher=doi?cstPublisher(doi):null;
    if(!doi||!publisher)return result('failed',doi?'尚无此出版社的 CST 适配入口':'缺少有效 DOI');
    const same=current?.libraryId===ref.libraryId&&current.itemKey===ref.itemKey;

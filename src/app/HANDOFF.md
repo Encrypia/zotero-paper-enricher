@@ -1249,3 +1249,11 @@ UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器�
 
 
 22 号实测已完成。用户在浏览器 PDF 页面点击 Connector 后，PDF 附件 Y6S32L3L 自动保存到原条目 WNBNL8GV（父条目 ID 3075），本地文件存在。同 DOI 期刊条目仍只有 1 个，原收藏夹 5 个保持一致，全文列自动从“无”更新为“有*”。日志包含 pdf_saved，正文索引页数为 0，未读取正文。星号保留表示尚未执行 PDF 与条目的题名核验。
+
+## 0.3.141 四家自动全文禁用策略
+
+- cst-policy.ts 统一维护用户禁用 DOI 前缀及手动补充提示。Optica 10.1364、APS 10.1103、AIP 10.1063、Taylor & Francis 10.1080。保留出版商定义供手动入口识别。
+- institution-access 的共用 ensureFulltext/ensureScanFulltext/findSelected、cst-native 的 attempt、fulltext-gateway 的 getFileResolvers/addFileFromURLs 均在发请求/开页面前跳过。已有 PDF 检查优先，手动 Connector 与本地导入不应用自动禁用规则。
+- 本轮四篇测试均未新增 PDF，原条目快照不变，同 DOI 期刊条目均为 1。安全测试日志 E:/Zotero/paper-enricher/publisher-four-20261105.json，项目私有副本 work/publisher-four-20261105。用户确认反复验证并要求取消，不再重试。
+- npx tsc -p tsconfig.test.json 通过；node --test 指定 automatic-pdf-policy、institution-access、cst-access、connector-handoff 四个直接相关文件，共 27 项通过。未读取正文，未更改普通 Zotero 标签。
+- 本机 0.3.141 激活核验通过，四条真实条目均跳过，原生解析器请求和 CSTCloud 请求均为 0。未重试下载或读取正文，Connector 入口保留。

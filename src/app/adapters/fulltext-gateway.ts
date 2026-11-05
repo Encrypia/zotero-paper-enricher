@@ -1,4 +1,5 @@
 import {orderedArticleAttachments} from './primary-pdf.js';
+import {automaticPdfDisabled} from './cst-policy.js';
 import { isAborted } from '../../core/index.js';
 import { createProviderError } from '../../contracts/errors.js';
 import type { AttachmentRef, LocatedText, LocatedTextResult } from '../../contracts/fulltext.js';
@@ -70,6 +71,7 @@ export function createZoteroFulltextGateway(zotero: RuntimeZotero): FulltextGate
     async getFileResolvers(item, methods, automatic) {
       const parent = await resolveItem(item);
       if (!parent) return [];
+      if (automaticPdfDisabled(parent.getField('DOI'))) return [];
       const attachments = zotero.Attachments;
       if (!attachments) return [];
       return attachments.getFileResolvers(parent, [...methods] as ResolverMethod[], automatic);
@@ -78,6 +80,7 @@ export function createZoteroFulltextGateway(zotero: RuntimeZotero): FulltextGate
     async addFileFromURLs(item, resolvers, hooks) {
       const parent = await resolveItem(item);
       if (!parent) return null;
+      if (automaticPdfDisabled(parent.getField('DOI'))) return null;
       const attachments = zotero.Attachments;
       if (!attachments) return null;
       const created = await attachments.addFileFromURLs(parent, [...resolvers], {
