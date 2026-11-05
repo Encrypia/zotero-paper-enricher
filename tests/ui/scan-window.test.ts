@@ -560,7 +560,7 @@ it('全文异常显示*，菜单与条目详情独立，取消拆分保留异常
  const {doc,controller,dispose}=setup({localFacts:{'1/K1':{hasFulltext:true}},controller:{readPdfIssue:async()=>issue,resolvePdfIssue:async()=>{requests++;return{ok:false,message:'用户取消拆分'};}}});await controller.refreshLocal();
  const rows=node(doc,'rows');let main=rows.children.find(row=>row.getAttribute('data-key'))!;
  assert.ok(main.children[3]!.findAll(el=>el.textContent==='有*').length);assert.equal(requests,0);
- const link=rows.findAll(el=>el.className==='pdf-issue-trigger')[0]!;link.fire('click');
+ main.children[3]!.fire('click');
  let menu=rows.findAll(el=>el.className==='pdf-issue-menu')[0]!;
  assert.equal(menu.hidden,false);assert.ok(menu.findAll(el=>el.textContent.includes('Original title')).length);assert.ok(menu.findAll(el=>el.textContent.includes('Different PDF title')).length);
  assert.equal(main.getAttribute('data-expanded'),'false');
@@ -646,4 +646,19 @@ it('取消手动排序保留*，排序期间阻止补全且停止可以传到窗
  const cell=node(doc,'rows').children[0]!.children[6]!;
  assert.ok(cell.className.includes('cell-clickable'),'取消后格子仍可再点');
  assert.equal(controller.state.rows[0]!.stored.referenceOrderConfirmed,false);dispose();
+});
+
+it('缺PDF的全文格提供浏览器与导入入口，导入刷新原行不创建新行',async()=>{
+ let imports=0;
+ const {doc,controller,dispose,opened}=setup({localFacts:{'1/K1':{hasFulltext:false}},controller:{
+  importLocalPdf:async(ref)=>{assert.equal(ref.itemKey,'K1');imports++;return{ok:true,message:'PDF 已保存到原条目'}},
+  refreshLocalFacts:async()=>({hasFulltext:true,fulltextPages:3}),
+ }});
+ await controller.refreshLocal();const rows=node(doc,'rows');
+ rows.children.find(row=>row.getAttribute('data-key'))!.children[3]!.fire('click');
+ const menu=rows.findAll(el=>el.className==='pdf-issue-menu').at(-1)!;assert.equal(menu.hidden,false);
+ menu.buttonByText('在浏览器中打开')!.fire('click');assert.deepEqual(opened,['https://doi.org/10.1000/k1']);
+ menu.buttonByText('导入已下载 PDF')!.fire('click');await new Promise(r=>setTimeout(r,0));
+ assert.equal(imports,1);assert.equal(controller.state.rows.length,1);assert.equal(controller.state.rows[0]!.localFulltext,true);assert.equal(controller.state.rows[0]!.localFulltextPages,3);
+ dispose();
 });

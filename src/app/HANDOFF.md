@@ -1227,3 +1227,11 @@ UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器�
 本轮`npx tsc -p tsconfig.test.json`、cst-click-download/cst-actor/cst-access/institution-settings共20例、`npm run check:imports`通过；累计6文件27个不同相关用例（此前无改动文件不重跑）。0.3.128已原生安装激活，安装包SHA256 d9171e1394ed680af475526ad8708b660cc55eb457bde2a6254e3df9cf7ca210，已保存机构凭据保留，原条目PDF附件仅1个。独立临时设置窗口已关闭，不再打开。
 
 发布收尾完成：源码7768729推送至原分支，私人GitHub Release v0.3.128及XPI上传成功。Agent /health报告0.3.128；恢复原4项devtools偏好、关闭64051监听，逐字节确认后移除本任务临时user.js。未完成各出版商82篇清单，不应自动恢复大批测试；本轮只测试同一篇Springer。
+
+## 0.3.139 全文补全入口
+
+- 内部 InstitutionAccess 增加 ensureScanFulltext 和 importLocalPdf，公共 contracts 不变。扫描窗口自动下载调用前者，原生菜单仍使用共用 ensureFulltext。
+- 来源限制为五组已实测成功出版社 DOI 前缀，不代表整个出版社均有权限。全文格展开状态与 DOI 浏览器入口。缺附件时，原生文件选择器选择 PDF 后只验五字节头，并在保存前重查原条目 DOI 与附件，禁用该父条目的正文索引。
+- Chrome 自动下载回传尚未提供。用户选择文件后挂到原条目，不能声称自动捕获浏览器下载。
+- npx tsc -p tsconfig.test.json 通过。node --test 指定 institution-access、native-fulltext-menu、manual-pdf-import、scan-fulltext、scan-window 五个测试文件，共 48 项通过。python build.py 生成 0.3.139，35 个条目。
+- 本机安装核验版本 0.3.139 激活。ZRIBIWYB 未授权来源自动下载跳过，附件 0→0。真实补全窗口全文格展开三个按钮正常，未发起全文解析。实际原生文件选择写入尚待用户选择文件验证，隔离测试已覆盖保存路径。

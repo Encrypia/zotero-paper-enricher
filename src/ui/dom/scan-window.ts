@@ -371,8 +371,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       tr.append(withProgress(makeClickable(cellFromView(doc, abstractView), row.existingAbstract?.trim() ? '点击查看并修改摘要' : '点击粘贴摘要', () => openManual()), 'abstract'));
 
       let openPdfMenu=():void=>undefined;
-      const fulltextTd=withProgress(cellFromView(doc,fulltextView),'fulltext');
-      if(row.pdfIssue){const trigger=createElement(doc,'a',{text:fulltextView.text,className:'pdf-issue-trigger'});trigger.setAttribute('href','#');trigger.title=fulltextView.hint??'';trigger.addEventListener('click',event=>{event.preventDefault();event.stopPropagation?.();openPdfMenu()});fulltextTd.replaceChildren(trigger);}
+      const fulltextTd=withProgress(makeClickable(cellFromView(doc,fulltextView),'点击查看全文信息',()=>openPdfMenu()),'fulltext');
       tr.append(fulltextTd);
       for (const [view, field, quiet] of [
         [citingView, 'citations', true],
@@ -418,6 +417,8 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       if (reuseDetail) detail.update(sections);
       detail.cell.querySelector('.pdf-issue-menu')?.remove();
       let pdfMenu:DomElement|null=null;
+      const browser=createElement(doc,'button',{text:'在浏览器中打开'});browser.setAttribute('type','button');browser.disabled=!doiUrl||!options.openExternal;
+      browser.addEventListener('click',()=>{if(doiUrl&&!options.openExternal?.(doiUrl))browser.title='无法打开浏览器'});
       if(row.pdfIssue){
         const issue=row.pdfIssue;pdfMenu=createElement(doc,'div',{className:'pdf-issue-menu'});
         pdfMenu.append(createElement(doc,'p',{text:`条目文献：${issue.itemTitle}`}));
@@ -429,8 +430,21 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
         message.textContent=pdfMessages.get(key)??'';
         split.disabled=canCancel(state);split.addEventListener('click',()=>{split.disabled=true;void controller.resolvePdfIssue(row.item).then(result=>{pdfMessages.set(key,result.message);render();}).catch(error=>{pdfMessages.set(key,String(error));render();});});
         close.addEventListener('click',()=>{pdfMenuKeys.delete(key);if(pdfMenu)pdfMenu.hidden=true;detail.setOpen(expandedKeys.has(key)||manualKeys.has(key));});
-        pdfMenu.append(split,close,message);pdfMenu.hidden=!pdfMenuKeys.has(key);detail.cell.append(pdfMenu);
-      }else pdfMenuKeys.delete(key);
+        pdfMenu.append(browser,split,close,message);pdfMenu.hidden=!pdfMenuKeys.has(key);detail.cell.append(pdfMenu);
+      }else{
+        pdfMenu=createElement(doc,'div',{className:'pdf-issue-menu'});
+        pdfMenu.append(createElement(doc,'p',{text:row.localFulltext?`PDF：${fulltextView.text}`:'暂无 PDF'}));
+        const message=createElement(doc,'p',{className:'pdf-issue-message'});message.textContent=pdfMessages.get(key)??'';
+        pdfMenu.append(browser);
+        if(!row.localFulltext){
+          const importPdf=createElement(doc,'button',{text:'导入已下载 PDF'});importPdf.setAttribute('type','button');importPdf.disabled=canCancel(state);
+          importPdf.addEventListener('click',()=>{importPdf.disabled=true;void controller.importLocalPdf(row.item).then(result=>{pdfMessages.set(key,result.message);render();importPdf.disabled=false;});});
+          pdfMenu.append(importPdf);
+        }
+        const close=createElement(doc,'button',{text:'关闭'});close.setAttribute('type','button');
+        close.addEventListener('click',()=>{pdfMenuKeys.delete(key);if(pdfMenu)pdfMenu.hidden=true;detail.setOpen(expandedKeys.has(key)||manualKeys.has(key));});
+        pdfMenu.append(close,message);pdfMenu.hidden=!pdfMenuKeys.has(key);detail.cell.append(pdfMenu);
+      }
       detail.row.setAttribute('data-row-parity', rowIndex % 2 ? 'odd' : 'even');
       let manual: ManualSection | null = reuseDetail ? previous.manual : null;
       if (!manual) {

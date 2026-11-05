@@ -120,6 +120,29 @@ export async function findNativePdf(z:RuntimeZotero,item:RuntimeItem,signal:Abor
  }finally{await host.IOUtils.remove(path,{ignoreAbsent:true}).catch(()=>{})}
 }
 
+export async function pickLocalPdf(z:RuntimeZotero,item:RuntimeItem,signal:AbortSignal):Promise<boolean>{
+ abortCheck(signal);
+ const doi=normalizeDoi(item.getField('DOI'));
+ const window=z.getMainWindow?.() as unknown as {
+  browsingContext:unknown;
+  Cc:Record<string,{createInstance(iid:unknown):{init(context:unknown,title:string,mode:number):void;appendFilter(label:string,pattern:string):void;open(callback:(value:number)=>void):void;file?:{path:string}}}>;
+  Ci:{nsIFilePicker:{modeOpen:number;returnOK:number}};
+ }|undefined;
+ if(!window?.browsingContext)throw Error('无法打开 PDF 文件选择器');
+ const api=window.Ci.nsIFilePicker,picker=window.Cc['@mozilla.org/filepicker;1']!.createInstance(api);
+ picker.init(window.browsingContext,'选择这篇论文的 PDF',api.modeOpen);
+ picker.appendFilter('PDF','*.pdf');
+ const path=await new Promise<string|null>(resolve=>picker.open(value=>resolve(value===api.returnOK?picker.file?.path??null:null)));
+ abortCheck(signal);if(!path)return false;
+ const header=await nativeHost(z).IOUtils.read(path,{maxBytes:5});
+ if(header.length!==5||![37,80,68,70,45].every((byte,i)=>header[i]===byte))throw Error('选择的文件不是有效 PDF');
+ if(item.deleted||normalizeDoi(item.getField('DOI'))!==doi)throw Error('原条目已变更，请重新选择 PDF');
+ await (item as RuntimeItem&{loadDataType?(type:string):Promise<void>}).loadDataType?.('childItems');
+ if(await primaryLocalPdf(z,item))return false;
+ await cstImportWithoutIndex(z,item,path,signal);
+ return true;
+}
+
 export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof createCstVault>):CstGateway{
  let context:{id:number;dispose():void}|null=null,viewer:Viewer|null=null,registered=false,current:ItemRef|null=null,publisher:CstPublisher|null=null,disposed=false;
  const host=()=>nativeHost(z),native=z as NativeZotero;

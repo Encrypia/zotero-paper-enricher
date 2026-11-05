@@ -1,6 +1,6 @@
 import type {InstitutionAccess,InstitutionConfig} from '../../ui/institution-access.js';
 import type {RuntimeItem,RuntimeZotero} from '../runtime.js';
-import {findNativePdf} from './cst-native.js';
+import {findNativePdf,pickLocalPdf} from './cst-native.js';
 import {primaryLocalPdf} from './primary-pdf.js';
 import {readJsonPref,writeJsonPref,type PrefAccess} from './prefs.js';
 import {normalizeDoi} from '../../modules/storage/index.js';
@@ -8,6 +8,8 @@ import {normalizeDoi} from '../../modules/storage/index.js';
 export const INSTITUTION_KEY='fulltext.institution';
 const defaults:InstitutionConfig={provider:'none',openDoi:true,loginUrl:'',proxyTemplate:''};
 const portals={cstcloud:'https://aai.cstcloud.net/',carsi:'https://www.carsi.edu.cn/'};
+// One successful PDF import has been verified for each of these publishers.
+const verifiedPdfPrefixes=new Set(['10.1007','10.1038','10.1140','10.1186','10.3390','10.1109','10.1088','10.1117']);
 function httpsUrl(value:string):string {
  const url=new URL(value);if(url.protocol!=='https:'||url.username||url.password)throw Error('机构地址必须是无账号密码的 HTTPS 地址');return url.href;
 }
@@ -39,6 +41,24 @@ export function createInstitutionAccess(prefs:PrefAccess,zotero:RuntimeZotero,cs
  const access:InstitutionAccess={
  cst,
  ensureFulltext,
+ async ensureScanFulltext(ref,ctx,position){
+  const item=await zotero.Items?.getByLibraryAndKeyAsync(ref.libraryId,ref.itemKey);
+  const prefix=normalizeDoi(item?item.getField('DOI'):'')?.split('/')[0];
+  if(!prefix||!verifiedPdfPrefixes.has(prefix))return{ok:false,added:false,message:'本条目需手动补充全文'};
+  return ensureFulltext(ref,ctx,position);
+ },
+ importLocalPdf(ref,signal){
+  const task=pending.then(async()=>{
+   if(signal.aborted)throw Error('已停止');
+   const item=await zotero.Items?.getByLibraryAndKeyAsync(ref.libraryId,ref.itemKey);
+   if(!item||item.deleted||item.itemType!=='journalArticle')return{ok:false,message:'原期刊条目已不可用'};
+   await (item as RuntimeItem&{loadDataType?(type:string):Promise<void>}).loadDataType?.('childItems');
+   if(await primaryLocalPdf(zotero,item))return{ok:true,message:'已有本地 PDF'};
+   if(await pickLocalPdf(zotero,item,signal))return{ok:true,message:'PDF 已保存到原条目'};
+   return await primaryLocalPdf(zotero,item)?{ok:true,message:'已有本地 PDF'}:{ok:false,message:'未选择 PDF'};
+  });
+  pending=task.catch(()=>{});return task;
+ },
  read,
  write(config){
   if(!['none','cstcloud','carsi','proxy'].includes(config.provider))throw Error('未知机构认证通道');

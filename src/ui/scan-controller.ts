@@ -56,6 +56,7 @@ export interface ScanControllerOptions {
   readPdfVerified?:(item:ItemRef)=>Promise<boolean>;
   readPdfIssue?:(item:ItemRef)=>Promise<import('./types.js').PdfIdentityIssue|null>;
   resolvePdfIssue?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;createdItems?:ItemRef[]}>;
+  importLocalPdf?:(item:ItemRef,signal:AbortSignal)=>Promise<{ok:boolean;message:string}>;
   verifyPdf?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;hasPdf:boolean;createdItems?:ItemRef[]}>;
   refreshLocalFacts?: (item:ItemRef)=>Promise<{hasFulltext:boolean;fulltextPages?:number|null}>;
   headerSelections?: HeaderSelectionStore;
@@ -86,6 +87,7 @@ export interface ScanControllerOptions {
 export interface ScanController {
   sortReferences(item:ItemRef):Promise<{ok:boolean;message:string}>;
   resolvePdfIssue(item:ItemRef):Promise<{ok:boolean;message:string;createdItems?:ItemRef[]}>;
+  importLocalPdf(item:ItemRef):Promise<{ok:boolean;message:string}>;
   readonly state: ScanWindowState;
   readonly currentJobId: string | null;
   subscribe(listener: (state: ScanWindowState) => void): () => void;
@@ -644,6 +646,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
     if(rows.length)dispatch({type:'pdf_items_inserted',after,rows});
   }
   let resolvingPdf=false;
+  let manualPdfController:AbortController|null=null;
   return {
     async sortReferences(item){
       if(disposed||resolvingPdf||['running','scanning','cancelling'].includes(state.phase))return{ok:false,message:'请先停止当前任务再排序'};
@@ -676,6 +679,25 @@ export function createScanController(options: ScanControllerOptions): ScanContro
         return result;
       }catch(error){return {ok:false,message:sanitizeForUser(String(error))};}
       finally{resolvingPdf=false;}
+    },
+    async importLocalPdf(item){
+      if(disposed||resolvingPdf||['running','scanning','cancelling'].includes(state.phase))return {ok:false,message:'请先结束当前任务再导入 PDF'};
+      if(!options.importLocalPdf)return {ok:false,message:'PDF 导入入口不可用'};
+      resolvingPdf=true;
+      const operation=new AbortController();manualPdfController=operation;
+      try{
+        const result=await options.importLocalPdf(item,operation.signal);
+        if(!result.ok||disposed)return result;
+        const facts=await options.refreshLocalFacts?.(item),key=itemKeyOf(item);
+        const row=state.rows.find(row=>itemKeyOf(row.item)===key);
+        if(row&&facts){
+          options.localFacts??={};
+          options.localFacts[key]={...options.localFacts[key],hasFulltext:facts.hasFulltext,fulltextPages:facts.fulltextPages??null};
+          dispatch({type:'item_updated',row:{...row,localFulltext:facts.hasFulltext,localFulltextPages:facts.fulltextPages??null,fieldMessages:{...row.fieldMessages,fulltext:result.message}}});
+        }
+        return result;
+      }catch(error){return{ok:false,message:sanitizeForUser(String(error))}}
+      finally{resolvingPdf=false;manualPdfController=null}
     },
     get state() {
       return state;
@@ -1058,6 +1080,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
     dispose() {
       disposed = true;
       controller?.abort();
+      manualPdfController?.abort();
       listeners.clear();
     },
   };

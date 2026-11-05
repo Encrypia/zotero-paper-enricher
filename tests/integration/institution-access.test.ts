@@ -38,3 +38,17 @@ test('停止后不继续后续条目，已有本地PDF不下载',async()=>{
  z.Attachments!.getFileResolvers=async()=>[];z.Attachments!.addFileFromURLs=async()=>{calls++;access.stop();return null};
  const message=await access.findSelected();assert.equal(calls,1);assert.match(message,/已停止/);assert.match(message,/已有全文 1 篇/);
 });
+
+test('补全全文仅允许实测通过出版社，其他出版社不启动任何下载',async()=>{
+ const z=createFakeZotero({items:[{key:'BLOCKED',fields:{DOI:'10.1080/example'}},{key:'ALLOWED',fields:{DOI:'10.1088/example'}}]});
+ let native=0,cst=0;
+ z.Attachments!.getFileResolvers=async()=>{native++;return[]};
+ const access=createInstitutionAccess(createMemoryPrefAccess(),z,{ensureFulltext:async()=>{cst++;return{ok:true,added:true,message:'已保存'}}} as unknown as NonNullable<import('../../src/ui/institution-access.js').InstitutionAccess['cst']>);
+ access.write({provider:'cstcloud',openDoi:true,loginUrl:'',proxyTemplate:''});
+ const ctx={jobId:'allowlist',signal:new AbortController().signal} as import('../../src/contracts/jobs.js').JobContext;
+ const blocked=await access.ensureScanFulltext!({libraryId:1,itemKey:'BLOCKED'},ctx,{number:1,total:2});
+ assert.equal(blocked.added,false);assert.equal(native,0);assert.equal(cst,0);
+ // Without a native downloader the approved publisher must still reach the shared CST route.
+ const allowed=await access.ensureScanFulltext!({libraryId:1,itemKey:'ALLOWED'},ctx,{number:2,total:2});
+ assert.equal(allowed.added,true);assert.equal(cst,1);
+});
