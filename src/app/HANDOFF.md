@@ -1235,3 +1235,14 @@ UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器�
 - Chrome 自动下载回传尚未提供。用户选择文件后挂到原条目，不能声称自动捕获浏览器下载。
 - npx tsc -p tsconfig.test.json 通过。node --test 指定 institution-access、native-fulltext-menu、manual-pdf-import、scan-fulltext、scan-window 五个测试文件，共 48 项通过。python build.py 生成 0.3.139，35 个条目。
 - 本机安装核验版本 0.3.139 激活。ZRIBIWYB 未授权来源自动下载跳过，附件 0→0。真实补全窗口全文格展开三个按钮正常，未发起全文解析。实际原生文件选择写入尚待用户选择文件验证，隔离测试已覆盖保存路径。
+
+## 0.3.140 Connector 全文挂靠
+
+- 新增内部适配器 connector-handoff.ts。institutionAccess.openFulltext 为全文格打开浏览器前准备接收任务。Connector 端点原型钩子在应用 start 注册、stop 还原。
+- 对显式任务的单篇 DOI 匹配直接建立原条目的 Connector 会话映射，不调用原生新条目保存，也不调用会覆盖标签、收藏夹的 session.addItem/update。其他保存沿原流程。
+- 接收 saveAttachment/saveStandaloneAttachment 的 PDF 流写入临时文件，只读 5 字节头，经条目 DOI/附件再次核对后用 cstImportWithoutIndex 保存到原条目。直接 PDF 缺可核对标识需用户确认，不解析正文或触发识别。绑定会话忽略快照和其他后台全文解析。
+- 内部 subscribeFulltext 通知扫描窗口，controller.refreshFulltext 只读附件事实刷新对应行。共享公共 contracts 不变。
+- 任务保留 2 小时，操作日志最近 100 条保留在 fulltext.connector.history 及 Zotero 数据目录 paper-enricher/connector-handoff-log.json，不存 Cookie、签名地址或 PDF 文本。
+- 依据本机 Zotero 10.0.6 app/omni.ja 的 server/server_connector.js、saveSession.js、attachments.js 核对接口，同时核对 Zotero 官方 GitHub main。依赖当前 SessionManager/_items 及端点原型，需要随 Zotero 升级回归。
+- npx tsc -p tsconfig.test.json 通过。Connector 6、原机构 5、手动导入 3、全文扫描 3、补全窗口 37，共 54 项直接相关测试通过，窗口断言修正空格及 fake DOM 子节点读取后复跑该文件 37 项通过。
+- 已安装 0.3.140。真实原条目 WNBNL8GV、DOI 10.1016/j.optcom.2010.03.002，无附件，唯一匹配期刊条目 1 个，保留原收藏夹 5 个。已准备接收并打开单篇正常补全窗口，待用户点击浏览器 Connector 后继续验收，不将准备状态称为下载成功。

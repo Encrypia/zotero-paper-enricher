@@ -662,3 +662,10 @@ it('缺PDF的全文格提供浏览器与导入入口，导入刷新原行不创�
  assert.equal(imports,1);assert.equal(controller.state.rows.length,1);assert.equal(controller.state.rows[0]!.localFulltext,true);assert.equal(controller.state.rows[0]!.localFulltextPages,3);
  dispose();
 });
+
+it('Connector保存通知只刷新原行的全文状态，不触发重新补全',async()=>{
+ let available=false;const {doc,controller,dispose}=setup({localFacts:{'1/K1':{hasFulltext:false}},controller:{refreshLocalFacts:async()=>({hasFulltext:available,fulltextPages:available?8:null})}});
+ await controller.refreshLocal();const phase=controller.state.phase;available=true;await controller.refreshFulltext(items[0]!,'Connector PDF 已保存到原条目');
+ assert.equal(controller.state.rows.length,1);assert.equal(controller.state.rows[0]!.localFulltext,true);assert.equal(controller.state.rows[0]!.localFulltextPages,8);
+ assert.ok(node(doc,'rows').children[0]!.children[3]!.findAll(el=>el.textContent==='8 页*').length);assert.equal(controller.state.phase,phase);dispose();
+});

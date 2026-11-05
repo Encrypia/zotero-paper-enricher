@@ -90,6 +90,7 @@ import { assertRuntimeCapabilities, type RuntimeMainWindow, type RuntimeScope, t
 import { createUiBridge } from './ui.js';
 import {createInstitutionAccess} from './adapters/institution-access.js';
 import {bindNativeFulltextMenu} from './adapters/native-fulltext-menu.js';
+import {createConnectorHandoff} from './adapters/connector-handoff.js';
 import {createCstVault} from './adapters/cst-vault.js';
 import {createCstBatch} from './adapters/cst-batch.js';
 import {createCstNativeGateway,cstNativeCipher} from './adapters/cst-native.js';
@@ -391,7 +392,8 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     currentCollection:()=>{const c=zotero.getMainWindow?.()?.ZoteroPane?.getSelectedCollection?.();return c&&typeof c!=='number'?{libraryId:c.libraryID,collectionKey:c.key}:null},
     list:async collection=>{const result=await storage.collections!.listCollectionItems(collection,{includeSubcollections:true},createJobContext('cst-collection',new AbortController().signal));if(result.error)throw Error('收藏夹读取失败');return result.value??[]},
   });
-  const institutionAccess=createInstitutionAccess(prefs,zotero,cst);
+  const connectorHandoff=createConnectorHandoff(zotero,prefs);
+  const institutionAccess=createInstitutionAccess(prefs,zotero,cst,connectorHandoff);
   let unbindNativeFulltextMenu: (()=>void)|undefined;
   const gateway = createZoteroFulltextGateway(zotero);
   const pdfIssues=createPdfIssueStore(prefs);
@@ -683,6 +685,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     storageBackend: backend.id,
     openExternal:(url:string)=>institutionAccess.openUrl(url),
     institutionAccess,
+    connectorHandoff,
     cloudSyncSettings,
     services,
     preferenceStore: preferences,
@@ -901,6 +904,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       const tModules = clock();
       itemColumns.register();
       if(!options.inMemory)unbindNativeFulltextMenu=bindNativeFulltextMenu(zotero,institutionAccess,createJobContext);
+      if(!options.inMemory)connectorHandoff.bind();
       // 启动时已经打开的主窗口不会收到 onMainWindowLoad，这里补挂。
       for (const window of zotero.getMainWindows?.() ?? []) bindColumnPicker(window);
       started = true;
@@ -920,6 +924,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     async stop() {
       unbindNativeFulltextMenu?.();
       unbindNativeFulltextMenu=undefined;
+      connectorHandoff.dispose();
       cst.dispose();
       await cloudSync?.stop();
       // 先取消在跑的任务，再注销界面，最后逆序停止模块。

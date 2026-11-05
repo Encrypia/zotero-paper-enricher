@@ -50,6 +50,7 @@ export interface ScanWindowOptions {
   resolveTitle?: (item: ItemRef) => string | null;
   /** 在系统浏览器里打开链接（窗口脚本用 Zotero.launchURL 提供）；返回 false 表示打不开。 */
   openExternal?: ((url: string) => boolean) | null;
+  openFulltext?:(item:ItemRef,position:{number:number;total:number})=>Promise<void>;
 }
 
 export function readScanArguments(win: DomWindow | null): ScanWindowArguments {
@@ -417,8 +418,11 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       if (reuseDetail) detail.update(sections);
       detail.cell.querySelector('.pdf-issue-menu')?.remove();
       let pdfMenu:DomElement|null=null;
-      const browser=createElement(doc,'button',{text:'在浏览器中打开'});browser.setAttribute('type','button');browser.disabled=!doiUrl||!options.openExternal;
-      browser.addEventListener('click',()=>{if(doiUrl&&!options.openExternal?.(doiUrl))browser.title='无法打开浏览器'});
+      const browser=createElement(doc,'button',{text:'在浏览器中打开'});browser.setAttribute('type','button');browser.disabled=!doiUrl||(!options.openExternal&&!options.openFulltext);
+      browser.addEventListener('click',()=>{
+        if(options.openFulltext){browser.disabled=true;void options.openFulltext(row.item,{number:rowIndex+1,total:state.rows.length}).catch(error=>{pdfMessages.set(key,String(error));render();}).finally(()=>{browser.disabled=false});}
+        else if(doiUrl&&!options.openExternal?.(doiUrl))browser.title='无法打开浏览器';
+      });
       if(row.pdfIssue){
         const issue=row.pdfIssue;pdfMenu=createElement(doc,'div',{className:'pdf-issue-menu'});
         pdfMenu.append(createElement(doc,'p',{text:`条目文献：${issue.itemTitle}`}));

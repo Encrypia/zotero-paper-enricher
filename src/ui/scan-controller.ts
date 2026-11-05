@@ -88,6 +88,7 @@ export interface ScanController {
   sortReferences(item:ItemRef):Promise<{ok:boolean;message:string}>;
   resolvePdfIssue(item:ItemRef):Promise<{ok:boolean;message:string;createdItems?:ItemRef[]}>;
   importLocalPdf(item:ItemRef):Promise<{ok:boolean;message:string}>;
+  refreshFulltext(item:ItemRef,message:string):Promise<void>;
   readonly state: ScanWindowState;
   readonly currentJobId: string | null;
   subscribe(listener: (state: ScanWindowState) => void): () => void;
@@ -679,6 +680,14 @@ export function createScanController(options: ScanControllerOptions): ScanContro
         return result;
       }catch(error){return {ok:false,message:sanitizeForUser(String(error))};}
       finally{resolvingPdf=false;}
+    },
+    async refreshFulltext(item,message){
+      if(disposed)return;
+      const facts=await options.refreshLocalFacts?.(item);
+      if(disposed||!facts)return;
+      const key=itemKeyOf(item),row=state.rows.find(row=>itemKeyOf(row.item)===key);if(!row)return;
+      options.localFacts??={};options.localFacts[key]={...options.localFacts[key],hasFulltext:facts.hasFulltext,fulltextPages:facts.fulltextPages??null};
+      dispatch({type:'item_updated',row:{...row,localFulltext:facts.hasFulltext,localFulltextPages:facts.fulltextPages??null,fieldMessages:{...row.fieldMessages,fulltext:message}}});
     },
     async importLocalPdf(item){
       if(disposed||resolvingPdf||['running','scanning','cancelling'].includes(state.phase))return {ok:false,message:'请先结束当前任务再导入 PDF'};

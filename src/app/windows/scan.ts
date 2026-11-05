@@ -86,6 +86,8 @@ if (!services) {
     readMetricTemplate: async () => (await services.settings.readModule('metrics'))?.fields.find(field => field.field === 'partition')?.template ?? null,
     resolveTitle: (item) => titles[`${item.libraryId}/${item.itemKey}`] ?? null,
     openExternal: args?.openExternal ?? null,
+    openFulltext: args?.institutionAccess?.openFulltext,
   });
-  currentWindow()?.addEventListener('unload',dispose);
+  const unsubscribeFulltext=args?.institutionAccess?.subscribeFulltext?.(event=>{void controller.refreshFulltext(event.item,event.message)});
+  currentWindow()?.addEventListener('unload',()=>{unsubscribeFulltext?.();dispose()});
 }

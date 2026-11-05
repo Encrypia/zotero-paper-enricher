@@ -4,6 +4,7 @@ import {findNativePdf,pickLocalPdf} from './cst-native.js';
 import {primaryLocalPdf} from './primary-pdf.js';
 import {readJsonPref,writeJsonPref,type PrefAccess} from './prefs.js';
 import {normalizeDoi} from '../../modules/storage/index.js';
+import type {ConnectorHandoff} from './connector-handoff.js';
 
 export const INSTITUTION_KEY='fulltext.institution';
 const defaults:InstitutionConfig={provider:'none',openDoi:true,loginUrl:'',proxyTemplate:''};
@@ -19,7 +20,7 @@ export function institutionDoiUrl(config:InstitutionConfig,doi:string):string {
  if(!config.proxyTemplate.includes('{url}')&&!config.proxyTemplate.includes('{doi}'))throw Error('机构代理模板需要包含 {url} 或 {doi}');
  return httpsUrl(config.proxyTemplate.replaceAll('{url}',encodeURIComponent(url)).replaceAll('{doi}',encodeURIComponent(clean)));
 }
-export function createInstitutionAccess(prefs:PrefAccess,zotero:RuntimeZotero,cst?:InstitutionAccess['cst']){
+export function createInstitutionAccess(prefs:PrefAccess,zotero:RuntimeZotero,cst?:InstitutionAccess['cst'],connector?:ConnectorHandoff){
  let busy=false,stopped=false;
  let pending:Promise<unknown>=Promise.resolve();
  const ensureFulltext:NonNullable<InstitutionAccess['ensureFulltext']>=(ref,ctx,position)=>{
@@ -40,6 +41,14 @@ export function createInstitutionAccess(prefs:PrefAccess,zotero:RuntimeZotero,cs
  const read=():InstitutionConfig=>{const value=readJsonPref<Partial<InstitutionConfig>>(prefs,INSTITUTION_KEY,{});return{provider:['none','cstcloud','carsi','proxy'].includes(value.provider??'')?value.provider!:defaults.provider,openDoi:value.openDoi!==false,loginUrl:typeof value.loginUrl==='string'?value.loginUrl:'',proxyTemplate:typeof value.proxyTemplate==='string'?value.proxyTemplate:''};};
  const access:InstitutionAccess={
  cst,
+ subscribeFulltext:connector?.subscribe,
+ async openFulltext(ref,position){
+  if(connector)await connector.prepare(ref,position);
+  const item=await zotero.Items?.getByLibraryAndKeyAsync(ref.libraryId,ref.itemKey),doi=normalizeDoi(item?item.getField('DOI'):'');
+  if(!doi)throw Error('原条目没有有效 DOI');
+  if(!zotero.launchURL)throw Error('浏览器打开通道不可用');
+  zotero.launchURL(institutionDoiUrl(read(),doi));
+ },
  ensureFulltext,
  async ensureScanFulltext(ref,ctx,position){
   const item=await zotero.Items?.getByLibraryAndKeyAsync(ref.libraryId,ref.itemKey);
