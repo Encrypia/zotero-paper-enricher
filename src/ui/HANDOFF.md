@@ -2,6 +2,20 @@
 
 状态：逻辑与状态机已实现并有自动化测试；DOM/XHTML 交互仅实现，尚未人工验收（见“未自动化”）。
 
+## 2026-11-04：0.3.145 国家列表改成下拉，自定义国家可再修改
+
+- 新增 `ui/country-options.ts`：75 个常见国家代码 + `Intl.DisplayNames` 生成 `中文名（代码）`，
+  导出 `commonCountryOptions` / `countryRowValue` / `CUSTOM_COUNTRY_SELECTION` / `isCommonCountryCode`。
+  只在界面层维护代码表，不新增契约，也不从 ui 反向依赖 modules。
+- `ui/dom/affiliation-list.ts`：国家单元格由纯文本框换成「下拉 + 可选名称输入框」。
+  重新打开时自定义名称自动选中「自定义…」并回填，因此**用户新建的国家随时可改**，也能一键换成标准国家；
+  历史数据里的非常见代码补一个「其他代码：XX」选项，不会被吞掉；`显示名称` 列保持只读并重新计算。
+  机构列表的国家列同样使用下拉。
+- `content/affiliation-list.xhtml`：补 `td select` 样式；脚本从 `<head>` 移到 `</body>` 之前
+  （仓库既有检查一直把这条算作失败项）。
+- 验证：`affiliation-list` 6/6，`manual-affiliation-list` 4/4（新增自定义名→标准代码→再改名用例），
+  全量 1477/1483（6 条为基线既有失败，已在发布说明中列出基线比对结果）。
+
 ## 2026-11-03：0.3.131 AI 总结进度读数与布局
 
 - 「第 393/308 篇」：分子取自 `state.items` 的下标（窗口全部条目，含不支持与已完成的），
