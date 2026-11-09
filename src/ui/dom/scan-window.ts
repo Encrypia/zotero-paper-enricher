@@ -231,6 +231,21 @@ function attachRowExpand(tr: DomElement, setOpen: (open: boolean) => void): void
   });
 }
 
+/**
+ * 从进度的第二行里取出「已导入 / 总数」，用于第一行内联显示。
+ *
+ * 引用/被引抓取时第二行长这样：`论文标题 · 参考文献 · OpenAlex 已保存 112/1124`；
+ * 只有总数未知时才退化成「已保存 N 条」，这时只显示条数。
+ */
+export function progressCountSuffix(label: string | null | undefined): string {
+  const detail = label?.split('\n')[1] ?? '';
+  if (!detail) return '';
+  const pair = /(\d+)\s*\/\s*(\d+)/.exec(detail);
+  if (pair) return `（${pair[1]}/${pair[2]}）`;
+  const single = /已保存\s*(\d+)\s*条/.exec(detail);
+  return single ? `（${single[1]} 条）` : '';
+}
+
 export function mountScanWindow(options: ScanWindowOptions): () => void {
   const doc = options.doc ?? currentDocument();
   if (!doc) return () => undefined;
@@ -570,7 +585,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       for(const [index,mark]of changeMarks.get(key)??[])tr.children[index]?.setAttribute('data-change',mark);
       rendered.set(key, { source: row, stamp, tr, detail, manual, hasAbstract });
     }
-    renderProgressItemLog(doc,'rows',state.activeItemKey,state.progress.currentLabel);
+    renderProgressItemLog(doc,'rows',state.activeItemKey,state.progress.currentLabel,progressCountSuffix(state.progress.currentLabel));
   };
 
   for (const { input, toggles } of fieldInputs) {
@@ -594,7 +609,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
   };
   void syncTemplate();
   win?.addEventListener('focus', () => { void syncTemplate(); });
-  const fitHeaders = () => {fitHeaderColumns(doc, 'rows');renderProgressItemLog(doc,'rows',controller.state.activeItemKey,controller.state.progress.currentLabel);};
+  const fitHeaders = () => {fitHeaderColumns(doc, 'rows');renderProgressItemLog(doc,'rows',controller.state.activeItemKey,controller.state.progress.currentLabel,progressCountSuffix(controller.state.progress.currentLabel));};
   fitHeaders();
   win?.addEventListener('load', fitHeaders);
   win?.addEventListener('resize', fitHeaders);

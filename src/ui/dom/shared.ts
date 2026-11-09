@@ -125,14 +125,21 @@ export function bindProgressItemLink(doc:DomDocument,bodyId:string,activeKey:()=
 }
 
 /** Keep the title's truncation width identical to the list; never truncate the field. */
-export function renderProgressItemLog(doc:DomDocument,bodyId:string,key:string|null,label:string|null):void {
+/**
+ * 进度行：`题目—字段（已导入/总数）`。
+ *
+ * `label` 允许两行：第一行显示，第二行（子模块的细节，例如「已保存 112/1124」）进 tooltip。
+ * `suffix` 是给用户直接看的计数后缀（如 `（112/1124）`），挂在字段后面 —— 只在第一行显示
+ * 「题目—文献」会让人以为没有进度。
+ */
+export function renderProgressItemLog(doc:DomDocument,bodyId:string,key:string|null,label:string|null,suffix = ''):void {
  const link=doc.getElementById('progress-log');if(!link)return;
  const visible=label?.split('\n')[0]??'',separator=visible.lastIndexOf('—');
  let title=link.querySelector('.progress-log-title'),field=link.querySelector('.progress-log-field');
  if(!title||!field){title=createElement(doc,'span',{className:'progress-log-title'});field=createElement(doc,'span',{className:'progress-log-field'});link.replaceChildren(title,field);}
  const body=doc.getElementById(bodyId),row=body&&[...body.children].find(row=>row.getAttribute('data-key')===key);
  const node=row?.querySelector('.title-text') as (DomElement&{getBoundingClientRect?():{width:number}})|null;
- title.textContent=node?.textContent??(separator<0?visible:visible.slice(0,separator));field.textContent=separator<0?'':visible.slice(separator);
+ title.textContent=node?.textContent??(separator<0?visible:visible.slice(0,separator));field.textContent=(separator<0?'':visible.slice(separator))+suffix;
  const width=node?.getBoundingClientRect?.().width;if(width&&Number.isFinite(width))title.style.width=`${width}px`;
  link.title=label??'';link.hidden=!key||!label;
 }

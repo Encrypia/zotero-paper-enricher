@@ -10,5 +10,9 @@ test('日志题名使用当前标题列精确宽度，字段是独立不截断�
  row.append(title);body.append(row);
  renderProgressItemLog(doc.asDomDocument(),'rows','1/A',title.textContent+'—参考文献\nPDF 第 4 页');
  assert.equal(link.children[0]!.style.width,'263.75px');assert.equal(link.children[0]!.textContent,title.textContent);assert.equal(link.children[1]!.textContent,'—参考文献');assert.match(link.title,/PDF 第 4 页/);
+ // 计数后缀直接显示在字段后面，而不是只藏在 tooltip 里
+ renderProgressItemLog(doc.asDomDocument(),'rows','1/A',title.textContent+'—参考文献\nOpenAlex 已保存 112/1124','（112/1124）');
+ assert.equal(link.children[1]!.textContent,'—参考文献（112/1124）');
+ assert.match(link.title,/已保存 112\/1124/);
  renderProgressItemLog(doc.asDomDocument(),'rows',null,null);assert.equal(link.hidden,true);
 });

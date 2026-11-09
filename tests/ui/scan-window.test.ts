@@ -290,6 +290,50 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
     dispose();
   });
 
+  it('引用抓取时进度行显示「已导入/总数」，不只显示题目—文献', async () => {
+    let pending = true;
+    const { doc, controller, dispose, mock } = setup({
+      localFacts: { '1/K1': { hasFulltext: true } },
+      controller: {
+        verifyPdf: async () => ({ ok: true, message: '', hasPdf: true }),
+        readPdfVerified: async () => true,
+      },
+    });
+    mock.services.storage.readCitationSummary = async (identity, direction) => succeeded({
+      identity, direction, counts: [], coverage: [], schemaVersion: '1.3.9',
+      count: direction === 'references' ? 1124 : 0, edgeCount: 112,
+      pending: direction === 'references', referenceOrderConfirmed: true,
+    }, provenance);
+    mock.services.citations.fetchEdges = async (identity, direction, _budget, ctx) => {
+      ctx.reportProgress?.({ currentLabel: `${identity.title ?? '题名'} · 参考文献 · OpenAlex 已保存 112/1124` });
+      pending = false;
+      return succeeded({
+        identity, direction, edges: [], budgetReached: false, provenance,
+        coverage: [{ provider: 'openalex', cursor: null, fetched: 112, exhausted: true, truncatedReason: null }],
+      }, provenance);
+    };
+    await controller.refreshLocal();
+    for (const field of ['abstract', 'fulltext', 'metrics', 'affiliation'] as const) controller.toggleField(field, false);
+    const seen: string[] = [];
+    const titles: string[] = [];
+    const stop = controller.subscribe(() => {
+      const log = node(doc, 'progress-log');
+      const text = log.children[1]?.textContent ?? '';
+      if (text) seen.push(text);
+      if (log.title) titles.push(log.title);
+    });
+    await controller.fillGaps();
+    stop();
+    assert.ok(
+      seen.some(text => /文献（112\/1124）/.test(text)),
+      `进度行应显示「题目—文献（112/1124）」：${seen.join(' | ')}`,
+    );
+    // tooltip 里仍保留完整说明（运行结束后进度会被清空，所以要在过程中取）
+    assert.ok(titles.some(title => /已保存 112\/1124/.test(title)), `tooltip 应保留完整说明：${titles.join(' | ')}`);
+    void pending;
+    dispose();
+  });
+
   it('期刊、分区、IF 共用一个表头勾选框，一次关掉三列', async () => {
     const { doc, controller, dispose } = setup();
     await controller.refreshLocal();
