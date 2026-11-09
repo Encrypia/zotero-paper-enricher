@@ -1,6 +1,8 @@
 import {createManualReferenceOrder} from './adapters/manual-reference-order.js';
 import {createManualAffiliationList} from './adapters/manual-affiliation-list.js';
 import {createPdfMismatchHandler,createPdfIdentityWorkflow} from './adapters/pdf-identity.js';
+import {createPdfIdentityPrompt} from './adapters/pdf-identity-dialog.js';
+import {createPdfConfirmationQueue} from './pdf-confirmation-queue.js';
 import {createPdfIssueStore} from './adapters/pdf-issues.js';
 import {createPdfVerificationRecorder,createPdfVerificationLookup,readPdfVerified} from './adapters/pdf-verification.js';
 import {createPdfReferenceLayoutSource} from './adapters/pdf-reference-layout.js';
@@ -366,6 +368,8 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   const events = createEventBus<AppEvents>();
   const now = options.now ?? (() => new Date().toISOString());
   const logger = createAppLogger({ zotero, level: options.logLevel ?? 'info', now });
+ // 确认队列需要独立上下文，因此提前建好工厂（后面的队列/列接线复用同一个）。
+ const createJobContextFrom = createJobContextFactory({ logger, events, now });
 
   const prefs: PrefAccess = options.inMemory ? createMemoryPrefAccess() : createZoteroPrefAccess(zotero);
   let invalidateMetricColumns = () => {};
@@ -403,7 +407,16 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   const readPdfLayout=createPdfReferenceLayoutSource(zotero,undefined,createPdfMismatchHandler(zotero,storage,pdfIssues),createPdfVerificationRecorder(zotero,pdfIssues),createPdfVerificationLookup(zotero,pdfIssues));
   const manualReferenceOrder=createManualReferenceOrder(storage,zotero,undefined,prefs);
   const manualAffiliationList=createManualAffiliationList(storage,zotero);
-  const pdfIdentity=createPdfIdentityWorkflow(zotero,storage,gateway,readPdfLayout,pdfIssues);
+  // 待确认 PDF 进队列：补全不再因为弹窗而停下，窗口一个一个弹。
+  const pdfConfirmationQueue=createPdfConfirmationQueue({
+    ask:createPdfIdentityPrompt(zotero),
+    createContext:id=>createJobContextFrom(id,new AbortController().signal),
+    onSettled:(task,outcome,error)=>{
+      if(error)logger.warn('待确认 PDF 处理失败',{item:task.item,error:error instanceof Error?error.message:String(error)});
+      else if(outcome?.message)logger.info('待确认 PDF 已处理',{item:task.item,message:outcome.message});
+    },
+  });
+  const pdfIdentity=createPdfIdentityWorkflow(zotero,storage,gateway,readPdfLayout,pdfIssues,undefined,pdfConfirmationQueue);
   const pdfText: PdfTextSource = createPdfTextSource(gateway,{guardedExtract:pdfIdentity.guardExtract});
   const fetcher = createZoteroFileFetcher(zotero);
 
@@ -747,7 +760,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   const sharedZotero = zotero as unknown as Record<string, unknown>;
   sharedZotero.paperEnricherApp = paneHandle;
 
-  const createJobContext = createJobContextFactory({ logger, events, now });
+  const createJobContext = createJobContextFrom;
   const queue = createJobQueue({ logger: logger.child('queue'), events, now });
 
   const itemColumns = createItemTreeColumns({

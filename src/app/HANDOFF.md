@@ -1,5 +1,20 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-10：0.3.159 待确认 PDF 排队，补全不再被弹窗卡住
+
+- **队列**（`src/app/pdf-confirmation-queue.ts`）：`enqueue/ pending/ idle`，内部串行 `while` 循环，
+  同一时间只有一个 `ask`；`id`（条目+附件+PDF 题名）去重；`position` 把正在弹窗的那个也算一位。
+- **工作流**（`adapters/pdf-identity.ts`）：`decide` 拆成 `applyAnswer`（选完后的应用）+ `decide`（问再应用）。
+  `verifyItem` 第 7 个参数是队列：有队列时写待确认记录 → `enqueue` → 立刻返回
+  `{ok:false,hasPdf:true,pending:true}`；`settleDecision` 负责「PDF 被移走后重新核对」这步，
+  同步路径与队列路径共用。`guardExtract` 因 `ok=false` 自然不读未确认 PDF。
+- **组合层**：`createJobContextFactory` 提前到 logger 之后创建（队列要用独立上下文），
+  后面的 `createJobContext` 改成引用它，避免重复构造；`onSettled` 写入日志便于排障。
+- **扫描控制器**：`pdfBlocked=!check.ok&&!check.pending`；待确认也把说明写进 `fieldMessages.fulltext`，
+  但不阻断同一批的其他列。
+- **AI 摘要**（`app/ui.ts`）：`pending` 时 `readFulltext=false`，只用摘要，不再抛错整条失败。
+- 验证：`pdf-confirmation-queue` 4/4、`scan-pending` 1/1、`pdf-identity` 8/8；全量 1543 通过 / 6 条既有基线失败。
+
 ## 2026-11-09：0.3.158 中文期刊与国内学位论文走中文路线
 
 - **路线判定**（`src/app/item-route.ts`）：`international` / `chinese-journal` / `thesis`。

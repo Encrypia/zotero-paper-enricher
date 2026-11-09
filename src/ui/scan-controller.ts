@@ -58,7 +58,7 @@ export interface ScanControllerOptions {
   readPdfIssue?:(item:ItemRef)=>Promise<import('./types.js').PdfIdentityIssue|null>;
   resolvePdfIssue?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;createdItems?:ItemRef[]}>;
   importLocalPdf?:(item:ItemRef,signal:AbortSignal)=>Promise<{ok:boolean;message:string}>;
-  verifyPdf?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;hasPdf:boolean;createdItems?:ItemRef[]}>;
+  verifyPdf?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;hasPdf:boolean;pending?:boolean;createdItems?:ItemRef[]}>;
   refreshLocalFacts?: (item:ItemRef)=>Promise<{hasFulltext:boolean;fulltextPages?:number|null}>;
   headerSelections?: HeaderSelectionStore;
   supportsItem?: (item: ItemRef) => Promise<boolean>;
@@ -893,7 +893,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
             let fulltextAdded=false;
             let pdfBlocked=false;let pdfMessage='';
             let pdfChecked=false;
-            const verifyPdf=async(label:string)=>{if(!currentRow?.localFulltext||currentRow.unsupportedReason||!options.verifyPdf||pdfChecked)return;pdfChecked=true;currentColumnLabel=label;dispatch({type:'run_progress',progress:{currentLabel:`${currentRow.label}—${label}`}});const check=await options.verifyPdf(item,itemCtx);if(ctx.signal.aborted)return;await insertPdfItems(item,check.createdItems,itemCtx);pdfBlocked=!check.ok;pdfMessage=check.message;if(!check.hasPdf){currentRow={...currentRow,localFulltext:false,localFulltextPages:null,pdfIssue:null,pdfVerified:false};options.localFacts??={};options.localFacts[key]={...options.localFacts[key],hasFulltext:false};dispatch({type:'item_updated',row:currentRow});}if(pdfBlocked){messages.push(pdfMessage);currentRow={...currentRow,fieldMessages:{...currentRow.fieldMessages,fulltext:pdfMessage}};dispatch({type:'item_updated',row:currentRow});}};
+            const verifyPdf=async(label:string)=>{if(!currentRow?.localFulltext||currentRow.unsupportedReason||!options.verifyPdf||pdfChecked)return;pdfChecked=true;currentColumnLabel=label;dispatch({type:'run_progress',progress:{currentLabel:`${currentRow.label}—${label}`}});const check=await options.verifyPdf(item,itemCtx);if(ctx.signal.aborted)return;await insertPdfItems(item,check.createdItems,itemCtx);pdfBlocked=!check.ok&&!check.pending;pdfMessage=check.message;if(!check.hasPdf){currentRow={...currentRow,localFulltext:false,localFulltextPages:null,pdfIssue:null,pdfVerified:false};options.localFacts??={};options.localFacts[key]={...options.localFacts[key],hasFulltext:false};dispatch({type:'item_updated',row:currentRow});}if(pdfBlocked||check.pending){messages.push(pdfMessage);currentRow={...currentRow,fieldMessages:{...currentRow.fieldMessages,fulltext:pdfMessage}};dispatch({type:'item_updated',row:currentRow});}};
             // PDF 核对与「是否勾选全文」无关：核对通过才会读取 PDF 内容，这是既有安全约定。
             if(SCAN_COLUMNS.some(column=>column.group!=='citations'&&columnEnabled(fields,column.key)))await verifyPdf('全文');
             if(ctx.signal.aborted)break;

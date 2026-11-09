@@ -49,7 +49,7 @@ export interface UiBridgeOptions {
   preferences: UiPreferenceStore;
   logger: JobLogger;
   pdfText: PdfTextSource;
-  verifyPdf?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;hasPdf:boolean;createdItems?:ItemRef[]}>;
+  verifyPdf?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;hasPdf:boolean;pending?:boolean;createdItems?:ItemRef[]}>;
   createContext: (jobId: string, signal?:AbortSignal, onProgress?:(update:Partial<import('../contracts/jobs.js').JobProgress>)=>void) => JobContext;
   /** 每次注册窗口时求值，允许菜单项在启动后变化（13 的运行时在模块启动时创建）。 */
   extraTools?: () => readonly ExtraToolMenuItem[];
@@ -305,9 +305,15 @@ export function createUiBridge(options: UiBridgeOptions) {
       refreshLocalFacts: async (item:ItemRef)=>inspectLocalItem(options.zotero,item),
       supportsItem: async (item: ItemRef) => isSupportedItemType((await inspectLocalItem(options.zotero, item)).itemType),
       loadAiMaterial: async (item: ItemRef, useFulltext: boolean, materialCtx: JobContext) => {
-        if(useFulltext&&options.verifyPdf){const verified=await options.verifyPdf(item,materialCtx);if(!verified.ok)throw Error(verified.message);}
+        let readFulltext=useFulltext;
+        if(useFulltext&&options.verifyPdf){
+          const verified=await options.verifyPdf(item,materialCtx);
+          // 待人工确认时不报错、也不读未核对的 PDF：本次只用摘要，确认后下一次再读。
+          if(verified.pending)readFulltext=false;
+          else if(!verified.ok)throw Error(verified.message);
+        }
 
-        const loaded = await collectLocalMaterials([item], materialCtx, { services: options.services, pdfText: options.pdfText, includeFulltext: useFulltext, maxPages: null, inspectItem: (ref) => inspectLocalItem(options.zotero, ref) });
+        const loaded = await collectLocalMaterials([item], materialCtx, { services: options.services, pdfText: options.pdfText, includeFulltext: readFulltext, maxPages: null, inspectItem: (ref) => inspectLocalItem(options.zotero, ref) });
         return loaded[0]?.material ?? null;
       },
       ...(options.extraWindowArgs?.() ?? {}),

@@ -9,6 +9,8 @@ import {TaskCancelledError} from '../../core/cancellation.js';
 import type {PdfIssueStore} from './pdf-issues.js';
 import {createPdfIdentityPrompt,type PdfIdentityPrompt} from './pdf-identity-dialog.js';
 import {createPdfVerificationRecorder,pdfModifiedTime,readPdfVerified,usablePdfTitle} from './pdf-verification.js';
+import type {PdfConfirmationQueue} from '../pdf-confirmation-queue.js';
+import type {PdfIdentityAnswer} from './pdf-identity-dialog.js';
 export function createPdfMismatchHandler(zotero:RuntimeZotero,storage:StorageService,issues?:PdfIssueStore){
  return async(attachment:AttachmentRef,identity:WorkIdentity,title:string,doi:string|null,ctx:JobContext)=>{
   if(ctx.signal.aborted)throw new TaskCancelledError();
@@ -25,7 +27,7 @@ export function createPdfMismatchHandler(zotero:RuntimeZotero,storage:StorageSer
  };
 }
 export type PdfHeaderReader=(attachment:AttachmentRef,ctx:JobContext,identity?:WorkIdentity,headerOnly?:boolean)=>Promise<ReferenceLayout>;
-export function createPdfIdentityWorkflow(zotero:RuntimeZotero,storage:StorageService,base:FulltextGateway,read:PdfHeaderReader,issues?:PdfIssueStore,ask:PdfIdentityPrompt=createPdfIdentityPrompt(zotero)){
+export function createPdfIdentityWorkflow(zotero:RuntimeZotero,storage:StorageService,base:FulltextGateway,read:PdfHeaderReader,issues?:PdfIssueStore,ask:PdfIdentityPrompt=createPdfIdentityPrompt(zotero),queue?:PdfConfirmationQueue){
  const readIssue=async(item:ItemRef)=>{
   const issue=issues?.read(item);if(!issue)return null;
   if(!usablePdfTitle(issue.pdfTitle)){issues?.write(item,null);return null;}
@@ -35,9 +37,9 @@ export function createPdfIdentityWorkflow(zotero:RuntimeZotero,storage:StorageSe
   if(!parent||!pdf||(pdf.parentID??pdf.parentItemID)!==parent.id||String(parent.getField('title'))!==issue.itemTitle||doi!==(issue.itemDoi??'').toLowerCase()||!await pdf.fileExists()){issues?.write(item,null);return null;}
   return issue;
  };
- const decide=async(item:ItemRef,issue:import('./pdf-issues.js').PdfIdentityIssue,ctx:JobContext)=>{
+ const applyAnswer=async(item:ItemRef,issue:import('./pdf-issues.js').PdfIdentityIssue,answer:PdfIdentityAnswer,ctx:JobContext)=>{
   const before=await pdfModifiedTime(zotero,issue.attachment);
-  const answer=await ask(issue,ctx),choice=typeof answer==='string'?answer:answer.choice;
+  const choice=typeof answer==='string'?answer:answer.choice;
   const manualTitle=typeof answer==='object'?answer.pdfTitle.trim():null;
   if(ctx.signal.aborted)throw new TaskCancelledError();
   if(choice==='unknown')return {ok:false,message:'PDF 对应关系尚未确认，保留 *，下次抓取时重新核验'};
@@ -65,11 +67,12 @@ export function createPdfIdentityWorkflow(zotero:RuntimeZotero,storage:StorageSe
   if(result.value){issues?.write(item,null);issues?.writeVerified?.(item,null);}
   return {ok:!!result.value,createdItems:result.value?[result.value]:[],message:result.value?'已将 PDF 移出原条目，独立建立文献条目':result.note??result.error?.message??'PDF 拆分未完成'};
  };
+ const decide=async(item:ItemRef,issue:import('./pdf-issues.js').PdfIdentityIssue,ctx:JobContext)=>applyAnswer(item,issue,await ask(issue,ctx),ctx);
  const resolveIssue=async(item:ItemRef,ctx:JobContext)=>{
   const issue=await readIssue(item);if(!issue)return {ok:false,message:'异常已失效，请重新核对 PDF'};
   return decide(item,issue,ctx);
  };
- const verifyItem=async(item:ItemRef,ctx:JobContext):Promise<{ok:boolean;message:string;hasPdf:boolean;createdItems?:ItemRef[]}>=>{
+ const verifyItem=async(item:ItemRef,ctx:JobContext):Promise<{ok:boolean;message:string;hasPdf:boolean;pending?:boolean;createdItems?:ItemRef[]}>=>{
   const pdf=(await base.listLocalAttachments(item)).find(a=>a.fileExists&&a.contentType==='application/pdf');if(!pdf)return {ok:true,message:'',hasPdf:false};
   if(issues&&await readPdfVerified(zotero,issues,item))return {ok:true,message:'PDF 对应关系已确认',hasPdf:true};
   const identity=(await storage.resolveIdentity(item,ctx)).value;if(!identity)return {ok:false,message:'条目身份无法核实，未读取 PDF',hasPdf:true};
@@ -79,11 +82,26 @@ export function createPdfIdentityWorkflow(zotero:RuntimeZotero,storage:StorageSe
   if(result.identityMatched===true){issues?.write(item,null);return {ok:true,message:result.identityNote??'',hasPdf:true};}
   issues?.writeVerified?.(item,null);
   const issue=await readIssue(item)??{attachment:pdf.attachment,itemTitle:identity.title??'',itemDoi:identity.doi,pdfTitle:result.documentTitle??'',pdfDoi:null,checkedAt:ctx.now()};
+  if(queue){
+   // 补全不等用户：记下待确认状态就继续跑，窗口由队列一个一个弹。
+   if(issues)issues.write(item,issue);
+   const {queued,position}=queue.enqueue({
+    id:`${item.libraryId}/${item.itemKey}|${issue.attachment.libraryId}/${issue.attachment.itemKey}|${issue.pdfTitle}`,
+    item,issue,
+    apply:(answer,taskCtx)=>applyQueued(item,issue,answer,taskCtx),
+   });
+   return {ok:false,hasPdf:true,pending:true,message:queued?`PDF 待人工确认，已加入确认队列（第 ${position} 位，不影响后面的条目）`:'PDF 待人工确认，已在确认队列中'};
+  }
   const decision=await decide(item,issue,ctx);
-  const stillAttached=(await base.listLocalAttachments(item)).some(a=>a.fileExists&&a.contentType==='application/pdf'&&a.attachment.itemKey===pdf.attachment.itemKey);
+  return settleDecision(item,issue,decision,ctx);
+ };
+ /** 确认结果应用完后，若 PDF 已移走就重新核对一次。 */
+ const settleDecision=async(item:ItemRef,issue:import('./pdf-issues.js').PdfIdentityIssue,decision:{ok:boolean;message:string;createdItems?:ItemRef[]},ctx:JobContext):Promise<{ok:boolean;message:string;hasPdf:boolean;createdItems?:ItemRef[]}>=>{
+  const stillAttached=(await base.listLocalAttachments(item)).some(a=>a.fileExists&&a.contentType==='application/pdf'&&a.attachment.itemKey===issue.attachment.itemKey);
   if(decision.ok&&!stillAttached){const next=await verifyItem(item,ctx);return {...next,createdItems:[...(decision.createdItems??[]),...(next.createdItems??[])],message:[decision.message,next.message].filter(Boolean).join('；')};}
   return {...decision,hasPdf:stillAttached};
  };
+ const applyQueued=async(item:ItemRef,issue:import('./pdf-issues.js').PdfIdentityIssue,answer:PdfIdentityAnswer,ctx:JobContext)=>settleDecision(item,issue,await applyAnswer(item,issue,answer,ctx),ctx);
  const guardExtract=async(attachment:AttachmentRef,maxPages:number|null,ctx:JobContext)=>{
   const pdf=await zotero.Items?.getByLibraryAndKeyAsync(attachment.libraryId,attachment.itemKey) as (RuntimeItem&{parentID?:number})|false|undefined;
   const parentId=pdf&&(pdf.parentID??pdf.parentItemID);if(!parentId)return null;const found=await zotero.Items?.getAsync(parentId);const parent=Array.isArray(found)?found[0]:found;if(!parent)return null;
