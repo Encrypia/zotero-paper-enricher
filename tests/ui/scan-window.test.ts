@@ -266,7 +266,7 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
     const cells = main.findAll((cell) => cell.tag === 'td');
     // 文献 + 摘要/全文/被引/参考文献/Top/国家/机构/期刊名称/分区/IF
     assert.equal(cells.length, 13, '共 13 列');
-    const text = (cell: FakeElement): string => cell.findAll(() => true).map((node) => node.textContent).join('');
+    const text = (cell: FakeElement): string => cell.textContent;
     assert.deepEqual(
       cells.map(text).slice(9, 12),
       ['无', '示例期刊', ''],
@@ -449,6 +449,66 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
   it('摘要没找到时不在单元格下面再写一句提示', () => {
     assert.equal(fieldMessageFor('abstract', '未找到原文摘要：PDF 前 3 页未找到「摘要/Abstract」标题'), null);
     assert.equal(fieldMessageFor('abstract', '摘要查询失败：网络超时'), '摘要查询失败：网络超时');
+  });
+
+  it('已核实的全文在补全途中不会重新冒出 *，也不会因此标绿', async () => {
+    const texts: string[] = [];
+    const { doc, controller, dispose } = setup({
+      localFacts: { '1/K1': { hasFulltext: true } },
+      controller: {
+        readPdfVerified: async () => true,
+        verifyPdf: async () => ({ ok: true, message: '', hasPdf: true }),
+      },
+    });
+    const fulltextCell = () => node(doc, 'rows').children
+      .find(entry => entry.getAttribute('data-key'))!
+      .children[3]!;
+    await controller.refreshLocal();
+    assert.equal(/\*/.test(fulltextCell().textContent ?? ''), false, '已核实：一开始就没有 *');
+    const stop = controller.subscribe(() => texts.push(fulltextCell().textContent ?? ''));
+    // 只跑摘要：其它字段都关掉，确认「别的字段更新」不会把 PDF 核实结果冲掉。
+    for (const field of ['fulltext', 'citations', 'metrics', 'affiliation'] as const) controller.toggleField(field, false);
+    await controller.fillGaps();
+    stop();
+    assert.ok(texts.length, '应有渲染');
+    const starred = texts.filter(text => text.includes('*'));
+    assert.deepEqual(starred, [], `补全途中不应重新出现 *：${texts.join(' | ')}`);
+    assert.equal(fulltextCell().getAttribute('data-change'), null, '没有内容变化，不应标绿');
+    dispose();
+  });
+
+  it('引文补完（+ 消失）时把被引/文献列标绿', async () => {
+    let pending = true;
+    const { doc, controller, dispose, mock } = setup({
+      localFacts: { '1/K1': { hasFulltext: true } },
+      controller: {
+        verifyPdf: async () => ({ ok: true, message: '', hasPdf: true }),
+        readPdfVerified: async () => true,
+      },
+    });
+    mock.services.storage.readCitationSummary = async (identity, direction) =>
+      succeeded({
+        identity, direction, counts: [], coverage: [], schemaVersion: '1.3.9',
+        count: direction === 'references' ? 3 : 0, edgeCount: 0,
+        pending, referenceOrderConfirmed: true,
+      }, provenance);
+    mock.services.citations.fetchEdges = async (identity, direction) => {
+      pending = false;
+      return succeeded({
+        identity, direction, edges: [], budgetReached: false, provenance,
+        coverage: [{ provider: 'openalex', cursor: null, fetched: 0, exhausted: true, truncatedReason: null }],
+      }, provenance);
+    };
+    await controller.refreshLocal();
+    const referencedCell = () => node(doc, 'rows').children
+      .find(entry => entry.getAttribute('data-key'))!
+      .children[5]!;
+    assert.match(referencedCell().textContent ?? '', /\+$/, '一开始带 +');
+    for (const field of ['abstract', 'fulltext', 'metrics', 'affiliation'] as const) controller.toggleField(field, false);
+    await controller.fillGaps();
+    assert.equal(referencedCell().textContent, '3', '+ 消失');
+    assert.equal(referencedCell().getAttribute('data-change'), 'updated', '补齐后应标绿');
+    dispose();
   });
 
   it('没有勾选全文时，仅 PDF 核对状态变化不会把全文格标绿', async () => {

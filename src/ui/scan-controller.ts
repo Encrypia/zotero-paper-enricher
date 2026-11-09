@@ -904,6 +904,14 @@ export function createScanController(options: ScanControllerOptions): ScanContro
                 metrics: field === 'metrics' ? incoming.metrics : currentRow?.metrics ?? incoming.metrics,
                 affiliation: field === 'affiliation' ? incoming.affiliation : currentRow?.affiliation ?? incoming.affiliation,
                 fieldMessages: { ...currentRow?.fieldMessages },
+                /**
+                 * PDF 核对结果不属于扫描字段：`scanItems` 不产出它们，直接展开会把已有的
+                 * `pdfVerified` 冲成 undefined，全文格的 `*` 于是又冒出来（核对完再消失），
+                 * 看起来像内容变了。这里显式保留。
+                 */
+                pdfVerified: incoming.pdfVerified ?? currentRow?.pdfVerified ?? latest?.pdfVerified ?? false,
+                pdfIssue: incoming.pdfIssue ?? currentRow?.pdfIssue ?? latest?.pdfIssue ?? null,
+                newlyCreated: incoming.newlyCreated ?? currentRow?.newlyCreated ?? false,
               };
               dispatch({ type: 'item_updated', row: currentRow });
               return currentRow;
@@ -1004,7 +1012,11 @@ export function createScanController(options: ScanControllerOptions): ScanContro
                 currentRow = fresh && fresh.identity.status !== 'not_requested'
                   ? { ...row, ...fresh, stored: {...fresh.stored,metrics:fresh.stored.metrics.length ? fresh.stored.metrics : row.stored.metrics,affiliation:fresh.stored.affiliation ?? row.stored.affiliation}, abstract: row.abstract, fulltext: row.fulltext, metrics: row.metrics, citations: row.citations, affiliation: row.affiliation, fieldMessages: row.fieldMessages,
                       // 本地事实可能是打开窗口时的旧快照：已知期刊名别被清空。
-                      journalName: fresh.journalName ?? row.journalName ?? null }
+                      journalName: fresh.journalName ?? row.journalName ?? null,
+                      // 本地重读不产出 PDF 核对结果，展开 fresh 会把它们清空，全文格的 * 又会出现。
+                      pdfVerified: fresh.pdfVerified ?? row.pdfVerified ?? false,
+                      pdfIssue: fresh.pdfIssue ?? row.pdfIssue ?? null,
+                      newlyCreated: row.newlyCreated ?? fresh.newlyCreated ?? false }
                   : row;
                 rememberMetrics(currentRow);
                 dispatch({ type: 'item_updated', row: currentRow });

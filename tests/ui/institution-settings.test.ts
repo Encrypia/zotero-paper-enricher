@@ -12,7 +12,8 @@ test('机构设置只保留选择、账号、密码、保存、测试、认证�
  const prefs=createMemoryPrefAccess(),vault=createCstVault(prefs,()=>({encryptString:s=>Buffer.from(s).toString('base64'),decryptString:s=>Buffer.from(s,'base64').toString()}));let tests=0,message='机构认证通过';
  const cst=createCstBatch({prefs,vault,gateway:{async attempt(){throw Error('Settings must not download')},openVerification(){},dispose(){},async testAuthentication(){tests++;return message}},selected:()=>[],currentCollection:()=>null,list:async()=>[]});
  const access=createInstitutionAccess(prefs,createFakeZotero(),cst),doc=new FakeDocument();const host=institutionSettings(doc as unknown as DomDocument,access) as unknown as FakeElement;
- assert.deepEqual(host.findAll(n=>n.tag==='button').map(n=>n.textContent),['保存','测试']);assert.equal(host.findAll(n=>n.getAttribute('type')==='checkbox').length,0);assert.equal(host.findAll(n=>n.tag==='progress').length,0);
+ // 按钮由「文字 + 状态图标 span」组成：比较按钮文字时把图标那种窄字符去掉。
+ assert.deepEqual(host.findAll(n=>n.tag==='button').map(n=>n.textContent.replace(/\s*[?√×!]+$/u,'')),['保存','测试']);assert.equal(host.findAll(n=>n.getAttribute('type')==='checkbox').length,0);assert.equal(host.findAll(n=>n.tag==='progress').length,0);
  const select=host.findAll(n=>n.tag==='select')[0]!;select.value='cstcloud';select.fire('change');
  const account=host.findAll(n=>n.getAttribute('aria-label')==='机构账号')[0]!,password=host.findAll(n=>n.getAttribute('aria-label')==='机构密码')[0]!;
  const save=host.buttonByText('保存')!,check=host.buttonByText('测试')!;

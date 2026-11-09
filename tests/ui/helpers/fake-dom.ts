@@ -9,7 +9,22 @@ import type { DomDocument, DomEvent } from '../../../src/ui/dom/dom-types.js';
 
 export class FakeElement {
   readonly style={width:'',display:''};
-  textContent = '';
+  /**
+   * 与真实 DOM 一致：返回「自身文本 + 子节点文本」。
+   *
+   * 窗口脚本用 `cell.textContent` 判断「这一格的内容变没变」，所以测试里也必须能看到
+   * 子节点（`span`/`a`）里的文字，否则绿色更新标记永远测不出来。
+   * `textContent = x` 相当于用文本节点替换全部子节点（同真实 DOM）。
+   */
+  private ownText = '';
+  get textContent(): string {
+    return this.ownText + this.children.map(child => child.textContent).join('');
+  }
+  set textContent(value: string) {
+    this.ownText = String(value ?? '');
+    for (const node of this.children) node.parent = null;
+    this.children.length = 0;
+  }
   className = '';
   title = '';
   hidden = false;
@@ -46,6 +61,7 @@ export class FakeElement {
   replaceChildren(...nodes: FakeElement[]): void {
     for (const node of this.children) node.parent = null;
     this.children.length = 0;
+    this.ownText = '';
     this.append(...nodes);
   }
   remove(): void {
@@ -94,11 +110,21 @@ export class FakeElement {
     return this.findAll((element) => element.tag === tag)[0] ?? null;
   }
   /** 按可见文字取按钮。 */
+  /**
+   * 按可见文字取按钮。
+   *
+   * 真实界面里按钮常是「文字 + 状态图标 span」，`textContent` 会把图标也带出来；
+   * 这里允许图标后缀，按文字仍能取到按钮。
+   */
   buttonByText(text: string): FakeElement | null {
+    const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const withIcon = new RegExp(`^${escape(text)}\\s*[?√×!✕✓✗]+$`, 'u');
     return (
-      this.findAll(
-        (element) => element.tag === 'button' && element.textContent.trim() === text,
-      )[0] ?? null
+      this.findAll((element) => {
+        if (element.tag !== 'button') return false;
+        const label = element.textContent.trim();
+        return label === text || withIcon.test(label);
+      })[0] ?? null
     );
   }
 }
