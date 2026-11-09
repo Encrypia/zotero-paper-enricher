@@ -194,9 +194,12 @@ export class FakeWindow implements RuntimeMainWindow {
   readonly ZoteroPane: {
     getSelectedItems(): FakeItem[];
     getSelectedCollection(): FakeCollection | null;
+    getSelectedLibraryIDs(): number[];
   };
   private selectedItems: FakeItem[];
   private selectedCollection: FakeCollection | null;
+  /** 选中的文库 ID：右键文库根节点（没有具体收藏夹）时用它枚举整个文库。 */
+  selectedLibraryID = 1;
 
   constructor(state: FakeWindowOptions = {}) {
     this.document.addPopup('zotero-itemmenu');
@@ -213,6 +216,8 @@ export class FakeWindow implements RuntimeMainWindow {
     this.ZoteroPane = {
       getSelectedItems: () => this.selectedItems,
       getSelectedCollection: () => this.selectedCollection,
+      // 真实 Zotero 的 getSelectedLibraryIDs()：没选具体收藏夹（右键「我的文库」）时给文库 ID。
+      getSelectedLibraryIDs: () => [this.selectedCollection?.libraryID ?? this.selectedLibraryID],
     };
   }
 

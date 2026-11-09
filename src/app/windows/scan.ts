@@ -21,7 +21,10 @@ import type { ItemRef } from '../../contracts/identity.js';interface ScanArgs {
   items?: ItemRef[];
   collection?: { libraryId: number; collectionKey: string } | null;
   collectionName?: string | null;
-  mode?: 'selected_items' | 'collection' | 'collection_recursive';
+  mode?: 'selected_items' | 'collection' | 'collection_recursive' | 'library';
+  /** 整个文库范围时的文库 ID 与名称（仅用于文案）。 */
+  libraryId?: number | null;
+  libraryName?: string | null;
   titles?: Record<string, string>;
   localFacts?: Record<string, {
     hasFulltext: boolean;

@@ -142,6 +142,8 @@ export interface RuntimeItemTreeView {
 export interface RuntimeZoteroPane {
   getSelectedItems?(): RuntimeItem[];
   getSelectedCollection?(asID?: boolean): RuntimeCollection | number | false | null;
+  /** 已核对：`ZoteroPane.prototype.getSelectedLibraryIDs()`，返回 0/1 个文库 ID。 */
+  getSelectedLibraryIDs?(): number[];
   selectItem?(itemID: number): Promise<unknown>;
   itemsView?: RuntimeItemTreeView;
 }

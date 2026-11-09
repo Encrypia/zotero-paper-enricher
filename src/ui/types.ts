@@ -15,8 +15,13 @@ import type { OutcomeStatus } from '../contracts/status.js';
  * 通过 ServiceMap 完成，便于在 node:test 中直接验证状态机。
  */
 
-/** 范围模式。收藏夹模式要求调用方先给出条目列表（界面不枚举收藏夹）。 */
-export type ScopeMode = 'selected_items' | 'collection' | 'collection_recursive';
+/**
+ * 范围模式。收藏夹与文库模式都要求调用方先给出条目列表（界面本身不枚举）。
+ *
+ * `library` 表示「整个文库」：在收藏夹树里右键「我的文库」（或群组文库根节点）时使用，
+ * 这类节点没有 collectionKey，所以不能当成收藏夹处理。
+ */
+export type ScopeMode = 'selected_items' | 'collection' | 'collection_recursive' | 'library';
 
 export interface ScopeSelection {
   mode: ScopeMode;
@@ -52,7 +57,7 @@ export function scopeIncludesSubcollections(scope: ScopeSelection): boolean {
 }
 
 export function scopeToJobScope(scope: ScopeSelection): JobScope {
-  const kind: JobScopeKind = scope.mode === 'selected_items' ? 'selected_items' : 'collection';
+  const kind: JobScopeKind = scope.mode === 'collection' || scope.mode === 'collection_recursive' ? 'collection' : 'selected_items';
   return {
     kind,
     itemRefs: dedupeItemRefs(scope.items),
@@ -67,14 +72,25 @@ export function validateScope(scope: ScopeSelection): string[] {
   if (scope.mode === 'selected_items' && scope.items.length === 0) {
     issues.push('请先选择至少一篇文献');
   }
-  if (scope.mode !== 'selected_items' && !scope.collection) {
+  if (scope.mode === 'collection' && !scope.collection) {
     issues.push('请从收藏夹右键进入，或先在 Zotero 中选择收藏夹');
+  }
+  if (scope.mode === 'collection_recursive' && !scope.collection) {
+    issues.push('请从收藏夹右键进入，或先在 Zotero 中选择收藏夹');
+  }
+  // 整个文库：只要文库里有可处理的文献即可，不再要求选收藏夹。
+  if (scope.mode === 'library' && scope.items.length === 0) {
+    issues.push('这个文库中没有可处理的文献');
   }
   return issues;
 }
 
 export function describeScope(scope: ScopeSelection): string {
   if (scope.mode === 'selected_items') return `所选条目（${scope.items.length} 篇）`;
+  if (scope.mode === 'library') {
+    const name = scope.collectionLabel?.trim();
+    return name ? `${name}（全部 ${scope.items.length} 篇）` : `整个文库（${scope.items.length} 篇）`;
+  }
   const suffix = scope.mode === 'collection_recursive' ? '含子收藏夹' : '仅当前收藏夹';
   const name = scope.collectionLabel?.trim() || scope.collection?.collectionKey || '未选择';
   return `收藏夹 ${name}（${suffix}，${scope.items.length} 篇）`;

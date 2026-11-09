@@ -195,6 +195,36 @@ test('菜单命令：文献右键打开补全窗口并带上范围与标题', as
   assert.equal(args.titles['1/ITEM1'], '示例论文一');
 });
 
+test('收藏夹右键但选的是「我的文库」：按整个文库处理，不报未选择收藏夹', async (t) => {
+  const { first } = await boot();
+  t.after(async () => {
+    await shutdown();
+  });
+  // 右键文库根节点：getSelectedCollection() 返回 false，只有文库 ID。
+  first.setSelection([], null);
+
+  const menuElement = menuItem(first.popupChildren('zotero-collectionmenu'), 'pe-scan-menu-collection');
+  menuElement.dispatch('command');
+  await flush(10);
+
+  assert.deepEqual(first.alerts, [], '不应再弹「请先选择文献或收藏夹」');
+  const dialog = first.openDialogs.at(-1);
+  assert.ok(dialog);
+  assert.equal(dialog.url, 'chrome://paper-enricher/content/scan.xhtml');
+  const args = dialog.args as {
+    mode: string;
+    items: Array<{ itemKey: string }>;
+    collection: unknown;
+    collectionName: string | null;
+    libraryId: number | null;
+  };
+  assert.equal(args.mode, 'library', '整个文库用单独的模式，不再当成收藏夹');
+  assert.equal(args.collection, null);
+  assert.equal(args.libraryId, 1);
+  assert.deepEqual(args.items.map((entry) => entry.itemKey).sort(), ['ITEM1', 'ITEM2'], '枚举文库里的全部文献');
+  assert.ok(args.collectionName, '带上文库名称用于文案');
+});
+
 test('菜单命令：收藏夹右键按收藏夹范围枚举条目', async (t) => {
   const { zotero, first } = await boot();
   t.after(async () => {

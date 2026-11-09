@@ -116,6 +116,47 @@ export function createUiBridge(options: UiBridgeOptions) {
     return { libraryId: raw.libraryID, collectionKey: raw.key };
   };
 
+  /**
+   * 收藏夹树里选中的文库（右键「我的文库」/群组文库根节点时使用）。
+   *
+   * 这类节点没有 collectionKey，`getSelectedCollection()` 返回 false，
+   * 但 `getSelectedLibraryIDs()` 会给出文库 ID——右键整个文库要靠它。
+   */
+  const selectedLibraryId = (win: RuntimeMainWindow): number | null => {
+    const ids = win.ZoteroPane?.getSelectedLibraryIDs?.() ?? [];
+    const id = ids.find((value) => typeof value === 'number' && value > 0);
+    if (typeof id === 'number') return id;
+    const userLibraryID = options.zotero.Libraries?.userLibraryID;
+    return typeof userLibraryID === 'number' ? userLibraryID : null;
+  };
+
+  const libraryLabel = (libraryID: number): string | null => {
+    const libraries = options.zotero.Libraries;
+    const found = libraries?.get?.(libraryID);
+    const name = found ? (found.name ?? '').trim() : '';
+    if (name) return name;
+    return libraryID === libraries?.userLibraryID ? '我的文库' : null;
+  };
+
+  /** 整个文库的条目：顶层常规条目（不含附件/笔记子条目，不含已删除）。 */
+  const libraryItems = async (libraryID: number): Promise<ItemRef[]> => {
+    const itemsApi = options.zotero.Items;
+    if (!itemsApi?.getAll) {
+      options.logger.warn('Zotero.Items.getAll 不可用，无法枚举整个文库', { libraryID });
+      return [];
+    }
+    const ids = await itemsApi.getAll(libraryID, true, false, true);
+    const refs: ItemRef[] = [];
+    for (const id of ids) {
+      const ready = await itemsApi.getAsync(id);
+      const item = Array.isArray(ready) ? ready[0] : ready;
+      if (!item || item.deleted) continue;
+      if (!item.isRegularItem()) continue;
+      refs.push({ libraryId: item.libraryID, itemKey: item.key });
+    }
+    return refs;
+  };
+
   /** 收藏夹显示名（界面文案用；取不到时退回 collectionKey）。 */
   const selectedCollectionName = (win: RuntimeMainWindow): string | null => {
     const raw = win.ZoteroPane?.getSelectedCollection?.(false) as { name?: string } | null | undefined;
@@ -166,18 +207,28 @@ export function createUiBridge(options: UiBridgeOptions) {
     const descriptor = WINDOW_DESCRIPTORS[contribution.window];
     const ctx = options.createContext(`window-${contribution.window}`);
     const collection = requireScope && context === 'collection' ? selectedCollection(win) : null;
+    // 收藏夹右键但没选中具体收藏夹 = 右键了「我的文库」/群组文库根节点：按整个文库处理，
+    // 不再报「未选择收藏夹」。
+    const libraryID = requireScope && context === 'collection' && !collection ? selectedLibraryId(win) : null;
+    const libraryMode = libraryID !== null;
     // 收藏夹范围跟随列表上的「显示子收藏夹中的条目」开关，条目数才和右侧列表一致。
     const includeSubcollections = Boolean(collection) && includesSubcollectionItems();
     const items = requireScope
       ? context === 'collection'
         ? collection
           ? await collectionItems(collection, includeSubcollections, ctx)
-          : []
+          : libraryID !== null
+            ? await libraryItems(libraryID)
+            : []
         : selectedItems(win)
       : [];
 
     if (requireScope && !items.length && !collection) {
-      win.alert?.('请先选择文献或收藏夹。');
+      win.alert?.(
+        libraryMode
+          ? '这个文库中没有可处理的文献。'
+          : '请先选择文献或收藏夹（也可以右键「我的文库」处理整个文库）。',
+      );
       return;
     }
 
@@ -190,6 +241,7 @@ export function createUiBridge(options: UiBridgeOptions) {
     });
     const preferences = await options.preferences.read();
     const titles = titlesOf(materials);
+    const libraryName = libraryID !== null ? libraryLabel(libraryID) : null;
     const args = {
       kind: contribution.window,
       services: options.services,
@@ -198,11 +250,15 @@ export function createUiBridge(options: UiBridgeOptions) {
       // 扫描窗口读 items/collection/mode；推荐窗口读 seeds/collection/batchSize。
       items,
       collection,
-      collectionName: collection ? selectedCollectionName(win) : null,
-      mode: context === 'collection'
-        ? (includeSubcollections ? 'collection_recursive' : 'collection')
-        : 'selected_items',
+      collectionName: collection ? selectedCollectionName(win) : libraryName,
+      mode: libraryMode
+        ? 'library'
+        : context === 'collection'
+          ? (includeSubcollections ? 'collection_recursive' : 'collection')
+          : 'selected_items',
       includeSubcollections,
+      libraryId: libraryID,
+      libraryName,
       batchSize: preferences.batchSize,
       seeds: contribution.window === 'recommend' ? await recommendationSeeds(materials, options.services, ctx) : items.map((item) => ({ item, label: titles[`${item.libraryId}/${item.itemKey}`] })),
       titles,

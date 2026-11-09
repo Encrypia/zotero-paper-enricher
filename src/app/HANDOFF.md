@@ -1,5 +1,19 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-09：0.3.147 右键「我的文库」按整个文库处理
+
+- 收藏夹右键原来一律按收藏夹处理：文库根节点没有 collectionKey，`getSelectedCollection(false)` 返回
+  `false`，于是收藏夹为 null、条目清单为空 → 弹「请先选择文献或收藏夹。」/窗口报「请从收藏夹右键进入」。
+- `app/ui.ts` 现在在取不到收藏夹时用 `ZoteroPane.getSelectedLibraryIDs()[0]`（已核对 `zoteroPane.js`）
+  判定文库，并用 `Zotero.Items.getAll(libraryID, true, false, true)` + 逐条 `getAsync` 过滤，
+  枚举顶层常规条目（跳过附件/笔记与已删除）。
+- 新增范围模式 `library`（`ui/types.ts`）：`validateScope` 只要求文库非空，`describeScope` 显示
+  「我的文库（全部 N 篇）」，`scopeToJobScope` 按条目清单提交、不伪造收藏夹。
+  补全窗口参数新增 `libraryId` / `libraryName`。
+- `runtime.ts` 的 `RuntimeZoteroPane` 增加 `getSelectedLibraryIDs?()`。
+- 验证：`bootstrap` 17/17（新增文库右键用例，断言不弹 alert、`mode: 'library'`、条目为全库文献），
+  `scope-label` 6/6（新增 3 条），全量 1485/1491（6 条基线既有失败）。
+
 ## 2026-11-03：0.3.124 排序不再重置插件列宽
 
 - 症状：条目列表里拖好列宽后，点表头切换正序/倒序，插件列宽全部回到默认值。
