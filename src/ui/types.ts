@@ -132,6 +132,21 @@ export const SCAN_COLUMNS = [
   { key: 'impactFactor', group: 'metrics', id: 'field-impactFactor', label: 'IF' },
 ] as const;
 export type ScanColumn = (typeof SCAN_COLUMNS)[number]['key'];
+
+/**
+ * 期刊名称、分区、IF 共用**一个**表头开关。
+ *
+ * 三列来自同一份期刊信息：识别到期刊后，分区与 IF 直接从期刊列表里取，
+ * 拆成三个勾选框只会让用户以为可以单独抓 IF 而不抓分区，实际上来源是同一个查询。
+ * 控制器里仍按列保存状态（便于按列定向补缺），界面这一层统一开/关。
+ */
+export const JOURNAL_METRIC_COLUMNS = ['journalName', 'quartile', 'impactFactor'] as const;
+
+/** 表头上那个共用开关当前是否勾选：三列都启用才算勾选。 */
+export function journalMetricColumnsEnabled(fields: FieldSelection): boolean {
+  return JOURNAL_METRIC_COLUMNS.every(column => columnEnabled(fields, column));
+}
+
 export function columnEnabled(fields: FieldSelection, column: ScanColumn): boolean {
   const group = SCAN_COLUMNS.find(def => def.key === column)!.group;
   return fields[group] !== false && (fields.columns?.[column] ?? column !== 'referenceOrder');

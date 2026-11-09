@@ -13,7 +13,7 @@ import type { CellView, StatusLike } from '../display.js';
 import {REFERENCE_ORDER_ICONS} from '../reference-order.js';
 import type { ScanController } from '../scan-controller.js';
 import { canCancel, canFill, statusLine } from '../scan-state.js';
-import { SCAN_COLUMNS, columnEnabled, itemKeyOf, type ScanField, type ScopeMode, type ScannedItem } from '../types.js';
+import { JOURNAL_METRIC_COLUMNS, SCAN_COLUMNS, columnEnabled, itemKeyOf, journalMetricColumnsEnabled, type ScanColumn, type ScanField, type ScopeMode, type ScannedItem } from '../types.js';
 import type { DomDocument, DomElement, DomWindow } from './dom-types.js';
 import { currentDocument, currentWindow, requireElement } from './dom-types.js';
 import {
@@ -254,7 +254,22 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
   const cancelButton = requireElement(doc, 'btn-cancel');
   bindProgressItemLink(doc,'rows',()=>controller.state.activeItemKey);
   const resetButton = requireElement(doc, 'btn-reset-options');
-  const fieldInputs = SCAN_COLUMNS.map(def => ({ column: def.key, input: doc.getElementById(def.id) }));
+  // 期刊名称 / 分区 / IF 共用表头上的一个开关；其余列各自一个。
+  const journalMetricInput = doc.getElementById('field-journalName')
+    ?? doc.getElementById('field-metrics')
+    ?? doc.getElementById('field-impactFactor');
+  /**
+   * 表头勾选框 → 要切换的列。
+   *
+   * 期刊名称 / 分区 / IF 共用**一个**勾选框（`field-journalName`）：三列的数据来自同一次
+   * 期刊查询，所以只能整体开关；其余列各自一个。
+   */
+  const fieldInputs: Array<{ column: ScanColumn; input: DomElement | null; toggles: readonly ScanColumn[] }> = [
+    ...SCAN_COLUMNS
+      .filter(def => !(JOURNAL_METRIC_COLUMNS as readonly string[]).includes(def.key))
+      .map(def => ({ column: def.key, input: doc.getElementById(def.id), toggles: [def.key] as readonly ScanColumn[] })),
+    { column: 'journalName', input: journalMetricInput, toggles: JOURNAL_METRIC_COLUMNS },
+  ];
 
   /** 手动摘要输入框的草稿：重画列表时保留用户已经粘贴的内容。 */
   const manualDrafts = new Map<string, string>();
@@ -277,8 +292,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
 
   const render = (): void => {
     const state = controller.state;
-    for (const { column, input } of fieldInputs) if (input) { input.checked = columnEnabled(state.fields, column); input.disabled = canCancel(state); }
-    fillButton.disabled = !canFill(state);
+    for (const { column, input } of fieldInputs) if (input) { input.checked = (JOURNAL_METRIC_COLUMNS as readonly string[]).includes(column) ? journalMetricColumnsEnabled(state.fields) : columnEnabled(state.fields, column); input.disabled = canCancel(state); }    fillButton.disabled = !canFill(state);
     cancelButton.disabled = !canCancel(state);
     const notice = statusLine(state);
     setStatusLine(status, notice);
@@ -559,8 +573,14 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
     renderProgressItemLog(doc,'rows',state.activeItemKey,state.progress.currentLabel);
   };
 
-  for (const { column, input } of fieldInputs) {
-    input?.addEventListener('change', () => controller.toggleColumn(column, input.checked));
+  for (const { input, toggles } of fieldInputs) {
+    if (!input) continue;
+    input.addEventListener('change', () => {
+      // 先记住目标值：第一次 toggle 会触发重画，重画会按「三列是否全开」改写 checked，
+      // 如果循环里继续读 input.checked，后两列就会被改成相反的值。
+      const target = input.checked;
+      for (const column of toggles) controller.toggleColumn(column, target);
+    });
   }
   fillButton.addEventListener('click', () => {
     void controller.fillGaps();

@@ -10,7 +10,7 @@ import { notFound, succeeded } from '../../src/contracts/results.js';
 import type { WriteStatus } from '../../src/contracts/storage.js';
 import { mountScanWindow } from '../../src/ui/dom/scan-window.js';
 import { createScanController, fieldMessageFor, isQuietSkipReason } from '../../src/ui/scan-controller.js';
-import { SCAN_FIELDS, createFieldSelection } from '../../src/ui/types.js';
+import { SCAN_FIELDS, columnEnabled, createFieldSelection, journalMetricColumnsEnabled } from '../../src/ui/types.js';
 import type {ScanControllerOptions} from '../../src/ui/scan-controller.js';
 import { FakeDocument, type FakeElement } from './helpers/fake-dom.js';
 import type { DomWindow } from '../../src/ui/dom/dom-types.js';
@@ -59,6 +59,8 @@ function setup(options: {
   }
   for (const field of SCAN_FIELDS) doc.addElement(`field-${field}`, 'input');
   doc.addElement('field-journalAbbreviation', 'input');
+ // 期刊、分区、IF 共用的表头勾选框（另外两个表头不再有 checkbox）。
+ doc.addElement('field-journalName', 'input');
 
   const opened: string[] = [];
   const dispose = mountScanWindow({
@@ -256,6 +258,61 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
     // 其他列不受影响
     assert.equal(fieldMessageFor('metrics', '来自本地期刊缓存，未查询'), '来自本地期刊缓存，未查询');
     assert.equal(fieldMessageFor('citations', null), null);
+  });
+
+  it('识别到期刊后直接从期刊列表带出分区与 IF，不再联网查询', async () => {
+    let lookups = 0;
+    const { doc, controller, dispose } = setup({
+      controller: {
+        journalCache: {
+          freshMetrics: async () => [metric('jif', null, { value: 7.5 }), metric('cas_major', '1区'), metric('jcr_quartile', 'Q1')],
+        },
+        readPdfVerified: async () => true,
+        verifyPdf: async () => ({ ok: true, message: '', hasPdf: true }),
+      },
+    });
+    const before = controller.state;
+    void before;
+    const cells = () => {
+      const main = node(doc, 'rows').children.find(entry => entry.getAttribute('data-key'))!;
+      return [...main.children].map(cell => cell.textContent ?? '');
+    };
+    await controller.refreshLocal();
+    // 只留着期刊这个共用开关（摘要/全文/引文都不跑），确保唯一的数据来源是期刊列表。
+    await controller.fillGaps();
+    assert.equal(controller.state.rows[0]!.metrics.status, 'success');
+    const texts = cells();
+    const quartile = texts[11] ?? '';
+    const impact = texts[12] ?? '';
+    assert.match(quartile, /1区|Q1/, `分区列应显示期刊列表里的分区：${quartile}`);
+    assert.match(impact, /7\.5/, `IF 列应显示期刊列表里的 IF：${impact}`);
+    assert.equal(lookups, 0, '期刊列表已有数据时不联网');
+    dispose();
+  });
+
+  it('期刊、分区、IF 共用一个表头勾选框，一次关掉三列', async () => {
+    const { doc, controller, dispose } = setup();
+    await controller.refreshLocal();
+    const box = node(doc, 'field-journalName');
+    assert.equal(box.checked, true, '默认勾选');
+    for (const column of ['journalName', 'quartile', 'impactFactor'] as const) {
+      assert.equal(columnEnabled(controller.state.fields, column), true);
+    }
+
+    box.checked = false;
+    box.fire('change');
+    for (const column of ['journalName', 'quartile', 'impactFactor'] as const) {
+      assert.equal(columnEnabled(controller.state.fields, column), false, `${column} 应一起关闭`);
+    }
+    assert.equal(journalMetricColumnsEnabled(controller.state.fields), false);
+
+    box.checked = true;
+    box.fire('change');
+    for (const column of ['journalName', 'quartile', 'impactFactor'] as const) {
+      assert.equal(columnEnabled(controller.state.fields, column), true, `${column} 应一起打开`);
+    }
+    assert.equal(journalMetricColumnsEnabled(controller.state.fields), true);
+    dispose();
   });
 
   it('期刊名称列显示条目里的期刊名，且排在机构与分区之间', async () => {

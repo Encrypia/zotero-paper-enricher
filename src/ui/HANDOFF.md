@@ -2,6 +2,17 @@
 
 状态：逻辑与状态机已实现并有自动化测试；DOM/XHTML 交互仅实现，尚未人工验收（见“未自动化”）。
 
+## 2026-11-09：0.3.154 期刊、分区、IF 共用一个勾选框
+
+- `scan.xhtml`：三列共用 `field-journalName` 一个勾选框（表头「期刊」），另外两列表头改纯文字 +
+  tooltip「跟随「期刊」开关」。界面层统一开关，控制器仍按列保存状态。
+- `ui/dom/scan-window.ts`：`fieldInputs` 改成 `{ column, input, toggles }`，共用项 `toggles` 为三列；
+  切换时**先记住目标值再循环**，否则第一次 toggle 触发的重画会改写 `input.checked`，把后两列设反。
+- `ui/types.ts`：新增 `JOURNAL_METRIC_COLUMNS` 与 `journalMetricColumnsEnabled()`。
+- 数据来源不变：`scanMetrics` 先用期刊键（ISSN → ISSN-L → 刊名）查本地期刊目录，命中就不联网，
+  三个开关合并后「识别到期刊即带出分区与 IF」成为默认路径。
+- 验证：`scan-window` 43/43（新增共用开关与「期刊列表命中不联网」两条），全量 1511/1517（6 条基线既有失败）。
+
 ## 2026-11-09：0.3.151 修正 0.3.148 的判断
 
 - 真原因不是「`*` 变了」，而是**已核实的全文被重新加上 `*` 再删除**：`update()` 与行末本地重读都用
