@@ -13,6 +13,8 @@ export interface WebDavDisplay { directory: string; username: string; parentDire
 export interface CloudResponse { status: number; body: string; etag: string | null }
 export interface CloudTransport {
   identity: string;
+  /** 同一云端的旧身份（例如插件目录搬过一次）；命中时仍复用本机基线，避免整份重传。 */
+  identityAliases?: string[];
   /** Absolute collection URL; used for MOVE destinations and atomic creation. */
   directory?: string;
   request(method: 'GET' | 'PUT' | 'MKCOL' | 'MOVE' | 'DELETE', name: string, body?: string, condition?: Record<string, string>): Promise<CloudResponse>;
@@ -20,6 +22,8 @@ export interface CloudTransport {
   ensureDirectory?(): Promise<void>;
   /** Server-side MOVE of the plugin's own legacy files into the new folder; returns moved names. */
   adoptLegacy?(names: string[]): Promise<string[]>;
+  /** Which legacy files still exist after an adoption attempt (used for a precise error). */
+  probeLegacy?(names: string[]): Promise<string[]>;
   /** Verified server-specific atomic create + conditional update, without relaxing overwrite protection. */
   guardedWrite?(body: string, expectedEtag: string | null): Promise<void>;
   acceptsEtag?(etag: string | null): boolean;
@@ -88,6 +92,16 @@ export function createCloudWebDav(zotero: RuntimeZotero, connection: WebDavConne
   const transport: CloudTransport = {
     identity: JSON.stringify([connection.directory, connection.username]),
     directory: connection.directory,
+    /**
+     * 目录变化前的身份也算同一云端。
+     *
+     * 0.3.153 把插件目录从 `<root>/paper-enricher-sync/` 移到 `<root>/zotero/paper-enricher-sync/`，
+     * 而身份里包含目录 —— 升级后 `sameIdentity` 为假，本地基线（以及"把旧目录文件搬过来"的
+     * 采纳逻辑）都会被丢弃，结果是整份快照重新上传。这里列出旧身份，让升级只需要一次 MOVE。
+     */
+    identityAliases: connection.legacyDirectory
+      ? [JSON.stringify([connection.legacyDirectory, connection.username])]
+      : [],
     async request(method, name, body, condition = {}) {
       if (!isSyncFileName(name)) throw new Error('非法同步文件名');
       return send(method, connection.directory + name, name, body, condition);
@@ -112,6 +126,16 @@ export function createCloudWebDav(zotero: RuntimeZotero, connection: WebDavConne
         if ([200, 201, 204].includes(result.status)) moved.push(name);
       }
       return moved;
+    },
+    async probeLegacy(names) {
+      if (!connection.legacyDirectory) return [];
+      const present: string[] = [];
+      for (const name of names) {
+        if (!['data-v2.json', 'settings-v1.json'].includes(name)) throw new Error('非法同步文件名');
+        const existing = await send('GET', connection.legacyDirectory + name, name);
+        if (existing.status === 200) present.push(name);
+      }
+      return present;
     },
     acceptsEtag: safeServerEtag,
     async guardedWrite(body, expectedEtag) {

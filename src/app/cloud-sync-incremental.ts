@@ -9,6 +9,18 @@ const MAX_HEAD_CHARS = 1024 * 1024;
 const MAX_SEGMENTS = 10_000;
 const COMPACT_SEGMENTS = 64;
 const COMPACT_BYTES = 4 * 1024 * 1024;
+/** 段总量要达到快照的这个比例才值得重传整份快照。 */
+const COMPACT_RATIO = 0.5;
+
+/**
+ * 压缩阈值：段总量到这个字节数才值得重传快照。
+ *
+ * 压缩要上传一份完整快照（本机约 29 MB），换来的只是别处少下载几个小段；
+ * 所以除了 4 MB 下限，还要求达到当前快照大小的一半 —— 大库不会因为几 MB 的改动就整份重传。
+ */
+export function compactThreshold(snapshotSize: number): number {
+  return Math.max(COMPACT_BYTES, Math.floor(Math.max(0, snapshotSize) * COMPACT_RATIO));
+}
 
 export interface RemoteFileRef { file: string; revision: number; hash: string; size: number }
 export interface RemoteHead { format: typeof HEAD_FORMAT; version: 3; revision: number; snapshot: RemoteFileRef; segments: RemoteFileRef[] }
@@ -237,16 +249,23 @@ export async function writeIncrementalRemote(options: WriteOptions): Promise<Rem
   let nextHead: RemoteHead = { ...head, revision, segments: [...head.segments, segment] };
   const segmentBytes = nextHead.segments.reduce((total, entry) => total + entry.size, 0);
   let obsolete: RemoteFileRef[] | null = null;
-  if (nextHead.segments.length >= COMPACT_SEGMENTS || segmentBytes >= COMPACT_BYTES) {
+  if (nextHead.segments.length >= COMPACT_SEGMENTS || segmentBytes >= compactThreshold(head.snapshot.size)) {
     const snapshotBody = encodeSyncDocument(data, 2);
-    const snapshotName = uniqueName('snapshot', revision);
-    await putImmutableFile(transport, snapshotName, snapshotBody);
-    nextHead = {
-      ...nextHead,
-      snapshot: { file: snapshotName, revision, hash: contentHash(snapshotBody), size: textSize(snapshotBody) },
-      segments: [],
-    };
-    obsolete = [head.snapshot, ...head.segments, segment];
+    const snapshotHash = contentHash(snapshotBody);
+    if (snapshotHash === head.snapshot.hash) {
+      // 内容和现有快照完全一样：只把段清掉、把快照的版本号推到当前 revision，不重传正文。
+      nextHead = { ...nextHead, snapshot: { ...head.snapshot, revision }, segments: [] };
+      obsolete = [...head.segments, segment];
+    } else {
+      const snapshotName = uniqueName('snapshot', revision);
+      await putImmutableFile(transport, snapshotName, snapshotBody);
+      nextHead = {
+        ...nextHead,
+        snapshot: { file: snapshotName, revision, hash: snapshotHash, size: textSize(snapshotBody) },
+        segments: [],
+      };
+      obsolete = [head.snapshot, ...head.segments, segment];
+    }
   }
   const written = await writeCloudFile(transport, HEAD_FILE, JSON.stringify(nextHead), remote.etag);
   if (obsolete) {

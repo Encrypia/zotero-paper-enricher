@@ -50,8 +50,10 @@ export function createCloudSync(options: CloudSyncOptions) {
       const transport = await options.connect();
       const initial = validateSnapshot(await local.capture());
       const saved = await readState('checkpoint') as Checkpoint | null;
-      const sameIdentity = Boolean(saved && saved.identity === transport.identity);
-      const base = sameIdentity ? validateSnapshot(saved!.base) : null;
+      const sameIdentity = Boolean(saved && (saved.identity === transport.identity
+        || (transport.identityAliases ?? []).includes(saved.identity)));
+      // 身份来自旧目录时，本地基线仍然有效（云端还是同一个），只是文件在旧位置。
+      let base = sameIdentity ? validateSnapshot(saved!.base) : null;
       const savedRevision = sameIdentity && Number.isInteger(saved!.revision) ? saved!.revision! : null;
       const savedFingerprint = sameIdentity && typeof saved!.fingerprint === 'string' ? saved!.fingerprint : null;
       const ensureDirectory = async () => {
@@ -76,6 +78,17 @@ export function createCloudSync(options: CloudSyncOptions) {
           await ensureDirectory();
           const moved = await transport.adoptLegacy(['data-v2.json', 'settings-v1.json']);
           if (moved.length) read = await readRemote();
+          else {
+            const leftovers = (await transport.probeLegacy?.(['data-v2.json', 'settings-v1.json'])) ?? [];
+            if (leftovers.length) {
+              throw new Error(
+                `网盘不允许移动旧的同步文件，已停止上传。请手动把旧目录 paper-enricher-sync/ 中的 ${leftovers.join('、')} `
+                + '移到 zotero/paper-enricher-sync/ 后再同步；这样不会重传整份数据。',
+              );
+            }
+            // 旧目录确实没有文件：这就是一个空云端，按首次上传处理（不会覆盖任何内容）。
+            base = null;
+          }
         }
         remote = read.data;
         remoteHead = read.head;

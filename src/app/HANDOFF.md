@@ -1,5 +1,30 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-09：0.3.155 云同步降流量（换目录不重传、压缩看比例）
+
+- **身份别名**：`CloudTransport.identityAliases`（旧目录身份）。`cloud-sync.ts` 的 `sameIdentity`
+  接受别名命中，`base` 因此保留，`adoptLegacy` 在目录搬迁后仍会执行 → 首次同步零大文件上传，
+  旧目录的 `data-v2.json` 直接成为新目录的快照（只 MOVE，不重传）。
+- **采纳失败要说清楚**：MOVE 被拒且旧文件仍在时，报出文件名与手动迁移路径（不静默重传）；
+  旧目录确实为空才按空云端首次上传（不再误报「原有云端同步文件已丢失」）。
+- **压缩阈值**：`compactThreshold(size) = max(4 MB, size/2)`；`segments >= 64` 仍是另一条触发条件。
+  压缩前比对内容哈希，与现有快照相同则只清段并推进 `snapshot.revision`（head 校验要求
+  `snapshot.revision + segments 数 = revision`，复用文件时这一项必须一起更新）。
+- 实测背景（本机）：checkpoint 29.2 MB / 440 key（record 407）；可同步的四类记录
+  `citations` 1257 条 6.5 MB、`metrics` 383 条 1.6 MB、`ai_note` 320 条 0.3 MB、`keyword_index` 14 条 0.03 MB；
+  `affiliation`（623 条 5.4 MB）与 `abstract`（417 条）**不参与**云同步。
+- 验证：`cloud-webdav-legacy` 4/4、`cloud-sync-incremental` 11/11、云同步 7 个文件 62/62；全量 1515/1521。
+
+### P3 评估：要不要做成「对象级/日志链」同步（本次未改代码）
+
+- 现状已满足「只传变化」：段文件 = 变化的 key 的 diff；空闲同步只 GET 一个小 head。
+- 与 Zotero 的真正差距是**粒度**：一次改动会带整条记录（`citations` 单条约 5 KB、`metrics` 类似），
+  且压缩时仍要整份快照。要做到字段级，需要把记录拆成按对象不可变文件 + 日志链（head 只指向最新段、
+  段内带 `previous`），并把 schema 升到 v4。
+- 代价与风险：head/段格式迁移、旧客户端兼容、多机链式读取成本（每个段一次 GET）、压缩逻辑重写；
+  收益只在大记录频繁小改时明显（例如引文边逐页追加）。
+- 建议触发条件：出现「单条记录 > 1 MB」或「月上传流量持续紧张」时再做；届时按独立版本 + 迁移测试推进。
+
 ## 2026-11-09：0.3.149 网盘 403 区分流量与授权
 
 - 排查「坚果云是否因流量上限停止」时发现：`checkCloudStatus()` 把 401 与 403 一律说成

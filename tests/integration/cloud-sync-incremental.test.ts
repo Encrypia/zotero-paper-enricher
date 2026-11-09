@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readIncrementalRemote, writeIncrementalRemote, HEAD_FILE, contentHash, textSize, type RemoteRead } from '../../src/app/cloud-sync-incremental.js';
+import { readIncrementalRemote, writeIncrementalRemote, compactThreshold, HEAD_FILE, contentHash, textSize, type RemoteRead } from '../../src/app/cloud-sync-incremental.js';
 import { encodeSyncDocument, stable, type SyncSnapshot } from '../../src/app/cloud-sync-model.js';
 import type { CloudResponse, CloudTransport } from '../../src/app/adapters/cloud-webdav.js';
 
@@ -146,6 +146,35 @@ test('达到阈值后压缩为快照并清理旧段，后续仍能恢复', async
   assert.equal(stable(restored.data), stable(data));
 });
 
+test('压缩阈值随快照大小走，大库不会因为几 MB 改动就整份重传', () => {
+  // 小库：保持 4 MB 下限，别因为快照小就频繁压缩。
+  assert.equal(compactThreshold(1_000), 4 * 1024 * 1024);
+  assert.equal(compactThreshold(4 * 1024 * 1024), 4 * 1024 * 1024);
+  // 大库：要求段总量达到快照的一半。
+  assert.equal(compactThreshold(12 * 1024 * 1024), 6 * 1024 * 1024);
+  assert.equal(compactThreshold(30 * 1024 * 1024), 15 * 1024 * 1024);
+});
+
+test('压缩时若快照内容与现有快照完全一致，只清段不重传正文', async () => {
+  const remote = new Remote();
+  let state = await write(remote, { 'ui:batchSize': 1 }, await read(remote, null, null));
+  const beforeSnapshot = snapshotNames(remote);
+  assert.equal(beforeSnapshot.length, 1);
+  const beforeBody = remote.files.get(beforeSnapshot[0]!)!.body;
+  let data: SyncSnapshot = { 'ui:batchSize': 1 };
+  // 反复改同一个值 64 次（偶数次 → 最终内容回到快照状态），把段数推到 64 触发压缩。
+  for (let index = 0; index < 64; index++) {
+    data = { 'ui:batchSize': index % 2 === 0 ? 2 : 1 };
+    state = await write(remote, data, await read(remote, data, null, true));
+  }
+  assert.equal(stable(data), stable({ 'ui:batchSize': 1 }), '最终内容与快照一致');
+  assert.equal(state.head.revision, 65);
+  assert.equal(state.head.segments.length, 0, '压缩确实发生了（段已清空）');
+  assert.equal(snapshotNames(remote).length, 1, '内容相同就没有新增快照文件');
+  assert.equal(remote.files.get(beforeSnapshot[0]!)!.body, beforeBody, '旧快照正文未被改写');
+  const restored = await read(remote, null, null, true);
+  assert.equal(stable(restored.data), stable({ 'ui:batchSize': 1 }));
+});
 test('旧 data-v2 迁移为初始快照时不重传正文，优先 MOVE 旧文件', async () => {
   const remote = new Remote();
   remote.directory = 'https://dav.example.invalid/zotero/paper-enricher-sync/';
