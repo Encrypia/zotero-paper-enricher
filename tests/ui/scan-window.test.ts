@@ -451,6 +451,30 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
     assert.equal(fieldMessageFor('abstract', '摘要查询失败：网络超时'), '摘要查询失败：网络超时');
   });
 
+  it('没有勾选全文时，仅 PDF 核对状态变化不会把全文格标绿', async () => {
+    let verified = false;
+    let verifyCalls = 0;
+    const { doc, controller, dispose } = setup({
+      localFacts: { '1/K1': { hasFulltext: true } },
+      controller: {
+        readPdfVerified: async () => verified,
+        verifyPdf: async () => { verifyCalls += 1; verified = true; return { ok: true, message: '', hasPdf: true }; },
+      },
+    });
+    await controller.refreshLocal();
+    controller.toggleField('fulltext', false);
+    const fulltextCell = () => node(doc, 'rows').children
+      .find(entry => entry.getAttribute('data-key'))!
+      .children[3]!;
+    const before = fulltextCell().textContent ?? '';
+    await controller.fillGaps();
+    assert.equal(verifyCalls, 1, 'PDF 核对照旧进行（核对通过才允许读 PDF）');
+    const after = fulltextCell().textContent ?? '';
+    assert.equal(after.replace(/\*$/, '').trim(), before.replace(/\*$/, '').trim(), '页数/有无一个字都没变');
+    assert.equal(fulltextCell().getAttribute('data-change'), null, '只有 * 变化，不应标绿');
+    dispose();
+  });
+
   it('进度更新保留其他行、输入框、草稿与滚动位置；运行中手动保存立即更新', async () => {
     const { doc, controller, dispose, mock } = setup();
     await controller.refreshLocal();

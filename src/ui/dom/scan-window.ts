@@ -537,9 +537,16 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       const baseline = initialValues.get(key);
       if (!baseline) initialValues.set(key, values);
       else [...tr.children].slice(2).forEach((cell, i) => {
+        /**
+         * 比较时先抹掉 `+`、`*` 这类状态标记。
+         *
+         * 全文格的 `*` 只表示「PDF 与条目的对应关系尚未核实」，核实完就消失，
+         * 页数一个字都没变；以前按原始文字比较，于是没勾选全文也会被标成绿色，
+         * 看起来像「内容变了」。现在只有正文本身（页数/字数/名称…）变化才算更新。
+         */
         const clean = (value: string) => value.replace(/[+*]/g, '').trim();
         const present = (value: string) => !/^(?:|无|无粘贴|—|失败|查询失败|未查询|\?)$/.test(clean(value));
-        if (values[i] !== baseline[i] && present(values[i] ?? '') && cell.className.includes('cell-value')) {
+        if (clean(values[i] ?? '') !== clean(baseline[i] ?? '') && present(values[i] ?? '') && cell.className.includes('cell-value')) {
           const mark=present(baseline[i] ?? '') ? 'updated' : 'added';
           let marks=changeMarks.get(key);if(!marks){marks=new Map();changeMarks.set(key,marks)}marks.set(i+2,mark);
           cell.setAttribute('data-change',mark);
