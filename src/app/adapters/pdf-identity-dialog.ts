@@ -1,7 +1,7 @@
 import type {RuntimeZotero} from '../runtime.js';
 import type {JobContext} from '../../contracts/jobs.js';
 import type {PdfIdentityIssue} from './pdf-issues.js';
-export type PdfIdentityChoice='split'|'match'|'unknown';
+export type PdfIdentityChoice='split'|'match'|'unknown'|'delete';
 export type PdfIdentityAnswer=PdfIdentityChoice|{choice:PdfIdentityChoice;pdfTitle:string};
 export type PdfIdentityPrompt=(issue:PdfIdentityIssue,ctx:JobContext)=>Promise<PdfIdentityAnswer>;
 /** Non-modal: the user can inspect the PDF in Zotero before choosing. Closing means unknown. */

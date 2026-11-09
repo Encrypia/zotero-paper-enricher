@@ -4,7 +4,7 @@ import {createMockJobContext} from '../../src/contracts/mocks/index.js';
 import type {RuntimeZotero} from '../../src/app/runtime.js';
 const issue={attachment:{libraryId:1,itemKey:'PDF'},itemTitle:'Original title',itemDoi:null,pdfTitle:'Different PDF title',pdfDoi:null,checkedAt:'2026-10-29'};
 test('非模态比较窗口可打开PDF，三个选择、关窗与停止均只返回一次',async()=>{
- for(const action of ['split','match','unknown','close','abort']as const){
+ for(const action of ['split','match','unknown','delete','close','abort']as const){
   let args:{issue:typeof issue;choose(value:string):void;openPdf():Promise<void>}|undefined,closes=0,opened=0;const events=new Map<string,(event?:{target?:{URL?:string}})=>void>(),ctx=createMockJobContext();
   const zotero={Items:{getByLibraryAndKeyAsync:async()=>({id:8})},getMainWindow:()=>({ZoteroPane:{viewAttachment:async(ids:number[])=>{assert.deepEqual(ids,[8]);opened++;}},openDialog:(url:string,_name:string,features:string,value:typeof args)=>{assert.match(url,/pdf-identity.xhtml/);assert.doesNotMatch(features,/modal/);args=value;return{close(){closes++;events.get('unload')?.()},addEventListener(type:string,fn:(event?:{target?:{URL?:string}})=>void){events.set(type,fn)}}}})}as unknown as RuntimeZotero;
   const pending=createPdfIdentityPrompt(zotero)(issue,ctx);assert.ok(args);events.get('unload')!({target:{URL:'about:blank'}});assert.equal(closes,0);assert.equal(args.issue.itemTitle,issue.itemTitle);await args.openPdf();assert.equal(opened,1);

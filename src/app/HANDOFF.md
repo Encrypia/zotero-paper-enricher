@@ -1,5 +1,19 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-09：0.3.157 PDF 核对窗口支持空标题与「PDF损坏」
+
+- **空标题不再点不动**：`src/app/windows/pdf-identity.ts` 的 `split` 按钮去掉了按标题启停的禁用逻辑，
+  改为点击时校验——空标题只写状态提示（「请先在下方填写 PDF 题名，再点标题不符」），不关窗；填了才 `choose('split', title)`。
+- **新增「PDF损坏」**：`src/ui/content/pdf-identity.xhtml` 在「标题符合」与「保持现状」之间加 `#broken`；
+  `PdfIdentityChoice` 增加 `'delete'`；`decide()` 的新分支用 `zotero.Items.trashTx([pdf.id])` 移到回收站
+  （可撤销），随后**复查 `fileExists()`**：仍存在则明确报失败并要求手动删除，删掉才清 `issues.write/writeVerified`，
+  让下次补全重新取全文。`decide()` 返回 `ok:false` 是刻意的——附件已不在，`verifyItem` 末尾的
+  `stillAttached` 检查会把 `hasPdf` 置 false 并继续按「无 PDF」流程走。
+- **可测性**：窗口脚本改为导出 `mountPdfIdentityWindow(win)`，只在 `runtime.document` 存在时自动挂载；
+  测试用假 document/window 驱动按钮。
+- 验证：`pdf-identity-window` 4/4、`pdf-identity` 8/8（含新增 delete 用例：trashTx 被调用、issue 清除、
+  文件仍在时报「手动删除」）、`pdf-identity-dialog` 2/2；`packaging` 3/3。
+
 ## 2026-11-09：0.3.155 云同步降流量（换目录不重传、压缩看比例）
 
 - **身份别名**：`CloudTransport.identityAliases`（旧目录身份）。`cloud-sync.ts` 的 `sameIdentity`

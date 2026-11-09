@@ -50,6 +50,15 @@ export function createPdfIdentityWorkflow(zotero:RuntimeZotero,storage:StorageSe
    await createPdfVerificationRecorder(zotero,issues)(issue.attachment,identity,ctx);
    return {ok:await readPdfVerified(zotero,issues,item),message:'已由用户确认 PDF 对应当前条目'};
   }
+  if(choice==='delete'){
+   // 用户判定 PDF 损坏：移到回收站（可撤销），并清掉核对记录，让下次补全重新取全文。
+   const trash=zotero.Items?.trashTx;
+   if(!trash)return {ok:false,message:'当前 Zotero 不支持删除附件，请从附件里手动删除损坏的 PDF'};
+   try{await trash.call(zotero.Items,[pdf.id]);}catch(error){return {ok:false,message:`删除损坏 PDF 失败：${(error as Error)?.message??String(error)}`};}
+   if(await pdf.fileExists())return {ok:false,message:'删除损坏 PDF 失败，文件仍在；请从 Zotero 附件里手动删除'};
+   issues?.write(item,null);issues?.writeVerified?.(item,null);
+   return {ok:false,message:'已把损坏的 PDF 移到回收站；下次补全会重新获取全文'};
+  }
   const pdfTitle=manualTitle??issue.pdfTitle;
   if(!(manualTitle!==null?pdfTitle.length>0:usablePdfTitle(pdfTitle))||!storage.splitMismatchedPdf)return {ok:false,message:'PDF 题名或拆分通道不可用，保留 *'};
   const result=await storage.splitMismatchedPdf({item,attachment:issue.attachment,pdfTitle,pdfDoi:issue.pdfDoi,expectedTitle:issue.itemTitle,userConfirmed:true},ctx);

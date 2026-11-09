@@ -39,6 +39,23 @@ test('全文提取在标题核对失败时不会读取正文；通过后才读�
 });
 
 
+test('「PDF损坏」把附件移到回收站并清除待确认记录；文件仍在时报失败',async()=>{
+ const mock=createMockServices(),ctx=createMockJobContext(),ref=fixtureItemRef(),attachment={libraryId:1,itemKey:'PDF'};
+ const store=createPdfIssueStore(createMemoryPrefAccess());
+ let trashed:string[]=[],exists=true,trashWorks=true;
+ const pdf={id:3,key:'PDF',libraryID:1,parentID:2,attachmentContentType:'application/pdf',fileExists:async()=>exists,attachmentModificationTime:Promise.resolve(1000)};
+ const parent={id:2,getAttachments:()=>[3],getField:(field:string)=>field==='title'?'Original article title':null};
+ const zotero={Items:{getByLibraryAndKeyAsync:async(_lib:number,key:string)=>key==='PDF'?pdf:parent,getAsync:async()=>pdf,trashTx:async(ids:number[])=>{trashed.push(...ids.map(String));if(trashWorks)exists=false;}}}as unknown as RuntimeZotero;
+ mock.services.storage.resolveIdentity=async()=>succeeded(fixtureIdentity({item:ref,title:'Original article title'}),fixtureProvenance());
+ const base={listLocalAttachments:async()=>exists?[{attachment,fileExists:true,contentType:'application/pdf'}]:[]}as unknown as FulltextGateway;
+ const flow=createPdfIdentityWorkflow(zotero,mock.services.storage,base,async()=>({references:[],complete:false,pagesRead:1,note:'',documentTitle:'Different PDF title',identityMatched:false}),store,async()=>'delete');
+ const result=await flow.verifyItem(ref,ctx);
+ assert.deepEqual(trashed,['3']);assert.equal(result.hasPdf,false);assert.match(result.message,/回收站/);
+ assert.equal(store.read(ref),null);assert.equal(store.readVerified?.(ref),null);
+ exists=true;trashWorks=false;
+ assert.match((await flow.verifyItem(ref,ctx)).message,/手动删除/);assert.deepEqual(trashed,['3','3']);
+});
+
 test('待确认PDF：暂不清楚反复提示、人工符合持久去星、已确认不再读首页',async()=>{
  const mock=createMockServices(),ctx=createMockJobContext(),ref=fixtureItemRef(),attachment={libraryId:1,itemKey:'PDF'},identity=fixtureIdentity({item:ref,title:'Original article title'});
  const store=createPdfIssueStore(createMemoryPrefAccess());let reads=0,asks=0,choice:'match'|'unknown'='unknown';
