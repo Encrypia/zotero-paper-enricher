@@ -1,5 +1,28 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-09：0.3.158 中文期刊与国内学位论文走中文路线
+
+- **路线判定**（`src/app/item-route.ts`）：`international` / `chinese-journal` / `thesis`。
+  判据只用 `language`（`zh…`）、`itemType==='thesis'` 与**刊名**中文占比 ≥0.3；
+  **不看题名**——英文论文常被改成中文译名，按题名判定会误判（首版这么写，全量测试里
+  「场景·仅摘要/仅 PDF/无 DOI/多页引文/限流」5 条用例直接失败，已改正）。
+- **服务层按路线切换**（`src/app/route-services.ts` + `composition.ts`）：
+  - 摘要/机构：同一套服务建两个实例，中文实例用 `createChinaRouteSettings` 把该字段里的海外内置来源
+    （abstract：crossref/openalex/europepmc/semantic_scholar/datacite/pubmed/publisher_page；
+    affiliation：openalex/pubmed/crossref）标成 `enabled:false`，自定义来源、本地 PDF、Zotero 翻译器与用户顺序原样保留。
+  - 引文：`routeFromIdentity` 判为中文时返回 `not_requested` + 说明，不请求任何来源。
+  - 全文：没有自定义全文来源时中文条目直接 `not_found` + 说明；有自定义来源才走原服务（模板需要 DOI/题名）。
+- **指标**：`live-metrics` 增加「无刊名直接不适用」；`writeMetrics` 只在 `metrics.length>0` 时写，
+  中文刊不再在期刊目录留下空记录（已用「先回退修复、确认用例失败」的方式验证）。
+- **学位论文放开**：`SUPPORTED_ITEM_TYPES=['journalArticle','thesis']` 统一替换 5 处硬编码
+  （composition 选中过滤、`ui.supportsItem`、AI 材料、原生全文菜单、`importLocalPdf`）。
+  `institution-access.findSelected`（批量找全文）仍只跑期刊论文：那是 DOI 流程，学位论文走本地 PDF/中文库。
+- **机构权限检索（半自动）**：`src/app/cn-library.ts` 生成 CNKI/万方 检索地址（题名+刊名/学位授予单位+年份），
+  扫描窗口 PDF 菜单里给按钮，经 `applyInstitutionProxy`（新增导出）按学校代理模板包装，打开走系统浏览器。
+  **不做自动下载**：中文库下载需会话参数、常有验证码，且其条款禁止批量自动下载。
+- 验证：`item-route` 10/10、`metrics-route` 2/2、`material-route` 3/3、`scan-route-display` 2/2；
+  全量 1537 通过 / 6 条既有基线失败。0.3.157 的 PDF 损坏/空标题改动不受影响。
+
 ## 2026-11-09：0.3.157 PDF 核对窗口支持空标题与「PDF损坏」
 
 - **空标题不再点不动**：`src/app/windows/pdf-identity.ts` 的 `split` 按钮去掉了按标题启停的禁用逻辑，

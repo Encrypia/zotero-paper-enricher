@@ -10,16 +10,28 @@ export interface LocalItemInspection {
   fulltextPages: number | null;
   /** 期刊名称（`publicationTitle`）；每个期刊论文都有，界面只显示不写入。 */
   journalTitle: string | null;
+  /** `language` 字段；中文条目通常是 `zh-CN`，用来判定走中文通道还是海外库。 */
+  language: string | null;
+  doi: string | null;
+  /** 学位论文的学位授予单位（`university`）。 */
+  university: string | null;
+  /** 学位论文的学位类型（`thesisType`，例如「博士」「硕士」）。 */
+  thesisType: string | null;
 }
 
 /** 只读条目类型、附件元数据和期刊名称，不读取 PDF 文本。 */
 export async function inspectLocalItem(zotero: RuntimeZotero, ref: ItemRef): Promise<LocalItemInspection> {
   const item = await zotero.Items?.getByLibraryAndKeyAsync(ref.libraryId, ref.itemKey);
   if (!item) {
-    return { itemType: 'unknown', hasFulltext: false, fulltextPages: null, journalTitle: null };
+    return { itemType: 'unknown', hasFulltext: false, fulltextPages: null, journalTitle: null, language: null, doi: null, university: null, thesisType: null };
   }
+  const field = (name: string): string | null => String(item.getField(name) ?? '').trim() || null;
   const journalFields = {
-    journalTitle: String(item.getField('publicationTitle') ?? '').trim() || null,
+    journalTitle: field('publicationTitle'),
+    language: field('language'),
+    doi: field('DOI'),
+    university: field('university'),
+    thesisType: field('thesisType'),
   };
   const attachment=await primaryLocalPdf(zotero,item);
   if(attachment){

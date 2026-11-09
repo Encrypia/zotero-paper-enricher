@@ -1,5 +1,5 @@
 import type { HeaderSelectionStore } from './header-selection.js';
-import { SCAN_COLUMNS, columnEnabled, type ScanColumn } from './types.js';
+import { SCAN_COLUMNS, columnEnabled, type ScanColumn, type ScanItemRoute } from './types.js';
 import { selectedMetrics, selectedAffiliation } from './scan-columns.js';
 import { CONTRACTS_VERSION } from '../contracts/version.js';
 import type { CitationDirection, CitationBudget } from '../contracts/citations.js';
@@ -74,6 +74,11 @@ export interface ScanControllerOptions {
     fulltextPages?:number|null;
     unsupportedReason?: string | null;
     journalTitle?: string | null;
+    /** 中文期刊/学位论文路线与说明。 */
+    route?: ScanItemRoute | null;
+    routeHint?: string | null;
+    /** 中文库检索地址（已按学校代理包装）。 */
+    cnSearch?: readonly { label: string; url: string }[];
   }>;
   /** 本地期刊信息目录：命中缓存就不再查指标接口。 */
   journalCache?: { freshMetrics(journalKey: string): Promise<JournalMetric[] | null> };
@@ -896,6 +901,9 @@ export function createScanController(options: ScanControllerOptions): ScanContro
               const latest = state.rows.find(row => itemKeyOf(row.item) === key);
               currentRow = { ...incoming,
                 journalName: incoming.journalName ?? latest?.journalName ?? currentRow?.journalName ?? null,
+                route: incoming.route ?? latest?.route ?? currentRow?.route ?? null,
+                routeHint: incoming.routeHint ?? latest?.routeHint ?? currentRow?.routeHint ?? null,
+                cnSearch: incoming.cnSearch?.length ? incoming.cnSearch : latest?.cnSearch ?? currentRow?.cnSearch ?? [],
                 stored: { ...incoming.stored, metrics: incoming.stored.metrics.length ? incoming.stored.metrics : latest?.stored.metrics ?? incoming.stored.metrics, affiliation: incoming.stored.affiliation ?? latest?.stored.affiliation ?? null },
                 existingAbstract: incoming.existingAbstract?.trim() ? incoming.existingAbstract : latest?.existingAbstract ?? incoming.existingAbstract,
                 abstract: field === 'abstract' ? incoming.abstract : currentRow?.abstract ?? incoming.abstract,
@@ -1013,6 +1021,9 @@ export function createScanController(options: ScanControllerOptions): ScanContro
                   ? { ...row, ...fresh, stored: {...fresh.stored,metrics:fresh.stored.metrics.length ? fresh.stored.metrics : row.stored.metrics,affiliation:fresh.stored.affiliation ?? row.stored.affiliation}, abstract: row.abstract, fulltext: row.fulltext, metrics: row.metrics, citations: row.citations, affiliation: row.affiliation, fieldMessages: row.fieldMessages,
                       // 本地事实可能是打开窗口时的旧快照：已知期刊名别被清空。
                       journalName: fresh.journalName ?? row.journalName ?? null,
+                route: fresh.route ?? row.route ?? null,
+                routeHint: fresh.routeHint ?? row.routeHint ?? null,
+                cnSearch: fresh.cnSearch?.length ? fresh.cnSearch : row.cnSearch ?? [],
                       // 本地重读不产出 PDF 核对结果，展开 fresh 会把它们清空，全文格的 * 又会出现。
                       pdfVerified: fresh.pdfVerified ?? row.pdfVerified ?? false,
                       pdfIssue: fresh.pdfIssue ?? row.pdfIssue ?? null,

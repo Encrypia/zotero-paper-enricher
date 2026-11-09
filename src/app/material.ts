@@ -8,6 +8,7 @@ import { aiTagTerms } from '../ui/display.js';
 import { buildMaterial } from '../ui/index.js';
 import type { AiWindowItemInput } from '../ui/dom/ai-window.js';
 import { inheritRemark } from './adapters/remark.js';
+import { isSupportedItemType, resolveItemRoute, UNSUPPORTED_ITEM_MESSAGE, type ItemRoute } from './item-route.js';
 
 export interface CollectLocalMaterialsOptions {
   inspectItem?: (item: ItemRef) => Promise<{
@@ -16,6 +17,10 @@ export interface CollectLocalMaterialsOptions {
     fulltextPages?: number | null;
     title?: string;
     journalTitle?: string | null;
+    /** 中文条目判定用的只读字段（见 local-item-facts）。 */
+    language?: string | null;
+    doi?: string | null;
+    university?: string | null;
   }>;
   services: ServiceMap;
   pdfText: PdfTextSource & Partial<Pick<import('./adapters/fulltext-gateway.js').CompletePdfTextSource, 'readAllPages'>>;
@@ -32,6 +37,10 @@ export interface LocalMaterialResult {
   unsupportedReason?: string | null;
   /** 条目里的期刊名称原文（`publicationTitle`）；只有显示用途。 */
   journalTitle?: string | null;
+  /** 条目路线：中文期刊与学位论文不走海外库。 */
+  route?: ItemRoute;
+  /** 学位论文的学位授予单位；中文库检索用。 */
+  university?: string | null;
   item: ItemRef;
   label: string | null;
   material: PaperMaterial | null;
@@ -53,8 +62,8 @@ export async function collectLocalMaterials(
   for (const ref of refs) {
     const notes: string[] = [];
     const local = await options.inspectItem?.(ref);
-    if (local && local.itemType !== 'journalArticle') {
-      results.push({ item: ref, label: local.title ?? null, material: null, hasFulltext: local.hasFulltext, unsupportedReason: '不支持非期刊论文', notes: ['不支持非期刊论文'] });
+    if (local && !isSupportedItemType(local.itemType)) {
+      results.push({ item: ref, label: local.title ?? null, material: null, hasFulltext: local.hasFulltext, unsupportedReason: UNSUPPORTED_ITEM_MESSAGE, notes: [UNSUPPORTED_ITEM_MESSAGE] });
       continue;
     }
     const identity = await options.services.identity.resolve(ref, ctx);
@@ -89,6 +98,8 @@ export async function collectLocalMaterials(
       hasFulltext: local?.hasFulltext ?? material.hasFulltext,
       fulltextPages: local?.fulltextPages ?? material.pageCount,
       journalTitle: local?.journalTitle ?? identity.value.journal.title ?? null,
+      university: local?.university ?? null,
+      route: resolveItemRoute({ itemType: local?.itemType, language: local?.language, title: identity.value.title, journalTitle: local?.journalTitle ?? identity.value.journal.title, doi: local?.doi ?? identity.value.doi }),
       label: identity.value.title,
       material: material.hasAbstract || material.hasFulltext ? material : null,
       notes,

@@ -20,22 +20,26 @@ test('全文状态只检查附件，不读取 PDF；非期刊论文在收集和�
   const zotero = createFakeZotero({ items: [
     { key: 'PAPER', itemType: 'journalArticle', attachments: [{ key: 'PDF', contentType: 'application/pdf', fileExists: true }] },
     { key: 'THESIS', itemType: 'thesis' },
+    { key: 'BOOK', itemType: 'book' },
   ] });
   const { services, recorder } = createMockServices();
   services.storage.readAbstract = async () => succeeded({ text: 'Abstract about SPR protein arrays.', provenance: fixtureProvenance(), schemaVersion: 'test' }, fixtureProvenance());
   let reads = 0;
-  const entries = await collectLocalMaterials([ref, { ...ref, itemKey: 'THESIS' }], ctx(), {
+  const entries = await collectLocalMaterials([ref, { ...ref, itemKey: 'THESIS' }, { ...ref, itemKey: 'BOOK' }], ctx(), {
     services, includeFulltext: false, inspectItem: item => inspectLocalItem(zotero, item),
     pdfText: { readFirstPages: async () => { reads++; throw new Error('PDF must not be opened'); } },
   });
   assert.equal(reads, 0);
   assert.equal(entries[0]!.hasFulltext, true);
   assert.equal(entries[0]!.material?.locatedText, null);
-  assert.equal(entries[1]!.unsupportedReason, '不支持非期刊论文');
+  // 学位论文现在走本地 PDF 路线，只有其他类型才算不支持。
+  assert.equal(entries[1]!.unsupportedReason ?? null, null);
+  assert.equal(entries[1]!.route, 'thesis');
+  assert.match(entries[2]!.unsupportedReason ?? '', /只处理期刊论文与学位论文/);
   recorder.calls.length = 0;
   const deps = { services, supportsItem: async () => false };
   for (const outcome of [await scanLocalItems([ref], ctx(), deps), await scanItems([ref], createFieldSelection(), ctx(), deps)]) {
-    assert.equal(outcome.items[0]!.unsupportedReason, '不支持非期刊论文');
+    assert.match(outcome.items[0]!.unsupportedReason ?? '', /只处理期刊论文与学位论文/);
   }
   assert.equal(recorder.calls.length, 0, '不支持的类型不能触发服务查询');
 });

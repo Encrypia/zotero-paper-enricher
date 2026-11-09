@@ -2,6 +2,17 @@
 
 状态：逻辑与状态机已实现并有自动化测试；DOM/XHTML 交互仅实现，尚未人工验收（见“未自动化”）。
 
+## 2026-11-09：0.3.158 中文期刊/学位论文在扫描窗口的显示与机构检索按钮
+
+- `ScannedItem` 增加 `route`/`routeHint`/`cnSearch`（`ScanItemRoute` 是 ui 侧同形联合类型，
+  不反向依赖 `src/app`）。`blankItem` 给默认空值，`scan-controller` 的两处行合并都保留这三个字段，
+  否则重新扫描会把说明和按钮冲掉。
+- 题名下用现成的 `.cell-hint` 显示 `routeHint`（中文期刊/学位论文为什么不用海外库），不需要新样式。
+- PDF 菜单（点全文单元格）在「导入已下载 PDF」之后追加 `cnSearch` 按钮，点击交给 `openExternal`；
+  地址已由 app 层按学校代理模板包装，界面不拼 URL。
+- 学位论文不再进入 `unsupportedReason` 分支；其他条目类型的说明改为「只处理期刊论文与学位论文」。
+- 验证：`tests/ui/scan-route-display.test.ts` 2/2；`tests/ui/scan-window.test.ts` 等既有用例不受影响。
+
 ## 2026-11-09：0.3.156 进度行内联显示「已导入/总数」
 
 - 症状：引用抓取时进度只显示「题目—文献」，看不到 `112/1124`。

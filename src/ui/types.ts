@@ -229,11 +229,20 @@ export function emptyStoredFacts(): StoredFacts {
   };
 }
 
+/** 条目路线（与 app/item-route.ts 的 ItemRoute 同形，ui 不反向依赖 app）。 */
+export type ScanItemRoute = 'international' | 'chinese-journal' | 'thesis';
+
 export interface ScannedItem {
   newlyCreated?:boolean;
   pdfVerified?:boolean;
   pdfIssue?:PdfIdentityIssue|null;
   unsupportedReason?: string | null;
+  /** 条目路线：中文期刊与学位论文不走海外库，界面据此给出说明。 */
+  route?: ScanItemRoute | null;
+  /** 路线对应的一句话说明，显示在题名下方。 */
+  routeHint?: string | null;
+  /** 中文库检索地址（已按学校代理包装）；仅中文期刊与学位论文有值。 */
+  cnSearch?: readonly { label: string; url: string }[];
   fieldMessages?: Partial<Record<ScanField, string>>;
   item: ItemRef;
   label: string;

@@ -26,6 +26,7 @@ export function createLiveMetrics(options: {
   return {
     async lookupJournal(journal, _years, ctx, request = {}) {
       if (ctx.signal.aborted) return cancelled();
+      if (!journal.title && !journal.issn && !journal.issnL) return notFound([], '没有期刊标识（学位论文等非期刊条目）：不查分区与影响因子');
       const saved = await options.cache?.read(journal);
       const cached = saved?.metrics ?? [];
       const wanted = request.systems ?? JOURNAL_SYSTEMS;
@@ -89,7 +90,9 @@ export function createLiveMetrics(options: {
         };
         metrics = [...metrics.filter(metric => !(metric.system === 'other' && metric.metricName === 'Top')).map(metric => ({ ...metric, topJournal: top.value })), topMetric];
       }
-      if (options.storage && (journal.issn || journal.issnL || journal.title)) {
+      // 没有任何指标（也没有 Top 命中）时不落库：否则中文期刊、校内报告这类查不到的刊名
+      // 会在「期刊信息」里留下一条空记录，越积越多。
+      if (options.storage && metrics.length && (journal.issn || journal.issnL || journal.title)) {
         const write = await options.storage.writeMetrics({ journalKey: saved?.journalKey ?? journal.issn ?? journal.issnL ?? journal.title!, journal, metrics, schemaVersion: provenance.schemaVersion }, ctx);
         if (write.status === 'cancelled') return cancelled();
         if (write.error) return failed(write.error, result.attempts);

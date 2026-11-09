@@ -16,6 +16,8 @@ import type { UiPreferenceStore } from '../ui/settings-state.js';
 import type { RuntimeMainWindow, RuntimeXulDocument, RuntimeXulElement, RuntimeZotero } from './runtime.js';
 import { collectLocalMaterials, toAiWindowItems, titlesOf } from './material.js';
 import { inspectLocalItem } from './local-item-facts.js';
+import { isSupportedItemType, routeHintText } from './item-route.js';
+import { cnSearchTargets } from './cn-library.js';
 import type { PdfTextSource } from '../modules/abstract/index.js';
 
 export const ITEM_MENU_ID = 'zotero-itemmenu';
@@ -53,6 +55,8 @@ export interface UiBridgeOptions {
   extraTools?: () => readonly ExtraToolMenuItem[];
   /** 追加到窗口参数里的内容（例如 13 的设置区块描述符）。 */
   extraWindowArgs?: () => Record<string, unknown>;
+  /** 把中文库检索地址包进学校代理；未配置代理时原样返回。 */
+  cnSearchProxy?: (url: string) => string;
 }
 
 interface WindowBinding {
@@ -274,6 +278,12 @@ export function createUiBridge(options: UiBridgeOptions) {
             fulltextPages: entry.fulltextPages ?? entry.material?.pageCount ?? null,
             // 期刊名称（publicationTitle）：列里只显示与补全无关，补全流程不写这个字段。
             journalTitle: entry.journalTitle ?? entry.identity?.journal.title ?? null,
+            route: entry.route ?? null,
+            routeHint: entry.route ? routeHintText(entry.route) : null,
+            cnSearch: entry.route && entry.route !== 'international'
+              ? cnSearchTargets({ title: entry.label, journalTitle: entry.journalTitle, university: entry.university, year: entry.identity?.year ?? null })
+                .map(target => ({ ...target, url: options.cnSearchProxy?.(target.url) ?? target.url }))
+              : [],
           },
         ]),
       ),
@@ -293,7 +303,7 @@ export function createUiBridge(options: UiBridgeOptions) {
       },
       aiItems: toAiWindowItems(materials),
       refreshLocalFacts: async (item:ItemRef)=>inspectLocalItem(options.zotero,item),
-      supportsItem: async (item: ItemRef) => (await inspectLocalItem(options.zotero, item)).itemType === 'journalArticle',
+      supportsItem: async (item: ItemRef) => isSupportedItemType((await inspectLocalItem(options.zotero, item)).itemType),
       loadAiMaterial: async (item: ItemRef, useFulltext: boolean, materialCtx: JobContext) => {
         if(useFulltext&&options.verifyPdf){const verified=await options.verifyPdf(item,materialCtx);if(!verified.ok)throw Error(verified.message);}
 

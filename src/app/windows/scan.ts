@@ -32,6 +32,11 @@ import type { ItemRef } from '../../contracts/identity.js';interface ScanArgs {
     abstractChars: number;
     fulltextPages?: number | null;
     journalTitle?: string | null;
+    /** 中文期刊/学位论文路线与说明，见 app/item-route.ts。 */
+    route?: 'international' | 'chinese-journal' | 'thesis' | null;
+    routeHint?: string | null;
+    /** 中文库检索地址（已按学校代理包装）。 */
+    cnSearch?: readonly { label: string; url: string }[];
   }>;
   /** 本地期刊信息目录（读取缓存指标）。 */
   catalog?: { freshMetrics(journalKey: string): Promise<unknown[] | null> };

@@ -339,6 +339,8 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       tr.setAttribute('data-row-parity', rowIndex % 2 ? 'odd' : 'even');
       const title = options.resolveTitle?.(row.item) ?? row.label;
       const titleNode = titleCell(doc, title, row.label, [formatYear(row.year), row.journalTitle ?? '期刊未知']);
+      // 中文期刊/学位论文：直接在题名下写清楚为什么不查海外库，避免看到空格以为是失败。
+      if (row.routeHint) titleNode.append(createElement(doc, 'span', { text: row.routeHint, className: 'cell-hint' }));
       tr.append(createElement(doc, 'td', {text:String(rowIndex + 1),className:'cell cell-number'}), titleNode);
       if (row.unsupportedReason) {
         const unsupported = createElement(doc, 'td', { text: row.unsupportedReason, className: 'cell cell-partial' });
@@ -482,6 +484,12 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
           const importPdf=createElement(doc,'button',{text:'导入已下载 PDF'});importPdf.setAttribute('type','button');importPdf.disabled=canCancel(state);
           importPdf.addEventListener('click',()=>{importPdf.disabled=true;void controller.importLocalPdf(row.item).then(result=>{pdfMessages.set(key,result.message);render();importPdf.disabled=false;});});
           pdfMenu.append(importPdf);
+        }
+        // 中文期刊与学位论文：海外库不覆盖，用机构权限在 CNKI/万方检索，下载后用「导入已下载 PDF」挂回来。
+        for(const target of row.cnSearch ?? []){
+          const button=createElement(doc,'button',{text:target.label});button.setAttribute('type','button');button.disabled=!options.openExternal;
+          button.addEventListener('click',()=>{if(options.openExternal?.(target.url))return;button.title='无法打开浏览器';});
+          pdfMenu.append(button);
         }
         const close=createElement(doc,'button',{text:'关闭'});close.setAttribute('type','button');
         close.addEventListener('click',()=>{pdfMenuKeys.delete(key);if(pdfMenu)pdfMenu.hidden=true;detail.setOpen(expandedKeys.has(key)||manualKeys.has(key));});

@@ -34,7 +34,9 @@ import {
   type MutableServiceContainer,
 } from '../core/index.js';
 import type { AppEvents } from '../core/events.js';
-import { createAbstractService, createAffiliationService, type PdfTextSource } from '../modules/abstract/index.js';
+import { createAbstractService, createAffiliationService, defaultAbstractProviders, defaultAffiliationProviders, type PdfTextSource } from '../modules/abstract/index.js';
+import { createChinaRouteSettings, isSupportedItemType } from './item-route.js';
+import { createRouteAwareAbstract, createRouteAwareAffiliation, createRouteAwareCitations, createRouteAwareFulltext } from './route-services.js';
 import { createAiService } from '../modules/ai/index.js';
 import { createCitationsService } from '../modules/citations/index.js';
 import { createFulltextService } from '../modules/fulltext/index.js';
@@ -89,7 +91,7 @@ import { pruneExpiredHistory } from './store-retention.js';
 import { createItemTreeColumns, type ItemTreeColumnHandle } from './item-tree-columns.js';
 import { assertRuntimeCapabilities, type RuntimeMainWindow, type RuntimeScope, type RuntimeZotero } from './runtime.js';
 import { createUiBridge } from './ui.js';
-import {createInstitutionAccess} from './adapters/institution-access.js';
+import {applyInstitutionProxy,createInstitutionAccess} from './adapters/institution-access.js';
 import {bindNativeFulltextMenu} from './adapters/native-fulltext-menu.js';
 import {createConnectorHandoff} from './adapters/connector-handoff.js';
 import {createCstVault} from './adapters/cst-vault.js';
@@ -389,7 +391,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
 
   const cstVault=createCstVault(prefs,()=>cstNativeCipher(zotero));
   const cst=createCstBatch({prefs,vault:cstVault,gateway:createCstNativeGateway(zotero,cstVault),
-    selected:()=> (zotero.getMainWindow?.()?.ZoteroPane?.getSelectedItems?.()??[]).filter(i=>i.itemType==='journalArticle'&&!i.deleted).map(i=>({libraryId:i.libraryID,itemKey:i.key})),
+    selected:()=> (zotero.getMainWindow?.()?.ZoteroPane?.getSelectedItems?.()??[]).filter(i=>isSupportedItemType(i.itemType)&&!i.deleted).map(i=>({libraryId:i.libraryID,itemKey:i.key})),
     currentCollection:()=>{const c=zotero.getMainWindow?.()?.ZoteroPane?.getSelectedCollection?.();return c&&typeof c!=='number'?{libraryId:c.libraryID,collectionKey:c.key}:null},
     list:async collection=>{const result=await storage.collections!.listCollectionItems(collection,{includeSubcollections:true},createJobContext('cst-collection',new AbortController().signal));if(result.error)throw Error('收藏夹读取失败');return result.value??[]},
   });
@@ -405,22 +407,31 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   const pdfText: PdfTextSource = createPdfTextSource(gateway,{guardedExtract:pdfIdentity.guardExtract});
   const fetcher = createZoteroFileFetcher(zotero);
 
-  const abstract =
-    options.overrides?.abstract ??
-    createAbstractService({
+  const sourceSettings = withSourceCredentials(settings,sourceCredentials);
+  /** 中文通道的来源设置：停掉海外内置来源，保留自定义来源、本地 PDF 与用户顺序。 */
+  const chinaSettings = createChinaRouteSettings(sourceSettings, { abstract: defaultAbstractProviders, affiliation: defaultAffiliationProviders });
+  const abstractBase =
+    options.overrides?.abstract ?? createAbstractService({
       http,
-      settings:withSourceCredentials(settings,sourceCredentials),
+      settings: sourceSettings,
       storage,
       customSources,
       resolveCredential: (ref) => credentials.resolve(ref),
       pdfText,
     });
-
-  const affiliation =
-    options.overrides?.affiliation ??
-    createAffiliationService({
+  const abstract = options.overrides?.abstract ?? createRouteAwareAbstract(abstractBase, createAbstractService({
       http,
-      settings:withSourceCredentials(settings,sourceCredentials),
+      settings: chinaSettings,
+      storage,
+      customSources,
+      resolveCredential: (ref) => credentials.resolve(ref),
+      pdfText,
+    }));
+
+  const affiliationBase =
+    options.overrides?.affiliation ?? createAffiliationService({
+      http,
+      settings: sourceSettings,
       customSources,
       resolveCredential: (ref) => credentials.resolve(ref),
       pdfText,
@@ -438,8 +449,28 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
         },
       } : undefined,
     });
+  const affiliation = options.overrides?.affiliation ?? createRouteAwareAffiliation(affiliationBase, createAffiliationService({
+      http,
+      settings: chinaSettings,
+      customSources,
+      resolveCredential: (ref) => credentials.resolve(ref),
+      pdfText,
+      store: storage.affiliations ? {
+        async read(item, ctx) {
+          if (!ctx) throw new Error('机构存储缺少任务上下文');
+          const result = await storage.affiliations!.readAffiliation(item, ctx);
+          if (result.status === 'failed' || result.status === 'cancelled') throw new Error(result.error?.message ?? '机构读取失败');
+          return result.value;
+        },
+        async write(item, value, ctx) {
+          if (!ctx) throw new Error('机构存储缺少任务上下文');
+          const result = await storage.affiliations!.writeAffiliation(item, value, ctx);
+          if (!result.value || !['written', 'skipped'].includes(result.value.status)) throw new Error(result.error?.message ?? result.value?.reason ?? '机构保存失败');
+        },
+      } : undefined,
+    }));
 
-  const fulltext =
+  const fulltextBase =
     options.overrides?.fulltext ??
     createFulltextService({
       gateway,
@@ -466,13 +497,15 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       },
     });
 
-  const citationSource = options.overrides?.citations ?? createCitationsService({
+  const fulltext = options.overrides?.fulltext ?? createRouteAwareFulltext(fulltextBase, async () => (await customSources.list('fulltext')).length > 0);
+
+  const citationSource = options.overrides?.citations ?? createRouteAwareCitations(createCitationsService({
       storage,
-      settings:withSourceCredentials(settings,sourceCredentials),
+      settings:sourceSettings,
       http,
       credentials: { resolve: (ref: string) => credentials.resolve(ref) },
       rateLimiter: createRateLimiter({ minIntervalMs: 1100, blockDurationMs: 60_000 }),
-    });
+    }));
   const citations=options.overrides?.citations??withPdfReferenceOrder(citationSource, storage, gateway, {readLayout:readPdfLayout,match:createReferenceDoiMatcher({http,credential:async provider=>{const ref=await sourceCredentials.activeRef(provider,null);return ref?credentials.resolve(ref):null}})});
 
   const metrics =
@@ -758,6 +791,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     verifyPdf:pdfIdentity.verifyItem,
     createContext: (jobId, signal, onProgress) => createJobContext(jobId, signal ?? new AbortController().signal,onProgress),
     extraTools: () => agentIntegration?.menuItems ?? [],
+    cnSearchProxy: (url: string) => applyInstitutionProxy(institutionAccess.read(), url),
     extraWindowArgs: () =>
       ({
         sortReferences:manualReferenceOrder,

@@ -1,6 +1,7 @@
 import type {JobContext} from '../../contracts/jobs.js';
 import type {InstitutionAccess} from '../../ui/institution-access.js';
 import type {RuntimeItem,RuntimeZotero} from '../runtime.js';
+import {isSupportedItemType} from '../item-route.js';
 
 interface ProgressQueue {
  addRow(item:RuntimeItem):void;
@@ -21,7 +22,7 @@ export function bindNativeFulltextMenu(z:RuntimeZotero,access:InstitutionAccess,
  const ensure=access.ensureFulltext;
  let controller:AbortController|undefined,active:Promise<unknown>|undefined;
  const wrapped=async function(this:unknown,items:RuntimeItem[],options?:unknown):Promise<unknown>{
-  const journals=items.filter(item=>!item.deleted&&item.itemType==='journalArticle');
+  const journals=items.filter(item=>!item.deleted&&isSupportedItemType(item.itemType));
   if(options!==undefined||!journals.length)return original.call(this,items,options);
   if(active){
    await active;

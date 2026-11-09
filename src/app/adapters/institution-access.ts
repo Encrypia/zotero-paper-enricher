@@ -6,6 +6,7 @@ import {readJsonPref,writeJsonPref,type PrefAccess} from './prefs.js';
 import {normalizeDoi} from '../../modules/storage/index.js';
 import type {ConnectorHandoff} from './connector-handoff.js';
 import {automaticPdfDisabled,AUTOMATIC_PDF_DISABLED_MESSAGE} from './cst-policy.js';
+import {isSupportedItemType} from '../item-route.js';
 
 export const INSTITUTION_KEY='fulltext.institution';
 const defaults:InstitutionConfig={provider:'none',openDoi:true,loginUrl:'',proxyTemplate:''};
@@ -14,6 +15,13 @@ const portals={cstcloud:'https://aai.cstcloud.net/',carsi:'https://www.carsi.edu
 const verifiedPdfPrefixes=new Set(['10.1007','10.1038','10.1140','10.1186','10.3390','10.1109','10.1088','10.1117']);
 function httpsUrl(value:string):string {
  const url=new URL(value);if(url.protocol!=='https:'||url.username||url.password)throw Error('机构地址必须是无账号密码的 HTTPS 地址');return url.href;
+}
+/** 把任意检索地址包进学校代理（仅 proxy 通道）；其他通道原样返回。 */
+export function applyInstitutionProxy(config:InstitutionConfig,link:string):string {
+ const url=httpsUrl(link);
+ if(config.provider!=='proxy')return url;
+ if(!config.proxyTemplate.includes('{url}'))return url;
+ return httpsUrl(config.proxyTemplate.replaceAll('{url}',encodeURIComponent(url)));
 }
 export function institutionDoiUrl(config:InstitutionConfig,doi:string):string {
  const clean=normalizeDoi(doi);if(!clean)throw Error('DOI 无效');const url='https://doi.org/'+clean;
@@ -28,7 +36,9 @@ export function createInstitutionAccess(prefs:PrefAccess,zotero:RuntimeZotero,cs
   const task=pending.then(async()=>{
    if(ctx.signal.aborted)throw Error('已停止');
    const item=await zotero.Items?.getByLibraryAndKeyAsync(ref.libraryId,ref.itemKey);
-   if(!item||item.deleted||item.itemType!=='journalArticle')return{ok:false,added:false,message:'不支持非期刊论文'};
+   if(!item||item.deleted)return{ok:false,added:false,message:'原条目已不可用'};
+   if(item.itemType==='thesis')return{ok:false,added:false,message:'学位论文不走 DOI 全文通道，请用「机构权限检索」打开中文库'};
+   if(item.itemType!=='journalArticle')return{ok:false,added:false,message:'不支持该条目类型'};
    await (item as RuntimeItem&{loadDataType?(type:string):Promise<void>}).loadDataType?.('childItems');
    if(await primaryLocalPdf(zotero,item))return{ok:true,added:false,message:'已有本地 PDF'};
    if(automaticPdfDisabled(item.getField('DOI')))return{ok:false,added:false,message:AUTOMATIC_PDF_DISABLED_MESSAGE};
@@ -63,7 +73,7 @@ export function createInstitutionAccess(prefs:PrefAccess,zotero:RuntimeZotero,cs
   const task=pending.then(async()=>{
    if(signal.aborted)throw Error('已停止');
    const item=await zotero.Items?.getByLibraryAndKeyAsync(ref.libraryId,ref.itemKey);
-   if(!item||item.deleted||item.itemType!=='journalArticle')return{ok:false,message:'原期刊条目已不可用'};
+   if(!item||item.deleted||!isSupportedItemType(item.itemType))return{ok:false,message:'原条目已不可用'};
    await (item as RuntimeItem&{loadDataType?(type:string):Promise<void>}).loadDataType?.('childItems');
    if(await primaryLocalPdf(zotero,item))return{ok:true,message:'已有本地 PDF'};
    if(await pickLocalPdf(zotero,item,signal))return{ok:true,message:'PDF 已保存到原条目'};
@@ -84,7 +94,8 @@ export function createInstitutionAccess(prefs:PrefAccess,zotero:RuntimeZotero,cs
   if(config.provider==='cstcloud'&&cst){await cst.startSelected();return cst.status().message;}
   const attachments=zotero.Attachments;if(!attachments)throw Error('Zotero 全文查找接口不可用');
   const selected=zotero.getMainWindow?.()?.ZoteroPane?.getSelectedItems?.()??[];
-  const items=selected.filter(i=>i.itemType==='journalArticle'&&!i.deleted);if(!items.length)throw Error('请先在条目列表选择期刊论文');
+  // 批量「查找可用全文」走的是 DOI 流程；学位论文用本地 PDF 或「机构权限检索」，不进这里。
+const items=selected.filter(i=>i.itemType==='journalArticle'&&!i.deleted);if(!items.length)throw Error('请先在条目列表选择期刊论文');
   busy=true;stopped=false;let saved=0,existing=0,failed=0;
   try{for(const item of items){if(stopped)break;
    let hasPdf=false;for(const id of item.getAttachments()){const pdf=zotero.Items?.get(id);if(pdf&&pdf.attachmentContentType==='application/pdf'&&await pdf.fileExists()){hasPdf=true;break;}}

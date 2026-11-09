@@ -3,7 +3,7 @@ import { citationGraphPending } from '../contracts/citations.js';
 import { columnEnabled } from './types.js';
 import type { AbstractCandidate } from '../contracts/abstract.js';
 import type { WorkAffiliation } from '../contracts/affiliation.js';
-import type { CitationScanValue, FieldSelection, ScanField, ScannedItem, StoredFacts } from './types.js';
+import type { CitationScanValue, FieldSelection, ScanField, ScanItemRoute, ScannedItem, StoredFacts } from './types.js';
 import { missingInformation } from './scan-needs.js';
 import { mergeJournalMetrics, missingJournalSystems } from '../contracts/journal-cache.js';
 import type { FulltextCandidate } from '../contracts/fulltext.js';
@@ -35,6 +35,9 @@ export interface ScanDeps {
     fulltextPages?: number | null;
     unsupportedReason?: string | null;
     journalTitle?: string | null;
+    route?: ScanItemRoute | null;
+    routeHint?: string | null;
+    cnSearch?: readonly { label: string; url: string }[];
   }>;
   /** 期刊信息缓存：命中则不必再查指标接口。 */
   journalCache?: { freshMetrics(journalKey: string): Promise<JournalMetric[] | null> };
@@ -69,12 +72,15 @@ function blankItem(item: ItemRef, label: string): ScannedItem {
     localFulltext: false,
     localFulltextPages: null,
     metricsFromCache: false,
+    route: null,
+    routeHint: null,
+    cnSearch: [],
   };
 }
 
 async function unsupportedItem(item: ItemRef, deps: ScanDeps): Promise<ScannedItem | null> {
   const reason = deps.localFacts?.[itemKeyOf(item)]?.unsupportedReason
-    ?? (deps.supportsItem && !await deps.supportsItem(item) ? '不支持非期刊论文' : null);
+    ?? (deps.supportsItem && !await deps.supportsItem(item) ? '不支持该条目类型（只处理期刊论文与学位论文）' : null);
   return reason ? { ...blankItem(item, deps.resolveLabel?.(item) ?? itemLabel(item)), unsupportedReason: reason } : null;
 }
 
@@ -315,6 +321,9 @@ async function scanLocalOne(item: ItemRef, ctx: JobContext, deps: ScanDeps): Pro
     year: identity?.year ?? null,
     journalTitle: identity?.journal.title ?? localJournalTitle,
     journalName: identity?.journal.title ?? localJournalTitle,
+    route: deps.localFacts?.[itemKey]?.route ?? null,
+    routeHint: deps.localFacts?.[itemKey]?.routeHint ?? null,
+    cnSearch: deps.localFacts?.[itemKey]?.cnSearch ?? [],
     identity: fromResult(identityResult),
     existingAbstract,
     localFulltext,
