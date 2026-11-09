@@ -39,9 +39,74 @@ export interface CountryOption {
   label: string;
 }
 
-/** 常见国家选项：代码 + `中文名（代码）`；Intl 不可用时退回代码本身。 */
+/** 下拉里的常见国家选项：代码 + `中文名（代码）`；Intl 不可用时退回代码本身。 */
 export function commonCountryOptions(locale = 'zh-CN'): CountryOption[] {
   return COMMON_COUNTRY_CODES.map(code => ({ code, label: formatCountryLabel(code, null, locale) }));
+}
+
+interface IndexedCountry extends CountryOption {
+  /** 不含代码的中文名，小写。 */
+  zh: string;
+  /** 不含代码的英文名，小写。 */
+  en: string;
+}
+
+let indexed: IndexedCountry[] | null = null;
+
+function catalog(): IndexedCountry[] {
+  if (indexed) return indexed;
+  indexed = COMMON_COUNTRY_CODES.map((code) => {
+    const label = formatCountryLabel(code, null, 'zh-CN');
+    const english = formatCountryLabel(code, null, 'en');
+    const bare = (value: string) => value.replace(/（[^）]*）\s*$/, '').trim().toLowerCase();
+    return { code, label, zh: bare(label), en: bare(english) };
+  });
+  return indexed;
+}
+
+/**
+ * 按输入内容查国家：支持中文名、英文名与两位代码。
+ *
+ * 例：`德` → 德国；`germ` → 德国；`DE` → 德国。完全匹配排在前面，其次前缀，再次包含。
+ */
+export function searchCountries(query: string, limit = 8): CountryOption[] {
+  const text = query.trim().toLowerCase();
+  if (!text) return [];
+  const scored: Array<{ score: number; item: IndexedCountry }> = [];
+  for (const item of catalog()) {
+    const code = item.code.toLowerCase();
+    const score =
+      code === text || item.zh === text || item.en === text ? 0
+        : item.zh.startsWith(text) || item.en.startsWith(text) ? 1
+          : item.zh.includes(text) || item.en.includes(text) ? 2
+            : code.startsWith(text) ? 3
+              : -1;
+    if (score >= 0) scored.push({ score, item });
+  }
+  return scored
+    .sort((left, right) => left.score - right.score || left.item.code.localeCompare(right.item.code))
+    .slice(0, Math.max(1, limit))
+    .map(({ item }) => ({ code: item.code, label: item.label }));
+}
+
+/**
+ * 把输入框里的文字变成「代码」或「自定义名称」。
+ *
+ * - `德国`、`德国（DE）`、`DE`、`germany` → 代码 `DE`；
+ * - 其它非空文字 → 自定义名称，原样保留（这样下拉里没有的国家仍然能自己填）。
+ */
+export function resolveCountryText(text: string): { code: string; name: string } {
+  const raw = text.trim();
+  if (!raw) return { code: '', name: '' };
+  const bracketed = /[（(]\s*([A-Za-z]{2})\s*[)）]\s*$/.exec(raw);
+  if (bracketed) return { code: bracketed[1]!.toUpperCase(), name: '' };
+  if (/^[A-Za-z]{2}$/.test(raw)) return { code: raw.toUpperCase(), name: '' };
+  const lowered = raw.toLowerCase();
+  const exact = catalog().find(item => item.zh === lowered || item.en === lowered);
+  if (exact) return { code: exact.code, name: '' };
+  const first = searchCountries(raw, 1)[0];
+  if (first) return { code: first.code, name: '' };
+  return { code: '', name: raw };
 }
 
 export function isCommonCountryCode(value: string): boolean {

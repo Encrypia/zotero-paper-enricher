@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {mountAffiliationList} from '../../src/ui/dom/affiliation-list.js';
-import {CUSTOM_COUNTRY_SELECTION,commonCountryOptions,countryRowValue} from '../../src/ui/country-options.js';
+import {resolveCountryText,searchCountries} from '../../src/ui/country-options.js';
 import {FakeDocument} from './helpers/fake-dom.js';
 import type {AffiliationListRow} from '../../src/app/adapters/manual-affiliation-list.js';
 
@@ -11,93 +11,105 @@ function mount(kind:'country'|'institution',rows:AffiliationListRow[]){
  const dispose=mountAffiliationList(doc.asDomDocument(),{title:'Parent',kind,rows,save:async input=>{state.saved=input.map(row=>({...row}));return{ok:true,message:'saved'}},cancel:()=>{}});
  const table=()=>doc.getElementById('rows')!;
  const row=(index:number)=>table().children[index]!;
- const select=(index:number)=>row(index).findAll(element=>element.tag==='select')[0]!;
  const textInputs=(index:number)=>row(index).findAll(element=>element.tag==='input'&&element.getAttribute('type')==='text');
+ const countryInput=(index:number)=>textInputs(index).find(element=>(element.getAttribute('aria-label')??'').startsWith('国家'))!;
+ const suggest=(index:number)=>row(index).findAll(element=>element.className==='country-suggest')[0]!;
+ const options=(index:number)=>suggest(index).children;
+ const type=(index:number,text:string)=>{const input=countryInput(index);input.value=text;input.fire('input');return input};
  const save=async()=>{doc.getElementById('save')!.fire('click');await new Promise(resolve=>setTimeout(resolve,0));return state.saved};
- return {doc,dispose,save,select,row,textInputs,table};
+ const addRow=()=>doc.getElementById('add')!.fire('click');
+ return {doc,dispose,save,row,textInputs,countryInput,suggest,options,type,table,addRow};
 }
 
-test('国家列表用下拉选择常见国家，显示名称跟着下拉更新',async()=>{
- const {dispose,save,select,row}=mount('country',[{originalKey:'DE',institutionName:'',countryCode:'DE',countryName:'',rorId:''}]);
- const options=select(0).findAll(element=>element.tag==='option');
- assert.ok(options.length>30,'下拉应包含常见国家');
- assert.ok(options.some(option=>option.value==='US'),'应能选到美国');
- assert.ok(options.some(option=>option.value==='CN'),'应能选到中国');
- assert.ok(options.some(option=>option.value===CUSTOM_COUNTRY_SELECTION),'应有自定义选项');
- assert.equal(select(0).value,'DE','当前值应被选中');
- select(0).value='US';select(0).fire('change');
- assert.equal(row(0).children[2]!.textContent,'美国（US）','显示名称跟着下拉走');
+test('输入中文名即可搜索：输入「德」出现德国，点一下即选中',async()=>{
+ const {dispose,save,countryInput,suggest,options,type,row}=mount('country',[{originalKey:'',institutionName:'',countryCode:'',countryName:'',rorId:''}]);
+ const input=type(0,'德');
+ assert.equal(suggest(0).hidden,false,'输入后应弹出候选');
+ const labels=options(0).map(option=>option.textContent);
+ assert.ok(labels.includes('德国（DE）'),`候选里应有德国：${labels.join('、')}`);
+ const germany=options(0).find(option=>option.getAttribute('data-code')==='DE')!;
+ germany.fire('mousedown');
+ assert.equal(input.value,'德国（DE）','选中后输入框留下规范写法');
+ assert.equal(suggest(0).hidden,true,'选中后收起候选');
+ assert.equal(row(0).children[2]!.textContent,'德国（DE）','显示名称列同步更新');
  const saved=await save();
- assert.equal(saved?.[0]!.countryCode,'US');
- assert.equal(saved?.[0]!.countryName,'');
+ assert.deepEqual([saved?.[0]!.countryCode,saved?.[0]!.countryName],['DE','']);
+ assert.equal(countryInput(0).value,'德国（DE）');
  dispose();
 });
 
-test('自定义国家：保存后重新打开仍选中「自定义…」且名称可继续修改',async()=>{
- const first=mount('country',[]);
- first.doc.getElementById('add')!.fire('click');
- assert.equal(first.select(0).value,CUSTOM_COUNTRY_SELECTION,'新增行默认自定义，可直接输入');
- assert.equal(first.textInputs(0).length,1,'应出现名称输入框');
- const input=first.textInputs(0)[0]!;
- input.value='Atlantis';input.fire('input');
- const saved=await first.save();
- assert.equal(saved?.[0]!.countryName,'Atlantis');
- assert.equal(saved?.[0]!.countryCode,'');
- first.dispose();
-
- const second=mount('country',[{originalKey:'Atlantis',institutionName:'',countryCode:'',countryName:'Atlantis',rorId:''}]);
- assert.equal(second.select(0).value,CUSTOM_COUNTRY_SELECTION,'已有自定义名称应选中自定义项');
- const again=second.textInputs(0)[0]!;
- assert.equal(again.value,'Atlantis','名称要回填，能接着改');
- again.value='Atlantis Prime';again.fire('input');
- const resaved=await second.save();
- assert.equal(resaved?.[0]!.countryName,'Atlantis Prime','新建的国家必须还能修改');
- second.dispose();
+test('也能按两位代码和英文名搜索，回车即选中第一项',async()=>{
+ assert.deepEqual(searchCountries('DE').slice(0,1).map(option=>option.code),['DE']);
+ assert.deepEqual(searchCountries('germ').slice(0,1).map(option=>option.code),['DE']);
+ const {dispose,save,countryInput,suggest,type,row}=mount('country',[{originalKey:'',institutionName:'',countryCode:'',countryName:'',rorId:''}]);
+ type(0,'germ');
+ assert.equal(suggest(0).hidden,false);
+ countryInput(0).fire('keydown',{key:'Enter'});
+ assert.equal(countryInput(0).value,'德国（DE）');
+ assert.equal(row(0).children[2]!.textContent,'德国（DE）');
+ const saved=await save();
+ assert.equal(saved?.[0]!.countryCode,'DE');
+ dispose();
 });
 
-test('自定义可以改成常见国家，常见国家也能改回自定义',async()=>{
- const {dispose,save,select,row,textInputs}=mount('country',[{originalKey:'Atlantis',institutionName:'',countryCode:'',countryName:'Atlantis',rorId:''}]);
- select(0).value='JP';select(0).fire('change');
- assert.equal(textInputs(0).length,0,'选代码后不需要名称输入框');
+test('下拉里没有的国家照旧可自由输入，存成自定义名称且能再改',async()=>{
+ const {dispose,save,countryInput,type,row,addRow}=mount('country',[]);
+ addRow();
+ type(0,'Atlantis');
+ countryInput(0).fire('blur');
+ assert.equal(row(0).children[2]!.textContent,'Atlantis','自定义名称显示在只读列');
  let saved=await save();
- assert.deepEqual([saved?.[0]!.countryCode,saved?.[0]!.countryName],['JP','']);
+ assert.deepEqual([saved?.[0]!.countryCode,saved?.[0]!.countryName],['','Atlantis']);
 
- select(0).value=CUSTOM_COUNTRY_SELECTION;select(0).fire('change');
- const input=textInputs(0)[0]!;
- input.value='Nippon';input.fire('input');
+ type(0,'德');
+ const option=row(0).findAll(element=>element.getAttribute('data-code')==='DE')[0]!;
+ option.fire('mousedown');
  saved=await save();
- assert.deepEqual([saved?.[0]!.countryCode,saved?.[0]!.countryName],['','Nippon']);
- assert.equal(row(0).children[2]!.textContent,'Nippon');
+ assert.deepEqual([saved?.[0]!.countryCode,saved?.[0]!.countryName],['DE','']);
  dispose();
 });
 
-test('历史数据里的非常见代码不会被下拉吞掉，也能改成未指定',async()=>{
- const {dispose,save,select,row}=mount('country',[{originalKey:'LT',institutionName:'',countryCode:'LT',countryName:'',rorId:''}]);
- const options=select(0).findAll(element=>element.tag==='option').map(option=>option.value);
- assert.ok(options.includes('LT'),'非常见代码要有自己的选项');
- assert.equal(select(0).value,'LT');
- assert.equal(row(0).children[2]!.textContent,'立陶宛（LT）');
- select(0).value='';select(0).fire('change');
- const saved=await save();
- assert.deepEqual([saved?.[0]!.countryCode,saved?.[0]!.countryName],['','']);
+test('已有代码打开时输入框显示规范名，不会一进来就弹候选',()=>{
+ const {dispose,countryInput,suggest}=mount('country',[{originalKey:'DE',institutionName:'',countryCode:'DE',countryName:'',rorId:''}]);
+ assert.equal(countryInput(0).value,'德国（DE）');
+ assert.equal(suggest(0).hidden,true);
  dispose();
 });
 
-test('机构列表的国家同样用下拉，机构名称与 ROR 仍是文本框',async()=>{
- const {dispose,select,textInputs}=mount('institution',[{originalKey:'0',institutionName:'某大学',countryCode:'DE',countryName:'',rorId:'https://ror.org/012345678'}]);
- assert.equal(select(0).value,'DE');
+test('方向键在候选间移动，Esc 取消并恢复原值',async()=>{
+ const {dispose,countryInput,options,type,row}=mount('country',[{originalKey:'DE',institutionName:'',countryCode:'DE',countryName:'',rorId:''}]);
+ type(0,'国');
+ const count=options(0).length;
+ assert.ok(count>1,`「国」应匹配多个国家：${count}`);
+ countryInput(0).fire('keydown',{key:'ArrowDown'});
+ const activeIndex=options(0).findIndex(option=>option.className.includes('active'));
+ assert.ok(activeIndex>=1,'方向键应下移选中项');
+ countryInput(0).fire('keydown',{key:'Escape'});
+ assert.equal(countryInput(0).value,'德国（DE）','Esc 恢复原值');
+ countryInput(0).fire('blur');
+ assert.equal(row(0).children[2]!.textContent,'德国（DE）');
+ dispose();
+});
+
+test('机构列表的国家同样可搜索，机构名称与 ROR 仍是文本框',()=>{
+ const {dispose,countryInput,suggest,options,type,textInputs}=mount('institution',[{originalKey:'0',institutionName:'某大学',countryCode:'',countryName:'',rorId:'https://ror.org/012345678'}]);
  const inputs=textInputs(0);
- assert.equal(inputs.length,2,'机构名称与 ROR');
- assert.equal(inputs[0]!.value,'某大学');
- assert.equal(inputs[1]!.value,'https://ror.org/012345678');
+ assert.equal(inputs.length,3,'机构名称、国家、ROR');
+ assert.equal(inputs[1]!.value,'');
+ type(0,'日');
+ assert.equal(suggest(0).hidden,false);
+ assert.ok(options(0).some(option=>option.getAttribute('data-code')==='JP'),'应能搜到日本');
+ assert.equal(countryInput(0),inputs[1]);
  dispose();
 });
 
-test('三个国家状态互斥：代码 / 自定义 / 未指定',()=>{
- assert.deepEqual(countryRowValue('de',null),{code:'DE',name:'',selection:'DE',label:'德国（DE）'});
- assert.deepEqual(countryRowValue('','Atlantis'),{code:'',name:'Atlantis',selection:CUSTOM_COUNTRY_SELECTION,label:'Atlantis'});
- assert.deepEqual(countryRowValue('',''),{code:'',name:'',selection:'',label:'未知'});
- // 用户刚选「自定义…」还没输入时，也要保持自定义态
- assert.equal(countryRowValue('','',true).selection,CUSTOM_COUNTRY_SELECTION);
- assert.ok(commonCountryOptions().every(option=>/^[A-Z]{2}$/.test(option.code)));
+test('输入文字归一化：中文名、英文名、代码都落到代码，其它当自定义名称',()=>{
+ assert.deepEqual(resolveCountryText('德国'),{code:'DE',name:''});
+ assert.deepEqual(resolveCountryText('德国（DE）'),{code:'DE',name:''});
+ assert.deepEqual(resolveCountryText('de'),{code:'DE',name:''});
+ assert.deepEqual(resolveCountryText('Germany'),{code:'DE',name:''});
+ assert.deepEqual(resolveCountryText('Atlantis'),{code:'',name:'Atlantis'});
+ assert.deepEqual(resolveCountryText('   '),{code:'',name:''});
+ const codes=searchCountries('a',8).map(option=>option.code);
+ assert.equal(new Set(codes).size,codes.length,'候选里不应有重复代码');
 });
