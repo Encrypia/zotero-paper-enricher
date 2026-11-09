@@ -198,6 +198,7 @@ async function readStoredFacts(
     if (services.storage.readCitationSummary) {
       const [citing, referenced] = await Promise.all([services.storage.readCitationSummary(identity, 'citations', ctx),services.storage.readCitationSummary(identity, 'references', ctx)]);
       facts.citationCounts = {citing:citing.value?.count ?? null,referenced:referenced.value?.count ?? null};
+      facts.citationEdgeCounts = {citing:citing.value?.edgeCount ?? null,referenced:referenced.value?.edgeCount ?? null};
       facts.citationPending = {citing:citing.value?.pending ?? true,referenced:referenced.value?.pending ?? true};
       facts.referenceOrderConfirmed = referenced.value?.referenceOrderConfirmed;
       return facts;
@@ -207,6 +208,7 @@ async function readStoredFacts(
       services.storage.readCitationGraph(identity, 'references', ctx),
     ]);
     facts.citationCounts = { citing: graphCount(citing), referenced: graphCount(referenced) };
+    facts.citationEdgeCounts = { citing: citing.value?.edges.length ?? null, referenced: referenced.value?.edges.length ?? null };
     facts.citationPending = {citing:citationGraphPending(citing.value),referenced:citationGraphPending(referenced.value)};
   }
 

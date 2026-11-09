@@ -80,6 +80,14 @@ describe('补全窗口新增列', () => {
     assert.equal(renderCitationCountCell(12, 'citing').text, '12');
   });
 
+  it('未抓完时提示里给出「已导入 X / 共 Y」，与进度条同一组数', () => {
+    const partial = renderCitationCountCell(1124, 'referenced', true, false, 112);
+    assert.equal(partial.text, '1124+');
+    assert.match(partial.hint ?? '', /已导入 112 \/ 共 1124/);
+    // 已抓完就不必再提进度；数量未知时也不编分母。
+    assert.equal(/已导入/.test(renderCitationCountCell(37, 'citing', true, false, 37).hint ?? ''), false);
+    assert.equal(/已导入/.test(renderCitationCountCell(null, 'citing', true, false, 0).hint ?? ''), false);
+  });
   it('未查完时数字后加 +', () => {
     assert.equal(renderCitationCountCell(12, 'citing', true).text, '12+');
     // 明确零值不加「+」：它已经是确定的结果，续抓也不会变；

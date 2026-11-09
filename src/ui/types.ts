@@ -199,6 +199,8 @@ export interface StoredFacts {
   metrics: JournalMetric[];
   /** 已缓存的一跳引文数量：citing=被引（别人引用本文），referenced=参考文献。 */
   citationCounts: { citing: number | null; referenced: number | null };
+  /** 已经落到本地的关系条数（DOI 数）；用来显示「已导入 / 来源总数」。 */
+  citationEdgeCounts?: { citing: number | null; referenced: number | null };
   /** 总次数已知也可能仍需继续抓取文献关系；旧调用方可不提供。 */
   citationPending?: { citing: boolean; referenced: boolean };
   referenceOrderConfirmed?: boolean;

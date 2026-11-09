@@ -366,13 +366,16 @@ export function renderInstitutionCell(records: readonly AffiliationRecord[]): Ce
  *
  * `pending` 表示这个方向还没抓完（例如来源暂停、限流、被取消）：数字后面加「+」，
  * 提示下次补全还会继续追加；不再在单元格下面写文字说明。
+ * `imported` 已知且少于 `count` 时，提示里给出「已导入 X / 共 Y」，与进度条上的
+ * `112/1124` 是同一组数。
  */
-export function renderCitationCountCell(count: number | null, kind: 'citing' | 'referenced', pending = false, unordered = false): CellView {
+export function renderCitationCountCell(count: number | null, kind: 'citing' | 'referenced', pending = false, unordered = false, imported: number | null = null): CellView {
   if (count === null) return { tone: 'empty', text: '无', hint: null };
+  const progress = imported !== null && count > 0 && imported < count ? `已导入 ${imported} / 共 ${count}` : null;
   return {
     tone: 'value',
     text: `${count}${kind==='referenced' && count>0 && unordered ? REFERENCE_ORDER_ICONS.unconfirmed : ''}${count>0 && pending ? '+' : ''}`,
-    hint: [count>0&&pending?'DOI列表仍在续抓':null,kind==='referenced'&&count>0&&unordered?`${REFERENCE_ORDER_ICONS.unconfirmed}：未按实际参考文献编号排序`:null].filter(Boolean).join('；')||null,
+    hint: [count>0&&pending?'DOI列表仍在续抓':null,progress,kind==='referenced'&&count>0&&unordered?`${REFERENCE_ORDER_ICONS.unconfirmed}：未按实际参考文献编号排序`:null].filter(Boolean).join('；')||null,
   };
 }
 

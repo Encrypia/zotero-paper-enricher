@@ -1,5 +1,15 @@
 # 引用与被引网络交接（05-citations）
 
+## 2026-11-09：0.3.152 进度报「已导入 / 总数」
+
+- `resume.ts`：进入来源前与每页落盘后各报一次进度，文字改为
+  `Stub 已保存 112/1124`（导入数取 `max(edgeCount(), coverage.fetched)`，总数取
+  `graph.counts` 里该来源报告的 `count`）；总量未知时只报 `已保存 N 条`，不编分母。
+- `ui/types.ts` 的 `StoredFacts` 新增 `citationEdgeCounts`（`scan.ts` 摘要路径取 `edgeCount`、
+  图路径取 `edges.length`），被引/文献格的 tooltip 在未抓完时显示「已导入 X / 共 Y」。
+- 验证：`modules/citations/resume` 10/10（新增进度用例），`ui/scan-columns` 11/11，
+  scan 相关 67 项全通过；全量 1497/1503（6 条基线既有失败）。
+
 ## 2026-10-27：0.3.97 「待续抓」只看能接着抓的证据
 
 - `contracts/citations.ts` 的 `citationGraphPending()` 语义收紧（第二个参数 `expectedProviders`

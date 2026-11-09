@@ -17,6 +17,28 @@ function page(request:CitationProviderPageRequest,total=5){
   return {...emptyPage(),edges:[edgeFor(seed,request.direction,otherIdentity(`10.9000/p${n}`),'stub')],nextCursor:n+1<total?String(n+1):null,exhausted:n+1>=total,reportedCount:total};
 }
 
+test('进度里报告「已导入/总数」，与来源的总量对得上',async()=>{
+  const fixture=setup();const labels:string[]=[];
+  const provider=createStubProvider({pages:r=>page(r,5)});
+  const service=createCitationsService({storage:fixture.storage,settings:settingsStore([{id:'stub'}]),providers:[provider],http:createFakeHttp(()=>({body:{}})).client,pageSize:1});
+  const ctx=createMockJobContext({reportProgress:update=>{if(update.currentLabel)labels.push(update.currentLabel)}});
+  const result=await service.fetchEdges(seed,'references',budget,ctx);
+  assert.equal(result.status,'success');
+  assert.ok(labels.length,'应有进度');
+  // 第一页之前还不知道总量：只报条数，不编一个分母；拿到来源报告的总量后变成 1/5 … 5/5
+  assert.ok(labels.some(label=>/已保存 0 条/.test(label)),labels.join(' | '));
+  assert.ok(labels.some(label=>/已保存 1\/5/.test(label)),labels.join(' | '));
+  const last=labels[labels.length-1]!;
+  assert.match(last,/已保存 5\/5/);
+  assert.match(last,/参考文献/,'说明是哪一个方向');
+  // 总数未知时退化成「N 条」，不要瞎编一个分母
+  const fixture2=setup();const unknown=createStubProvider({pages:r=>({...page(r,2),reportedCount:null})});
+  const labels2:string[]=[];
+  const service2=createCitationsService({storage:fixture2.storage,settings:settingsStore([{id:'stub'}]),providers:[unknown],http:createFakeHttp(()=>({body:{}})).client,pageSize:10});
+  await service2.fetchEdges(seed,'citations',budget,createMockJobContext({reportProgress:update=>{if(update.currentLabel)labels2.push(update.currentLabel)}}));
+  assert.ok(labels2.some(label=>/已保存 \d+ 条/.test(label)&&!/\//.test(label)),labels2.join(' | '));
+});
+
 test('逐页保存后停止，重建服务从旧游标继续，已有边与计数保留且不重复',async()=>{
   const fixture=setup();const ctx=createMockJobContext();let stopped=false;
   const provider=createStubProvider({pages(request){if(request.cursor==='2'&&!stopped){stopped=true;ctx.cancel();throw Error('aborted');}return page(request);}});

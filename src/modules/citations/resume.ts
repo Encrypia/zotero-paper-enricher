@@ -81,6 +81,20 @@ export function createResumableCitationFetcher(options: Options) {
       let resetExpired = false;
       let pages = 0;
       let resumeOffset = coverage.cursor === null ? 0 : coverage.fetched;
+      /**
+       * 进度里报「已导入 / 总数」。
+       *
+       * 总数取该来源自己报告的总量（老记录里可能已经有），导入数取这个方向已落盘的条数
+       * （分页模式下 `graph.edges` 会清空，用 `edgeCount()` / `coverage.fetched`）。
+       */
+      const reportedTotal = () => graph.counts.find(value => value.provider === provider.id && value.count !== null)?.count ?? null;
+      const progressText = () => {
+        const imported = Math.max(edgeCount(), coverage.fetched);
+        const total = reportedTotal();
+        const amount = total === null ? `${imported} 条` : `${imported}/${total}`;
+        return `${provider.label} 已保存 ${amount}`;
+      };
+      ctx.reportProgress({currentLabel:`${identity.title??identity.doi??'文献'} · ${direction==='references'?'参考文献':'被引文献'} · ${progressText()}`});
       while (!coverage.exhausted && edgeCount() < maxEdges && !ctx.signal.aborted) {
         const cursor = coverage.cursor;
         const cursorKey = cursor ?? '<first>';
@@ -124,7 +138,7 @@ export function createResumableCitationFetcher(options: Options) {
         // 页数据和该页之后的游标一起落盘，返回后才请求下一页。
         if (!coverage.exhausted && edgeCount()>=maxEdges) {budgetReached=true;coverage.truncatedReason??='达到本次关系数量预算，可继续抓取';}
         await checkpoint();
-        ctx.reportProgress({currentLabel:`${identity.title??identity.doi??'文献'} · ${direction==='references'?'参考文献':'被引文献'} · ${provider.label} 已保存${coverage.fetched}条`});
+        ctx.reportProgress({currentLabel:`${identity.title??identity.doi??'文献'} · ${direction==='references'?'参考文献':'被引文献'} · ${progressText()}`});
         // Cached pages can resolve entirely through microtasks. A timer turn lets
         // scrolling, input and Stop run even when no network wait occurs.
         try { await sleepWithSignal(1,ctx.signal); } catch { break; }
