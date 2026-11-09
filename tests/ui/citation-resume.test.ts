@@ -10,6 +10,10 @@ import { createStubProvider,createFakeHttp,settingsStore,edgeFor,otherIdentity,e
 import { ProviderFailureError } from '../../src/core/failure.js';
 import { citationError } from '../../src/modules/citations/errors.js';
 import { statusLine } from '../../src/ui/scan-state.js';
+import { createMockJobContext } from '../../src/contracts/mocks/job-context.js';
+import { fixtureIdentity, fixtureProvenance } from '../../src/contracts/mocks/fixtures.js';
+import { partial, succeeded } from '../../src/contracts/results.js';
+import { metric } from './helpers.js';
 
 test('补充缺失会续抓已有总次数的清单；停止落盘，下一次继续，只抓勾选方向',async()=>{
   const fixture=setup();const ref=fixtureItemRef({libraryId:1,itemKey:'ITEM0001'});
@@ -100,4 +104,101 @@ test('真实菜单旧接线即使忽略传入取消信号，控制器仍强制�
  mock.services.identity=f.identity;mock.services.storage=f.storage;mock.services.abstract.findAbstract=async(_id,ctx)=>{observed=ctx.signal;entered();await new Promise<void>(resolve=>ctx.signal.addEventListener('abort',()=>resolve(),{once:true}));return {status:'cancelled',value:null,error:null,provenance:null,note:null,attempts:[]}};
  const controller=createScanController({services:mock.services,initialScope:{mode:'selected_items',items:[{libraryId:1,itemKey:'ITEM0001'}],collection:null},initialFields:{abstract:true,fulltext:false,citations:false,metrics:false,affiliation:false},createContext:jobId=>({...f.ctx,jobId,signal:new AbortController().signal})});
  const running=controller.fillGaps();await reached;controller.cancel();assert.equal(observed?.aborted,true);await running;assert.equal(controller.state.phase,'cancelled');controller.dispose();
+});
+
+const provenance = fixtureProvenance({ provider: 'crossref' });
+const ref = (key: string) => fixtureItemRef({ itemKey: key });
+
+function harness(keys: string[]) {
+  const mock = createMockServices({
+    identity: {
+      resolve: async item => succeeded(fixtureIdentity({ item, title: `题名 ${item.itemKey}` }), provenance),
+      resolveJournal: async () => succeeded(fixtureIdentity().journal, provenance),
+    },
+  });
+  const counters = { edges: 0, lookups: 0 };
+  const controller = createScanController({
+    services: mock.services,
+    label: item => item.itemKey,
+    now: () => '2026-01-02T03:04:05.000Z',
+    createContext: (jobId, signal, onProgress) => createMockJobContext({ jobId, signal, reportProgress: onProgress }),
+  });
+  controller.setScope({ mode: 'selected_items', items: keys.map(ref), collection: null });
+  for (const field of ['abstract', 'fulltext', 'affiliation'] as const) controller.toggleField(field, false);
+  return { controller, mock, counters };
+}
+
+test('带 + 的条目：来源已给总数但标记 pending 时仍要继续抓取，不被跳过', async () => {
+  const { controller, mock, counters } = harness(['K1']);
+  mock.services.storage.readCitationSummary = async (identity, direction) => succeeded({
+    identity, direction, counts: [], coverage: [], schemaVersion: '1.3.9',
+    count: direction === 'references' ? 37 : 0, edgeCount: 0,
+    pending: direction === 'references', referenceOrderConfirmed: true,
+  }, provenance);
+  mock.services.citations.fetchEdges = async (identity, direction) => {
+    counters.edges += 1;
+    return succeeded({ identity, direction, edges: [], coverage: [], provenance, budgetReached: false }, provenance);
+  };
+  controller.toggleField('metrics', false);
+  await controller.refreshLocal();
+  const row = controller.state.rows[0]!;
+  assert.equal(row.stored.citationCounts.referenced, 37, '总数已知');
+  assert.equal(row.stored.citationPending?.referenced, true, '但仍带 +');
+  await controller.fillGaps();
+  assert.ok(counters.edges > 0, '带 + 就必须继续抓取');
+});
+
+test('带 + 的条目：图里有续抓游标时同样不被跳过', async () => {
+  const { controller, mock, counters } = harness(['K1']);
+  delete mock.services.storage.readCitationSummary;
+  mock.services.storage.readCitationGraph = async (identity, direction) => succeeded({
+    identity, direction, edges: [],
+    counts: [{ provider: 'openalex', count: 37, fetchedAt: provenance.fetchedAt }],
+    coverage: [{ provider: 'openalex', cursor: 'next', fetched: 37, exhausted: false, truncatedReason: '达到每来源分页上限 20 页' }],
+    schemaVersion: '1.3.9',
+  }, provenance);
+  mock.services.citations.fetchEdges = async (identity, direction) => {
+    counters.edges += 1;
+    return succeeded({ identity, direction, edges: [], coverage: [], provenance, budgetReached: false }, provenance);
+  };
+  controller.toggleField('metrics', false);
+  await controller.refreshLocal();
+  assert.equal(controller.state.rows[0]!.stored.citationPending?.referenced, true);
+  await controller.fillGaps();
+  assert.ok(counters.edges > 0, '有游标就要接着抓');
+});
+
+test('分区列带 + 时仍会查询缺的体系，不被跳过', async () => {
+  const { controller, mock, counters } = harness(['K1']);
+  for (const field of ['citations'] as const) controller.toggleField(field, false);
+  mock.services.storage.metrics = { readMetrics: async () => succeeded([metric('jcr_quartile', 'Q1')], provenance) };
+  mock.services.metrics.lookupJournal = async () => { counters.lookups += 1; return succeeded([metric('cas_major', '1区')], provenance); };
+  await controller.refreshLocal();
+  await controller.fillGaps();
+  assert.ok(counters.lookups > 0, '缺中科院体系仍要查');
+});
+
+test('某一方向限流后：其余方向照抓，带 + 的方向写明原因，汇总里单列待续抓', async () => {
+  const { controller, mock, counters } = harness(['K1', 'K2']);
+  delete mock.services.storage.readCitationSummary;
+  mock.services.storage.readCitationGraph = async (identity, direction) => succeeded({
+    identity, direction, edges: [],
+    counts: [{ provider: 'openalex', count: 37, fetchedAt: provenance.fetchedAt }],
+    coverage: [{ provider: 'openalex', cursor: null, fetched: 10, exhausted: false, truncatedReason: '来源处于限流等待，保留断点' }],
+    schemaVersion: '1.3.9',
+  }, provenance);
+  mock.services.storage.writeCitationGraph = async () => succeeded({ status: 'skipped', writtenFields: [], reason: '引文图未变化', conflictPreview: null, undoToken: null }, provenance);
+  mock.services.citations.fetchEdges = async (identity, direction) => {
+    counters.edges += 1;
+    return partial({ identity, direction, edges: [], coverage: [], provenance, budgetReached: false, sourcesPaused: direction === 'references' }, provenance, '所有可用引文接口本次已停用');
+  };
+  controller.toggleField('metrics', false);
+  await controller.refreshLocal();
+  await controller.fillGaps();
+  // 第 1 篇：被引 + 参考文献各一次；第 2 篇：被引照抓，参考文献被限流跳过但仍写明原因。
+  assert.equal(counters.edges, 3, '限流只影响那一个方向，不能整篇或整批静默跳过');
+  const message = controller.state.rows[1]!.fieldMessages?.citations ?? '';
+  assert.match(message, /限流|没有补齐/, '第二篇要写明 + 还在的原因');
+  assert.equal(controller.state.summary?.citationsPending, 2, '两篇都记为待续抓');
+  assert.match(statusLine(controller.state), /引文待续抓 2 篇/, '汇总里单列待续抓，不混进跳过');
 });

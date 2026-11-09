@@ -172,13 +172,20 @@ function summarize(
   alreadyComplete = 0,
 ): RunSummary {
   const totals = tallyWrites(outcomes.flatMap((outcome) => outcome.writes));
+  const citationsPending = outcomes.filter((outcome) => outcome.citationPending).length;
+  // 「引文仍未抓完、本轮只落了断点」的写入不是跳过，而是下次继续；单列出来避免用户以为被忽略。
+  const pendingCitationWrites = outcomes
+    .filter((outcome) => outcome.citationPending)
+    .flatMap((outcome) => outcome.writes)
+    .filter((write) => write.kind === 'citations' && write.status === 'skipped').length;
   return {
     total: outcomes.length,
     written: totals.written+outcomes.filter(outcome=>outcome.fulltextAdded).length,
-    skipped: totals.skipped + alreadyComplete,
+    skipped: Math.max(0, totals.skipped - pendingCitationWrites) + alreadyComplete,
     failed: totals.failed + outcomes.filter(outcome => outcome.status === 'failed' && !outcome.writes.some(write => write.status === 'failed' || write.status === 'denied')).length,
     cancelledCount,
     pending,
+    citationsPending,
     items: outcomes,
   };
 }
@@ -935,9 +942,33 @@ export function createScanController(options: ScanControllerOptions): ScanContro
                 finally{dispatch({type:'fields_active',fields:[]});}
                 continue;
               }
-              if(column.key==='referenceOrder'&&!currentRow?.stored.citationPending?.referenced){await verifyPdf('排序');if(ctx.signal.aborted)break;if(pdfBlocked)continue;}
+              if(column.key==='referenceOrder'&&!currentRow?.stored.citationPending?.referenced){
+                if(currentRow&&(currentRow.stored.citationCounts.referenced??0)>0&&currentRow.stored.referenceOrderConfirmed===false){
+                  // 不能因为缺 PDF 就静默跳过：用户看到的是「有参考文献、但排序一直是未确认」。
+                  if(!pdfBlocked)await verifyPdf('排序');
+                  if(ctx.signal.aborted)break;
+                  if(pdfBlocked)continue;
+                  if(!currentRow.localFulltext){
+                    currentRow={...currentRow,fieldMessages:{...currentRow.fieldMessages,citations:'没有本地 PDF，暂不能按原文编号确认排序；补全全文后再点这一格'}};
+                    dispatch({type:'item_updated',row:currentRow});
+                    continue;
+                  }
+                }else{
+                  await verifyPdf('排序');if(ctx.signal.aborted)break;if(pdfBlocked)continue;
+                }
+              }
               if(column.key==='journalName')continue; // local publicationTitle is read-only
-              if(field==='citations'&&pausedCitationDirections.has(column.key==='referenced'||column.key==='referenceOrder'?'references':'citations')&&!(currentRow&&needsReferenceOrder(currentRow,only)&&!currentRow.stored.citationPending?.referenced))continue;
+              if(field==='citations'&&pausedCitationDirections.has(column.key==='referenced'||column.key==='referenceOrder'?'references':'citations')&&!(currentRow&&needsReferenceOrder(currentRow,only)&&!currentRow.stored.citationPending?.referenced)){
+                // 来源在本轮被限流后停用：不要静默跳过，明确告诉用户「+」为什么还在。
+                if(currentRow&&(column.key==='referenced'||column.key==='citing')){
+                  const message='引文来源本轮被限流，这篇的「+」没有补齐；稍后再点补全会从断点继续';
+                  if(currentRow.fieldMessages?.citations!==message){
+                    currentRow={...currentRow,fieldMessages:{...currentRow.fieldMessages,citations:message}};
+                    dispatch({type:'item_updated',row:currentRow});
+                  }
+                }
+                continue;
+              }
               currentColumnLabel=column.label;
               dispatch({ type: 'run_progress', progress: { currentLabel: `${labelOf(item) ?? currentRow?.label ?? key}—${column.label}` } });
               try {
@@ -990,7 +1021,10 @@ export function createScanController(options: ScanControllerOptions): ScanContro
             if(currentRow&&options.readPdfIssue&&!ctx.signal.aborted){currentRow={...currentRow,pdfIssue:await options.readPdfIssue(item)};dispatch({type:'item_updated',row:currentRow});}
             if(currentRow&&options.readPdfVerified&&!ctx.signal.aborted){currentRow={...currentRow,pdfVerified:await options.readPdfVerified(item)};dispatch({type:'item_updated',row:currentRow});}
             const totals = tallyWrites(writes);
-            outcomes.push({ item, label: currentRow?.label ?? key, writes, messages,...(fulltextAdded?{fulltextAdded:true}:{}), status: ctx.signal.aborted ? 'cancelled' : queryFailed || totals.failed ? 'failed' : totals.written || fulltextAdded ? 'success' : 'partial' });
+            outcomes.push({ item, label: currentRow?.label ?? key, writes, messages,...(fulltextAdded?{fulltextAdded:true}:{}),
+              // 引文单元格还带「+」时单独计数：这些不是跳过，而是下次补全要继续。
+              citationPending: Boolean(currentRow?.stored.citationPending?.citing || currentRow?.stored.citationPending?.referenced),
+              status: ctx.signal.aborted ? 'cancelled' : queryFailed || totals.failed ? 'failed' : totals.written || fulltextAdded ? 'success' : 'partial' });
             if (ctx.signal.aborted) break;
           } catch (error) {
             outcomes.push({ item, label: labelOf(item) ?? key, status: 'failed', writes: [], messages: [sanitizeForUser(String(error))] });

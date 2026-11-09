@@ -43,6 +43,8 @@ export interface RunItemOutcome {
   status: OutcomeStatus;
   writes: ItemWriteResult[];
   messages: string[];
+  /** 跑完后这一篇的引文仍然带着「+」（还有未抓完的游标/限流待重试）。 */
+  citationPending?: boolean;
 }
 
 export interface RunSummary {
@@ -52,6 +54,8 @@ export interface RunSummary {
   failed: number;
   cancelledCount: number;
   pending: number;
+  /** 引文仍未补齐（单元格带 +）的篇数：它们不是「跳过」，而是下次补全要继续。 */
+  citationsPending: number;
   items: RunItemOutcome[];
 }
 
@@ -401,7 +405,9 @@ export function statusLine(state: ScanWindowState): string {
       return '正在停止…';
     case 'completed':
       return state.summary
-        ? `完成：写入 ${state.summary.written}，跳过 ${state.summary.skipped}，失败 ${state.summary.failed}`
+        ? `完成：写入 ${state.summary.written}，跳过 ${state.summary.skipped}，失败 ${state.summary.failed}${
+          state.summary.citationsPending ? `，引文待续抓 ${state.summary.citationsPending} 篇（+）` : ''
+        }`
         : '已完成';
     case 'cancelled':
       return state.summary
