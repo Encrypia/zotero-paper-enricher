@@ -1,5 +1,20 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-09：0.3.149 网盘 403 区分流量与授权
+
+- 排查「坚果云是否因流量上限停止」时发现：`checkCloudStatus()` 把 401 与 403 一律说成
+  「WebDAV 授权失败」，而坚果云流量用完返回的正是 403 —— 用户按提示重新验证服务器毫无作用。
+- 现在按状态码 + 响应正文分别说明：401 授权失败；403 带上服务器原文并点明流量/配额（正文含
+  流量|配额|空间|quota 等字样时给出「多半是流量或配额已用完」）；507 空间已满；503 服务暂不可用；
+  412/429 语义不变。正文去标签、压空白、截 160 字。PUT/MOVE/MKCOL 等写入路径都把正文传进来。
+- 查证记录：`dav.jianguoyun.com` 未认证 401（服务在线），同步身份
+  `https://dav.jianguoyun.com/dav/paper-enricher-sync/` + `2428269641@qq.com`，checkpoint 一致；
+  流量用量需账号登录，未提取 Zotero 里的 WebDAV 密码。
+- 流量体量：`expanded` 同步包含全部记录，`store.json` 24 MB（记录内容 11.8 MB），
+  每次上传后还整篇回读校验；免费版每月上传 1 GB → 约 42–85 次上传即用完。
+- 验证：新增 `cloud-status-message` 6/6；`cloud-sync` / `cloud-sync-records` 全通过；
+  全量 1492/1498（6 条基线既有失败）。
+
 ## 2026-11-09：0.3.147 右键「我的文库」按整个文库处理
 
 - 收藏夹右键原来一律按收藏夹处理：文库根节点没有 collectionKey，`getSelectedCollection(false)` 返回

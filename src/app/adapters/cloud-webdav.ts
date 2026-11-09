@@ -73,21 +73,23 @@ export function createCloudWebDav(zotero: RuntimeZotero, connection: WebDavConne
       }
       if (expectedEtag !== null) {
         if (!safeServerEtag(expectedEtag)) throw new Error('网盘 ETag 无效，已停止上传');
-        checkCloudStatus((await transport.request('PUT', documentName, body, { 'If-Match': expectedEtag })).status, [200, 201, 204]);
+        const updated = await transport.request('PUT', documentName, body, { 'If-Match': expectedEtag });
+        checkCloudStatus(updated.status, [200, 201, 204], updated.body);
       } else {
         const stage = temporaryName('upload');
         try {
-          checkCloudStatus((await transport.request('PUT', stage, body)).status, [200, 201, 204]);
+          const staged = await transport.request('PUT', stage, body);
+          checkCloudStatus(staged.status, [200, 201, 204], staged.body);
           const committed = await transport.request('MOVE', stage, undefined, { Destination: connection.directory + documentName, Overwrite: 'F' });
           if ([409, 412].includes(committed.status)) throw new Error('云端已由另一台电脑创建，请重新同步以先恢复云端数据');
-          checkCloudStatus(committed.status, [201, 204]);
+          checkCloudStatus(committed.status, [201, 204], committed.body);
         } finally {
           // A failed MOVE only removes our unique staging file, never the shared sync file.
           try { await transport.request('DELETE', stage); } catch { /* orphaned staging file is harmless */ }
         }
       }
       const verified = await transport.request('GET', documentName);
-      checkCloudStatus(verified.status, [200]);
+      checkCloudStatus(verified.status, [200], verified.body);
       if (verified.body !== body) throw new Error('上传后云端内容已变化，未推进本机同步基线，请重新同步');
     },
   };
@@ -123,12 +125,43 @@ async function verifyAtomicWrites(transport: CloudTransport, directory: string):
   }
 }
 export function strongEtag(value: string | null): boolean { return Boolean(value && /^"[^"\r\n]*"$/.test(value)); }
-export function checkCloudStatus(status: number, accepted: number[]): void {
+/**
+ * 把网盘返回的非预期状态翻译成给用户看的原因。
+ *
+ * 403 不能一律说成「授权失败」：坚果云等网盘在**本月上传流量用完**时也返回 403，
+ * 用户按提示重新验证服务器也没用。这里把服务器自己的说明带出来，并点明常见的真实原因。
+ */
+const QUOTA_HINT = /流量|配额|空间|容量|超出|逾|已满|上限|quota|insufficient|storage|limit|exceed/i;
+
+function responseExcerpt(body: string | null | undefined): string {
+  const text = String(body ?? '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text.length > 160 ? `${text.slice(0, 160)}…` : text;
+}
+
+export function checkCloudStatus(status: number, accepted: number[], body?: string | null): void {
   if (accepted.includes(status)) return;
   if (status === 412) throw new Error('云端刚被另一台电脑修改，请重新同步');
-  if (status === 401 || status === 403) throw new Error('WebDAV 授权失败，请在 Zotero 中重新验证服务器');
   if (status === 429) throw new Error('网盘请求频率受限，请稍后重试');
-  throw new Error(`WebDAV 返回 HTTP ${status}，已停止同步`);
+  if (status === 507) throw new Error('网盘空间已满（HTTP 507），已停止同步；请清理云端文件或更换网盘');
+  if (status === 503) throw new Error('网盘服务暂时不可用（HTTP 503），已停止同步；请稍后重试');
+  const excerpt = responseExcerpt(body);
+  if (status === 401) {
+    throw new Error(
+      `WebDAV 授权失败（HTTP 401）${excerpt ? `：${excerpt}` : ''}；请在 Zotero → 设置 → 同步 → 文件同步中重新验证服务器`,
+    );
+  }
+  if (status === 403) {
+    const quota = QUOTA_HINT.test(String(body ?? ''));
+    throw new Error(
+      quota
+        ? `网盘拒绝写入（HTTP 403）${excerpt ? `：${excerpt}` : ''}；多半是流量或配额已用完，请到网盘查看用量，或等下个计费周期再同步`
+        : `网盘拒绝访问（HTTP 403）${excerpt ? `：${excerpt}` : ''}；若在 Zotero 里重新验证服务器后仍报此错，请检查网盘的写入权限、本月流量与剩余空间`,
+    );
+  }
+  throw new Error(`WebDAV 返回 HTTP ${status}${excerpt ? `：${excerpt}` : ''}，已停止同步`);
 }
 export async function verifyConditionalWrites(transport: CloudTransport): Promise<void> {
   const name = 'conditional-write-check.txt';

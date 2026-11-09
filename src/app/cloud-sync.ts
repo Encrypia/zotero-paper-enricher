@@ -52,14 +52,14 @@ export function createCloudSync(options: CloudSyncOptions) {
       const base = saved?.identity === transport.identity ? validateSnapshot(saved.base) : null;
       // Some WebDAV servers return 409 for a file whose parent collection does not exist.
       // Only an explicit first-upload action may create that plugin-specific collection.
-      if (initialize && !options.expanded) checkCloudStatus((await transport.request('MKCOL', '')).status, [201, 405]);
+      if (initialize && !options.expanded) { const made = await transport.request('MKCOL', ''); checkCloudStatus(made.status, [201, 405], made.body); }
       let response = await transport.request('GET', name);
       if (options.expanded && initialize && response.status === 409) {
-        checkCloudStatus((await transport.request('MKCOL', '')).status, [201, 405]);
+        { const made = await transport.request('MKCOL', ''); checkCloudStatus(made.status, [201, 405], made.body); }
         response = await transport.request('GET', name);
       }
       assertActive();
-      checkCloudStatus(response.status, [200, 404]);
+      checkCloudStatus(response.status, [200, 404], response.body);
       if (response.status === 404 && base) throw new Error('原有云端同步文件已丢失，已停止上传；请恢复网盘文件后重试');
       if (response.status === 404 && !initialize) return publish('empty', '云端尚无插件数据；请在保存好设置的电脑上点击“立即同步 / 首次上传”');
       const remote = response.status === 200 ? parseSyncDocument(response.body) : null;
@@ -81,7 +81,7 @@ export function createCloudSync(options: CloudSyncOptions) {
       await assertUnchanged(initial);
       if (upload) {
         if (remote && !(transport.acceptsEtag?.(response.etag) ?? strongEtag(response.etag))) throw new Error('网盘未返回强 ETag，为避免覆盖其他电脑已禁止上传');
-        if (!initialize) checkCloudStatus((await transport.request('MKCOL', '')).status, [201, 405]);
+        if (!initialize) { const made = await transport.request('MKCOL', ''); checkCloudStatus(made.status, [201, 405], made.body); }
         if (transport.guardedWrite) {
           await assertUnchanged(initial);
           await transport.guardedWrite(encodeSyncDocument(data, options.expanded ? 2 : 1), remote ? response.etag : null);
@@ -89,7 +89,7 @@ export function createCloudSync(options: CloudSyncOptions) {
           if (verifiedIdentity !== transport.identity) { await verifyConditionalWrites(transport); verifiedIdentity = transport.identity; }
           await assertUnchanged(initial);
           const result = await transport.request('PUT', name, encodeSyncDocument(data, options.expanded ? 2 : 1), remote ? { 'If-Match': response.etag! } : { 'If-None-Match': '*' });
-          checkCloudStatus(result.status, [200, 201, 204]);
+          checkCloudStatus(result.status, [200, 201, 204], result.body);
         }
       }
       await assertUnchanged(initial);
