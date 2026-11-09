@@ -2,6 +2,7 @@ import type { PrefAccess } from './adapters/prefs.js';
 import { readJsonPref, writeJsonPref } from './adapters/prefs.js';
 import { checkCloudStatus, strongEtag, verifyConditionalWrites, type CloudTransport } from './adapters/cloud-webdav.js';
 import { encodeSyncDocument, mergeSync, mergeExpandedSync, parseSyncDocument, stable, validateSnapshot, type SyncSnapshot } from './cloud-sync-model.js';
+import { readIncrementalRemote, writeIncrementalRemote, type RemoteHead } from './cloud-sync-incremental.js';
 import type { CloudSyncState } from './cloud-sync-state.js';
 
 export interface SyncLocalData {
@@ -10,7 +11,7 @@ export interface SyncLocalData {
   apply(data: SyncSnapshot, expected: SyncSnapshot): Promise<void>;
 }
 export interface SyncStatus { kind: 'idle' | 'syncing' | 'ok' | 'error' | 'conflict' | 'empty' | 'disabled'; message: string; conflicts: string[]; lastSuccess: string | null; revision: number }
-interface Checkpoint { identity: string; base: SyncSnapshot }
+interface Checkpoint { identity: string; base: SyncSnapshot; revision?: number; fingerprint?: string | null }
 export interface CloudSyncOptions {
   prefs: PrefAccess;
   local: SyncLocalData;
@@ -21,7 +22,7 @@ export interface CloudSyncOptions {
 }
 export function createCloudSync(options: CloudSyncOptions) {
   const { prefs, local } = options;
-  const name = options.expanded ? 'data-v2.json' : 'settings-v1.json';
+  const name = 'settings-v1.json';
   const readState = async (key: string) => options.state ? options.state.read(key) : readJsonPref(prefs, `cloudSync.${key}`, null);
   const writeState = async (key: string, value: unknown) => { if (options.state) await options.state.write(key, value); else writeJsonPref(prefs, `cloudSync.${key}`, value); };
   let status: SyncStatus = { kind: 'idle', message: '尚未同步', conflicts: [], lastSuccess: null, revision: 0 };
@@ -49,47 +50,94 @@ export function createCloudSync(options: CloudSyncOptions) {
       const transport = await options.connect();
       const initial = validateSnapshot(await local.capture());
       const saved = await readState('checkpoint') as Checkpoint | null;
-      const base = saved?.identity === transport.identity ? validateSnapshot(saved.base) : null;
-      // Some WebDAV servers return 409 for a file whose parent collection does not exist.
-      // Only an explicit first-upload action may create that plugin-specific collection.
-      if (initialize && !options.expanded) { const made = await transport.request('MKCOL', ''); checkCloudStatus(made.status, [201, 405], made.body); }
-      let response = await transport.request('GET', name);
-      if (options.expanded && initialize && response.status === 409) {
-        { const made = await transport.request('MKCOL', ''); checkCloudStatus(made.status, [201, 405], made.body); }
-        response = await transport.request('GET', name);
-      }
-      assertActive();
-      checkCloudStatus(response.status, [200, 404], response.body);
-      if (response.status === 404 && base) throw new Error('原有云端同步文件已丢失，已停止上传；请恢复网盘文件后重试');
-      if (response.status === 404 && !initialize) return publish('empty', '云端尚无插件数据；请在保存好设置的电脑上点击“立即同步 / 首次上传”');
-      const remote = response.status === 200 ? parseSyncDocument(response.body) : null;
-      let legacy: SyncSnapshot | null = null;
-      if (options.expanded && !remote) {
-        const previous = await transport.request('GET', 'settings-v1.json');
-        checkCloudStatus(previous.status, [200, 404]);
-        if (previous.status === 200) legacy = parseSyncDocument(previous.body);
+      const sameIdentity = Boolean(saved && saved.identity === transport.identity);
+      const base = sameIdentity ? validateSnapshot(saved!.base) : null;
+      const savedRevision = sameIdentity && Number.isInteger(saved!.revision) ? saved!.revision! : null;
+      const savedFingerprint = sameIdentity && typeof saved!.fingerprint === 'string' ? saved!.fingerprint : null;
+      const ensureDirectory = async () => {
+        if (transport.ensureDirectory) return transport.ensureDirectory();
+        const made = await transport.request('MKCOL', '');
+        checkCloudStatus(made.status, [201, 405], made.body);
+      };
+      let remote: SyncSnapshot | null = null;
+      let remoteHead: RemoteHead | null = null;
+      let remoteEtag: string | null = null;
+      let legacySettings: SyncSnapshot | null = null;
+      let legacyBody: string | undefined;
+      if (options.expanded) {
+        const readRemote = () => readIncrementalRemote({
+          transport, base, revision: savedRevision, fingerprint: savedFingerprint, initialize,
+          ensureDirectory,
+        });
+        let read = await readRemote();
+        // The plugin folder moved under zotero/; adopt the old root-level files once, server-side,
+        // and only for a machine that already synced (a brand-new cloud has nothing to adopt).
+        if (!read.head && !read.data && !read.legacySettings && base && transport.adoptLegacy) {
+          await ensureDirectory();
+          const moved = await transport.adoptLegacy(['data-v2.json', 'settings-v1.json']);
+          if (moved.length) read = await readRemote();
+        }
+        remote = read.data;
+        remoteHead = read.head;
+        remoteEtag = read.etag;
+        legacySettings = read.legacySettings ?? null;
+        legacyBody = read.legacyBody;
+        if (!remote && !legacySettings && base) throw new Error('原有云端同步文件已丢失，已停止上传；请恢复网盘文件后重试');
+        if (!remote && !legacySettings && !initialize) return publish('empty', '云端尚无插件数据；请在保存好设置的电脑上点击“立即同步 / 首次上传”');
+      } else {
+        // Some WebDAV servers return 409 for a file whose parent collection does not exist.
+        // Only an explicit first-upload action may create that plugin-specific collection.
+        if (initialize) await ensureDirectory();
+        let response = await transport.request('GET', name);
+        if (initialize && response.status === 409) {
+          await ensureDirectory();
+          response = await transport.request('GET', name);
+        }
+        assertActive();
+        checkCloudStatus(response.status, [200, 404], response.body);
+        if (response.status === 404 && base) throw new Error('原有云端同步文件已丢失，已停止上传；请恢复网盘文件后重试');
+        if (response.status === 404 && !initialize) return publish('empty', '云端尚无插件数据；请在保存好设置的电脑上点击“立即同步 / 首次上传”');
+        remote = response.status === 200 ? parseSyncDocument(response.body) : null;
+        remoteEtag = response.etag;
       }
       // New installations restore the complete remote scope. Local defaults never enter the upload path.
       const localRecords = Object.fromEntries(Object.entries(initial).filter(([key]) => key.startsWith('record:') || key.startsWith('archive:')));
       const merged = options.expanded
         ? remote ? mergeExpandedSync(base ?? {}, base ? initial : localRecords, remote)
-          : { data: legacy ? { ...legacy, ...localRecords } : initial, conflicts: [] }
+          : legacySettings ? { data: { ...legacySettings, ...localRecords }, conflicts: [] }
+            : { data: initial, conflicts: [] }
         : remote && base ? mergeSync(base, initial, remote, choice) : { data: remote ?? initial, conflicts: [] };
       if (merged.conflicts.length && !choice) return publish('conflict', `发现 ${merged.conflicts.length} 项双端冲突，已暂停；请选择冲突项使用哪一端`, merged.conflicts);
       const data = validateSnapshot(merged.data);
-      const upload = !remote || stable(data) !== stable(remote);
+      const upload = options.expanded
+        ? !remoteHead ? Boolean(remote || legacySettings || initialize) : Boolean(remote && stable(data) !== stable(remote))
+        : !remote || stable(data) !== stable(remote);
       await assertUnchanged(initial);
+      let newRevision: number | null = options.expanded ? remoteHead?.revision ?? savedRevision : null;
+      let newFingerprint: string | null = options.expanded ? remoteHead?.snapshot.hash ?? savedFingerprint : null;
       if (upload) {
-        if (remote && !(transport.acceptsEtag?.(response.etag) ?? strongEtag(response.etag))) throw new Error('网盘未返回强 ETag，为避免覆盖其他电脑已禁止上传');
-        if (!initialize) { const made = await transport.request('MKCOL', ''); checkCloudStatus(made.status, [201, 405], made.body); }
-        if (transport.guardedWrite) {
+        if (options.expanded) {
           await assertUnchanged(initial);
-          await transport.guardedWrite(encodeSyncDocument(data, options.expanded ? 2 : 1), remote ? response.etag : null);
+          const written = await writeIncrementalRemote({
+            transport, data,
+            remote: { head: remoteHead, etag: remoteEtag, data: remote, legacyBody, legacySettings: legacySettings ?? undefined },
+            ensureDirectory,
+          });
+          newRevision = written.head.revision;
+          newFingerprint = written.head.snapshot.hash;
+          remoteEtag = written.etag;
         } else {
-          if (verifiedIdentity !== transport.identity) { await verifyConditionalWrites(transport); verifiedIdentity = transport.identity; }
-          await assertUnchanged(initial);
-          const result = await transport.request('PUT', name, encodeSyncDocument(data, options.expanded ? 2 : 1), remote ? { 'If-Match': response.etag! } : { 'If-None-Match': '*' });
-          checkCloudStatus(result.status, [200, 201, 204], result.body);
+          if (remote && !(transport.acceptsEtag?.(remoteEtag) ?? strongEtag(remoteEtag))) throw new Error('网盘未返回强 ETag，为避免覆盖其他电脑已禁止上传');
+          if (!initialize) await ensureDirectory();
+          if (transport.guardedWrite) {
+            await assertUnchanged(initial);
+            await transport.guardedWrite(encodeSyncDocument(data, 1), remote ? remoteEtag : null);
+          } else {
+            if (verifiedIdentity !== transport.identity) { await verifyConditionalWrites(transport); verifiedIdentity = transport.identity; }
+            await assertUnchanged(initial);
+            const result = await transport.request('PUT', name, encodeSyncDocument(data, 1), remote ? { 'If-Match': remoteEtag! } : { 'If-None-Match': '*' });
+            checkCloudStatus(result.status, [200, 201, 204], result.body);
+          }
         }
       }
       await assertUnchanged(initial);
@@ -100,7 +148,14 @@ export function createCloudSync(options: CloudSyncOptions) {
         await local.apply(data, initial);
       }
       assertActive();
-      if (!base || stable(base) !== stable(data)) await writeState('checkpoint', { identity: transport.identity, base: data } satisfies Checkpoint);
+      if (!base || stable(base) !== stable(data) || newRevision !== savedRevision || newFingerprint !== savedFingerprint) {
+        await writeState('checkpoint', {
+          identity: transport.identity,
+          base: data,
+          revision: newRevision ?? undefined,
+          fingerprint: newFingerprint,
+        } satisfies Checkpoint);
+      }
       status.lastSuccess = (options.now ?? (() => new Date().toISOString()))();
       return publish('ok', remote && !base ? '已恢复云端设置和词库；请重新打开设置及词库窗口查看' : '设置和词库同步完成；已打开的窗口请重新打开后编辑');
     } catch (error) {

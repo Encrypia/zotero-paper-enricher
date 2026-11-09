@@ -1036,6 +1036,16 @@ affiliation实例接入withSourceCredentials，对OpenAlex/Crossref使用安全�
 
 文件后端不再为每次小写入深拷贝整份文库，改为事务映射副本；历史追加创建新数组，失败后保持已提交内存不变，外部读写仍复制。与补全 UI 帧合并、局部更新和手动摘要最新值核对共同验证，6 个相关测试文件 62 项通过。原生隔离窗口底部距窗口 8px，后台查询等待时手动保存一次成功，未操作真实文献或全文。已安装 0.3.98，健康检查通过；整份 JSON 序列化仍在原进程，未宣称独立工作线程。详见 docs/release/0.3.98-scan-responsiveness.md。
 
+## 2026-10-29 云同步增量化与 zotero/ 目录
+
+新增 app 内部 `cloud-sync-incremental.ts`：远端布局从单个 `data-v2.json` 改为小 `head-v3.json` + 不可变 `snapshot-*.json` / `segment-*.json`。空同步只 GET 小头；单条变化只上传包含该键的段和小头，不再重传整份约 12 MB 数据；每 64 段或段总量 4 MiB 压缩成快照并清理旧引用。首次上传与旧 `data-v2.json` 迁移各只发生一次，迁移优先 MOVE 旧文件、不重传正文。段/快照在头中记录内容哈希与 UTF-8 字节数并在读取时校验；头提交沿用 `MOVE Overwrite:F` 首次创建 + `If-Match` 更新，失败不推进基线。检查点增加 `revision`，兼容旧 `{identity, base}` 检查点。
+
+同步目录从 WebDAV 根下的 `paper-enricher-sync/` 改为 `<WebDAV 根>/zotero/paper-enricher-sync/`；首次建目录先创建父集合 `zotero/`。已同步过的电脑升级时，若新目录为空，会对旧根目录的 `data-v2.json` / `settings-v1.json` 各探测一次并尝试服务器端 `MOVE` 到新目录（`adoptLegacy`），成功后 `data-v2.json` 直接改名为初始快照，不重传正文；只有服务器不支持 `MOVE` 时才提示「云端文件已丢失」并由用户手动移动。全新空云端不做该探测，也不替用户创建目录。
+
+检查点同时保存 `revision` 与 `snapshot` 哈希指纹：指纹不一致（远端被重建/清空后重新出现相同 revision）时强制重新下载快照，避免把旧基线当同步结果。`GET` 遇到 409（父集合不存在）视为「无数据」，读取阶段不建目录。
+
+无公共 contracts 或兄弟模块变更，无新依赖。验证：`npm run typecheck`、`npm run check-imports`、`npm run build`；cloud-sync 直接相关 6 个测试文件 **55/55** 通过（含新增 8 项增量/迁移/压缩/损坏/竞争测试），假 WebDAV，无真实网盘访问。详见 `docs/release/2026-10-29-cloud-sync-incremental.md`。真实坚果云、第二台电脑与原生设置视觉验收未执行。
+
 ## 2026-10-28 后台存储（0.3.99）
 
 新增 ChromeWorker 长期持有文件后端，RPC 白名单串行提交变更；整库解析、比较、复制、序列化及 IOUtils 原子落盘在后台，停用前 drain。打包新增 storage-worker.js，原存储格式/备份和云同步 CAS 保留。StorageBackend 可选后台比较、快照大小判断与 close 接入，原生面板句柄 storageBackend 供只读诊断。121 项不同相关测试通过（119 原组合加 2 故障恢复）；原生约32MB合成库三次写入与手动摘要并行，主线程子窗口最大响应间隔36ms、输入/滚动稳定，生产后端确认为 zotero-file-worker。测试窗口隐藏，未计为前台帧率验收；未读全文或写真实文献。版本已安装，详见 docs/release/0.3.99-background-storage.md。

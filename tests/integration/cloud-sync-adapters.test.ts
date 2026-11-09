@@ -11,6 +11,7 @@ import { createMockJobContext } from '../../src/contracts/mocks/job-context.js';
 import { createFieldSettings, createProviderSetting } from '../../src/contracts/settings.js';
 import { createTermLibrary } from '../../src/app/term-library.js';
 import { encodeSyncDocument, parseSyncDocument, stable, MAX_SYNC_CHARS, uiFromSnapshot } from '../../src/app/cloud-sync-model.js';
+import { contentHash, textSize } from '../../src/app/cloud-sync-incremental.js';
 import { createDefaultPreferences } from '../../src/ui/settings-state.js';
 import type { RuntimeZotero } from '../../src/app/runtime.js';
 
@@ -22,10 +23,17 @@ function webdavRuntime() {
 }
 test('复用 Zotero 配置与异步密码接口，展示配置时不读取密码，不写 Zotero 配置', async () => {
   const { zotero, reads } = webdavRuntime();
-  const shown = describeZoteroWebDav(zotero); assert.equal(reads(), 0); assert.equal(shown.directory, 'https://dav.jianguoyun.com/dav/paper-enricher-sync/');
+  const shown = describeZoteroWebDav(zotero); assert.equal(reads(), 0); assert.equal(shown.directory, 'https://dav.jianguoyun.com/dav/zotero/paper-enricher-sync/'); assert.equal(shown.parentDirectory, 'https://dav.jianguoyun.com/dav/zotero/');
   const saved = [...zotero.savedPrefs.entries()]; const connection = await readZoteroWebDav(zotero);
   assert.equal(reads(), 1); assert.ok(connection.password); assert.deepEqual([...zotero.savedPrefs.entries()], saved);
   assert.ok(!('password' in shown));
+});
+test('同步目录位于 zotero/ 下，首次建目录时先建父集合', async () => {
+  const calls: string[] = [];
+  const zotero = { HTTP: { async request(method: string, url: string) { calls.push(`${method} ${url}`); return { status: 405, responseText: '' }; } } };
+  const transport = createCloudWebDav(zotero as RuntimeZotero, { directory: 'https://dav.example.invalid/zotero/paper-enricher-sync/', parentDirectory: 'https://dav.example.invalid/zotero/', username: 'test-only', password: 'test-only' });
+  await transport.ensureDirectory!();
+  assert.deepEqual(calls, ['MKCOL https://dav.example.invalid/zotero/', 'MKCOL https://dav.example.invalid/zotero/paper-enricher-sync/']);
 });
 test('配置缺失、HTTP、URL 内嵌认证与无密码接口均明确拒绝', async () => {
   const { zotero } = webdavRuntime();
@@ -100,10 +108,21 @@ test('真实设置/词库适配器往返：词条别名、待处理新词、开�
 });
 test('应用在已打开主窗口、Zotero 初始化已完成后安装，注册 UI 前恢复云端，无任何 PUT', async () => {
   const { zotero } = webdavRuntime(); addMainWindow(zotero); const calls: string[] = [];
-  zotero.HTTP!.request = async (method, url) => { calls.push(method); assert.match(url, /paper-enricher-sync\/data-v2.json$/); return { status: 200, responseText: encodeSyncDocument({ 'ui:batchSize': 21, 'term:sers': { term: 'SERS', groups: ['topics'] } }), getResponseHeader: () => '"cloud"' }; };
+  const snapshot = encodeSyncDocument({ 'ui:batchSize': 21, 'term:sers': { term: 'SERS', groups: ['topics'] } }, 2);
+  const head = JSON.stringify({
+    format: 'paper-enricher-sync-head', version: 3, revision: 1,
+    snapshot: { file: 'snapshot-1-test.json', revision: 1, hash: contentHash(snapshot), size: textSize(snapshot) }, segments: [],
+  });
+  zotero.HTTP!.request = async (method, url) => {
+    calls.push(method);
+    assert.match(url, /zotero\/paper-enricher-sync\//);
+    if (url.endsWith('/head-v3.json')) return { status: 200, responseText: head, getResponseHeader: () => '"cloud"' };
+    if (url.endsWith('/snapshot-1-test.json')) return { status: 200, responseText: snapshot, getResponseHeader: () => '"snapshot"' };
+    return { status: 404, responseText: '' };
+  };
   const app = createPaperEnricherApp({ zotero }); await app.start();
   try {
-    assert.deepEqual(calls, ['GET']);
+    assert.deepEqual(calls, ['GET', 'GET']);
     const handle = (zotero as unknown as { paperEnricherApp: { preferenceStore: { read(): Promise<{ batchSize: number }> } } }).paperEnricherApp;
     assert.equal((await handle.preferenceStore.read()).batchSize, 21);
     assert.equal((await app.services.storage.keywords!.readVocabulary(createMockJobContext())).value!.topics[0]!.term, 'SERS');

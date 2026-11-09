@@ -652,7 +652,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
         }
       },
     }), createCloudRecordData({ backend, mapping: createSyncLibraryMapping(zotero), state: cloudState, now })),
-    connect: async () => createCloudWebDav(zotero, await readZoteroWebDav(zotero), 'data-v2.json'),
+    connect: async () => createCloudWebDav(zotero, await readZoteroWebDav(zotero), 'head-v3.json'),
     now,
   }) : null;
   const cloudSyncSettings = cloudSync ? { sync: cloudSync, describe: () => describeZoteroWebDav(zotero) } : undefined;
