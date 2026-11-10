@@ -34,6 +34,12 @@ export interface RuntimeItem {
   getTags(): Array<{ tag: string }>;
   addTag(tag: string): boolean;
   removeTag(tag: string): void;
+  /** 笔记专用：`Zotero.Item.prototype.getNote/setNote/isNote`，只在 itemType 为 note 时有效。 */
+  getNote?(): string;
+  setNote?(html: string): void;
+  isNote?(): boolean;
+  /** 子笔记 id 列表；`Zotero.Item.prototype.getNotes()`。 */
+  getNotes?(): number[];
   getCollections(): number[];
   /** 已核对：`Zotero.Item.prototype.addToCollection(collectionID)`。 */
   addToCollection?(collectionID: number): void;

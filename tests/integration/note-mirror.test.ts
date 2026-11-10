@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  LIBRARY_NOTE_TAG, NOTE_SCHEMA, NOTE_TAG, NOTE_TITLE,
+  base64ToBytes, buildNoteData, buildNoteHtml, bytesToBase64, canonicalJson, decodeNoteBody,
+  encodeNoteBody, flattenNoteData, noteHash, parseNoteHtml, supportsDeflate,
+} from '../../src/app/adapters/zotero-note-mirror.js';
+import { createFakeZotero } from './helpers/fake-runtime.js';
+
+const item = (patch: Record<string, unknown> = {}) => ({
+  kind: 'affiliation',
+  key: '1/K1',
+  schemaVersion: '1.0.0',
+  updatedAt: '2026-11-10T00:00:00.000Z',
+  payload: { affiliation: { institutions: [], countries: [], manualEdited: false } },
+  ...patch,
+});
+
+test('base64 编解码覆盖二进制全范围与 UTF-8 文本', () => {
+  const bytes = Uint8Array.from({ length: 256 }, (_value, index) => index);
+  assert.deepEqual(base64ToBytes(bytesToBase64(bytes)), bytes);
+  for (const text of ['', 'a', 'ab', 'abc', '中文摘要', '{"a":1}']) {
+    const round = new TextDecoder().decode(base64ToBytes(bytesToBase64(new TextEncoder().encode(text))));
+    assert.equal(round, text);
+  }
+  assert.throws(() => base64ToBytes('abc'), /base64/);
+});
+
+test('规范化序列化与哈希：键序无关，内容变则哈希变', () => {
+  assert.equal(canonicalJson({ b: 1, a: [2, { d: 4, c: 3 }] }), '{"a":[2,{"c":3,"d":4}],"b":1}');
+  const host = { kind: 'item' as const, libraryId: 1, itemKey: 'K1' };
+  const left = noteHash(host, { affiliation: item() as never });
+  const right = noteHash(host, { affiliation: item({ updatedAt: '2026-11-11T00:00:00.000Z' }) as never });
+  assert.notEqual(left, right, 'updatedAt 变了哈希就应变化');
+  assert.equal(noteHash(host, { affiliation: item() as never }), left, '同内容同哈希');
+});
+
+test('笔记正文：base64 / base64+deflate 两种编码都能往返，HTML 不会被破坏', async () => {
+  const payload = { host: { kind: 'item', libraryId: 1, itemKey: 'K1' }, records: { affiliation: { payload: { text: '<b>&"</b>' } } } };
+  for (const deflate of [false, true]) {
+    if (deflate && !supportsDeflate()) continue;
+    const body = await encodeNoteBody(payload, deflate);
+    assert.equal(body.encoding, deflate ? 'base64+deflate' : 'base64');
+    const html = buildNoteHtml(body, 'hash-1');
+    assert.match(html, new RegExp(`<h1>${NOTE_TITLE}</h1>`));
+    const parsed = parseNoteHtml(html);
+    assert.ok(parsed, '应能解析出数据段');
+    assert.equal(parsed.schema, NOTE_SCHEMA);
+    assert.equal(parsed.hash, 'hash-1');
+    assert.deepEqual(await decodeNoteBody(parsed.encoding, parsed.text), payload);
+  }
+});
+
+test('解析拒绝坏笔记：缺数据段、格式不符、编码不支持', () => {
+  assert.equal(parseNoteHtml('<p>普通笔记</p>'), null);
+  assert.equal(parseNoteHtml('<pre class="pe-data" data-format="other" data-schema="1" data-encoding="base64">AA==</pre>'), null);
+  assert.equal(parseNoteHtml('<pre class="pe-data" data-format="paper-enricher-note" data-schema="1" data-encoding="gzip">AA==</pre>'), null);
+  assert.equal(parseNoteHtml('<pre class="pe-data" data-format="paper-enricher-note" data-schema="x" data-encoding="base64">AA==</pre>'), null);
+});
+
+test('条目笔记数据：条目作用域存单值，引文与指标按各自键存映射', () => {
+  const data = buildNoteData({
+    host: { kind: 'item', libraryId: 1, itemKey: 'K1' },
+    writtenAt: '2026-11-10T00:00:00.000Z',
+    records: [
+      item({ kind: 'affiliation' }),
+      item({ kind: 'ai_note', payload: { variants: [] } }),
+      item({ kind: 'citations', key: 'doi:10.1000/x|citations', payload: { format: 'doi-list-v1', doiList: [] } }),
+      item({ kind: 'metrics', key: '2041-1723', payload: { journalKey: '2041-1723', metrics: [] } }),
+    ],
+  });
+  assert.ok((data.records.affiliation as { payload: unknown }).payload);
+  const citations = data.records.citations as Record<string, { payload: Record<string, unknown> }>;
+  assert.equal(citations['doi:10.1000/x|citations']!.payload.format, 'doi-list-v1');
+  assert.ok((data.records.metrics as Record<string, unknown>)['2041-1723']);
+  assert.equal(data.hash, noteHash(data.host, data.records));
+
+  const flat = flattenNoteData(data).map(entry => `${entry.kind}:${entry.key}`);
+  assert.deepEqual(flat.sort(), [
+    'affiliation:1/K1', 'ai_note:1/K1',
+    'citations:doi:10.1000/x|citations', 'metrics:2041-1723',
+  ]);
+});
+
+test('写入与读取：新建子笔记、内容不变不写、库级笔记独立不带父条目', async () => {
+  const zotero = createFakeZotero({ items: [{ key: 'K1', fields: { title: '示例' } }] });
+  const parent = await zotero.Items!.getByLibraryAndKeyAsync(1, 'K1');
+  assert.ok(parent);
+
+  let now = 1_700_000_000_000;
+  const mirror = (await import('../../src/app/adapters/zotero-note-mirror.js')).createNoteMirror(zotero);
+  const data = buildNoteData({ host: { kind: 'item', libraryId: 1, itemKey: 'K1' }, writtenAt: 'a', records: [item()] });
+
+  const created = await mirror.write(parent, data, { writtenAt: `t${now++}` });
+  assert.equal(created.written, true);
+  assert.match(created.reason, /新建/);
+  const childIds = parent.getNotes?.() ?? [];
+  assert.equal(childIds.length, 1, '父条目下应恰好一条镜像笔记');
+  const note = zotero.Items!.get(childIds[0]!);
+  assert.ok(note);
+  assert.ok(note.getTags().some(entry => entry.tag === NOTE_TAG));
+
+  const reread = await mirror.read(parent);
+  assert.ok(reread, '应能读回镜像');
+  assert.equal(reread.data.host.itemKey, 'K1');
+  assert.ok(reread.data.records.affiliation);
+
+  const unchanged = await mirror.write(parent, data, { writtenAt: `t${now++}` });
+  assert.equal(unchanged.written, false, '内容未变不应重写');
+  assert.equal((note as unknown as { saveCount: number }).saveCount, 1);
+
+  const changed = await mirror.write(parent, buildNoteData({ host: { kind: 'library', libraryId: 1 }, writtenAt: 'b', records: [item()] }), { writtenAt: 'c' });
+  assert.equal(changed.written, true);
+  assert.equal(parent.getNotes?.().length, 1, '同一条目仍只有一条镜像笔记');
+
+  const libraryNote = zotero.Item ? new zotero.Item('note') : null;
+  assert.ok(libraryNote);
+  libraryNote.setNote?.('见过');
+  libraryNote.addTag(LIBRARY_NOTE_TAG);
+  await libraryNote.saveTx();
+  const scanned = await mirror.scan(1);
+  assert.equal(scanned.length, 1, '扫描应能找到库级笔记（条目笔记被改写成库级宿主）');
+  assert.equal(scanned[0]!.host.kind, 'library');
+});

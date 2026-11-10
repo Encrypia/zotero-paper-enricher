@@ -101,6 +101,7 @@ import {createCstBatch} from './adapters/cst-batch.js';
 import {createCstNativeGateway,cstNativeCipher} from './adapters/cst-native.js';
 import { CONTRACTS_VERSION } from '../contracts/version.js';
 import { createCloudSync, type CloudSync } from './cloud-sync.js';
+import { createNoteSync } from './note-sync.js';
 import { createCloudSyncData } from './cloud-sync-data.js';
 import { createCloudWebDav, describeZoteroWebDav, readZoteroWebDav } from './adapters/cloud-webdav.js';
 import { createCloudRecordData, createSyncLibraryMapping, combineSyncData } from './cloud-sync-records.js';
@@ -381,9 +382,32 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   const sourceCredentials=createSourceCredentialManager(credentials,settings,http);
 
   const reader = createZoteroLibraryGateway(zotero);
-  const backend: StorageBackend = options.inMemory
+  const rawBackend: StorageBackend = options.inMemory
     ? createMemoryStorageBackend()
     : createBackendWithFallback(zotero, logger, options.fileBackend ?? {});
+  /**
+   * 笔记镜像（实验）：把插件补充的记录写成 Zotero 笔记，由 Zotero 自己同步，
+   * 不再占 WebDAV 额度。默认关闭，需要在设置里打开。
+   */
+  const noteSync = createNoteSync({
+    zotero, backend: rawBackend, now,
+    enabled: () => prefs.get('noteSync.enabled') === true,
+  });
+  // 用 Proxy 而不是展开对象：后端可能是带原型方法/访问器的实例，展开会丢失它们。
+  const backend: StorageBackend = new Proxy(rawBackend, {
+    get(target, property, receiver) {
+      if (property === 'putRecord') {
+        return async (record: Parameters<StorageBackend['putRecord']>[0]) => {
+          const result = await target.putRecord(record);
+          // 记录变化后防抖推送，避免每条记录都 save 一次笔记。
+          noteSync.schedule();
+          return result;
+        };
+      }
+      const value = Reflect.get(target, property, receiver);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
 
   const storageServices = createStorageServices({ reader, writer: reader, backend });
   const identity = options.overrides?.identity ?? storageServices.identity;
@@ -731,6 +755,13 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
 
   const paneHandle = {
     storageBackend: backend.id,
+    /** 笔记镜像的三个维护动作；设置里的按钮与后续 UI 直接用。 */
+    noteSync: {
+      enabled: () => noteSync.enabled(),
+      push: () => noteSync.push(),
+      pull: () => noteSync.pull(),
+      cleanup: () => noteSync.cleanup(),
+    },
     openExternal:(url:string)=>institutionAccess.openUrl(url),
     institutionAccess,
     connectorHandoff,
@@ -926,6 +957,16 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       // Pull before mounting UI, including installation into an already running Zotero.
       // 但不能无限等：云同步会把整份记录打包上传，网盘慢或不可达时会让插件迟迟不出现。
       // 超过 STARTUP_SYNC_LIMIT_MS 就先放行界面，同步继续在后台跑。
+      if (!options.inMemory && noteSync.enabled()) {
+        try {
+          const pulled = await noteSync.pull();
+          if (pulled.applied || pulled.conflicts.length) {
+            logger.info('已从 Zotero 笔记还原插件数据', { applied: pulled.applied, kept: pulled.kept, conflicts: pulled.conflicts.length });
+          }
+        } catch (error) {
+          logger.warn('从笔记还原插件数据失败，已跳过', { error: error instanceof Error ? error.message : String(error) });
+        }
+      }
       if (!options.inMemory && cloudSync) {
         let timer: ReturnType<typeof setTimeout> | null = null;
         const timeout = new Promise<'timeout'>((resolve) => {

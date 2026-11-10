@@ -290,14 +290,39 @@ export class FakeItem implements RuntimeItem {
     this.fields.set(field, value ?? '');
   }
 
+  /** 由 fake 注入：保存后注册到文库并把笔记挂到父条目下（模拟 Zotero 行为）。 */
+  static afterSave: ((item: FakeItem) => void) | null = null;
+
   async saveTx(): Promise<number> {
     this.saveCount += 1;
     if (!this.library().editable) throw new Error('文库只读，拒绝写入');
+    FakeItem.afterSave?.(this);
     return this.id;
   }
 
   getAttachments(): number[] {
     return [...this.attachmentIds];
+  }
+
+  /** 子笔记的 item id；与 Zotero 一样由 saveTx 建立父子关系。 */
+  readonly noteIds: number[] = [];
+  noteHtml = '';
+
+  isNote(): boolean {
+    return this.itemType === 'note';
+  }
+
+  getNote(): string {
+    return this.noteHtml;
+  }
+
+  setNote(html: string): void {
+    if (!this.library().editable) throw new Error('文库只读，拒绝写入');
+    this.noteHtml = html;
+  }
+
+  getNotes(): number[] {
+    return [...this.noteIds];
   }
 
   async fileExists(): Promise<boolean> {
@@ -448,9 +473,35 @@ export function createFakeZotero(options: FakeZoteroOptions = {}): FakeZotero {
     async getByLibraryAndKeyAsync(libraryID, key) {
       return items.find((item) => item.libraryID === libraryID && item.key === key) ?? false;
     },
-    async getAll(libraryID) {
-      return items.filter((item) => item.libraryID === libraryID && item.isRegularItem()).map((item) => item.id);
+    async trashTx(ids) {
+      const list = Array.isArray(ids) ? ids : [ids];
+      for (const id of list) {
+        const target = items.find(item => item.id === id);
+        if (!target) continue;
+        target.deleted = true;
+        if (target.parentItemID) {
+          const parent = items.find(item => item.id === target.parentItemID);
+          const position = parent?.noteIds.indexOf(target.id) ?? -1;
+          if (parent && position >= 0) parent.noteIds.splice(position, 1);
+        }
+      }
+      return list.length;
     },
+    async getAll(libraryID, onlyTopLevel = true, includeDeleted = false) {
+      return items
+        .filter((item) => item.libraryID === libraryID
+          && (includeDeleted || !item.deleted)
+          && (onlyTopLevel ? item.isRegularItem() : item.isRegularItem() || item.itemType === 'note'))
+        .map((item) => item.id);
+    },
+  };
+
+  // saveTx 后才进文库（`new Zotero.Item()` 本身不入库），笔记还要挂到父条目下。
+  FakeItem.afterSave = saved => {
+    if (!items.includes(saved)) items.push(saved);
+    if (!saved.parentItemID) return;
+    const parent = items.find(item => item.id === saved.parentItemID);
+    if (parent && !parent.noteIds.includes(saved.id)) parent.noteIds.push(saved.id);
   };
 
   const collectionsApi: RuntimeCollectionsApi = {

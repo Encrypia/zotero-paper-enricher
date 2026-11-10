@@ -1,5 +1,23 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-10：0.3.161 插件数据可改由 Zotero 笔记同步（实验，默认关闭）
+
+- **为什么是笔记**：Zotero 没有插件自定义同步对象的接口，只能借道条目子笔记；条目数据不计入文件存储配额。
+- **选择的形式**：每个条目一条子笔记（标题 `Paper Enricher 数据`），
+  正文 `<pre class="pe-data" data-encoding="base64+deflate">`；条目作用域记录存单值，
+  引文（`doi:…|方向`）与指标（ISSN）存「键 → 记录」映射；库级数据用一条**独立笔记**。
+- **判等**：`noteHash = hash({host, records})`，不含 `writtenAt`；内容未变不写，避免推高 item version。
+- **合并**（`note-restore.planRestore`，纯函数）：`updatedAt` 新者胜；同时间不同内容记冲突保留本机；
+  本机 `affiliation.manualEdited=true` 永不被笔记里的自动结果覆盖（两边都手改时按时间）。
+- **接线**：`composition` 用 **Proxy** 包装 `StorageBackend` 挂 `putRecord` 防抖推送（不能用展开对象：
+  会丢掉后端原型方法，0.3.161 开发中就因此让期刊目录写入用例失败）；启动时若开关打开先 `pull()`，
+  失败只记日志不阻断启动。
+- **开关**：`prefs.get('noteSync.enabled') === true`（高级设置），**默认关闭**；关闭时行为与 0.3.160 一致。
+- **还没做**：设置类数据（模块开关/界面偏好/词库）仍在 WebDAV；设置窗口无可视化开关；
+  真机未开启验证（需用户指定单篇）。维护入口已在 `paperEnricherApp.noteSync`（push/pull/cleanup）。
+- 体量（1本机）：1007/1286 条目有数据；明文 20.83 MB（最大单条 621.3 KB）；压缩后约 3–5 MB。
+- 验证：`note-mirror` 6/6、`note-restore` 7/7、`note-sync` 4/4；全量 1564 通过 / 6 条既有基线失败。
+
 ## 2026-11-10：0.3.160 云同步瘦身（清理冲突归档 + 重写快照）
 
 - **排查结论**：占用 2.39G 的是 Zotero 自己的 PDF 附件同步（`storage/` PDF 2599.9 MB），
