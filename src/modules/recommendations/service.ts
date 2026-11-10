@@ -792,7 +792,8 @@ export function createRecommendationsService(
     for (const candidate of visible) {
       if (ctx.signal.aborted) return cancelled<Recommendation[]>(attempts);
       const keyword = candidate.work.title?.trim() ? await probeSelectedKeywords(candidate.work.title) : {count:null,relatedItemKeys:[],failure:false,failureNote:'无题名，未做关键词匹配'};
-      if (keyword.failure) degradations.push('关键词索引部分不可用，关键词匹配按 0 计');
+      // 关键词不再参与评分；它只作为「主题重叠」推荐理由展示。
+      if (keyword.failure) degradations.push('关键词索引部分不可用，主题重叠理由可能缺失');
       const metric = await lookupMetrics(candidate.work, ctx, attempts, notes, metricCache);
       if (metric.failure) degradations.push('指标来源部分不可用，IF/Top 按 0 计');
       const citationCount = await lookupCitationCount(candidate.work, ctx, attempts, notes);
@@ -813,7 +814,6 @@ export function createRecommendationsService(
       }
 
       const missingOverrides: Partial<Record<RecommendationScoreName, string>> = {};
-      if (keyword.failureNote) missingOverrides.keyword_match = keyword.failureNote;
       if (metric.failureNote && metric.journalKnown) {
         missingOverrides.impact_factor = metric.failureNote;
         missingOverrides.top_journal = metric.failureNote;
@@ -823,7 +823,6 @@ export function createRecommendationsService(
       const score = scoreCandidate(
         {
           collectionLinkRaw: collectionLinkStrength(candidate.reasons),
-          keywordMatchCount: keyword.count,
           citedByCount: citationCount.count,
           citationInfluence: influence,
           citationSource: citationCount.source,

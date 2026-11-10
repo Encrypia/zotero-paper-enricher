@@ -15,13 +15,13 @@ test('引用内部累计40%、近期60%，今年不计入，Top总权重15%',()=
   assert.deepEqual(impact.years,[2024,2025]);
   assert.equal(impact.normalizedValue,0.4*citationScale(100,1000)!+0.6*citationScale(30,100)!);
   assert.ok(impact.highCumulative&&impact.highRecent);
-  const score=scoreCandidate({collectionLinkRaw:0,keywordMatchCount:0,citedByCount:100,citationInfluence:impact,citationSource:'s2',annualCitationSource:'openalex',impactFactor:0,topJournal:true,journalKnown:true},{weights:{...DEFAULT_RECOMMENDATION_WEIGHTS},ifScale:20});
+  const score=scoreCandidate({collectionLinkRaw:0,citedByCount:100,citationInfluence:impact,citationSource:'s2',annualCitationSource:'openalex',impactFactor:0,topJournal:true,journalKnown:true},{weights:{...DEFAULT_RECOMMENDATION_WEIGHTS},ifScale:20});
   const cited=score.parts.find(v=>v.name==='cited_by')!;
-  assert.equal(cited.weight,0.2);
+  assert.equal(cited.weight,0.25);
   assert.deepEqual(cited.components?.map(v=>v.share),[0.4,0.6]);
   assert.deepEqual(cited.components?.map(v=>v.source),['s2','openalex']);
   assert.equal(score.parts.find(v=>v.name==='top_journal')?.weight,0.15);
-  assert.equal(score.totalScore,Math.round((0.2*impact.normalizedValue!+0.15)*1e6)/1e6);
+  assert.equal(score.totalScore,Math.round((0.25*impact.normalizedValue!+0.15)*1e6)/1e6);
 });
 
 test('缺失逐年数据不会冒认零值或将累计权重升至100%，覆盖内省略年份才算零',()=>{

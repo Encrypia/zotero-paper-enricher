@@ -1,5 +1,15 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-11：0.4.1 推荐打分取消「关键词匹配」分项
+
+- **改动**：`RecommendationScoreName` 去掉 `keyword_match`，默认权重由五项链式改为四项：
+  `collection_link 0.40`、`cited_by 0.25`、`impact_factor 0.20`、`top_journal 0.15`（仍强制和为 1）。
+- **关键词仍然有用，但只作展示**：`topic_overlap` 推荐理由保留（「共享 N 个关键词」），
+  不再进入总分，因此关键词索引不可用时只是理由缺失，不再拉低分数。
+- `scoring.ts` 删除该项的分项、标签、缺失文案与 `ScoreInputs.keywordMatchCount`；
+  `service.ts` 不再把 `keyword.count` 传给打分（探针仍用于生成推荐理由）。
+- 验证：`tests/modules/recommendations/*`、`contracts-v110/v113`、`recommend*` 共 **91 项通过**。
+
 ## 2026-11-11：0.4.0 引文网络窗口改成「左三栏 + 右推荐列表」
 
 - **布局**（`recommend.xhtml`）：`grid-template-columns: minmax(0,1fr) 340px`。

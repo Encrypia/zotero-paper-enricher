@@ -83,7 +83,7 @@ export interface RecommendationRequest {
   /** not_cited_in_draft 模式必须提供的草稿引用标识。 */
   draftCitationKeys: string[] | null;
   budget: RecommendationBudget;
-  /** v1.1.3：本次请求覆盖默认权重（五项之和须为 1）；缺省用 DEFAULT_RECOMMENDATION_WEIGHTS。 */
+  /** v1.1.3：本次请求覆盖默认权重（四项之和须为 1）；缺省用 DEFAULT_RECOMMENDATION_WEIGHTS。 */
   weights?: Partial<Record<RecommendationScoreName, number>> | null;
 }
 
@@ -96,17 +96,16 @@ export function canUseDraftMode(request: RecommendationRequest): boolean {
 
 export const DEFAULT_RECOMMENDATION_BUDGET: RecommendationBudget = { depth: 1, maxCandidates: 30 };
 
-export type RecommendationScoreName = 'collection_link' | 'keyword_match' | 'cited_by' | 'impact_factor' | 'top_journal';
+export type RecommendationScoreName = 'collection_link' | 'cited_by' | 'impact_factor' | 'top_journal';
 
 /**
- * 五项默认权重（用户确认）。
+ * 四项默认权重（v1.1.4 起取消关键词匹配分项）。
  * 缺失数据按 0 参与计算，同时写入 missingData 供界面标注，避免用户误以为论文质量差。
  */
 export const DEFAULT_RECOMMENDATION_WEIGHTS: Readonly<Record<RecommendationScoreName, number>> = {
-  collection_link: 0.3,
-  keyword_match: 0.2,
-  cited_by: 0.2,
-  impact_factor: 0.15,
+  collection_link: 0.4,
+  cited_by: 0.25,
+  impact_factor: 0.2,
   top_journal: 0.15,
 };
 

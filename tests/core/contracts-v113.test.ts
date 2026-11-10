@@ -42,9 +42,9 @@ describe('契约 v1.1.3', () => {
       excludeItems: [fixtureItemRef()],
       draftCitationKeys: null,
       budget: { depth: 1, maxCandidates: 5 },
-      weights: { ...DEFAULT_RECOMMENDATION_WEIGHTS, keyword_match: 0.2 },
+      weights: { ...DEFAULT_RECOMMENDATION_WEIGHTS, cited_by: 0.2 },
     };
-    assert.equal(request.weights?.keyword_match, 0.2);
+    assert.equal(request.weights?.cited_by, 0.2);
   });
 
   it('收藏夹查询与推荐状态是可选能力，缺失时调用方降级', async () => {

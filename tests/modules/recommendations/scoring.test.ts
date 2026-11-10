@@ -37,12 +37,11 @@ function scoreToRecommendation(
   };
 }
 
-describe('五项加权评分', () => {
+describe('四项加权评分', () => {
   it('分项顺序、权重与归一值符合契约，总分等于加权和', () => {
     const score = scoreCandidate(
       {
         collectionLinkRaw: 3,
-        keywordMatchCount: 2,
         citedByCount: 9,
         impactFactor: 10,
         topJournal: true,
@@ -53,17 +52,16 @@ describe('五项加权评分', () => {
 
     assert.deepEqual(
       score.parts.map((part) => part.name),
-      ['collection_link', 'keyword_match', 'cited_by', 'impact_factor', 'top_journal'],
+      ['collection_link', 'cited_by', 'impact_factor', 'top_journal'],
     );
     assert.deepEqual(
       score.parts.map((part) => part.weight),
-      [0.3, 0.2, 0.2, 0.15, 0.15],
+      [0.4, 0.25, 0.2, 0.15],
     );
     assert.equal(scorePartValue(score.parts, 'collection_link'), 0.75);
     assert.equal(scorePartValue(score.parts, 'impact_factor'), 0.5);
     assert.equal(scorePartValue(score.parts, 'top_journal'), 1);
-    const expected =
-      0.3 * 0.75 + 0.2 * boundedCount(2) + 0.2 * boundedCount(9) + 0.15 * 0.5 + 0.15 * 1;
+    const expected = 0.4 * 0.75 + 0.25 * boundedCount(9) + 0.2 * 0.5 + 0.15 * 1;
     assert.ok(Math.abs(score.totalScore - expected) < 1e-6, `${score.totalScore} vs ${expected}`);
     assert.equal(score.missingData.length, 0, '数据齐全时不应有 missingData');
   });
@@ -72,7 +70,6 @@ describe('五项加权评分', () => {
     const score = scoreCandidate(
       {
         collectionLinkRaw: 1,
-        keywordMatchCount: null,
         citedByCount: 0,
         impactFactor: null,
         topJournal: null,
@@ -85,24 +82,20 @@ describe('五项加权评分', () => {
     assert.equal(citedPart?.rawValue, 0, '被引 0 次是真实值');
     assert.equal(citedPart?.normalizedValue, 0);
 
-    const keywordPart = score.parts.find((part) => part.name === 'keyword_match');
-    assert.equal(keywordPart?.normalizedValue, null);
     const ifPart = score.parts.find((part) => part.name === 'impact_factor');
     assert.equal(ifPart?.normalizedValue, null);
 
-    assert.ok(score.missingData.some((item) => item.includes('关键词')));
     assert.ok(score.missingData.some((item) => item.includes('IF')));
     assert.ok(score.missingData.some((item) => item.includes('Top')));
     assert.ok(score.missingData.some((item) => item.includes('期刊身份缺失')));
 
-    const expected = 0.3 * boundedCount(1) + 0.2 * 0 + 0.15 * 0 + 0.15 * 0;
+    const expected = 0.4 * boundedCount(1);
     assert.ok(Math.abs(score.totalScore - expected) < 1e-6);
   });
 
   it('权重变化会改变排序结果', () => {
     const classicInputs = {
       collectionLinkRaw: 0,
-      keywordMatchCount: 0,
       citedByCount: 500,
       impactFactor: 2,
       topJournal: false,
@@ -110,7 +103,6 @@ describe('五项加权评分', () => {
     };
     const freshInputs = {
       collectionLinkRaw: 1,
-      keywordMatchCount: 12,
       citedByCount: 0,
       impactFactor: 18,
       topJournal: true,
@@ -119,7 +111,6 @@ describe('五项加权评分', () => {
     const defaults: Record<RecommendationScoreName, number> = { ...DEFAULT_RECOMMENDATION_WEIGHTS };
     const citedOnly: Record<RecommendationScoreName, number> = {
       collection_link: 0,
-      keyword_match: 0,
       cited_by: 1,
       impact_factor: 0,
       top_journal: 0,
@@ -158,7 +149,6 @@ describe('排序可复现', () => {
   it('相同输入的不同插入顺序得到相同序列', () => {
     const a = scoreToRecommendation('alpha', {
       collectionLinkRaw: 2,
-      keywordMatchCount: 3,
       citedByCount: 10,
       impactFactor: 5,
       topJournal: false,
@@ -166,7 +156,6 @@ describe('排序可复现', () => {
     });
     const b = scoreToRecommendation('beta', {
       collectionLinkRaw: 2,
-      keywordMatchCount: 3,
       citedByCount: 10,
       impactFactor: 5,
       topJournal: false,
@@ -174,7 +163,6 @@ describe('排序可复现', () => {
     });
     const c = scoreToRecommendation('gamma', {
       collectionLinkRaw: 0,
-      keywordMatchCount: 0,
       citedByCount: 1,
       impactFactor: 1,
       topJournal: null,
@@ -200,13 +188,12 @@ describe('权重校验', () => {
     );
   });
 
-  it('允许用户给出的五项权重和为 1', () => {
+  it('允许用户给出的四项权重和为 1', () => {
     const weights: Record<RecommendationScoreName, number> = {
-      collection_link: 0.4,
-      keyword_match: 0.2,
+      collection_link: 0.5,
       cited_by: 0.2,
-      impact_factor: 0.1,
-      top_journal: 0.1,
+      impact_factor: 0.15,
+      top_journal: 0.15,
     };
     assert.deepEqual(resolveRecommendationWeights(weights), weights);
   });
@@ -216,7 +203,6 @@ describe('解释只使用已计算事实', () => {
   it('说明里的数字与理由、分项、缺失项一致', () => {
     const recommendation = scoreToRecommendation('explained', {
       collectionLinkRaw: 1,
-      keywordMatchCount: null,
       citedByCount: null,
       impactFactor: null,
       topJournal: null,

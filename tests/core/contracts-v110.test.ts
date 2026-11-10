@@ -248,7 +248,7 @@ describe('推荐权重与发送确认', () => {
 
   it('权重和不为 1 或出现负数时报错', () => {
     assert.ok(validateRecommendationWeights({ collection_link: 0.5 }).some((issue) => issue.includes('之和')));
-    assert.ok(validateRecommendationWeights({ collection_link: -1, keyword_match: 2 }).some((issue) => issue.includes('非负')));
+    assert.ok(validateRecommendationWeights({ collection_link: -1, cited_by: 2 }).some((issue) => issue.includes('非负')));
   });
 
   it('没有预览确认时不得发送', () => {

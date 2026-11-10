@@ -13,7 +13,6 @@ import type { citationInfluence } from './citation-influence.js';
 /** 分项固定顺序：与契约 `DEFAULT_RECOMMENDATION_WEIGHTS` 的键一致。 */
 export const SCORE_NAME_ORDER: readonly RecommendationScoreName[] = [
   'collection_link',
-  'keyword_match',
   'cited_by',
   'impact_factor',
   'top_journal',
@@ -21,7 +20,6 @@ export const SCORE_NAME_ORDER: readonly RecommendationScoreName[] = [
 
 export const SCORE_NAME_LABELS: Readonly<Record<RecommendationScoreName, string>> = {
   collection_link: '收藏夹内连接',
-  keyword_match: '关键词匹配',
   cited_by: '被引次数',
   impact_factor: '期刊 IF',
   top_journal: 'Top 期刊',
@@ -33,8 +31,6 @@ export interface ScoreInputs {
   annualCitationSource?: string | null;
   /** 收藏夹内连接强度（直接引用 1.0 / 共同被引 0.5 / 共享参考文献 0.3）。 */
   collectionLinkRaw: number;
-  /** 命中收藏夹关键词索引的术语数；索引不可用为 null。 */
-  keywordMatchCount: number | null;
   /** 引文图给出的被引次数（单来源）；未知为 null。 */
   citedByCount: number | null;
   /** 期刊 IF 数值；缺失为 null。 */
@@ -82,8 +78,6 @@ function defaultMissingMessage(
   journalKnown: boolean,
 ): string {
   switch (name) {
-    case 'keyword_match':
-      return '关键词索引不可用，关键词匹配按 0 计';
     case 'cited_by':
       return '被引次数未知，按 0 计';
     case 'impact_factor':
@@ -96,7 +90,7 @@ function defaultMissingMessage(
 }
 
 /**
- * 五项加权评分。
+ * 四项加权评分。
  *
  * 缺失数据按 0 参与计算，同时写入 `missingData`，界面据此标注「IF 未知」等，
  * 避免用户把「数据缺失」误读成「论文质量差」。真实 0（例如被引 0 次）不算缺失。
@@ -127,13 +121,6 @@ export function scoreCandidate(inputs: ScoreInputs, options: ScoreOptions): Scor
 
   const linkRaw = Number.isFinite(inputs.collectionLinkRaw) ? Math.max(0, inputs.collectionLinkRaw) : 0;
   addPart('collection_link', linkRaw, boundedCount(linkRaw));
-
-  if (inputs.keywordMatchCount === null) {
-    addPart('keyword_match', null, null);
-  } else {
-    const keywordRaw = Math.max(0, inputs.keywordMatchCount);
-    addPart('keyword_match', keywordRaw, boundedCount(keywordRaw));
-  }
 
   if (inputs.citationInfluence) {
     const impact = inputs.citationInfluence;
@@ -205,7 +192,7 @@ export function orderRecommendations(items: readonly Recommendation[]): Recommen
 }
 
 /**
- * 权重解析：配置缺省时复用契约默认权重；给了就必须五项齐全且和为 1。
+ * 权重解析：配置缺省时复用契约默认权重；给了就必须四项齐全且和为 1。
  * 权重非法会让排序不可比，因此直接抛出，而不是静默降级。
  */
 export function resolveRecommendationWeights(

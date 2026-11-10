@@ -147,14 +147,12 @@ describe('收藏夹模式（not_in_collection）', () => {
   it('权重变化会改变顺序', async () => {
     const collectionWeight: Record<RecommendationScoreName, number> = {
       collection_link: 1,
-      keyword_match: 0,
       cited_by: 0,
       impact_factor: 0,
       top_journal: 0,
     };
     const citedWeight: Record<RecommendationScoreName, number> = {
       collection_link: 0,
-      keyword_match: 0,
       cited_by: 1,
       impact_factor: 0,
       top_journal: 0,
@@ -179,7 +177,7 @@ describe('收藏夹模式（not_in_collection）', () => {
     assert.equal((byCitations.value ?? []).at(-1)?.work.doi, '10.1000/p3', '被引最少排在最后');
   });
 
-  it('每条推荐都带算法版本、五项分项与覆盖说明', async () => {
+  it('每条推荐都带算法版本、四项分项与覆盖说明', async () => {
     const world = buildTestWorld(worldConfig());
     const result = await world.service.recommend(collectionRequest(), testContext());
     assert.ok((result.value ?? []).length > 0);
@@ -187,7 +185,7 @@ describe('收藏夹模式（not_in_collection）', () => {
     assert.ok(Math.abs(weightSum - 1) < 1e-9, '分项权重之和必须为 1');
     for (const item of result.value ?? []) {
       assert.equal(item.algorithmVersion, 'recommendations/1.2.0-network');
-      assert.equal(item.scoreParts.length, 5);
+      assert.equal(item.scoreParts.length, 4);
       assert.ok(item.work.doi, '每条推荐都要带可核对的标识符');
       assert.ok(item.coverageNotes.some((note) => note.includes('depth=1')));
     }
