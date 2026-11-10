@@ -121,7 +121,15 @@ export function createCloudSync(options: CloudSyncOptions) {
             : { data: initial, conflicts: [] }
         : remote && base ? mergeSync(base, initial, remote, choice) : { data: remote ?? initial, conflicts: [] };
       if (merged.conflicts.length && !choice) return publish('conflict', `发现 ${merged.conflicts.length} 项双端冲突，已暂停；请选择冲突项使用哪一端`, merged.conflicts);
-      const data = validateSnapshot(merged.data);
+      // 维护动作要剔除的键（冲突归档）：从本次上传内容里去掉，
+      // diff 会把它们当成删除（null）发到云端；下一次合并就不会再回来。
+      const pruneKeys = (await readState('prune') as string[] | null) ?? [];
+      let data = validateSnapshot(merged.data);
+      if (options.expanded && pruneKeys.length) {
+        const kept: SyncSnapshot = Object.create(null) as SyncSnapshot;
+        for (const [key, value] of Object.entries(data)) if (!pruneKeys.includes(key)) kept[key] = value;
+        data = validateSnapshot(kept);
+      }
       const upload = options.expanded
         ? !remoteHead ? Boolean(remote || legacySettings || initialize) : Boolean(remote && stable(data) !== stable(remote))
         : !remote || stable(data) !== stable(remote);
@@ -135,6 +143,8 @@ export function createCloudSync(options: CloudSyncOptions) {
             transport, data,
             remote: { head: remoteHead, etag: remoteEtag, data: remote, legacyBody, legacySettings: legacySettings ?? undefined },
             ensureDirectory,
+            // 剔除归档后强制重写快照：否则旧的大快照和旧分段会一直留在网盘上。
+            compact: pruneKeys.length > 0,
           });
           newRevision = written.head.revision;
           newFingerprint = written.head.snapshot.hash;
@@ -169,6 +179,7 @@ export function createCloudSync(options: CloudSyncOptions) {
           fingerprint: newFingerprint,
         } satisfies Checkpoint);
       }
+      if (pruneKeys.length) await writeState('prune', []);
       status.lastSuccess = (options.now ?? (() => new Date().toISOString()))();
       return publish('ok', remote && !base ? '已恢复云端设置和词库；请重新打开设置及词库窗口查看' : '设置和词库同步完成；已打开的窗口请重新打开后编辑');
     } catch (error) {
@@ -181,8 +192,32 @@ export function createCloudSync(options: CloudSyncOptions) {
     running = perform(initialize, choice).finally(() => { running = null; });
     return running;
   };
+  /**
+   * 清理冲突归档并重写云端快照。
+   *
+   * 冲突归档（`archive:*`）是合并时保留的双端旧值，一旦写入快照就会被
+   * 三方合并一直带上去（界面也没有入口查看）。这里把它们从本机 carry 与
+   * 下一次同步内容里去掉，并强制重写一份当前数据的完整快照，
+   * 顺便把旧格式（未压缩）的记录一并换成当前格式。
+   */
+  const pruneArchives = async (): Promise<{ removed: number; bytes: number }> => {
+    const saved = await readState('checkpoint') as Checkpoint | null;
+    const base = saved ? validateSnapshot(saved.base) : {};
+    const keys = Object.keys(base).filter(key => key.startsWith('archive:'));
+    if (!keys.length) return { removed: 0, bytes: 0 };
+    const bytes = keys.reduce((total, key) => total + JSON.stringify(base[key]).length, 0);
+    const carried = validateSnapshot((await readState('carry') as SyncSnapshot | null) ?? {});
+    const nextCarry: SyncSnapshot = Object.create(null) as SyncSnapshot;
+    for (const [key, value] of Object.entries(carried)) if (!key.startsWith('archive:')) nextCarry[key] = value;
+    await writeState('carry', nextCarry);
+    const pending = new Set((await readState('prune') as string[] | null) ?? []);
+    for (const key of keys) pending.add(key);
+    await writeState('prune', [...pending]);
+    return { removed: keys.length, bytes };
+  };
   return {
     enabled,
+    pruneArchives,
     setEnabled(value: boolean) { prefs.set('cloudSync.enabled', value); if (!value) publish('disabled', '自动同步已关闭'); },
     status: () => ({ ...status, conflicts: [...status.conflicts] }),
     subscribe(listener: (status: SyncStatus) => void) { listeners.add(listener); listener(status); return () => { listeners.delete(listener); }; },

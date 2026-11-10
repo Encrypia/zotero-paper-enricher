@@ -186,6 +186,8 @@ interface WriteOptions {
   data: SyncSnapshot;
   remote: RemoteRead;
   ensureDirectory(): Promise<void>;
+  /** 强制重写一份完整快照（清理旧格式记录/冲突归档后瘦身）。 */
+  compact?: boolean;
 }
 export interface RemoteWriteResult { head: RemoteHead; etag: string | null }
 
@@ -249,7 +251,7 @@ export async function writeIncrementalRemote(options: WriteOptions): Promise<Rem
   let nextHead: RemoteHead = { ...head, revision, segments: [...head.segments, segment] };
   const segmentBytes = nextHead.segments.reduce((total, entry) => total + entry.size, 0);
   let obsolete: RemoteFileRef[] | null = null;
-  if (nextHead.segments.length >= COMPACT_SEGMENTS || segmentBytes >= compactThreshold(head.snapshot.size)) {
+  if (options.compact || nextHead.segments.length >= COMPACT_SEGMENTS || segmentBytes >= compactThreshold(head.snapshot.size)) {
     const snapshotBody = encodeSyncDocument(data, 2);
     const snapshotHash = contentHash(snapshotBody);
     if (snapshotHash === head.snapshot.hash) {

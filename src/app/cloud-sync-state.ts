@@ -5,7 +5,7 @@ export function createCloudSyncState(zotero: RuntimeZotero): CloudSyncState {
   const directory = joinLocalPath(zotero.DataDirectory!.dir, 'paper-enricher');
   return {
     async read(key) {
-      if (!['checkpoint','backup','carry'].includes(key)) throw new Error('非法同步状态名');
+      if (!['checkpoint','backup','carry','prune'].includes(key)) throw new Error('非法同步状态名');
       try { return JSON.parse(await zotero.File!.getContentsAsync!(joinLocalPath(directory, `cloud-sync-v2-${key}.json`))); }
       catch (error) {
         const file = zotero.File?.pathToFile?.(joinLocalPath(directory, `cloud-sync-v2-${key}.json`)) as { exists?(): boolean } | undefined;
@@ -16,7 +16,7 @@ export function createCloudSyncState(zotero: RuntimeZotero): CloudSyncState {
       }
     },
     async write(key, value) {
-      if (!['checkpoint','backup','carry'].includes(key)) throw new Error('非法同步状态名');
+      if (!['checkpoint','backup','carry','prune'].includes(key)) throw new Error('非法同步状态名');
       await zotero.File!.createDirectoryIfMissingAsync?.(directory);
       await zotero.File!.putContentsAsync!(joinLocalPath(directory, `cloud-sync-v2-${key}.json`), JSON.stringify(value));
     },

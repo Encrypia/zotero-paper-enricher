@@ -1,5 +1,21 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-10：0.3.160 云同步瘦身（清理冲突归档 + 重写快照）
+
+- **排查结论**：占用 2.39G 的是 Zotero 自己的 PDF 附件同步（`storage/` PDF 2599.9 MB），
+  插件数据只有 ~29 MB。但快照里 `citations` 192 条占 24.43 MB（旧未压缩格式，
+  现在 1437 条压缩后仅 8.22 MB），`archive:*` 冲突归档 6.06 MB（界面无入口，且被三方合并永久带上）。
+- **新增 `CloudSync.pruneArchives()`**：去掉快照里的 `archive:*` 并同步清理本机 `carry`，
+  把键记入 `cloudSync.prune`；`perform()` 在合并后从 `data` 里删掉这些键，diff 会以 `null` 传播删除。
+- **强制重写**：`writeIncrementalRemote({compact:true})`；`prune` 非空时自动传。
+  旧快照与旧分段在新快照写入成功后才删除；旧 checkpoint 读不到分段时走已有的
+  `RemoteFileMissing → forceFull` 回退。
+- **失败安全**：`cloudSync.prune` 只在 checkpoint 写完后清空；同步失败保留清单下次重试。
+  `createCloudSyncState` 的允许键名扩展为 `checkpoint/backup/carry/prune`。
+- **UI**：`windows/cloud-sync-settings.ts` 加「清理冲突归档并重写云端快照」按钮，执行后自动跑一次同步并显示结果。
+- **本机清理**：`E:\Zotero\paper-enricher\trash-20261110\`（88.71 MB，含 MANIFEST.txt，可回滚）。
+- 验证：`cloud-sync-prune` 3/3、`cloud-sync-incremental` 12/12、云同步全部 66/66；全量 1547 通过 / 6 条既有基线失败。
+
 ## 2026-11-10：0.3.159 待确认 PDF 排队，补全不再被弹窗卡住
 
 - **队列**（`src/app/pdf-confirmation-queue.ts`）：`enqueue/ pending/ idle`，内部串行 `while` 循环，

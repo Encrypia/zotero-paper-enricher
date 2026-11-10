@@ -223,3 +223,18 @@ test('哈希/大小校验失败时不把段内容应用到本机', async () => {
   remote.files.set(HEAD_FILE, { body: JSON.stringify(bad), etag: '"bad-head"' });
   await assert.rejects(() => read(remote, initial, base.head!.revision), /校验失败/);
 });
+
+test('强制重写快照：一次变更后只剩一份新快照，旧快照与分段被删除', async () => {
+  const remote = new Remote();
+  const first = await read(remote, null, null);
+  const base = await write(remote, initial, first);
+  const oldSnapshotNames = snapshotNames(remote);
+  const second = await read(remote, initial, base.head.revision);
+  const compacted = await writeIncrementalRemote({ transport: remote, data: changed, remote: second, ensureDirectory: async () => {}, compact: true });
+  assert.equal(compacted.head.segments.length, 0, '重写后不应再留分段');
+  const names = snapshotNames(remote);
+  assert.equal(names.length, 1, '只保留一份快照');
+  assert.notEqual(names[0], oldSnapshotNames[0], '快照应被重写');
+  const reread = await read(remote, null, null);
+  assert.equal(stable(reread.data), stable(changed));
+});
