@@ -29,6 +29,8 @@ export function scanned(
     journalName: '示例期刊',
     identity: { status: 'success', value: identity, error: null, note: null },
     existingAbstract: null,
+    existingKeywords: [],
+    keywords: { status: 'not_requested', value: null, error: null, note: null },
     abstract: { status: 'not_requested', value: null, error: null, note: null },
     fulltext: { status: 'not_requested', value: null, error: null, note: null },
     citations: { status: 'not_requested', value: null, error: null, note: null },

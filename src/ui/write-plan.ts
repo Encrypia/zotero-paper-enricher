@@ -9,7 +9,7 @@ import { describeMetricDetail } from './display.js';
  * 写入预览：把扫描结果翻译成“将要做哪些写入”，供用户在只读预览里核对。
  * 扫描本身不写库；执行阶段严格按本计划写入。
  */
-export type PlannedWriteKind = 'abstract' | 'citations' | 'metrics' | 'affiliation';
+export type PlannedWriteKind = 'abstract' | 'keywords' | 'citations' | 'metrics' | 'affiliation';
 
 export interface PlannedWrite {
   kind: PlannedWriteKind;
@@ -52,6 +52,7 @@ export function planWrites(items: readonly ScannedItem[], options: WritePlanOpti
   const writes: PlannedWrite[] = [];
   const skipped: SkippedWrite[] = [];
   const confirmed = options.confirmedKeys ?? new Set<string>();
+  const columnOn = (column: 'keywords'): boolean => options.fields.columns?.[column] ?? true;
 
   for (const scanned of items) {
     if (scanned.unsupportedReason) continue;
@@ -93,6 +94,23 @@ export function planWrites(items: readonly ScannedItem[], options: WritePlanOpti
             reviewReason: requiresReview ? (candidate.reviewReason ?? '来源匹配不确定') : null,
           });
         }
+      }
+    }
+
+    if (options.fields.keywords !== false && columnOn('keywords') && scanned.keywords.status !== 'not_requested') {
+      const found = scanned.keywords.value?.keywords ?? [];
+      if (scanned.existingKeywords.length) {
+        skipped.push({ kind: 'keywords', item: scanned.item, key, label, reason: '已有作者关键词标签，不覆盖' });
+      } else if (scanned.keywords.status === 'failed') {
+        skipped.push({ kind: 'keywords', item: scanned.item, key, label, reason: '关键词查询失败' });
+      } else if (!found.length) {
+        skipped.push({ kind: 'keywords', item: scanned.item, key, label, reason: '未找到作者关键词' });
+      } else {
+        writes.push({
+          kind: 'keywords', item: scanned.item, key, label,
+          summary: `写入 ${found.length} 个作者关键词标签：${found.slice(0, 3).join('、')}${found.length > 3 ? ' 等' : ''}`,
+          requiresReview: false, reviewReason: null,
+        });
       }
     }
 

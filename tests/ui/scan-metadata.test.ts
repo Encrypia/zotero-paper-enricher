@@ -155,13 +155,15 @@ test('一个元数据字段抛错不阻断后续字段，具体失败显示在�
 
 test('待补信息包含被引/参考/国家/机构/分区，真实零值不算缺失', () => {
   const row = scanned({ existingAbstract: 'Existing abstract', localFulltext: true });
-  assert.deepEqual(missingInformation(row, createFieldSelection()), ['citations', 'affiliation', 'metrics']);
+  assert.deepEqual(missingInformation(row, createFieldSelection()), ['keywords', 'citations', 'affiliation', 'metrics']);
   row.stored.citationCounts = { citing: 0, referenced: 0 };
   row.stored.affiliation = createWorkAffiliation({ institutions: [institution], countries: ['US'] });
   row.stored.metrics = [metric('jif', null, { value: 0 }), metric('jcr_quartile', 'Q1')];
-  assert.deepEqual(missingInformation(row, createFieldSelection()), ['metrics'], '已有 JCR 不代表中科院体系已经齐全');
+  assert.deepEqual(missingInformation(row, createFieldSelection()), ['keywords', 'metrics'], '已有 JCR 不代表中科院体系已经齐全；关键词仍未查询');
   row.stored.metrics.push(metric('cas_major', '1区'), metric('cas_minor', '1区'));
-  assert.deepEqual(missingInformation(row, createFieldSelection()), []);
+  assert.deepEqual(missingInformation(row, createFieldSelection()), ['keywords']);
+  row.existingKeywords = ['SERS'];
+  assert.deepEqual(missingInformation(row, createFieldSelection()), [], '关键词标签已有就不再查询');
   row.stored.affiliation.institutions[0] = { ...institution, countryCode: null, countryName: null };
   row.stored.affiliation.countries = [];
   assert.deepEqual(missingInformation(row, createFieldSelection()), ['affiliation']);

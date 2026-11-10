@@ -17,15 +17,18 @@ export interface LocalItemInspection {
   university: string | null;
   /** 学位论文的学位类型（`thesisType`，例如「博士」「硕士」）。 */
   thesisType: string | null;
+  /** 条目已有的词条标签（含插件自己写的 `pe/kw:`）。 */
+  tags: Array<{ tag: string }>;
 }
 
 /** 只读条目类型、附件元数据和期刊名称，不读取 PDF 文本。 */
 export async function inspectLocalItem(zotero: RuntimeZotero, ref: ItemRef): Promise<LocalItemInspection> {
   const item = await zotero.Items?.getByLibraryAndKeyAsync(ref.libraryId, ref.itemKey);
   if (!item) {
-    return { itemType: 'unknown', hasFulltext: false, fulltextPages: null, journalTitle: null, language: null, doi: null, university: null, thesisType: null };
+    return { itemType: 'unknown', hasFulltext: false, fulltextPages: null, journalTitle: null, language: null, doi: null, university: null, thesisType: null, tags: [] };
   }
   const field = (name: string): string | null => String(item.getField(name) ?? '').trim() || null;
+  const tags = (item.getTags?.() ?? []).map(entry => ({ tag: entry.tag }));
   const journalFields = {
     journalTitle: field('publicationTitle'),
     language: field('language'),
@@ -40,7 +43,7 @@ export async function inspectLocalItem(zotero: RuntimeZotero, ref: ItemRef): Pro
         const pages = await zotero.Fulltext?.getPages(attachment.id);
         if (pages && Number.isInteger(pages.total) && pages.total! > 0) fulltextPages = pages.total!;
       } catch { /* Page metadata may not be indexed; never extract the PDF here. */ }
-      return { itemType: item.itemType, title: item.getField('title'), hasFulltext: true, fulltextPages, ...journalFields };
+      return { itemType: item.itemType, title: item.getField('title'), hasFulltext: true, fulltextPages, ...journalFields, tags };
   }
   return {
     itemType: item.itemType,
@@ -48,5 +51,6 @@ export async function inspectLocalItem(zotero: RuntimeZotero, ref: ItemRef): Pro
     hasFulltext: false,
     fulltextPages: null,
     ...journalFields,
+    tags,
   };
 }

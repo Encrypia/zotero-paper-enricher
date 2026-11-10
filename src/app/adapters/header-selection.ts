@@ -10,7 +10,7 @@ export function createHeaderSelectionStore(prefs: PrefAccess): HeaderSelectionSt
     readScan() {
       const saved = object(readJsonPref<unknown>(prefs, SCAN_HEADER_KEY, null));
       const columns = Object.fromEntries(SCAN_COLUMNS.map(def => [def.key, boolean(saved[def.key], def.key!=='referenceOrder')]));
-      const groups = Object.fromEntries(['abstract', 'fulltext', 'citations', 'affiliation', 'metrics'].map(group => [group, SCAN_COLUMNS.some(def => def.group === group && columns[def.key])]));
+      const groups = Object.fromEntries(['abstract', 'keywords', 'fulltext', 'citations', 'affiliation', 'metrics'].map(group => [group, SCAN_COLUMNS.some(def => def.group === group && columns[def.key])]));
       return createFieldSelection({ ...groups, columns });
     },
     writeScan(fields: FieldSelection) {

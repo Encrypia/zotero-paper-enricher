@@ -3,7 +3,7 @@ import type { CitationBudget, CitationDirection, CitationGraphPage, CitationStat
 import type { AffiliationResult } from '../contracts/affiliation.js';
 import type { FulltextCandidate } from '../contracts/fulltext.js';
 import type { FulltextService } from '../contracts/services.js';
-import type { AbstractResult } from '../contracts/abstract.js';
+import type { AbstractResult, KeywordResult } from '../contracts/abstract.js';
 import type { JobContext } from '../contracts/jobs.js';
 import type { WorkIdentity } from '../contracts/identity.js';
 import { notFound, notRequested, type ProviderResult } from '../contracts/results.js';
@@ -20,6 +20,10 @@ export function createRouteAwareAbstract(international: AbstractService, chinese
     findAbstract(identity: WorkIdentity, ctx: JobContext): Promise<AbstractResult> {
       const target = routeFromIdentity(identity) === 'international' ? international : chinese;
       return target.findAbstract(identity, ctx);
+    },
+    findKeywords(identity: WorkIdentity, ctx: JobContext): Promise<KeywordResult> {
+      const target = routeFromIdentity(identity) === 'international' ? international : chinese;
+      return target.findKeywords ? target.findKeywords(identity, ctx) : Promise.resolve(notRequested([]));
     },
   };
 }

@@ -2,6 +2,7 @@ import {
   MIN_ABSTRACT_CHARACTERS,
   createAbstractCandidate,
   type AbstractResult,
+  type KeywordResult,
 } from '../../contracts/abstract.js';
 import { toProviderError } from '../../contracts/errors.js';
 import { createEvidence, fieldLocator } from '../../contracts/evidence.js';
@@ -35,6 +36,7 @@ import {
   type ProviderSkipList,
 } from './http.js';
 import { asString } from './json.js';
+import { createKeywordFetcher } from './keywords.js';
 import { createCustomAbstractProvider } from './providers/custom-http.js';
 import { findBuiltinProvider } from './providers/index.js';
 import { providerProvenance, type AbstractProvider } from './providers/types.js';
@@ -132,6 +134,11 @@ export function createAbstractService(options: AbstractServiceOptions) {
   }
 
   return {
+    /** 作者关键词：独立于摘要查询，只用带关键词的来源（OpenAlex / Europe PMC）。 */
+    async findKeywords(identity: WorkIdentity, ctx: JobContext): Promise<KeywordResult> {
+      return createKeywordFetcher({ http: options.http, retry, now: () => ctx.now() }).findKeywords(identity, ctx);
+    },
+
     async findAbstract(
       identity: WorkIdentity,
       ctx: JobContext,

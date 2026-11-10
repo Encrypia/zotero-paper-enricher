@@ -336,6 +336,20 @@ export function createScanController(options: ScanControllerOptions): ScanContro
     return result.value;
   }
 
+  /** 关键词写库：只加 `kw:` 标签，由 storage 统一拼 `pe/` 前缀并不动用户已有标签。 */
+  async function executeKeywords(scanned: ScannedItem, ctx: JobContext): Promise<WriteOutcome | 'cancelled'> {
+    const keywords = scanned.keywords.value?.keywords ?? [];
+    if (!keywords.length) {
+      return { status: 'skipped', writtenFields: [], reason: '没有可写入的作者关键词', conflictPreview: null, undoToken: null };
+    }
+    if (ctx.signal.aborted) return 'cancelled';
+    const result = await options.services.storage.writeTags(scanned.item, keywords.map(keyword => `kw:${keyword}`), ctx);
+    if (!result.value) {
+      return { status: 'failed', writtenFields: [], reason: result.error?.message ?? '关键词写入没有返回结果', conflictPreview: null, undoToken: null };
+    }
+    return result.value;
+  }
+
   async function executeCitations(
     scanned: ScannedItem,
     ctx: JobContext,
@@ -530,6 +544,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
         let outcome: WriteOutcome | 'cancelled';
         dispatch({ type: 'fields_active', fields: [write.kind] });
         if (write.kind === 'abstract') outcome = await executeAbstract(scanned, ctx);
+        else if (write.kind === 'keywords') outcome = await executeKeywords(scanned, ctx);
         else if (write.kind === 'citations') outcome = (await executeCitations(scanned, ctx, executionFields)).outcome;
         else if (write.kind === 'metrics') outcome = await executeMetrics(scanned, ctx, executionFields);
         else {

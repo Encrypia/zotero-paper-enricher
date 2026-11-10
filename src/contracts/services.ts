@@ -1,4 +1,4 @@
-import type { AbstractResult } from './abstract.js';
+import type { AbstractResult, KeywordResult } from './abstract.js';
 import type { AffiliationResult, WorkAffiliation } from './affiliation.js';
 import type { AiConnectionTest, AiMaterialPreview, AiProviderConfig, AiStructuredRequest, AiStructuredResult } from './ai.js';
 import type { CitationBudget, CitationResult, CitationStatistics } from './citations.js';
@@ -27,6 +27,8 @@ export interface IdentityService {
 
 export interface AbstractService {
   findAbstract(identity: WorkIdentity, ctx: JobContext): Promise<AbstractResult>;
+  /** 作者关键词（OpenAlex / Europe PMC）；与摘要查询互不影响。 */
+  findKeywords?(identity: WorkIdentity, ctx: JobContext): Promise<KeywordResult>;
 }
 
 /**

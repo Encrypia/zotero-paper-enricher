@@ -21,6 +21,7 @@ export interface CollectLocalMaterialsOptions {
     language?: string | null;
     doi?: string | null;
     university?: string | null;
+    tags?: ReadonlyArray<{ tag: string }>;
   }>;
   services: ServiceMap;
   pdfText: PdfTextSource & Partial<Pick<import('./adapters/fulltext-gateway.js').CompletePdfTextSource, 'readAllPages'>>;
@@ -41,6 +42,8 @@ export interface LocalMaterialResult {
   route?: ItemRoute;
   /** 学位论文的学位授予单位；中文库检索用。 */
   university?: string | null;
+  /** 条目已有的词条标签；补全窗口用它判断关键词是否已有。 */
+  tags?: Array<{ tag: string }>;
   item: ItemRef;
   label: string | null;
   material: PaperMaterial | null;
@@ -99,6 +102,7 @@ export async function collectLocalMaterials(
       fulltextPages: local?.fulltextPages ?? material.pageCount,
       journalTitle: local?.journalTitle ?? identity.value.journal.title ?? null,
       university: local?.university ?? null,
+      tags: local?.tags ? [...local.tags] : [],
       route: resolveItemRoute({ itemType: local?.itemType, language: local?.language, title: identity.value.title, journalTitle: local?.journalTitle ?? identity.value.journal.title, doi: local?.doi ?? identity.value.doi }),
       label: identity.value.title,
       material: material.hasAbstract || material.hasFulltext ? material : null,

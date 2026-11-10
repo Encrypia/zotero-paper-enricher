@@ -76,6 +76,8 @@ describe('AI 总结：自动加入词表', () => {
     const { library } = setup();
     const controller = controllerFor(library, ['Raman spectroscopy', 'SERS']);
     controller.setAutoAcceptTerms(true);
+    // AI 标签默认已关闭（界面列已删），这里显式打开验证词表写入。
+    controller.setOutput('keywords', true);
     controller.setItems([{ item: { libraryId: 1, itemKey: 'AUTO1' }, material: fixtureMaterial() }]);
     await controller.startSummary();
 
@@ -89,6 +91,8 @@ describe('AI 总结：自动加入词表', () => {
   it('未勾选时新词仍进临时容器', async () => {
     const { library } = setup();
     const controller = controllerFor(library, ['Raman spectroscopy']);
+    // 不自动加入词表：新词进临时容器（AI 标签默认关闭，这里显式打开）。
+    controller.setOutput('keywords', true);
     controller.setItems([{ item: { libraryId: 1, itemKey: 'MANUAL1' }, material: fixtureMaterial() }]);
     await controller.startSummary();
 

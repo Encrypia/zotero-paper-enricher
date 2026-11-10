@@ -233,7 +233,8 @@ export function createAiController(options: AiControllerOptions): AiController {
   const sourceMaterials = new Map<string, PaperMaterial | null>();
   const savedHeaders = options.headerSelections?.readAi();
   let state: AiWindowState = {
-    outputs: { note: savedHeaders?.note ?? true, keywords: savedHeaders?.keywords ?? true },
+    // AI 标签已取消：关键词改由「条目补全」的关键词列从 OpenAlex / Europe PMC 取。
+    outputs: { note: savedHeaders?.note ?? true, keywords: false },
     useFulltext: savedHeaders?.useFulltext ?? false,
     autoAcceptTerms: savedHeaders?.autoAcceptTerms ?? false,
     activeItemKey: null,

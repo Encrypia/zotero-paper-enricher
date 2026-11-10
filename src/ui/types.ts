@@ -1,4 +1,4 @@
-import type { AbstractCandidate } from '../contracts/abstract.js';
+import type { AbstractCandidate, KeywordCandidate } from '../contracts/abstract.js';
 import type { WorkAffiliation } from '../contracts/affiliation.js';
 import type { CitationStatistics } from '../contracts/citations.js';
 import type { ProviderError } from '../contracts/errors.js';
@@ -97,12 +97,13 @@ export function describeScope(scope: ScopeSelection): string {
 }
 
 /** 补全窗口可选的字段。缺省全开，关闭后不查询、不渲染。 */
-export const SCAN_FIELDS = ['abstract', 'fulltext', 'citations', 'metrics', 'affiliation'] as const;
+export const SCAN_FIELDS = ['abstract', 'keywords', 'fulltext', 'citations', 'metrics', 'affiliation'] as const;
 
 export type ScanField = (typeof SCAN_FIELDS)[number];
 
 export const SCAN_FIELD_LABELS: Readonly<Record<ScanField, string>> = {
   abstract: '摘要',
+  keywords: '关键词',
   fulltext: '全文',
   citations: '引用与被引',
   metrics: '期刊指标',
@@ -111,6 +112,7 @@ export const SCAN_FIELD_LABELS: Readonly<Record<ScanField, string>> = {
 
 export const SCAN_FIELD_HINTS: Readonly<Record<ScanField, string>> = {
   abstract: '只填空摘要，已有内容不覆盖',
+  keywords: '从 OpenAlex 与 Europe PMC 取作者关键词，写成 pe/kw: 标签',
   fulltext: '查找可访问版本；附件仍由 Zotero 管理',
   citations: '一跳有向边：参考文献与被引',
   metrics: '按期刊 ISSN 与论文年份查询',
@@ -119,6 +121,7 @@ export const SCAN_FIELD_HINTS: Readonly<Record<ScanField, string>> = {
 
 export const SCAN_COLUMNS = [
   { key: 'abstract', group: 'abstract', id: 'field-abstract', label: '摘要' },
+  { key: 'keywords', group: 'keywords', id: 'field-keywords', label: '关键词' },
   { key: 'fulltext', group: 'fulltext', id: 'field-fulltext', label: '全文' },
   { key: 'citing', group: 'citations', id: 'field-citations', label: '被引' },
   { key: 'referenced', group: 'citations', id: 'field-referenced', label: '文献' },
@@ -152,12 +155,18 @@ export function columnEnabled(fields: FieldSelection, column: ScanColumn): boole
   return fields[group] !== false && (fields.columns?.[column] ?? column !== 'referenceOrder');
 }
 
-export type FieldSelection = Record<Exclude<ScanField, 'affiliation'>, boolean> & { affiliation?: boolean; columns?: Partial<Record<ScanColumn, boolean>> };
+export type FieldSelection = Record<Exclude<ScanField, 'affiliation' | 'keywords'>, boolean> & {
+  affiliation?: boolean;
+  /** 关键词列；省略时按默认开启（避免旧调用方全部改动）。 */
+  keywords?: boolean;
+  columns?: Partial<Record<ScanColumn, boolean>>;
+};
 
 export function createFieldSelection(patch: Partial<FieldSelection> = {}): FieldSelection {
   return {
     ...(patch.columns ? { columns: { ...patch.columns } } : {}),
     abstract: patch.abstract ?? true,
+    keywords: patch.keywords ?? true,
     fulltext: patch.fulltext ?? true,
     // 默认开启：引用/被引数量要抓一次才有数据。
     citations: patch.citations ?? true,
@@ -254,6 +263,10 @@ export interface ScannedItem {
   /** 条目当前已存的摘要正文；null 表示空。 */
   existingAbstract: string | null;
   abstract: FieldState<AbstractCandidate>;
+  /** 作者关键词：与摘要分开查询。 */
+  keywords: FieldState<KeywordCandidate>;
+  /** 条目已有的关键词标签（已去掉 `pe/kw:` 前缀）。 */
+  existingKeywords: string[];
   fulltext: FieldState<FulltextCandidate>;
   citations: FieldState<CitationScanValue>;
   metrics: FieldState<JournalMetric[]>;

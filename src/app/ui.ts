@@ -15,6 +15,7 @@ import {
 import type { UiPreferenceStore } from '../ui/settings-state.js';
 import type { RuntimeMainWindow, RuntimeXulDocument, RuntimeXulElement, RuntimeZotero } from './runtime.js';
 import { collectLocalMaterials, toAiWindowItems, titlesOf } from './material.js';
+import { keywordTagsOf } from '../contracts/abstract.js';
 import { inspectLocalItem } from './local-item-facts.js';
 import { isSupportedItemType, routeHintText } from './item-route.js';
 import { cnSearchTargets } from './cn-library.js';
@@ -279,6 +280,7 @@ export function createUiBridge(options: UiBridgeOptions) {
             // 期刊名称（publicationTitle）：列里只显示与补全无关，补全流程不写这个字段。
             journalTitle: entry.journalTitle ?? entry.identity?.journal.title ?? null,
             route: entry.route ?? null,
+            keywordTags: keywordTagsOf(entry.tags ?? []),
             routeHint: entry.route ? routeHintText(entry.route) : null,
             cnSearch: entry.route && entry.route !== 'international'
               ? cnSearchTargets({ title: entry.label, journalTitle: entry.journalTitle, university: entry.university, year: entry.identity?.year ?? null })

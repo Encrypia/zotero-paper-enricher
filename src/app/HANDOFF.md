@@ -1,5 +1,27 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-11：0.3.176 条目补全新增关键词列；AI 总结移除 AI 标签
+
+- **关键词来源**：新增 `modules/abstract/keywords.ts`（`createKeywordFetcher`），只用两个真的带关键词的来源：
+  OpenAlex `keywords[]`、Europe PMC `keywordList.keyword[]`（顺带取 MeSH）。
+  实测 Crossref `subject[]` 长期为空、Semantic Scholar 无关键词字段，故不查。
+- **与摘要解耦**：摘要「只填空值」，而关键词常在有摘要的条目上缺失，所以关键词单独查询
+  （`AbstractService.findKeywords?`，`route-services.ts` 按中英文路线转派）。
+- **写库方式**：只写标签，不建新记录类型。`storage.writeTags(item, ['kw:<词>'])`，
+  storage 统一拼 `pe/` 前缀；`contracts/abstract.ts` 的 `keywordTagsOf()` 负责读回（兼容带不带 `pe/`）。
+  只补空白：条目已有 `pe/kw:` 标签时不再查询、不再写入。
+- **界面**：`scan.xhtml` 在「摘要」右边加「关键词」列（`#field-keywords`，`SCAN_COLUMNS.keywords`）；
+  列显示个数、悬停与详情行给出完整词表；`FieldSelection.keywords` 可选（缺省开启），
+  避免旧调用方全部改动。写入计划新增 `keywords` 写入类型，控制器 `executeKeywords` 落标签。
+- **AI 总结移除「AI 标签」**：`ai.xhtml` 删除该列（`#output-keywords`），窗口只保留「简记」输出；
+  `createAiController` 的 `outputs.keywords` 固定为 `false`，AI 侧不再生成标签。
+  底层 AI 关键词能力保留（`setOutput('keywords', true)` 仍可用），相关测试改为显式开启。
+- 实测（公开 DOI）：LIGO 论文 OpenAlex 9 个关键词；BNT162b2 论文 14 个；NEJM 那篇 Europe PMC 作者关键词
+  0 个但 MeSH 19 个 → 所以 MeSH 只随 Europe PMC 返回，不写标签。
+- 验证：全量 **1583 通过 / 6 失败**（这 6 条为既有基线：Agent 材料接线、场景·仅PDF、接口返回位置、
+  抓完来源不等于完成排序、pdf-identity.xhtml 与 reference-order.xhtml 的 script 顺序）；
+  新增 `tests/integration/keywords-fetch.test.ts` 5 项通过；UI 层 270 项通过（除 2 条基线）。
+
 ## 2026-11-10：0.3.175 期刊分页改为 30 条/页（一页正好一条笔记）
 
 - 用户要求每页就是一条笔记，不要 `(1/3)` 段号。

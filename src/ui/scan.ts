@@ -1,7 +1,7 @@
 import { wantedMetricSystems, selectedMetrics } from './scan-columns.js';
 import { citationGraphPending } from '../contracts/citations.js';
 import { columnEnabled } from './types.js';
-import type { AbstractCandidate } from '../contracts/abstract.js';
+import type { AbstractCandidate, KeywordCandidate } from '../contracts/abstract.js';
 import type { WorkAffiliation } from '../contracts/affiliation.js';
 import type { CitationScanValue, FieldSelection, ScanField, ScanItemRoute, ScannedItem, StoredFacts } from './types.js';
 import { missingInformation } from './scan-needs.js';
@@ -37,6 +37,8 @@ export interface ScanDeps {
     journalTitle?: string | null;
     route?: ScanItemRoute | null;
     routeHint?: string | null;
+    /** 条目已有的关键词标签（已去掉 `pe/kw:` 前缀）。 */
+    keywordTags?: string[];
     cnSearch?: readonly { label: string; url: string }[];
   }>;
   /** 期刊信息缓存：命中则不必再查指标接口。 */
@@ -63,6 +65,8 @@ function blankItem(item: ItemRef, label: string): ScannedItem {
     journalName: null,
     identity: { ...notQueried<WorkIdentity>() },
     existingAbstract: null,
+  existingKeywords: [],
+  keywords: { ...notQueried<KeywordCandidate>() },
     abstract: { ...notQueried<AbstractCandidate>() },
     fulltext: { ...notQueried<FulltextCandidate>() },
     citations: { ...notQueried<CitationScanValue>() },
@@ -248,6 +252,7 @@ async function scanOne(
     stored: await readStoredFacts(item, identity ?? null, ctx, services),
     localFulltext: deps.localFacts?.[itemKeyOf(item)]?.hasFulltext ?? false,
     localFulltextPages: deps.localFacts?.[itemKeyOf(item)]?.fulltextPages ?? null,
+    existingKeywords: deps.localFacts?.[itemKeyOf(item)]?.keywordTags ?? [],
   };
 
   if (!identity) {
@@ -260,6 +265,13 @@ async function scanOne(
     deps.onField?.(scanned, 'abstract', true);
     scanned.abstract = fromResult(await services.abstract.findAbstract(identity, ctx));
     deps.onField?.(scanned, 'abstract', false);
+  }
+  if (isAborted(ctx)) return scanned;
+
+  if (missing.has('keywords') && services.abstract.findKeywords) {
+    deps.onField?.(scanned, 'keywords', true);
+    scanned.keywords = fromResult(await services.abstract.findKeywords(identity, ctx));
+    deps.onField?.(scanned, 'keywords', false);
   }
   if (isAborted(ctx)) return scanned;
 
@@ -326,6 +338,7 @@ async function scanLocalOne(item: ItemRef, ctx: JobContext, deps: ScanDeps): Pro
     cnSearch: deps.localFacts?.[itemKey]?.cnSearch ?? [],
     identity: fromResult(identityResult),
     existingAbstract,
+    existingKeywords: deps.localFacts?.[itemKey]?.keywordTags ?? [],
     localFulltext,
     localFulltextPages,
     stored: facts,

@@ -81,7 +81,7 @@ test('多文献同刊只查询缺失体系；旧缓存无过期，按 ISSN/别�
     const journal = (await app.services.identity.resolve({ libraryId: 1, itemKey: 'A' }, ctx)).value!.journal;
     const old = { ...metric('jif', null, { journal, metricYear: 2023, value: 7 }), provenance: { ...metric('jif', null).provenance, fetchedAt: '2000-01-01T00:00:00Z' } };
     await app.services.storage.writeMetrics({ journalKey: '12345679', journal: { ...journal, aliases: ['Shared Alias'] }, metrics: [old], schemaVersion: '1.3.3' }, ctx);
-    const controller = createScanController({ services: app.services, journalCache: app.journalCatalog, initialScope: { mode: 'selected_items', items: ['A','B','C'].map(itemKey => ({ libraryId: 1, itemKey })), collection: null }, initialFields: createFieldSelection({ abstract: false, fulltext: false, citations: false, affiliation: false }) });
+    const controller = createScanController({ services: app.services, journalCache: app.journalCatalog, initialScope: { mode: 'selected_items', items: ['A','B','C'].map(itemKey => ({ libraryId: 1, itemKey })), collection: null }, initialFields: createFieldSelection({ abstract: false, keywords: false, fulltext: false, citations: false, affiliation: false }) });
     await controller.fillGaps();
     assert.deepEqual(calls, { if: 0, partition: 1 }, 'IF 不重复查询；首篇补分区后后两篇直接复用');
     assert.equal(controller.state.rows.length, 3);

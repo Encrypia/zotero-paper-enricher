@@ -37,6 +37,8 @@ import type { ItemRef } from '../../contracts/identity.js';interface ScanArgs {
     routeHint?: string | null;
     /** 中文库检索地址（已按学校代理包装）。 */
     cnSearch?: readonly { label: string; url: string }[];
+    /** 条目已有的关键词标签（已去掉 `pe/kw:` 前缀）。 */
+    keywordTags?: string[];
   }>;
   /** 本地期刊信息目录（读取缓存指标）。 */
   catalog?: { freshMetrics(journalKey: string): Promise<unknown[] | null> };

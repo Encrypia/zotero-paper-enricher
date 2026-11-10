@@ -95,6 +95,8 @@ function aiSetup(options: { topics?: string[]; capacity?: number; limit?: number
     createContext: (jobId, signal, onProgress) =>
       createMockJobContext({ jobId, signal, reportProgress: onProgress }),
   });
+  // AI 标签列已从界面取消，默认关闭；这里显式打开，用于验证底层能力仍可用。
+  controller.setOutput('keywords', true);
   return { controller, mock, preferences };
 }
 

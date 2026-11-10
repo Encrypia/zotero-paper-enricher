@@ -73,6 +73,15 @@ function abstractCell(row: ScannedItem): CellView {
   return { tone: 'value', text: `${text.length} 字`, hint: text };
 }
 
+/** 关键词列：已写入的 `pe/kw:` 标签优先，否则显示本次查询结果。 */
+function keywordCell(row: ScannedItem): CellView {
+  const list = row.existingKeywords.length ? row.existingKeywords : (row.keywords.value?.keywords ?? []);
+  if (list.length) return { tone: 'value', text: `${list.length} 个`, hint: list.join('、') };
+  if (row.keywords.status === 'not_requested') return { tone: 'empty', text: '—', hint: '尚未查询关键词' };
+  if (row.keywords.status === 'failed') return { tone: 'empty', text: '失败', hint: row.keywords.error?.message ?? '关键词查询失败' };
+  return { tone: 'empty', text: '无', hint: row.keywords.note ?? '未找到作者关键词' };
+}
+
 /** 条目的 DOI 页面；没有 DOI 时为 null。 */
 function doiUrlOf(row: ScannedItem): string | null {
   const doi = row.identity.value?.doi?.trim();
@@ -402,6 +411,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       // 摘要列整格可点：不论有没有摘要，点一下都打开摘要编辑区（有内容就带出来改）。
       let openManual = (): void => undefined;
       tr.append(withProgress(makeClickable(cellFromView(doc, abstractView), row.existingAbstract?.trim() ? '点击查看并修改摘要' : '点击粘贴摘要', () => openManual()), 'abstract'));
+      tr.append(withProgress(cellFromView(doc, keywordCell(row)), 'keywords', true));
 
       let openPdfMenu=():void=>undefined;
       const fulltextTd=withProgress(makeClickable(cellFromView(doc,fulltextView),'点击查看全文信息',()=>openPdfMenu()),'fulltext');
@@ -421,17 +431,17 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
         tr.append(withProgress(cellFromView(doc, view), field, quiet));
       }
 
-      for(const [index,direction,label] of [[4,'citations','被引文献'],[5,'references','参考文献']] as const){
+      for(const [index,direction,label] of [[5,'citations','被引文献'],[6,'references','参考文献']] as const){
         const cell=tr.children[index]!;
         makeClickable(cell,`点击查看${label}列表`,()=>{void controller.sortReferences(row.item,direction).then(result=>{if(!result.ok)cell.title=result.message})});
       }
-      for(const [index,kind,label] of [[8,'country','国家'],[9,'institution','机构']] as const){
+      for(const [index,kind,label] of [[9,'country','国家'],[10,'institution','机构']] as const){
         const cell=tr.children[index]!;
         makeClickable(cell,`点击编辑${label}列表`,()=>{void controller.editAffiliations(row.item,kind).then(result=>{if(!result.ok)cell.title=result.message})});
       }
       if((referenced??0)>0){
         // 排序列整格可点：已排好序（✓）也能再点开调整，不再挂「排序」小按钮。
-        const cell=tr.children[6]!;
+        const cell=tr.children[7]!;
         makeClickable(cell,'点击查看并调整参考文献排序',()=>{
           const phase=controller.state.phase;
           if(phase==='running'||phase==='scanning'||phase==='cancelling'){cell.title='请先停止当前任务再排序';return;}
@@ -444,6 +454,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       const sections = [
         { label: '完整标题', text: title },
         { label: '摘要', text: row.existingAbstract ?? null },
+        { label: '关键词', text: keywordCell(row).hint ?? null },
         ...Object.entries(row.fieldMessages ?? {}).filter(([, message]) => Boolean(message)).map(([field, message]) => ({label: field === 'metrics' ? '期刊信息' : field === 'affiliation' ? '机构与国家' : '补全说明', text: message ?? null})),
         { label: '国家', text: countryView.tone === 'empty' ? null : countryView.text },
         { label: '机构', text: institutionView.tone === 'empty' ? null : institutionView.hint },

@@ -282,8 +282,8 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
     await controller.fillGaps();
     assert.equal(controller.state.rows[0]!.metrics.status, 'success');
     const texts = cells();
-    const quartile = texts[11] ?? '';
-    const impact = texts[12] ?? '';
+    const quartile = texts[12] ?? '';
+    const impact = texts[13] ?? '';
     assert.match(quartile, /1区|Q1/, `分区列应显示期刊列表里的分区：${quartile}`);
     assert.match(impact, /7\.5/, `IF 列应显示期刊列表里的 IF：${impact}`);
     assert.equal(lookups, 0, '期刊列表已有数据时不联网');
@@ -365,11 +365,11 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
     const table = node(doc, 'rows');
     const main = table.children.find((row) => row.getAttribute('data-key'))!;
     const cells = main.findAll((cell) => cell.tag === 'td');
-    // 文献 + 摘要/全文/被引/参考文献/Top/国家/机构/期刊名称/分区/IF
-    assert.equal(cells.length, 13, '共 13 列');
+    // 文献 + 摘要/关键词/全文/被引/参考文献/Top/国家/机构/期刊名称/分区/IF
+    assert.equal(cells.length, 14, '共 14 列');
     const text = (cell: FakeElement): string => cell.textContent;
     assert.deepEqual(
-      cells.map(text).slice(9, 12),
+      cells.map(text).slice(10, 13),
       ['无', '示例期刊', ''],
       '机构之后依次是期刊名称、分区（分区未查询时按三态留空）',
     );
@@ -563,7 +563,7 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
     });
     const fulltextCell = () => node(doc, 'rows').children
       .find(entry => entry.getAttribute('data-key'))!
-      .children[3]!;
+      .children[4]!;
     await controller.refreshLocal();
     assert.equal(/\*/.test(fulltextCell().textContent ?? ''), false, '已核实：一开始就没有 *');
     const stop = controller.subscribe(() => texts.push(fulltextCell().textContent ?? ''));
@@ -603,7 +603,7 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
     await controller.refreshLocal();
     const referencedCell = () => node(doc, 'rows').children
       .find(entry => entry.getAttribute('data-key'))!
-      .children[5]!;
+      .children[6]!;
     assert.match(referencedCell().textContent ?? '', /\+$/, '一开始带 +');
     for (const field of ['abstract', 'fulltext', 'metrics', 'affiliation'] as const) controller.toggleField(field, false);
     await controller.fillGaps();
@@ -626,7 +626,7 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
     controller.toggleField('fulltext', false);
     const fulltextCell = () => node(doc, 'rows').children
       .find(entry => entry.getAttribute('data-key'))!
-      .children[3]!;
+      .children[4]!;
     const before = fulltextCell().textContent ?? '';
     await controller.fillGaps();
     assert.equal(verifyCalls, 1, 'PDF 核对照旧进行（核对通过才允许读 PDF）');
@@ -702,6 +702,7 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
   it('已选字段仍是默认值（防止测试与界面默认值脱节）', () => {
     assert.deepEqual(scanFields(), {
       abstract: true,
+      keywords: true,
       fulltext: true,
       citations: true,
       metrics: true,
@@ -744,8 +745,8 @@ it('全文异常显示*，菜单与条目详情独立，取消拆分保留异常
  const issue={attachment:{libraryId:1,itemKey:'PDF'},itemTitle:'Original title',itemDoi:'10.1000/k1',pdfTitle:'Different PDF title',pdfDoi:null,checkedAt:'2026-10-28'};let requests=0;
  const {doc,controller,dispose}=setup({localFacts:{'1/K1':{hasFulltext:true}},controller:{readPdfIssue:async()=>issue,resolvePdfIssue:async()=>{requests++;return{ok:false,message:'用户取消拆分'};}}});await controller.refreshLocal();
  const rows=node(doc,'rows');let main=rows.children.find(row=>row.getAttribute('data-key'))!;
- assert.ok(main.children[3]!.findAll(el=>el.textContent==='有*').length);assert.equal(requests,0);
- main.children[3]!.fire('click');
+ assert.ok(main.children[4]!.findAll(el=>el.textContent==='有*').length);assert.equal(requests,0);
+ main.children[4]!.fire('click');
  let menu=rows.findAll(el=>el.className==='pdf-issue-menu')[0]!;
  assert.equal(menu.hidden,false);assert.ok(menu.findAll(el=>el.textContent.includes('Original title')).length);assert.ok(menu.findAll(el=>el.textContent.includes('Different PDF title')).length);
  assert.equal(main.getAttribute('data-expanded'),'false');
@@ -759,16 +760,16 @@ it('一帧内完成参考文献排序，仅移除*也标绿并在后续绘制保
  mock.services.storage.readCitationSummary=async(identity,direction)=>succeeded({identity,direction,counts:[],coverage:[],schemaVersion:'1.3.8',count:direction==='references'?3:0,edgeCount:3,pending:false,referenceOrderConfirmed:ordered},provenance);
  mock.services.citations.fetchEdges=async(identity,direction)=>{ordered=true;return succeeded({identity,direction,edges:[],coverage:[],budgetReached:false,provenance},provenance)};
  await controller.refreshLocal();while(callbacks.length)callbacks.shift()!();
- const before=node(doc,'rows').children[0]!.children[6]!;assert.ok(before.findAll(el=>el.textContent==='🟨').length);
+ const before=node(doc,'rows').children[0]!.children[7]!;assert.ok(before.findAll(el=>el.textContent==='🟨').length);
  for(const field of ['abstract','fulltext','metrics','affiliation'] as const)controller.toggleField(field,false);controller.toggleColumn('citing',false);controller.toggleColumn('referenceOrder',true);
  await controller.fillGaps();while(callbacks.length)callbacks.shift()!();
- let cell=node(doc,'rows').children[0]!.children[6]!;assert.ok(cell.findAll(el=>el.textContent==='🟩').length);assert.equal(cell.getAttribute('data-change'),'updated');
- controller.confirmReview('1/K1');while(callbacks.length)callbacks.shift()!();cell=node(doc,'rows').children[0]!.children[6]!;assert.equal(cell.getAttribute('data-change'),'updated');dispose();
+ let cell=node(doc,'rows').children[0]!.children[7]!;assert.ok(cell.findAll(el=>el.textContent==='🟩').length);assert.equal(cell.getAttribute('data-change'),'updated');
+ controller.confirmReview('1/K1');while(callbacks.length)callbacks.shift()!();cell=node(doc,'rows').children[0]!.children[7]!;assert.equal(cell.getAttribute('data-change'),'updated');dispose();
 });
 
 it('全文默认有*，题名核实后去掉，重开读取已有确认状态',async()=>{
  let verified=false;const {doc,controller,dispose}=setup({localFacts:{'1/K1':{hasFulltext:true}},controller:{readPdfVerified:async()=>verified,verifyPdf:async()=>{verified=true;return{ok:true,message:'题名对应',hasPdf:true}}}});
- await controller.refreshLocal();const fulltext=()=>node(doc,'rows').children[0]!.children[3]!.findAll(el=>el.className==='cell-main')[0]!.textContent;
+ await controller.refreshLocal();const fulltext=()=>node(doc,'rows').children[0]!.children[4]!.findAll(el=>el.className==='cell-main')[0]!.textContent;
  assert.equal(fulltext(),'有*');for(const field of ['abstract','citations','metrics','affiliation']as const)controller.toggleField(field,false);
  await controller.fillGaps();assert.equal(fulltext(),'有');await controller.refreshLocal();assert.equal(fulltext(),'有');dispose();
 });
@@ -806,7 +807,7 @@ it('补全结束、刷新及再次补全不清除已更新字体颜色',async()=
  mock.services.citations.fetchEdges=async()=>{ordered=true;return notFound()};
  const flush=()=>{while(callbacks.length)callbacks.shift()!()};await controller.refreshLocal();flush();
  for(const field of ['abstract','fulltext','metrics','affiliation']as const)controller.toggleField(field,false);controller.toggleColumn('citing',false);controller.toggleColumn('referenceOrder',true);flush();
- await controller.fillGaps();flush();const mark=()=>node(doc,'rows').children[0]!.children[6]!.getAttribute('data-change');assert.equal(mark(),'updated');
+ await controller.fillGaps();flush();const mark=()=>node(doc,'rows').children[0]!.children[7]!.getAttribute('data-change');assert.equal(mark(),'updated');
  await controller.refreshLocal();flush();assert.equal(mark(),'updated');await controller.fillGaps();flush();assert.equal(mark(),'updated');dispose();
 });
 
@@ -815,20 +816,20 @@ it('未排序时点排序列即可打开排序窗口，确认后去*保留+，�
  mock.services.storage.readCitationSummary=async(identity,direction)=>succeeded({identity,direction,counts:[],coverage:[],schemaVersion:'1.3.8',count:direction==='references'?3:0,edgeCount:2,pending:direction==='references',referenceOrderConfirmed:ordered},provenance);
  await controller.refreshLocal();const table=node(doc,'rows'),main=table.children[0]!;
  assert.equal(table.buttonByText('排序'),null,'不再有独立的「排序」按钮');
- assert.ok(main.children[6]!.className.includes('cell-clickable'),'排序列整格可点');
- main.children[6]!.fire('click');for(let i=0;i<30&&!ordered;i++)await new Promise(r=>setTimeout(r,0));await new Promise(r=>setTimeout(r,0));
+ assert.ok(main.children[7]!.className.includes('cell-clickable'),'排序列整格可点');
+ main.children[7]!.fire('click');for(let i=0;i<30&&!ordered;i++)await new Promise(r=>setTimeout(r,0));await new Promise(r=>setTimeout(r,0));
  assert.equal(calls,1);assert.equal(controller.state.rows[0]!.stored.referenceOrderConfirmed,true);
  assert.ok(table.findAll(el=>el.textContent==='3+').length);
  assert.equal(main.getAttribute('data-expanded'),'false','点格子不展开详情行');
  // 已确认（不再有 *）也要能再点开调整
- table.children[0]!.children[6]!.fire('click');for(let i=0;i<30&&calls<2;i++)await new Promise(r=>setTimeout(r,0));
+ table.children[0]!.children[7]!.fire('click');for(let i=0;i<30&&calls<2;i++)await new Promise(r=>setTimeout(r,0));
  assert.equal(calls,2);dispose();
 });
 it('取消手动排序保留*，排序期间阻止补全且停止可以传到窗口',async()=>{
  let release!:()=>void;const {doc,controller,dispose,mock}=setup({controller:{sortReferences:async(_item,ctx)=>{await new Promise<void>(done=>{release=done;ctx.signal.addEventListener('abort',()=>done(),{once:true})});return{ok:false,message:'已取消'}}}});
  mock.services.storage.readCitationSummary=async(identity,direction)=>succeeded({identity,direction,counts:[],coverage:[],schemaVersion:'1.3.8',count:3,edgeCount:3,pending:false,referenceOrderConfirmed:false},provenance);
  await controller.refreshLocal();const pending=controller.sortReferences(items[0]!);assert.equal(controller.state.phase,'scanning');assert.equal(node(doc,'btn-fill').disabled,true);controller.cancel();await pending;release();
- const cell=node(doc,'rows').children[0]!.children[6]!;
+ const cell=node(doc,'rows').children[0]!.children[7]!;
  assert.ok(cell.className.includes('cell-clickable'),'取消后格子仍可再点');
  assert.equal(controller.state.rows[0]!.stored.referenceOrderConfirmed,false);dispose();
 });
@@ -840,7 +841,7 @@ it('缺PDF的全文格提供浏览器与导入入口，导入刷新原行不创�
   refreshLocalFacts:async()=>({hasFulltext:true,fulltextPages:3}),
  }});
  await controller.refreshLocal();const rows=node(doc,'rows');
- rows.children.find(row=>row.getAttribute('data-key'))!.children[3]!.fire('click');
+ rows.children.find(row=>row.getAttribute('data-key'))!.children[4]!.fire('click');
  const menu=rows.findAll(el=>el.className==='pdf-issue-menu').at(-1)!;assert.equal(menu.hidden,false);
  menu.buttonByText('在浏览器中打开')!.fire('click');assert.deepEqual(opened,['https://doi.org/10.1000/k1']);
  menu.buttonByText('导入已下载 PDF')!.fire('click');await new Promise(r=>setTimeout(r,0));
@@ -852,11 +853,11 @@ it('Connector保存通知只刷新原行的全文状态，不触发重新补全'
  let available=false;const {doc,controller,dispose}=setup({localFacts:{'1/K1':{hasFulltext:false}},controller:{refreshLocalFacts:async()=>({hasFulltext:available,fulltextPages:available?8:null})}});
  await controller.refreshLocal();const phase=controller.state.phase;available=true;await controller.refreshFulltext(items[0]!,'Connector PDF 已保存到原条目');
  assert.equal(controller.state.rows.length,1);assert.equal(controller.state.rows[0]!.localFulltext,true);assert.equal(controller.state.rows[0]!.localFulltextPages,8);
- assert.ok(node(doc,'rows').children[0]!.children[3]!.findAll(el=>el.textContent==='8 页*').length);assert.equal(controller.state.phase,phase);dispose();
+ assert.ok(node(doc,'rows').children[0]!.children[4]!.findAll(el=>el.textContent==='8 页*').length);assert.equal(controller.state.phase,phase);dispose();
 });
 
 it('被引、文献、国家、机构格打开专用列表，不展开通用详情',async()=>{
  const opened:string[]=[];const {doc,controller,dispose}=setup({controller:{sortReferences:async(_item,_ctx,direction)=>{opened.push(direction??'references');return{ok:false,message:'closed'}},editAffiliations:async(_item,kind)=>{opened.push(kind);return{ok:false,message:'closed'}}}});await controller.refreshLocal();
- for(const index of [4,5,8,9]){const row=node(doc,'rows').children[0]!;assert.equal(row.children[index]!.getAttribute('role'),'button');row.children[index]!.fire('click');for(let n=0;n<20&&controller.state.phase==='scanning';n++)await new Promise(r=>setTimeout(r,0));assert.notEqual(node(doc,'rows').children[0]!.getAttribute('data-expanded'),'true')}
+ for(const index of [5,6,9,10]){const row=node(doc,'rows').children[0]!;assert.equal(row.children[index]!.getAttribute('role'),'button');row.children[index]!.fire('click');for(let n=0;n<20&&controller.state.phase==='scanning';n++)await new Promise(r=>setTimeout(r,0));assert.notEqual(node(doc,'rows').children[0]!.getAttribute('data-expanded'),'true')}
  assert.deepEqual(opened,['citations','references','country','institution']);dispose();
 });

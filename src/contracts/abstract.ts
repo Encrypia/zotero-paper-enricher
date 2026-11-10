@@ -31,6 +31,35 @@ export interface AbstractCandidate {
 
 export type AbstractResult = ProviderResult<AbstractCandidate>;
 
+/**
+ * 关键词候选：作者关键词来自 OpenAlex 与 Europe PMC，只用于补写条目标签。
+ *
+ * 与摘要分开查询：摘要只填空值，而关键词往往在已有摘要的条目上依然缺失。
+ */
+export interface KeywordCandidate {
+  /** 去重后的作者关键词（保留原始大小写，按出现顺序）。 */
+  keywords: string[];
+  /** MeSH 主题词；与作者关键词语义不同，单独返回。 */
+  meshTerms: string[];
+  provenance: Provenance;
+  attempts: ProviderAttempt[];
+}
+
+export type KeywordResult = ProviderResult<KeywordCandidate>;
+
+/** 关键词标签前缀：`kw:` 作者关键词，`mesh:` MeSH 主题词；由 storage 再拼 `pe/` 前缀。 */
+export const KEYWORD_TAG_PREFIX = 'kw:';
+export const MESH_TAG_PREFIX = 'mesh:';
+
+/** 条目里已有的关键词标签值（去掉 `pe/` 与 `kw:` 前缀）。 */
+export function keywordTagsOf(tags: readonly { tag: string }[]): string[] {
+  return tags
+    .map(entry => entry.tag)
+    .filter(tag => tag.startsWith(`pe/${KEYWORD_TAG_PREFIX}`) || tag.startsWith(KEYWORD_TAG_PREFIX))
+    .map(tag => tag.replace(/^pe\//, '').slice(KEYWORD_TAG_PREFIX.length).trim())
+    .filter(Boolean);
+}
+
 export function createAbstractCandidate(
   patch: Omit<AbstractCandidate, 'kind' | 'needsReview' | 'reviewReason' | 'attempts' | 'evidence'> &
     Partial<Pick<AbstractCandidate, 'kind' | 'needsReview' | 'reviewReason' | 'attempts' | 'evidence'>>,
