@@ -92,6 +92,41 @@ test('拉取不覆盖本机更新与人工编辑过的机构', async () => {
   assert.match(JSON.stringify(kept?.payload), /本机手改/);
 });
 
+test('摘要记录不写进笔记：正文已在 abstractNote 字段，由 Zotero 自己同步', async () => {
+  const { zotero, backend, sync } = fixture();
+  await backend.putRecord(record('abstract', '1/K1', { text: '摘要正文', provenance: null }));
+  const stats = await sync.push();
+  assert.equal(stats.records, 1);
+  assert.equal(stats.notes, 0, '只有摘要时不产生笔记');
+  const k1 = await zotero.Items!.getByLibraryAndKeyAsync(1, 'K1');
+  assert.ok(k1 && (k1.getNotes?.() ?? []).length === 0);
+});
+
+test('共享记录只写一份：同一 DOI 的引文图只进 itemKey 最小的那篇笔记', async () => {
+  const zotero = createFakeZotero({
+    items: [
+      { key: 'KB', fields: { title: '后一篇', DOI: '10.1000/shared' } },
+      { key: 'KA', fields: { title: '前一篇', DOI: '10.1000/shared' } },
+    ],
+  });
+  const backend = createMemoryStorageBackend();
+  const sync = createNoteSync({ zotero, backend, enabled: () => true, now: () => '2026-11-10T01:00:00.000Z' });
+  await backend.putRecord(record('citations', 'doi:10.1000/shared|citations', { format: 'doi-list-v1', direction: 'citations', doiList: ['10.1000/x'] }));
+  const stats = await sync.push();
+  assert.equal(stats.notes, 1, '同一份引文图只写进一条笔记');
+
+  const ka = await zotero.Items!.getByLibraryAndKeyAsync(1, 'KA') as import('../../src/app/runtime.js').RuntimeItem;
+  const kb = await zotero.Items!.getByLibraryAndKeyAsync(1, 'KB') as import('../../src/app/runtime.js').RuntimeItem;
+  const withData = [ka, kb].filter(item => (item.getNotes?.() ?? []).length > 0);
+  assert.equal(withData.length, 1);
+  assert.equal(withData[0]!.key, 'KA', '所有者固定为 itemKey 最小的条目');
+
+  // 另一台机器仍然能靠笔记把这份引文图还原回来。
+  const restored = createMemoryStorageBackend();
+  await createNoteSync({ zotero, backend: restored, enabled: () => true }).pull();
+  assert.ok(await restored.getRecord('citations', 'doi:10.1000/shared|citations'));
+});
+
 test('清理入口删除本库镜像笔记', async () => {
   const { zotero, backend, sync } = fixture();
   await backend.putRecord(record('affiliation', '1/K1', { affiliation: { institutions: [], countries: [], manualEdited: false } }));

@@ -1,7 +1,7 @@
 import type { RuntimeItem, RuntimeZotero } from './runtime.js';
 import type { StorageBackend, StoredRecordEnvelope } from '../modules/storage/index.js';
 import {
-  buildNoteData, canonicalJson, createNoteMirror, NOTE_TITLE, type NoteData, type NoteMirror, type NoteRecord,
+  buildNoteData, canonicalJson, createNoteMirror, isSharedRecord, NOTE_TITLE, type NoteData, type NoteMirror, type NoteRecord,
 } from './adapters/zotero-note-mirror.js';
 import type { SyncLocalData } from './cloud-sync.js';
 import { planRestore, type MirroredRecord } from './note-restore.js';
@@ -162,6 +162,8 @@ export function createNoteSync(options: {
       const orphans: StoredRecordEnvelope[] = [];
 
       for (const record of records) {
+        // 摘要正文已经写在条目的 abstractNote 字段里（Zotero 自己同步），笔记里再存一份是纯冗余。
+        if (record.kind === 'abstract') continue;
         const entry: MirroredRecord = {
           kind: record.kind, key: record.key,
           schemaVersion: record.schemaVersion ?? '1.0.0',
@@ -170,7 +172,10 @@ export function createNoteSync(options: {
         };
         const hosts = hostsOf(entry, index);
         if (!hosts.length) { orphans.push(record); continue; }
-        for (const host of hosts) perItem.set(host, [...(perItem.get(host) ?? []), entry]);
+        // 共享记录（同一 DOI 的引文、同一期刊的指标）会匹配到多个条目：
+        // 只让 itemKey 最小的那个条目当"所有者"，否则同一份数据会在多个笔记里重复（实测多占约 5 MB）。
+        const targets = isSharedRecord(record.kind) ? [ownerOf(hosts)] : hosts;
+        for (const host of targets) perItem.set(host, [...(perItem.get(host) ?? []), entry]);
       }
 
       for (const [item, entries] of perItem) {
@@ -280,8 +285,14 @@ export function createNoteSync(options: {
     },
   };
 
-  function hostsOf(record: MirroredRecord, index: HostIndex): RuntimeItem[] {
-    if (record.kind === 'citations') {
+  /** 共享记录只写一份：按 itemKey 排序取第一个，保证多台机器选出同一个所有者。 */
+  function ownerOf(hosts: RuntimeItem[]): RuntimeItem {
+    let best = hosts[0]!;
+    for (const host of hosts) if (host.key < best.key) best = host;
+    return best;
+  }
+
+  function hostsOf(record: MirroredRecord, index: HostIndex): RuntimeItem[] {    if (record.kind === 'citations') {
       const doi = normalizeDoi(record.key.split('|')[0]!.replace(/^doi:/, ''));
       return doi ? index.byDoi.get(doi) ?? [] : [];
     }

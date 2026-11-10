@@ -1,5 +1,22 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-10：0.3.163 笔记同步瘦身 22%（摘要不入笔记、共享记录单份）
+
+- **不用 HTML 属性的原因**（重要，避免后续重复调研）：`resource/note-editor/editor.js` 的
+  `serializeAttributes()` 只写 `data-schema-version` 与 `data-citation-items`，编辑器保存时重序列化文档，
+  **schema 外的属性必丢**。属性值确实不进 `fulltext.sqlite`.`noteText`（用库内现有的
+  `data-attachment-key` 验证过 0 命中），但不能拿编辑安全换。
+- **摘要不入笔记**：`abstractNote` 字段本来就随 Zotero 条目同步，笔记里的 `abstract` 记录是冗余。
+  因此 `push()` 直接跳过 `kind === 'abstract'`；换机器时摘要正文靠字段同步，不依赖笔记。
+- **共享记录单份**：同一 DOI 引文图 / 同一 ISSN 指标会匹配多个条目，原来逐个复制（实测多占 约 5 MB）；
+  现在 `ownerOf(hosts)` 按 `itemKey` 最小者固定为所有者（多台机器选出同一个），只写它的笔记；
+  还原侧本就按 `(kind, key)` 去重，不受影响。
+- **实测**：1007 条有数据的条目，压前 JSON **21.31 MB → 16.62 MB（-22%）**，压缩后约 3.2 MB。
+- **原生字段调研结论**（`resource/schema/global/schema.json`）：journalArticle 只有 `abstractNote` 能承载我们的数据；
+  `tags` 只能降级（丢分组/证据），`place` 是出版地（CSL 会用），不能占。
+- 验证：`note-sync` 6/6（新增「摘要不产生笔记」「共享记录只进 itemKey 最小条目且他机可还原」）；
+  笔记相关共 23 条全绿；全量 1570 通过 / 6 条既有基线失败。
+
 ## 2026-11-10：0.3.162 设置/界面偏好/词库也走 Zotero 笔记，清掉 WebDAV 设置数据
 
 - **库级笔记多一段 `settings`**（与 WebDAV 文档同形状），复用 `createCloudSyncData` 的 capture/apply；
