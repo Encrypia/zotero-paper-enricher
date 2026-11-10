@@ -1,5 +1,21 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-10：0.3.166 笔记太长无法同步 → 自动切段
+
+- **现场**：本机 `itemNotes` 里 749 条 `pe-data` 笔记共 22.5 MB，最长一条 **801 KB**，库级笔记 **748 KB**；
+  Zotero 服务端对单条笔记有长度上限，超了返回 **413 / `Note '…' too long for item`**（`syncRunner.js` 按此匹配），
+  该笔记永远上传失败。
+- **关键事实**：Zotero chrome 环境拿不到 `CompressionStream`，我们一直走纯 base64 降级（1.33× 膨胀）。
+- **修复 1**：`NOTE_MAX_CHARS = 60_000`（base64 字符），超了就切成 `Paper Enricher 数据 (1/N)`，
+  `<pre>` 带 `data-part`/`data-total`，读取时按序拼接再解码；段数变少时多余段进回收站。
+- **修复 2**（隐藏 bug）：`transform()` 原来先 `writer.write` 后才开始读 `readable`，大块数据下压缩流背压
+  会永久挂起（实测 170 KB JSON 直接不返回）；改成先开始消费 readable 再写。
+- **修复 3**：每次启动在后台补一次 `push()`（以前只有首次迁移才推），
+  已写在库里的超长旧笔记会被切段重写，413 自然消失。
+- **测试可控**：`createNoteMirror(zotero, { maxChars })` 允许测试用小阈值，不依赖环境是否有 deflate。
+- 验证：`note-mirror` 8/8（新增切段往返、段数减少清理）；笔记相关 25 条全绿；
+  全量 1573 通过 / 6 条既有基线失败。
+
 ## 2026-11-10：0.3.165 修复开启笔记同步后启动被卡住
 
 - **根因**：0.3.164 把 `noteSync.pull()` 与 `migrateSettingsToNotes()` 放在 `start()` 里 `await`，且在界面挂载之前；

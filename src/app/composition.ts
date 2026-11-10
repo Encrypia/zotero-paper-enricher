@@ -1035,6 +1035,12 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
             if (prefs.get('noteSync.webdavSettingsCleared') !== true) {
               const migrated = await migrateSettingsToNotes();
               logger.info('设置已迁到 Zotero 笔记', { ...migrated, ms: clock() - startedAt });
+            } else {
+              // 每次启动都补一次推送：笔记可能缺失、也可能是旧版本留下的超长笔记（会被切段重写）。
+              const pushed = await noteSync.push();
+              logger.info('已把插件数据写回 Zotero 笔记', {
+                notes: pushed.notes, written: pushed.written, skipped: pushed.skipped, orphans: pushed.orphans, ms: clock() - startedAt,
+              });
             }
           } catch (error) {
             logger.warn('笔记同步后台任务失败，已跳过', { error: error instanceof Error ? error.message : String(error) });

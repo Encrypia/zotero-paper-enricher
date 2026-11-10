@@ -4,10 +4,11 @@ import type { RuntimeItem, RuntimeZotero } from '../runtime.js';
  * 用 Zotero 自己的笔记承载插件数据，让插件补充的数据随 Zotero 同步走，不再占用 WebDAV 额度。
  *
  * 约定：
- * - 每个条目最多一条子笔记，正文里只放一段编码后的 JSON（`<pre class="pe-data">`）；
- * - 库级数据（模块设置、词库、无归属的引文/指标）放一条独立笔记；
- * - 笔记第一行是固定标题，Zotero 用首行当笔记标题，便于用户识别与排查；
- * - JSON 进笔记前会 base64（可用时再 deflate），避免 HTML 转义问题，也降低全文搜索噪音。
+ * - 条目数据写进该条目的子笔记，正文只放一段编码后的 JSON（`<pre class="pe-data">`）；
+ * - 库级数据（模块设置、词库、无归属的引文/指标）放独立笔记；
+ * - 单条笔记超过 `NOTE_MAX_CHARS` 时自动切成多段（`… 数据 (1/3)`），读取时按段拼接再解码——
+ *   Zotero 服务端对单条笔记有长度上限，超了会返回 413「Note too long for item」，同步会一直失败；
+ * - 笔记第一行是固定标题，Zotero 用首行当笔记标题，便于用户识别与排查。
  */
 export const NOTE_FORMAT = 'paper-enricher-note';
 export const NOTE_SCHEMA = 1;
@@ -15,6 +16,15 @@ export const NOTE_TITLE = 'Paper Enricher 数据';
 export const NOTE_TAG = 'paper-enricher-data';
 export const LIBRARY_NOTE_TAG = 'paper-enricher-data-library';
 export const NOTE_INTRO = '由「论文摘要与全文补全」插件自动维护，请勿手动编辑。';
+
+/**
+ * 单条笔记里 base64 正文的最大字符数。
+ *
+ * 取值保守：Zotero 服务端会拒收过长笔记（客户端只能看到 413 / Note too long for item），
+ * 而属实测本机最长的一条曾到 801 KB 导致同步失败。60 KB 的 base64 约合 45 KB 原始数据，
+ * 即使再叠上 HTML 包装也远离上限。
+ */
+export const NOTE_MAX_CHARS = 60_000;
 
 /** 一条记录的持久化形态；与 `StoredRecordEnvelope` 对齐，只是不带 kind（kind 由外层键给出）。 */
 export interface NoteRecord { schemaVersion: string; updatedAt: string; payload: Record<string, unknown> }
@@ -30,7 +40,7 @@ export interface NoteData {
   hash: string;
   /** 条目作用域记录是单值；共享记录（引文/指标）是「键 → 记录」。 */
   records: Record<string, NoteRecord | Record<string, NoteRecord>>;
-  /** 仅库级笔记使用：模块设置/界面偏好/词库的快照（与 WebDAV 文档同一形状）。 */
+  /** 仅库级笔记使用：模块设置/界面偏好/词库的快照。 */
   settings?: Record<string, unknown>;
 }
 
@@ -116,10 +126,12 @@ function compressionCtor(name: 'CompressionStream' | 'DecompressionStream'): Com
 async function transform(stream: { readable: unknown; writable: unknown }, bytes: Uint8Array): Promise<Uint8Array> {
   const ResponseCtor = (globalThis as unknown as { Response?: new (body: unknown) => { arrayBuffer(): Promise<ArrayBuffer> } }).Response;
   if (!ResponseCtor) throw new Error('当前环境缺少 Response，无法压缩笔记数据');
+  // 先开始消费 readable 再写入：大块数据下压缩流有背压，若等 close 之后才读，write 会永远不返回。
+  const reading = new ResponseCtor(stream.readable).arrayBuffer();
   const writer = (stream.writable as { getWriter(): { write(chunk: Uint8Array): Promise<void>; close(): Promise<void> } }).getWriter();
   await writer.write(bytes);
   await writer.close();
-  return new Uint8Array(await new ResponseCtor(stream.readable).arrayBuffer());
+  return new Uint8Array(await reading);
 }
 
 /** 是否支持 deflate；不支持时降级成纯 base64（体积更大但仍可用）。 */
@@ -148,17 +160,29 @@ export async function decodeNoteBody(encoding: NoteEncoding, text: string): Prom
   return parsed as Record<string, unknown>;
 }
 
-export function buildNoteHtml(body: NoteBody, hash: string): string {
-  const escape = (value: string): string => value
-    .replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  return [
-    `<h1>${NOTE_TITLE}</h1>`,
-    `<p>${NOTE_INTRO}</p>`,
-    `<pre class="pe-data" data-format="${NOTE_FORMAT}" data-schema="${NOTE_SCHEMA}" data-encoding="${body.encoding}" data-hash="${escape(hash)}">${escape(body.text)}</pre>`,
-  ].join('\n');
+export interface ParsedNoteBody {
+  format: string;
+  schema: number;
+  encoding: NoteEncoding;
+  hash: string;
+  text: string;
+  /** 分段序号（从 1 开始）；单段笔记为 1。 */
+  part: number;
+  /** 总段数；单段笔记为 1。 */
+  total: number;
 }
 
-export interface ParsedNoteBody { format: string; schema: number; encoding: NoteEncoding; hash: string; text: string }
+export function buildNoteHtml(body: NoteBody, hash: string, part = 1, total = 1): string {
+  const escape = (value: string): string => value
+    .replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const heading = total > 1 ? `${NOTE_TITLE} (${part}/${total})` : NOTE_TITLE;
+  const partAttributes = total > 1 ? ` data-part="${part}" data-total="${total}"` : '';
+  return [
+    `<h1>${heading}</h1>`,
+    `<p>${NOTE_INTRO}</p>`,
+    `<pre class="pe-data" data-format="${NOTE_FORMAT}" data-schema="${NOTE_SCHEMA}" data-encoding="${body.encoding}" data-hash="${escape(hash)}"${partAttributes}>${escape(body.text)}</pre>`,
+  ].join('\n');
+}
 
 export function parseNoteHtml(html: string): ParsedNoteBody | null {
   const match = /<pre[^>]*class="pe-data"[^>]*>([\s\S]*?)<\/pre>/i.exec(html);
@@ -175,7 +199,15 @@ export function parseNoteHtml(html: string): ParsedNoteBody | null {
   if (encoding !== 'base64' && encoding !== 'base64+deflate') return null;
   const unescape = (value: string): string => value
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
-  return { format, schema, encoding, hash: unescape(attribute('data-hash') ?? ''), text: unescape(match[1]!.trim()) };
+  const part = Number(attribute('data-part') ?? '1');
+  const total = Number(attribute('data-total') ?? '1');
+  return {
+    format, schema, encoding,
+    hash: unescape(attribute('data-hash') ?? ''),
+    text: unescape(match[1]!.trim()),
+    part: Number.isInteger(part) && part > 0 ? part : 1,
+    total: Number.isInteger(total) && total > 0 ? total : 1,
+  };
 }
 
 /** 把本地记录组装成笔记数据；条目作用域用单值，共享记录用「键 → 记录」。 */
@@ -218,40 +250,58 @@ export interface NoteRuntimeItem extends RuntimeItem {
   getNotes?(): number[];
 }
 
+export interface NoteWriteResult { written: boolean; noteId: number | null; reason: string }
+
 export interface NoteMirror {
   /** 读该条目已有的镜像笔记；没有或格式不符时返回 null。 */
   read(item: RuntimeItem): Promise<{ data: NoteData; note: NoteRuntimeItem } | null>;
   /** 写入或更新；内容未变时返回 written=false。 */
-  write(item: RuntimeItem, data: NoteData, options?: { writtenAt?: string }): Promise<{ written: boolean; noteId: number | null; reason: string }>;
+  write(item: RuntimeItem, data: NoteData, options?: { writtenAt?: string }): Promise<NoteWriteResult>;
   /** 扫描整库的镜像笔记（含库级笔记）。 */
   scan(libraryId: number): Promise<NoteData[]>;
   /** 读取库级笔记（独立笔记，不挂在任何条目下）。 */
   readLibrary(libraryId: number): Promise<{ data: NoteData; note: NoteRuntimeItem } | null>;
   /** 写入库级笔记；没有就建一条独立笔记。 */
-  writeLibrary(libraryId: number, data: NoteData, options?: { writtenAt?: string; settings?: Record<string, unknown> }): Promise<{ written: boolean; noteId: number | null; reason: string }>;
+  writeLibrary(libraryId: number, data: NoteData, options?: { writtenAt?: string; settings?: Record<string, unknown> }): Promise<NoteWriteResult>;
   /** 删除该条目的镜像笔记（清理入口用）。 */
   remove(item: RuntimeItem): Promise<number>;
 }
 
-export function createNoteMirror(zotero: RuntimeZotero): NoteMirror {
+export function createNoteMirror(zotero: RuntimeZotero, options: { maxChars?: number } = {}): NoteMirror {
   const items = zotero.Items;
+  const maxChars = options.maxChars ?? NOTE_MAX_CHARS;
 
-  const parseNote = async (note: NoteRuntimeItem): Promise<NoteData | null> => {
+  /** 解析单条笔记的原始段（不解码），按需再拼接。 */
+  const rawOf = (note: NoteRuntimeItem): ParsedNoteBody | null => {
     const parsed = parseNoteHtml(note.getNote?.() ?? '');
     if (!parsed || parsed.schema !== NOTE_SCHEMA) return null;
+    return parsed;
+  };
+
+  /** 把若干段拼成一份 NoteData；段不齐或编码不一致就返回 null。 */
+  const assemble = async (parts: Array<{ raw: ParsedNoteBody; note: NoteRuntimeItem }>): Promise<{ data: NoteData; note: NoteRuntimeItem } | null> => {
+    if (!parts.length) return null;
+    const total = parts[0]!.raw.total;
+    if (total !== parts.length) return null;
+    const sorted = [...parts].sort((left, right) => left.raw.part - right.raw.part);
+    if (sorted.some((entry, index) => entry.raw.part !== index + 1)) return null;
+    const encoding = sorted[0]!.raw.encoding;
+    if (sorted.some(entry => entry.raw.encoding !== encoding)) return null;
+    const text = sorted.map(entry => entry.raw.text).join('');
     try {
-      const payload = await decodeNoteBody(parsed.encoding, parsed.text);
+      const payload = await decodeNoteBody(encoding, text);
       const host = payload.host as NoteHost | undefined;
       const records = (payload.records ?? {}) as NoteData['records'];
       if (!host || typeof host.libraryId !== 'number') return null;
       const settings = payload.settings && typeof payload.settings === 'object' && !Array.isArray(payload.settings)
         ? payload.settings as Record<string, unknown>
         : undefined;
-      return {
+      const data: NoteData = {
         format: NOTE_FORMAT, schema: NOTE_SCHEMA, host,
         writtenAt: typeof payload.writtenAt === 'string' ? payload.writtenAt : '',
         hash: noteHash(host, records), records, ...(settings ? { settings } : {}),
       };
+      return { data, note: sorted[0]!.note };
     } catch {
       return null;
     }
@@ -267,118 +317,165 @@ export function createNoteMirror(zotero: RuntimeZotero): NoteMirror {
     return list;
   };
 
-  const readNote = async (item: RuntimeItem): Promise<{ data: NoteData; note: NoteRuntimeItem } | null> => {
-    for (const note of notesOf(item)) {
-      const data = await parseNote(note);
-      if (data) return { data, note };
-    }
-    return null;
-  };
-
-  const libraryNotes = async (libraryId: number): Promise<NoteRuntimeItem[]> => {
+  const notesInLibrary = async (libraryId: number, tag: string): Promise<NoteRuntimeItem[]> => {
     const ids = (await items?.getAll?.(libraryId, false, false, true)) ?? [];
     const out: NoteRuntimeItem[] = [];
     for (const id of ids) {
       const found = items?.get(id);
       if (!found) continue;
-      if (!found.getTags().some(entry => entry.tag === LIBRARY_NOTE_TAG)) continue;
+      if (!found.getTags().some(entry => entry.tag === tag)) continue;
       out.push(found as NoteRuntimeItem);
     }
     return out;
   };
 
-  const writeInto = async (note: NoteRuntimeItem | null, data: NoteData, writtenAt: string, create: () => NoteRuntimeItem, createdReason: string, settings?: Record<string, unknown>) => {
-    const hash = noteHash(data.host, data.records);
-    if (note) {
-      const existing = await parseNote(note);
-      const sameRecords = existing ? existing.hash === hash : false;
-      const sameSettings = canonicalJson(existing?.settings ?? null) === canonicalJson(settings ?? null);
-      if (sameRecords && sameSettings) return { written: false, noteId: note.id, reason: '内容未变化' };
+  const readFrom = async (notes: NoteRuntimeItem[]): Promise<{ data: NoteData; note: NoteRuntimeItem } | null> => {
+    const parsed = notes
+      .map(note => ({ note, raw: rawOf(note) }))
+      .filter((entry): entry is { note: NoteRuntimeItem; raw: ParsedNoteBody } => Boolean(entry.raw));
+    if (!parsed.length) return null;
+    // 同一宿主可能既有多段残留也有单段；优先取段数最多、序号最完整的一组。
+    const grouped = new Map<number, Array<{ note: NoteRuntimeItem; raw: ParsedNoteBody }>>();
+    for (const entry of parsed) grouped.set(entry.raw.total, [...(grouped.get(entry.raw.total) ?? []), entry]);
+    for (const total of [...grouped.keys()].sort((left, right) => right - left)) {
+      const assembled = await assemble(grouped.get(total)!);
+      if (assembled) return assembled;
     }
+    return null;
+  };
+
+  /**
+   * 写入一份数据：超过 `NOTE_MAX_CHARS` 就切成多段笔记，读完再拼。
+   *
+   * 超长笔记会被 Zotero 服务端拒收（413），同步会一直卡在那一条上，所以必须切段。
+   */
+  const writeInto = async (options: {
+    notes: NoteRuntimeItem[];
+    data: NoteData;
+    writtenAt: string;
+    settings?: Record<string, unknown>;
+    create: () => NoteRuntimeItem;
+    tag: string;
+    createdReason: string;
+  }): Promise<NoteWriteResult> => {
+    const { data, settings } = options;
+    const hash = textHash(canonicalJson({ host: data.host, records: data.records, settings: settings ?? null }));
     const body = await encodeNoteBody({
-      format: NOTE_FORMAT, schema: NOTE_SCHEMA, host: data.host, writtenAt, records: data.records,
+      format: NOTE_FORMAT, schema: NOTE_SCHEMA, host: data.host, writtenAt: options.writtenAt, records: data.records,
       ...(settings ? { settings } : {}),
     });
-    const html = buildNoteHtml(body, hash);
-    if (note) {
-      note.setNote?.(html);
-      await note.saveTx({ skipAll: true });
-      return { written: true, noteId: note.id, reason: '已更新笔记' };
+    const chunks = splitText(body.text, maxChars);
+    const total = chunks.length;
+
+    const existing = options.notes
+      .map(note => ({ note, raw: rawOf(note) }))
+      .filter((entry): entry is { note: NoteRuntimeItem; raw: ParsedNoteBody } => Boolean(entry.raw))
+      .sort((left, right) => left.raw.part - right.raw.part);
+    // 判等只看内容哈希与段结构：`writtenAt` 是说明性字段，不该触发重写。
+    const unchanged = existing.length === total
+      && existing.every((entry, index) => entry.raw.total === total && entry.raw.part === index + 1 && entry.raw.hash === hash);
+    if (unchanged) return { written: false, noteId: existing[0]!.note.id, reason: '内容未变化' };
+
+    // 复用已有笔记（按序号），多余的删掉，缺的新建。
+    const ordered = [...existing].sort((left, right) => left.raw.part - right.raw.part);
+    let firstId: number | null = null;
+    for (let index = 0; index < chunks.length; index += 1) {
+      const html = buildNoteHtml({ encoding: body.encoding, text: chunks[index]! }, hash, index + 1, total);
+      const target = ordered[index]?.note;
+      if (target) {
+        target.setNote?.(html);
+        await target.saveTx({ skipAll: true });
+        firstId ??= target.id;
+        continue;
+      }
+      const fresh = options.create();
+      fresh.setNote?.(html);
+      fresh.addTag(options.tag);
+      await fresh.saveTx();
+      firstId ??= fresh.id;
     }
-    const fresh = create();
-    fresh.setNote?.(html);
-    fresh.addTag(data.host.kind === 'library' ? LIBRARY_NOTE_TAG : NOTE_TAG);
-    await fresh.saveTx();
-    return { written: true, noteId: fresh.id, reason: createdReason };
+    for (const extra of ordered.slice(chunks.length)) {
+      await items?.trashTx?.(extra.note.id);
+    }
+    return { written: true, noteId: firstId, reason: total > 1 ? `${options.createdReason}（${total} 段）` : options.createdReason };
   };
 
   return {
-    read: readNote,
+    read: async (item) => readFrom(notesOf(item)),
 
-    async readLibrary(libraryId) {
-      for (const note of await libraryNotes(libraryId)) {
-        const data = await parseNote(note);
-        if (data) return { data, note };
-      }
-      return null;
-    },
-
-    async writeLibrary(libraryId, data, options = {}) {
-      const existing = await this.readLibrary(libraryId);
+    async write(item, data, writeOptions = {}) {
       const Ctor = zotero.Item;
-      return writeInto(existing?.note ?? null, data, options.writtenAt ?? data.writtenAt, () => {
-        if (!Ctor) throw new Error('Zotero.Item 构造器不可用，无法写入库级笔记');
-        const note = new Ctor('note') as NoteRuntimeItem;
-        note.libraryID = libraryId;
-        return note;
-      }, '已新建库级笔记', options.settings);
-    },
-
-    async write(item, data, options = {}) {
-      const writtenAt = options.writtenAt ?? data.writtenAt;
-      const hash = noteHash(data.host, data.records);
-      const existing = await readNote(item);
-      if (existing && existing.data.hash === hash) return { written: false, noteId: existing.note.id, reason: '内容未变化' };
-      const body = await encodeNoteBody({ format: NOTE_FORMAT, schema: NOTE_SCHEMA, host: data.host, writtenAt, records: data.records });
-      const html = buildNoteHtml(body, hash);
-      if (existing) {
-        existing.note.setNote?.(html);
-        await existing.note.saveTx({ skipAll: true });
-        return { written: true, noteId: existing.note.id, reason: '已更新笔记' };
-      }
-      const Ctor = zotero.Item;
-      if (!Ctor) throw new Error('Zotero.Item 构造器不可用，无法写入笔记');
-      const note = new Ctor('note') as NoteRuntimeItem;
-      note.parentItemID = item.id;
-      note.libraryID = item.libraryID;
-      note.setNote?.(html);
-      note.addTag(NOTE_TAG);
-      await note.saveTx();
-      return { written: true, noteId: note.id, reason: '已新建笔记' };
+      return writeInto({
+        notes: notesOf(item),
+        data,
+        writtenAt: writeOptions.writtenAt ?? data.writtenAt,
+        create: () => {
+          if (!Ctor) throw new Error('Zotero.Item 构造器不可用，无法写入笔记');
+          const note = new Ctor('note') as NoteRuntimeItem;
+          note.parentItemID = item.id;
+          note.libraryID = item.libraryID;
+          return note;
+        },
+        tag: NOTE_TAG,
+        createdReason: '已新建笔记',
+      });
     },
 
     async scan(libraryId) {
-      const ids = (await items?.getAll?.(libraryId, false, false, true)) ?? [];
+      const notes = await notesInLibrary(libraryId, NOTE_TAG);
       const out: NoteData[] = [];
-      for (const id of ids) {
-        const found = items?.get(id);
-        if (!found) continue;
-        const tags = found.getTags().map(entry => entry.tag);
-        if (!tags.includes(NOTE_TAG) && !tags.includes(LIBRARY_NOTE_TAG)) continue;
-        const data = await parseNote(found as NoteRuntimeItem);
-        if (data) out.push(data);
+      // 按宿主分组：条目笔记按父条目（同一份数据的多段共享同一个 parent），库级笔记单独处理。
+      const byHost = new Map<string, NoteRuntimeItem[]>();
+      for (const note of notes) {
+        const key = note.parentItemID ? `item:${note.parentItemID}` : `note:${note.id}`;
+        byHost.set(key, [...(byHost.get(key) ?? []), note]);
       }
+      for (const group of byHost.values()) {
+        const assembled = await readFrom(group);
+        if (assembled) out.push(assembled.data);
+      }
+      const libraryNotes = await notesInLibrary(libraryId, LIBRARY_NOTE_TAG);
+      const libraryAssembled = await readFrom(libraryNotes);
+      if (libraryAssembled) out.push(libraryAssembled.data);
       return out;
+    },
+
+    readLibrary: async (libraryId) => readFrom(await notesInLibrary(libraryId, LIBRARY_NOTE_TAG)),
+
+    async writeLibrary(libraryId, data, writeOptions = {}) {
+      const Ctor = zotero.Item;
+      return writeInto({
+        notes: await notesInLibrary(libraryId, LIBRARY_NOTE_TAG),
+        data,
+        writtenAt: writeOptions.writtenAt ?? data.writtenAt,
+        settings: writeOptions.settings,
+        create: () => {
+          if (!Ctor) throw new Error('Zotero.Item 构造器不可用，无法写入库级笔记');
+          const note = new Ctor('note') as NoteRuntimeItem;
+          note.libraryID = libraryId;
+          return note;
+        },
+        tag: LIBRARY_NOTE_TAG,
+        createdReason: '已新建库级笔记',
+      });
     },
 
     async remove(item) {
       let removed = 0;
       for (const note of notesOf(item)) {
-        if (!(await parseNote(note))) continue;
+        if (!rawOf(note)) continue;
         await items?.trashTx?.(note.id);
         removed += 1;
       }
       return removed;
     },
   };
+}
+
+/** 按固定长度切分字符串；空串返回一段空内容，保证"至少一条笔记"。 */
+function splitText(text: string, size: number): string[] {
+  if (!text) return [''];
+  const chunks: string[] = [];
+  for (let index = 0; index < text.length; index += size) chunks.push(text.slice(index, index + size));
+  return chunks;
 }

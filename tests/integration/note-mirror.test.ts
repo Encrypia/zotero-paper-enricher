@@ -82,6 +82,69 @@ test('条目笔记数据：条目作用域存单值，引文与指标按各自�
   ]);
 });
 
+test('超长数据自动切段：每段都不超过上限，读回仍能完整还原', async () => {
+  const zotero = createFakeZotero({ items: [{ key: 'BIG', fields: { title: '大条目' } }] });
+  const parent = await zotero.Items!.getByLibraryAndKeyAsync(1, 'BIG') as import('../../src/app/runtime.js').RuntimeItem;
+  assert.ok(parent);
+  const big = Array.from({ length: 9000 }, (_value, index) => `10.1000/doi-${index}`);
+  const data = buildNoteData({
+    host: { kind: 'item', libraryId: 1, itemKey: 'BIG' },
+    writtenAt: 'now',
+    records: [{
+      kind: 'citations', key: 'doi:10.1000/big|citations', schemaVersion: '1.0.0', updatedAt: '2026-11-10T00:00:00.000Z',
+      payload: { format: 'doi-list-v1', direction: 'citations', doiList: big },
+    }],
+  });
+  const mirror = (await import('../../src/app/adapters/zotero-note-mirror.js')).createNoteMirror(zotero, { maxChars: 800 });
+  const written = await mirror.write(parent, data, { writtenAt: 'now' });
+  assert.equal(written.written, true);
+  assert.match(written.reason, /（\d+ 段）$/, '超长数据应提示分段');
+
+  const notes = (parent.getNotes?.() ?? []).map(id => zotero.Items!.get(id)).filter((note): note is import('../../src/app/runtime.js').RuntimeItem => Boolean(note));
+  assert.ok(notes.length > 1, '应切成多条笔记');
+  for (const note of notes) {
+    const html = (note as { getNote?(): string }).getNote?.() ?? '';
+    assert.ok(html.length <= 1_200, `单条笔记 ${html.length} 字符，超过上限`);
+  }
+  const restored = await mirror.read(parent);
+  assert.ok(restored);
+  const citations = restored.data.records.citations as unknown as Record<string, { payload: { doiList: string[] } }>;
+  assert.deepEqual(citations['doi:10.1000/big|citations']!.payload.doiList, big, '拼接后应与原始数据一致');
+
+  const again = await mirror.write(parent, data, { writtenAt: 'later' });
+  assert.equal(again.written, false, '分段内容未变也不应重写');
+});
+
+test('数据变小后多余的段会被删除，只留一条笔记', async () => {
+  const zotero = createFakeZotero({ items: [{ key: 'SHRINK', fields: { title: '缩水条目' } }] });
+  const parent = await zotero.Items!.getByLibraryAndKeyAsync(1, 'SHRINK') as import('../../src/app/runtime.js').RuntimeItem;
+  const large = buildNoteData({
+    host: { kind: 'item', libraryId: 1, itemKey: 'SHRINK' },
+    writtenAt: 'now',
+    records: [{
+      kind: 'citations', key: 'doi:10.1000/x|citations', schemaVersion: '1.0.0', updatedAt: 'now',
+      payload: { format: 'doi-list-v1', direction: 'citations', doiList: Array.from({ length: 400 }, (_v, i) => `10.1000/x-${i}`) },
+    }],
+  });
+  const mirror = (await import('../../src/app/adapters/zotero-note-mirror.js')).createNoteMirror(zotero, { maxChars: 500 });
+  await mirror.write(parent, large, { writtenAt: 'now' });
+  assert.ok((parent.getNotes?.() ?? []).length > 1);
+
+  const small = buildNoteData({
+    host: { kind: 'item', libraryId: 1, itemKey: 'SHRINK' },
+    writtenAt: 'now',
+    records: [{
+      kind: 'citations', key: 'doi:10.1000/x|citations', schemaVersion: '1.0.0', updatedAt: 'now',
+      payload: { format: 'doi-list-v1', direction: 'citations', doiList: ['10.1000/one'] },
+    }],
+  });
+  await mirror.write(parent, small, { writtenAt: 'now' });
+  assert.equal((parent.getNotes?.() ?? []).length, 1, '多余的分段应被删除');
+  const restored = await mirror.read(parent);
+  const citations = restored!.data.records.citations as unknown as Record<string, { payload: { doiList: string[] } }>;
+  assert.deepEqual(citations['doi:10.1000/x|citations']!.payload.doiList, ['10.1000/one']);
+});
+
 test('写入与读取：新建子笔记、内容不变不写、库级笔记独立不带父条目', async () => {
   const zotero = createFakeZotero({ items: [{ key: 'K1', fields: { title: '示例' } }] });
   const parent = await zotero.Items!.getByLibraryAndKeyAsync(1, 'K1');
