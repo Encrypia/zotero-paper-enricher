@@ -47,8 +47,9 @@ test('设置写进库级笔记，内容未变不重写', async () => {
   const library = await sync.mirror().readLibrary(1);
   assert.ok(library, '应写出库级笔记');
   assert.equal(library.data.settings?.['ui:batchSize'], 5);
-  assert.ok(library.data.settings?.['term:sers']);
   assert.deepEqual(library.data.settings?.['module:abstract'], baseSettings['module:abstract']);
+  assert.equal(library.data.settings?.['term:sers'], undefined, '词库已停止同步，不再写进笔记');
+  assert.equal(library.data.settings?.pending, undefined, '待处理新词已停止同步');
 
   const again = await sync.pushSettings();
   assert.equal(again.written, false, '设置未变不应重写笔记');
@@ -63,7 +64,7 @@ test('换一台没有基线的机器，从笔记拿到设置', async () => {
   const pulled = await second.sync.pullSettings();
   assert.equal(pulled.applied, true);
   assert.equal(second.settings.state.current['ui:batchSize'], 5, '本机被合并成笔记里的值');
-  assert.ok(second.settings.state.current['term:sers'], '词库也一并还原');
+  assert.equal(second.settings.state.current['term:sers'], undefined, '词库不再随笔记还原');
 });
 
 test('只有本机改过时不要被旧笔记改回去', async () => {

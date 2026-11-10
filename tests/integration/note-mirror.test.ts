@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import test from 'node:test';
 import {
-  LIBRARY_NOTE_TAG, NOTE_SCHEMA, NOTE_TAG, NOTE_TITLE,
+  LIBRARY_HOST_TAG, LIBRARY_NOTE_TAG, NOTE_SCHEMA, NOTE_TAG, NOTE_TITLE,
   base64ToBytes, buildNoteData, buildNoteHtml, bytesToBase64, canonicalJson, decodeNoteBody,
   encodeNoteBody, flattenNoteData, noteHash, parseNoteHtml, supportsDeflate,
 } from '../../src/app/adapters/zotero-note-mirror.js';
@@ -185,6 +185,35 @@ test('写入与读取：新建子笔记、内容不变不写、库级笔记独�
   const scanned = await mirror.scan(1);
   assert.equal(scanned.length, 1, '扫描应能找到库级笔记（条目笔记被改写成库级宿主）');
   assert.equal(scanned[0]!.host.kind, 'library');
+});
+
+test('期刊信息按页拆分：每页一条标题写明范围的子笔记，读回合并全部记录', async () => {
+  const zotero = createFakeZotero({ items: [] });
+  const mirror = (await import('../../src/app/adapters/zotero-note-mirror.js')).createNoteMirror(zotero);
+  const records = Array.from({ length: 250 }, (_value, index) => ({
+    kind: 'metrics', key: `Journal ${String(index).padStart(3, '0')}`,
+    schemaVersion: '1.0.0', updatedAt: '2026-11-10T00:00:00.000Z', payload: { journalKey: `J${index}` },
+  }));
+  const data = buildNoteData({ host: { kind: 'library', libraryId: 1 }, writtenAt: 'a', records });
+  const written = await mirror.writeLibrary(1, data, { writtenAt: 'a', settings: { 'ui:batchSize': 5 } });
+  assert.equal(written.written, true);
+
+  type NoteItem = { getTags(): Array<{ tag: string }>; getNotes?(): number[]; getNote?(): string };
+  const asNote = (id: number) => zotero.Items!.get(id) as unknown as NoteItem | false | undefined;
+  const all = ((await zotero.Items!.getAll!(1, false, false, false)) ?? []).map(asNote);
+  const host = all.find(entry => (entry ? entry.getTags().some(tag => tag.tag === LIBRARY_HOST_TAG) : false)) as NoteItem | undefined;
+  assert.ok(host, '应有容器条目');
+  const children = (host.getNotes?.() ?? []).map(asNote).filter((child): child is NoteItem => Boolean(child));
+  const titles = children.map(child => /<h1>([^<]+)<\/h1>/.exec(child.getNote?.() ?? '')?.[1] ?? '').sort();
+  assert.ok(titles.includes('UI 设置'), `设置笔记标题应明确：${titles.join(' / ')}`);
+  assert.ok(titles.some(title => title.startsWith('期刊信息 第 1–100 条（共 250 条）')), `第一页标题：${titles.join(' / ')}`);
+  assert.ok(titles.some(title => title.startsWith('期刊信息 第 101–200 条（共 250 条）')), `第二页标题：${titles.join(' / ')}`);
+  assert.ok(titles.some(title => title.startsWith('期刊信息 第 201–250 条（共 250 条）')), `第三页标题：${titles.join(' / ')}`);
+
+  const back = await mirror.readLibrary(1);
+  assert.ok(back);
+  assert.equal(Object.keys(back.data.records.metrics as Record<string, unknown>).length, 250, '三页记录应能合并读回');
+  assert.equal(back.data.settings?.['ui:batchSize'], 5);
 });
 
 test('Zotero 自带 gzip：压缩后段数大幅减少，读回仍完整', async () => {

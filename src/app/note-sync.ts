@@ -142,6 +142,18 @@ export function createNoteSync(options: {
 
   const SETTINGS_BASE_KEY = 'settingsBase';
 
+  /**
+   * 已停止同步的设置项：关键词词库、词条别名、待处理新词。
+   *
+   * 该功能不再维护，笔记里也不该再占位置；但本机偏好保留原样，不被还原流程清空。
+   */
+  const DROPPED_SETTING_PREFIXES = ['term:', 'alias:'];
+  const isDroppedSetting = (key: string): boolean => key === 'pending' || DROPPED_SETTING_PREFIXES.some(prefix => key.startsWith(prefix));
+  const withoutDroppedSettings = (snapshot: SyncSnapshot): SyncSnapshot =>
+    Object.fromEntries(Object.entries(snapshot).filter(([key]) => !isDroppedSetting(key)));
+  const onlyDroppedSettings = (snapshot: SyncSnapshot): SyncSnapshot =>
+    Object.fromEntries(Object.entries(snapshot).filter(([key]) => isDroppedSetting(key)));
+
   const readSettingsBase = async (): Promise<SyncSnapshot> => {
     if (!options.state) return {};
     const saved = await options.state.read(SETTINGS_BASE_KEY);
@@ -167,28 +179,31 @@ export function createNoteSync(options: {
 
   /** 本机设置快照；有库级笔记时按上面规则合并。 */
   const settingsSnapshot = async (): Promise<{ local: SyncSnapshot; merged: SyncSnapshot; conflicts: string[] }> => {
-    const local = (await options.settings!.capture()) as SyncSnapshot;
+    const local = withoutDroppedSettings((await options.settings!.capture()) as SyncSnapshot);
     const libraryId = options.zotero.Libraries?.userLibraryID ?? 1;
     const existing = await mirror.readLibrary(libraryId);
-    const remote = (existing?.data.settings ?? {}) as SyncSnapshot;
-    const base = await readSettingsBase();
+    const remote = withoutDroppedSettings((existing?.data.settings ?? {}) as SyncSnapshot);
+    const base = withoutDroppedSettings(await readSettingsBase());
     const merged = mergeSettings(base, local, remote);
-    return { local, merged: merged.data, conflicts: merged.conflicts };
+    return { local, merged: withoutDroppedSettings(merged.data), conflicts: merged.conflicts };
   };
 
   const pullSettings = async (): Promise<{ applied: boolean; conflicts: string[] }> => {
     if (!options.settings) return { applied: false, conflicts: [] };
     const libraryId = options.zotero.Libraries?.userLibraryID ?? 1;
     const existing = await mirror.readLibrary(libraryId);
-    const remote = (existing?.data.settings ?? null) as SyncSnapshot | null;
+    const remote = existing?.data.settings ? withoutDroppedSettings(existing.data.settings as SyncSnapshot) : null;
     if (!remote) return { applied: false, conflicts: [] };
-    const local = (await options.settings.capture()) as SyncSnapshot;
-    const base = await readSettingsBase();
+    const current = (await options.settings.capture()) as SyncSnapshot;
+    const local = withoutDroppedSettings(current);
+    const base = withoutDroppedSettings(await readSettingsBase());
     const merged = mergeSettings(base, local, remote);
-    if (stableSnapshot(merged.data) !== stableSnapshot(local)) {
-      await options.settings.apply(merged.data, local);
+    // 停止同步的项按本机原值回填，避免还原流程把它们当成"要删除"。
+    const target = { ...withoutDroppedSettings(merged.data), ...onlyDroppedSettings(current) };
+    if (stableSnapshot(target) !== stableSnapshot(current)) {
+      await options.settings.apply(target, current);
     }
-    await saveSettingsBase(merged.data);
+    await saveSettingsBase(withoutDroppedSettings(merged.data));
     return { applied: true, conflicts: merged.conflicts };
   };
 

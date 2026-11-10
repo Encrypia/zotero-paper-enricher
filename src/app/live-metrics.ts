@@ -92,7 +92,8 @@ export function createLiveMetrics(options: {
       }
       // 没有任何指标（也没有 Top 命中）时不落库：否则中文期刊、校内报告这类查不到的刊名
       // 会在「期刊信息」里留下一条空记录，越积越多。
-      if (options.storage && metrics.length && (journal.issn || journal.issnL || journal.title)) {
+      // 只有本次真的抓到新指标才写回期刊列表；命中缓存时不写入（用户要求：列表只单向查询）。
+      if (options.storage && incoming.length && metrics.length && (journal.issn || journal.issnL || journal.title)) {
         const write = await options.storage.writeMetrics({ journalKey: saved?.journalKey ?? journal.issn ?? journal.issnL ?? journal.title!, journal, metrics, schemaVersion: provenance.schemaVersion }, ctx);
         if (write.status === 'cancelled') return cancelled();
         if (write.error) return failed(write.error, result.attempts);

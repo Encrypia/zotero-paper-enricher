@@ -1,5 +1,24 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-10：0.3.173 期刊列表单向查询、库级只剩两条子笔记、分页按内容命名
+
+- **期刊列表单向查询**：`live-metrics.ts` 的 `writeMetrics` 回写条件加上 `incoming.length > 0`——
+  只有本次真的抓到新指标才写入期刊列表；命中缓存直接补入分区/IF 后**完全不写回**。
+  实测 `metrics` 记录每条平均 1223 个字符（gzip+base64），每次命中缓存都回写会让整库反复重传。
+- **库级只存两件事**：容器条目 `Paper Enricher 数据（库）` 下只剩
+  `UI 设置`（`ui:*` + `module:*`，一条笔记足够）与 `期刊信息 第 a–b 条（共 N 条）`（按 100 条/页分页）。
+- **分页实现**：`zotero-note-mirror.ts` 的 `libraryEntries/recordsOfEntries/mergeRecords` 把库级记录摊平成
+  「一条期刊一份」再按 `LIBRARY_JOURNAL_PAGE_SIZE = 100` 切页；第 1 页沿用旧标签
+  `paper-enricher-data-journals`，第 n 页用 `-n` 后缀，`readLibrary` 按标签分组拼回全部记录。
+  页数变少时旧页连同其分段一起移入回收站。
+- **标题写明范围**：`buildNoteHtml` 增加 `title` 参数，标题参与内容哈希（改标题即重写），
+  于是条目列表里直接看到 `UI 设置`、`期刊信息 第 1–100 条（共 408 条）(1/10)`。
+- **停止同步词库/别名/待处理新词**：`note-sync.ts` 过滤 `term:*`、`alias:*`、`pending`，
+  推送与还原都不再携带；还原时按本机原值回填，不会把用户本机词库清空。
+- 实测分页体量（本机 408 条期刊，gzip+base64 平均 1223 字符/条）：单页 100 条约 12 万字符 → 按
+  `NOTE_MAX_CHARS = 12_000` 切 10 段；若单页仍被服务端拒收，先降页面大小再降上限。
+- 验证：笔记层 32 项、期刊/指标层 33 项定向测试通过；类型检查通过。
+
 ## 2026-11-10：0.3.172 双端冲突直接采用本机
 
 - **来源**：`cloud-sync.ts:123` 在 `merged.conflicts.length && !choice` 时 publish('conflict', '请选择冲突项使用哪一端')。

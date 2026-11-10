@@ -20,6 +20,8 @@ export const LIBRARY_HOST_TAG = 'paper-enricher-data-host';
 export const LIBRARY_HOST_TITLE = 'Paper Enricher 数据（库）';
 export const LIBRARY_SETTINGS_TAG = 'paper-enricher-data-settings';
 export const LIBRARY_JOURNALS_TAG = 'paper-enricher-data-journals';
+/** 每页多少条期刊信息；一页可能再按单条笔记长度切成多段。 */
+export const LIBRARY_JOURNAL_PAGE_SIZE = 100;
 export const NOTE_INTRO = '由「论文摘要与全文补全」插件自动维护，请勿手动编辑。';
 
 /**
@@ -211,10 +213,10 @@ export interface ParsedNoteBody {
   total: number;
 }
 
-export function buildNoteHtml(body: NoteBody, hash: string, part = 1, total = 1): string {
+export function buildNoteHtml(body: NoteBody, hash: string, part = 1, total = 1, title = NOTE_TITLE): string {
   const escape = (value: string): string => value
     .replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const heading = total > 1 ? `${NOTE_TITLE} (${part}/${total})` : NOTE_TITLE;
+  const heading = total > 1 ? `${title} (${part}/${total})` : title;
   const partAttributes = total > 1 ? ` data-part="${part}" data-total="${total}"` : '';
   return [
     `<h1>${heading}</h1>`,
@@ -312,7 +314,7 @@ export interface NoteMirror {
   /** 读取库级笔记（独立笔记，不挂在任何条目下）。 */
   readLibrary(libraryId: number): Promise<{ data: NoteData; note: NoteRuntimeItem } | null>;
   /** 写入库级笔记；没有就建一条独立笔记。 */
-  writeLibrary(libraryId: number, data: NoteData, options?: { writtenAt?: string; settings?: Record<string, unknown> }): Promise<NoteWriteResult>;
+  writeLibrary(libraryId: number, data: NoteData, options?: { writtenAt?: string; settings?: Record<string, unknown>; title?: string; tag?: string }): Promise<NoteWriteResult>;
   /** 删除该条目的镜像笔记（清理入口用）。 */
   remove(item: RuntimeItem): Promise<number>;
 }
@@ -394,6 +396,25 @@ export function createNoteMirror(zotero: RuntimeZotero, options: { maxChars?: nu
     return host;
   };
 
+  /** 期刊信息分页用的标签：第 1 页沿用旧标签，后续页加序号后缀。 */
+  const journalPageTag = (index: number): string => index <= 1 ? LIBRARY_JOURNALS_TAG : `${LIBRARY_JOURNALS_TAG}-${index}`;
+  const journalPageIndex = (tag: string): number => {
+    if (tag === LIBRARY_JOURNALS_TAG) return 1;
+    const suffix = Number(tag.slice(LIBRARY_JOURNALS_TAG.length + 1));
+    return Number.isFinite(suffix) && suffix > 1 ? suffix : 0;
+  };
+  const isJournalPageTag = (tag: string): boolean => tag === LIBRARY_JOURNALS_TAG || (tag.startsWith(`${LIBRARY_JOURNALS_TAG}-`) && journalPageIndex(tag) > 0);
+  /** 分开每页：同一页可能有多段，不同页的段号互不相干，必须按标签分组再拼。 */
+  const journalPages = (notes: NoteRuntimeItem[]): Map<number, NoteRuntimeItem[]> => {
+    const pages = new Map<number, NoteRuntimeItem[]>();
+    for (const note of notes) {
+      const index = note.getTags().map(entry => journalPageIndex(entry.tag)).filter(value => value > 0).sort((left, right) => left - right)[0];
+      if (!index) continue;
+      pages.set(index, [...(pages.get(index) ?? []), note]);
+    }
+    return pages;
+  };
+
   /** 库级数据的两组笔记；兼容旧版本留下的独立库级笔记。 */
   const libraryGroups = async (libraryId: number): Promise<{ settings: NoteRuntimeItem[]; journals: NoteRuntimeItem[] }> => {
     const host = (await notesInLibrary(libraryId, LIBRARY_HOST_TAG))[0] ?? null;
@@ -401,12 +422,41 @@ export function createNoteMirror(zotero: RuntimeZotero, options: { maxChars?: nu
       const children = notesOf(host);
       return {
         settings: children.filter(note => note.getTags().some(entry => entry.tag === LIBRARY_SETTINGS_TAG)),
-        journals: children.filter(note => note.getTags().some(entry => entry.tag === LIBRARY_JOURNALS_TAG)),
+        journals: children.filter(note => note.getTags().some(entry => isJournalPageTag(entry.tag))),
       };
     }
     // 旧布局：一条独立笔记同时装 records 与 settings。
     const legacy = await notesInLibrary(libraryId, LIBRARY_NOTE_TAG);
     return { settings: legacy, journals: legacy };
+  };
+
+  /** 库级记录摊平成「一条期刊 / 一份设置」的列表，供分页使用。 */
+  const libraryEntries = (records: NoteData['records']): Array<{ kind: string; key: string; record: NoteRecord }> => {
+    const out: Array<{ kind: string; key: string; record: NoteRecord }> = [];
+    for (const [kind, value] of Object.entries(records)) {
+      if (isSharedRecord(kind)) {
+        for (const [key, record] of Object.entries(value as Record<string, NoteRecord>)) out.push({ kind, key, record });
+        continue;
+      }
+      out.push({ kind, key: '', record: value as NoteRecord });
+    }
+    return out.sort((left, right) => left.kind === right.kind ? left.key.localeCompare(right.key) : left.kind.localeCompare(right.kind));
+  };
+  const recordsOfEntries = (entries: Array<{ kind: string; key: string; record: NoteRecord }>): NoteData['records'] => {
+    const out: NoteData['records'] = {};
+    for (const entry of entries) {
+      if (!isSharedRecord(entry.kind)) { out[entry.kind] = entry.record; continue; }
+      out[entry.kind] = { ...((out[entry.kind] as Record<string, NoteRecord> | undefined) ?? {}), [entry.key]: entry.record };
+    }
+    return out;
+  };
+  /** 多页记录合并：共享记录按 key 叠加，其它按 kind 覆盖。 */
+  const mergeRecords = (target: NoteData['records'], source: NoteData['records']): NoteData['records'] => {
+    for (const [kind, value] of Object.entries(source)) {
+      if (!isSharedRecord(kind)) { target[kind] = value; continue; }
+      target[kind] = { ...((target[kind] as Record<string, NoteRecord> | undefined) ?? {}), ...(value as Record<string, NoteRecord>) };
+    }
+    return target;
   };
 
   const readFrom = async (notes: NoteRuntimeItem[]): Promise<{ data: NoteData; note: NoteRuntimeItem } | null> => {
@@ -436,10 +486,11 @@ export function createNoteMirror(zotero: RuntimeZotero, options: { maxChars?: nu
     settings?: Record<string, unknown>;
     create: () => NoteRuntimeItem;
     tag: string;
+    title?: string;
     createdReason: string;
   }): Promise<NoteWriteResult> => {
     const { data, settings } = options;
-    const hash = textHash(canonicalJson({ host: data.host, records: data.records, settings: settings ?? null }));
+    const hash = textHash(canonicalJson({ host: data.host, records: data.records, settings: settings ?? null, title: options.title ?? NOTE_TITLE }));
     const body = await encodePayload({
       format: NOTE_FORMAT, schema: NOTE_SCHEMA, host: data.host, writtenAt: options.writtenAt, records: data.records,
       ...(settings ? { settings } : {}),
@@ -460,7 +511,7 @@ export function createNoteMirror(zotero: RuntimeZotero, options: { maxChars?: nu
     const ordered = [...existing].sort((left, right) => left.raw.part - right.raw.part);
     let firstId: number | null = null;
     for (let index = 0; index < chunks.length; index += 1) {
-      const html = buildNoteHtml({ encoding: body.encoding, text: chunks[index]! }, hash, index + 1, total);
+      const html = buildNoteHtml({ encoding: body.encoding, text: chunks[index]! }, hash, index + 1, total, options.title);
       const target = ordered[index]?.note;
       if (target) {
         target.setNote?.(html);
@@ -515,26 +566,36 @@ export function createNoteMirror(zotero: RuntimeZotero, options: { maxChars?: nu
         if (assembled) out.push(assembled.data);
       }
       const libraryNotes = await libraryGroups(libraryId);
-      for (const group of [libraryNotes.journals, libraryNotes.settings]) {
-        const assembled = await readFrom(group);
+      const journalPagesOf = journalPages(libraryNotes.journals);
+      for (const index of [...journalPagesOf.keys()].sort((left, right) => left - right)) {
+        const assembled = await readFrom(journalPagesOf.get(index)!);
         if (assembled) out.push(assembled.data);
       }
+      const assembled = await readFrom(libraryNotes.settings);
+      if (assembled) out.push(assembled.data);
       return out;
     },
 
     readLibrary: async (libraryId) => {
       const { settings, journals } = await libraryGroups(libraryId);
       const settingsData = await readFrom(settings);
-      const journalsData = await readFrom(journals);
-      if (!settingsData && !journalsData) return null;
-      const base = journalsData ?? settingsData!;
+      const pages = journalPages(journals);
+      const records: NoteData['records'] = {};
+      let base: { data: NoteData; note: NoteRuntimeItem } | null = null;
+      for (const index of [...pages.keys()].sort((left, right) => left - right)) {
+        const assembled = await readFrom(pages.get(index)!);
+        if (!assembled) continue;
+        base ??= assembled;
+        mergeRecords(records, assembled.data.records);
+      }
+      if (!base && !settingsData) return null;
       return {
         data: {
-          ...base.data,
-          records: journalsData?.data.records ?? {},
+          ...(base ?? settingsData!).data,
+          records,
           ...(settingsData?.data.settings ? { settings: settingsData.data.settings } : {}),
         },
-        note: base.note,
+        note: (base ?? settingsData!).note,
       };
     },
 
@@ -555,14 +616,36 @@ export function createNoteMirror(zotero: RuntimeZotero, options: { maxChars?: nu
         return note;
       };
 
-      const journals = await writeInto({
-        notes: await childNotes(LIBRARY_JOURNALS_TAG),
-        data,
-        writtenAt: writeOptions.writtenAt ?? data.writtenAt,
-        create: () => createChild(LIBRARY_JOURNALS_TAG),
-        tag: LIBRARY_JOURNALS_TAG,
-        createdReason: '已新建期刊信息笔记',
-      });
+      // 期刊信息按页拆成多条子笔记：标题写明范围，便于在条目列表里直接看懂内容。
+      const entries = libraryEntries(data.records);
+      const pageCount = Math.max(1, Math.ceil(entries.length / LIBRARY_JOURNAL_PAGE_SIZE));
+      let journals: NoteWriteResult = { written: false, noteId: null, reason: '' };
+      const reasons: string[] = [];
+      let firstNoteId: number | null = null;
+      for (let index = 1; index <= pageCount; index += 1) {
+        const start = (index - 1) * LIBRARY_JOURNAL_PAGE_SIZE;
+        const slice = entries.slice(start, start + LIBRARY_JOURNAL_PAGE_SIZE);
+        const tag = journalPageTag(index);
+        const title = entries.length
+          ? `期刊信息 第 ${start + 1}–${start + slice.length} 条（共 ${entries.length} 条）`
+          : '期刊信息';
+        journals = await writeInto({
+          notes: await childNotes(tag),
+          data: { ...data, records: recordsOfEntries(slice) },
+          writtenAt: writeOptions.writtenAt ?? data.writtenAt,
+          create: () => createChild(tag),
+          tag,
+          title,
+          createdReason: `已新建${title}`,
+        });
+        firstNoteId ??= journals.noteId;
+        reasons.push(journals.reason);
+      }
+      // 页数变少时，把多出来的旧页连同其分段一起移到回收站。
+      for (const [index, notes] of journalPages(host ? notesOf(host) : [])) {
+        if (index <= pageCount) continue;
+        for (const note of notes) await items?.trashTx?.(note.id);
+      }
 
       let settingsResult: NoteWriteResult = { written: false, noteId: null, reason: '没有设置数据' };
       if (writeOptions.settings && Object.keys(writeOptions.settings).length) {
@@ -573,6 +656,7 @@ export function createNoteMirror(zotero: RuntimeZotero, options: { maxChars?: nu
           settings: writeOptions.settings,
           create: () => createChild(LIBRARY_SETTINGS_TAG),
           tag: LIBRARY_SETTINGS_TAG,
+          title: 'UI 设置',
           createdReason: '已新建设置笔记',
         });
       }
