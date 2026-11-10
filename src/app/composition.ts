@@ -102,8 +102,9 @@ import {createCstNativeGateway,cstNativeCipher} from './adapters/cst-native.js';
 import { CONTRACTS_VERSION } from '../contracts/version.js';
 import { createCloudSync, type CloudSync } from './cloud-sync.js';
 import { createNoteSync } from './note-sync.js';
+import { joinLocalPath } from './adapters/local-path.js';
 import { createCloudSyncData } from './cloud-sync-data.js';
-import { createCloudWebDav, describeZoteroWebDav, readZoteroWebDav } from './adapters/cloud-webdav.js';
+import { createCloudWebDav, readZoteroWebDav } from './adapters/cloud-webdav.js';
 import { createCloudRecordData, createSyncLibraryMapping, combineSyncData } from './cloud-sync-records.js';
 import { createCloudSyncState } from './cloud-sync-state.js';
 
@@ -767,21 +768,39 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     if (cloudSync && pruned.removed) await cloudSync.sync(false);
     return { note: true, pruned: pruned.removed };
   };
-  const cloudSyncSettings = cloudSync ? {
-    sync: cloudSync,
-    describe: () => describeZoteroWebDav(zotero),
-    ...(noteSync ? {
-      note: {
-        enabled: () => noteSync.enabled(),
-        setEnabled: (value: boolean) => { prefs.set('noteSync.enabled', value); },
-        migrate: () => migrateSettingsToNotes(),
-        pull: async () => {
-          const result = await noteSync.pull();
-          return { applied: result.applied, conflicts: result.conflicts };
-        },
-        cleanup: () => noteSync.cleanup(),
+  /**
+   * ??????????????????????
+   * ?? = ???? + ???????????????????+ ?? WebDAV ???
+   * ?? = ?????????????????????
+   */
+  /**
+   * ?????? WebDAV ?????????????checkpoint / backup / carry / prune??
+   * ?????????????????????????????????????
+   */
+  const cleanupLegacySyncState = async (): Promise<string[]> => {
+    const dir = joinLocalPath(zotero.DataDirectory?.dir ?? '', 'paper-enricher');
+    const removed: string[] = [];
+    for (const name of ['cloud-sync-v2-checkpoint.json', 'cloud-sync-v2-backup.json', 'cloud-sync-v2-carry.json', 'cloud-sync-v2-prune.json']) {
+      try {
+        const file = zotero.File?.pathToFile?.(joinLocalPath(dir, name)) as { exists?(): boolean; remove?(recursive: boolean): void } | undefined;
+        if (file?.exists?.()) { file.remove?.(false); removed.push(name); }
+      } catch { /* ????????? */ }
+    }
+    return removed;
+  };
+
+  const cloudSyncSettings = noteSync ? {
+    note: {
+      enabled: () => noteSync.enabled(),
+      setEnabled: async (value: boolean) => {
+        prefs.set('noteSync.enabled', value);
+        if (!value) return { migrated: false, pruned: 0 };
+        const migrated = await migrateSettingsToNotes();
+        // WebDAV ????? PDF???????????????????????
+        cloudSync?.setEnabled(false);
+        return { migrated: migrated.note, pruned: migrated.pruned };
       },
-    } : {}),
+    },
   } : undefined;
   /** 打开一个不依赖选中条目的窗口（设置里的按钮用）。 */
   const openExtraWindow = (kind: 'journals' | 'topJournals', id: string, label: string): void => {
@@ -1046,6 +1065,11 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
               });
             }
             // 一次性清理历史遗留的无归属记录（条目已删/被合并、或作品从不在库）。
+            if (prefs.get('noteSync.legacyStateCleared') !== true) {
+              const removed = await cleanupLegacySyncState();
+              prefs.set('noteSync.legacyStateCleared', true);
+              logger.info('???????????', { removed, ms: clock() - startedAt });
+            }
             if (prefs.get('noteSync.orphansPurged') !== true) {
               const purged = await noteSync.purgeOrphans();
               prefs.set('noteSync.orphansPurged', true);

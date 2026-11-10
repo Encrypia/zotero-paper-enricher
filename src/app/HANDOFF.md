@@ -1,5 +1,18 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-10：0.3.171 同步设置浓缩为一个复选框 + 一次性清理旧同步残留
+
+- **UI**：`settings.xhtml` 的工具栏（与「恢复默认」同一行）加 `#chk-note-sync`；
+  `windows/cloud-sync-settings.ts` 重写为**只绑定这个复选框**，不再渲染云同步区块/按钮。
+- **语义**：`cloudSyncSettings.note.setEnabled(value)`（异步）：
+  勾选 → 写开关 → `migrateSettingsToNotes()`（记录+设置写笔记、清网盘旧设置）→ `cloudSync.setEnabled(false)`；
+  取消 → 只写开关。状态回到 `#config-status` 行。
+- **一次次清理**：`cleanupLegacySyncState()` 删掉 `cloud-sync-v2-{checkpoint,backup,carry,prune}.json`，
+  用 `noteSync.legacyStateCleared` 标记只做一次；不动 `store.json`、不动 Zotero 数据。
+- **重要**：`mountCloudSyncSettings` 的 `CloudSyncSettingsHandle` 只剩 `{ note?: NoteSyncControls }`，
+  旧的 `sync/pruneArchives/...` 入口不再在 UI 上露出（`cloudSync.pruneWhere` 仍被迁移流程使用）。
+- 验证：`cloud-sync-settings` 1/1（重写：无按钮、勾选/取消都调 `setEnabled`）；全量 1577 通过 / 6 条既有基线失败。
+
 ## 2026-11-10：0.3.170 接上 Zotero 自带 gzip，93% 条目只占一条笔记
 
 - **关键发现**：Zotero 没有 `CompressionStream`，但有 `Zotero.Utilities.Internal.gzip(data)` /
