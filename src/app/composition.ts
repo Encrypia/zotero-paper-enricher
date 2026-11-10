@@ -757,14 +757,32 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
    * 只在开关打开时执行一次（`noteSync.webdavSettingsCleared` 记标记），失败下次重试。
    */
   const migrateSettingsToNotes = async (): Promise<{ note: boolean; pruned: number }> => {
-    if (!noteSync || !cloudSync) return { note: false, pruned: 0 };
-    const pushed = await noteSync.pushSettings();
-    const pruned = await cloudSync.pruneWhere(key => key.startsWith('ui:') || key.startsWith('module:') || key.startsWith('term:') || key.startsWith('alias:') || key === 'pending');
+    if (!noteSync) return { note: false, pruned: 0 };
+    // 记录 + 设置一起写进笔记（同一套合并逻辑），再把 WebDAV 上的设置键删掉。
+    await noteSync.push();
+    const pruned = cloudSync
+      ? await cloudSync.pruneWhere(key => key.startsWith('ui:') || key.startsWith('module:') || key.startsWith('term:') || key.startsWith('alias:') || key === 'pending')
+      : { removed: 0, bytes: 0 };
     prefs.set('noteSync.webdavSettingsCleared', true);
-    await cloudSync.sync(false);
-    return { note: pushed.written, pruned: pruned.removed };
+    if (cloudSync && pruned.removed) await cloudSync.sync(false);
+    return { note: true, pruned: pruned.removed };
   };
-  const cloudSyncSettings = cloudSync ? { sync: cloudSync, describe: () => describeZoteroWebDav(zotero) } : undefined;
+  const cloudSyncSettings = cloudSync ? {
+    sync: cloudSync,
+    describe: () => describeZoteroWebDav(zotero),
+    ...(noteSync ? {
+      note: {
+        enabled: () => noteSync.enabled(),
+        setEnabled: (value: boolean) => { prefs.set('noteSync.enabled', value); },
+        migrate: () => migrateSettingsToNotes(),
+        pull: async () => {
+          const result = await noteSync.pull();
+          return { applied: result.applied, conflicts: result.conflicts };
+        },
+        cleanup: () => noteSync.cleanup(),
+      },
+    } : {}),
+  } : undefined;
   /** 打开一个不依赖选中条目的窗口（设置里的按钮用）。 */
   const openExtraWindow = (kind: 'journals' | 'topJournals', id: string, label: string): void => {
     const main = zotero.getMainWindow?.() ?? null;

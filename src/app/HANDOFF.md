@@ -1,5 +1,17 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-10：0.3.164 设置窗口里加笔记同步开关
+
+- **为何要加**：`noteSync.enabled` 原本只能到 Zotero 高级设置里手动新建，设置菜单里看不到。
+- **位置**：`windows/cloud-sync-settings.ts` 的云同步区块末尾（原「清理冲突归档」之下），
+  新增 `.settings-subsection`（`settings.xhtml` 里补了分隔线样式）。
+- **接口**：`CloudSyncSettingsHandle.note?: NoteSyncControls`（enabled/setEnabled/migrate/pull/cleanup）；
+  界面只调用，逻辑仍在 `note-sync.ts`。缺省不传时子区块不渲染（兼容既有装配与测试）。
+- **修正 `migrate`**：原来只写设置，条目笔记会是空的；现在 `push()`（记录 + 设置）→ `pruneWhere`（仅有实际删除时才同步）。
+- **话术**：开关需重启 Zotero 才生效（启动时才执行 `pull()`），已写在复选框下方。
+- 验证：`cloud-sync-settings` 2/2（新增「复选框写开关 + 三个按钮分别调用迁移/还原/清理」、「无入口时不渲染子区块」）；
+  全量 1571 通过 / 6 条既有基线失败。
+
 ## 2026-11-10：0.3.163 笔记同步瘦身 22%（摘要不入笔记、共享记录单份）
 
 - **不用 HTML 属性的原因**（重要，避免后续重复调研）：`resource/note-editor/editor.js` 的
