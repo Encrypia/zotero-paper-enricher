@@ -490,7 +490,11 @@ export function createNoteMirror(zotero: RuntimeZotero, options: { maxChars?: nu
     createdReason: string;
   }): Promise<NoteWriteResult> => {
     const { data, settings } = options;
-    const hash = textHash(canonicalJson({ host: data.host, records: data.records, settings: settings ?? null, title: options.title ?? NOTE_TITLE }));
+    const hash = textHash(canonicalJson({
+      host: data.host, records: data.records, settings: settings ?? null,
+      // 默认标题不入哈希：老笔记的哈希保持不变，避免升级后整库重写。
+      ...(options.title && options.title !== NOTE_TITLE ? { title: options.title } : {}),
+    }));
     const body = await encodePayload({
       format: NOTE_FORMAT, schema: NOTE_SCHEMA, host: data.host, writtenAt: options.writtenAt, records: data.records,
       ...(settings ? { settings } : {}),
