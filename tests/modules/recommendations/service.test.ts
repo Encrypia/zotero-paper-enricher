@@ -94,6 +94,21 @@ describe('收藏夹模式（not_in_collection）', () => {
     assert.ok(world.collections?.listCalls[0]?.includeSubcollections, '应把 includeSubcollections 透传');
   });
 
+
+  it('默认先用本地引文图初筛：只读缓存、不做邻居扩展', async () => {
+    const cached = buildTestWorld(worldConfig());
+    await cached.service.recommend(collectionRequest(), testContext());
+    const seedOnly = cached.citations.fetchCalls.every((call) => call.key.includes('10.1000/s'));
+    assert.equal(seedOnly, true, `初筛阶段只应读种子的引文图：${JSON.stringify(cached.citations.fetchCalls)}`);
+
+    const full = buildTestWorld(worldConfig());
+    await full.service.recommend(collectionRequest({ prefilter: false }), testContext());
+    assert.ok(
+      full.citations.fetchCalls.some((call) => !call.key.includes('10.1000/s')),
+      '关闭初筛后应恢复邻居扩展（会读非种子的引文图）',
+    );
+  });
+
   it('相同输入重复执行得到完全相同的顺序与分数', async () => {
     const first = await buildTestWorld(worldConfig()).service.recommend(collectionRequest(), testContext());
     const second = await buildTestWorld(worldConfig()).service.recommend(collectionRequest(), testContext());

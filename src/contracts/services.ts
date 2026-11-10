@@ -52,6 +52,11 @@ export interface CitationsService {
     direction: CitationDirection,
     budget: CitationBudget,
     ctx: JobContext,
+    /**
+     * `cacheOnly`：只读本地已保存的引文图，缺缓存时返回 not_requested，不发网络请求。
+     * 推荐窗口用它做「本地初筛」，避免为候选池里的每篇文献都抓一遍引文。
+     */
+    options?: { cacheOnly?: boolean },
   ): Promise<CitationResult>;
   statistics(identity: WorkIdentity, ctx: JobContext): Promise<ProviderResult<CitationStatistics>>;
   /** 一跳候选，供 recommendations 使用；不自动把节点加入文库。 */

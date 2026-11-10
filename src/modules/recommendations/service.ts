@@ -106,6 +106,9 @@ interface CitationCountLookup {
   failureNote: string | null;
 }
 
+/** 本地初筛保留多少个候选进入精算（引用关系已在本地，只对这批抓被引与期刊指标）。 */
+export const PREFILTER_LIMIT = 60;
+
 const UNKNOWN_MODE_NOTE = '未知的推荐模式，仅支持 not_in_collection 与 not_cited_in_draft';
 
 const DRAFT_MISSING_NOTE =
@@ -560,6 +563,9 @@ export function createRecommendationsService(
       degradations.push('请求深度大于 1，首版只支持 depth=1，已按一跳计算，候选可能少于预期');
     }
 
+    // 默认先用本地已存的引文图初筛，再对入选候选做深拓；request.prefilter === false 回到一跳全抓。
+    const prefilter = request.prefilter !== false;
+
     const snapshot = await loadSnapshot(request, ctx, attempts, notes, degradations);
     if (ctx.signal.aborted) return cancelled<Recommendation[]>(attempts);
 
@@ -616,13 +622,13 @@ export function createRecommendationsService(
       if (ctx.signal.aborted) return cancelled<Recommendation[]>(attempts);
       const references = await callService(
         'citations',
-        () => deps.citations.fetchEdges(seed, 'references', graphBudget, ctx),
+        () => deps.citations.fetchEdges(seed, 'references', graphBudget, ctx, { cacheOnly: prefilter }),
         attempts,
         notes,
       );
       const citations = await callService(
         'citations',
-        () => deps.citations.fetchEdges(seed, 'citations', graphBudget, ctx),
+        () => deps.citations.fetchEdges(seed, 'citations', graphBudget, ctx, { cacheOnly: prefilter }),
         attempts,
         notes,
       );
@@ -643,6 +649,12 @@ export function createRecommendationsService(
     const usableGraphs = graphs.filter(
       (graph) => graph.references.length > 0 || graph.citations.length > 0,
     );
+    if (!usableGraphs.length && prefilter && !graphFailures) {
+      return notFound<Recommendation[]>(
+        attempts,
+        '本地没有可用的引文缓存：请先对这批文献跑一次「补全引用与被引」，或关闭「先用本地数据初筛」后重试',
+      );
+    }
     if (!usableGraphs.length) {
       const codes = failureCodes(attempts);
       const note = graphFailures
@@ -658,7 +670,9 @@ export function createRecommendationsService(
       degradations.push(note);
     }
 
-    const expansion = await expandNeighbors(usableGraphs, graphBudget, ctx, attempts, notes);
+    const expansion = prefilter
+      ? { citingWorkReferences: new Map<string, CitationEdge[]>(), referencedWorkCitations: new Map<string, CitationEdge[]>(), truncated: false }
+      : await expandNeighbors(usableGraphs, graphBudget, ctx, attempts, notes);
     if (ctx.signal.aborted) return cancelled<Recommendation[]>(attempts);
 
     const built = buildCandidates({
@@ -725,6 +739,7 @@ export function createRecommendationsService(
     }
 
     candidates = candidates.filter(candidate => !seen.has(workKeyOrTitle(candidate.work)));
+    const poolSize = candidates.length;
     candidates.sort((left, right) => {
       const directDiff = directSeedCount(right.reasons) - directSeedCount(left.reasons);
       if (directDiff !== 0) return directDiff;
@@ -732,6 +747,15 @@ export function createRecommendationsService(
       if (diff !== 0) return diff;
       return left.key < right.key ? -1 : left.key > right.key ? 1 : 0;
     });
+
+    if (prefilter && candidates.length > PREFILTER_LIMIT) {
+      candidates = candidates.slice(0, PREFILTER_LIMIT);
+      const note = `本地初筛：候选池 ${poolSize} → 只对前 ${PREFILTER_LIMIT} 篇抓取被引与期刊指标`;
+      notes.push(note);
+      degradations.push(note);
+    } else if (prefilter) {
+      notes.push(`本地初筛：候选池 ${poolSize} 篇全部进入精算（未超 ${PREFILTER_LIMIT}）`);
+    }
 
     const metricCache = new Map<string, ProviderResult<JournalMetric[]>>();
     const statusFlagsByKey = new Map<string, RecommendationStatusFlag[]>();

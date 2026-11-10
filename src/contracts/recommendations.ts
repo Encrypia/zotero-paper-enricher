@@ -85,6 +85,13 @@ export interface RecommendationRequest {
   budget: RecommendationBudget;
   /** v1.1.3：本次请求覆盖默认权重（四项之和须为 1）；缺省用 DEFAULT_RECOMMENDATION_WEIGHTS。 */
   weights?: Partial<Record<RecommendationScoreName, number>> | null;
+  /**
+   * 是否先用本地已存引文图初筛（v1.1.5 默认开）。
+   *
+   * 开启时不为候选池抓引文与邻居扩展，只对初筛出来的一批做被引/指标查询；
+   * 关闭时回到「一跳全抓」的旧行为。
+   */
+  prefilter?: boolean | null;
 }
 
 export type RecommendationResult = ProviderResult<Recommendation[]>;
