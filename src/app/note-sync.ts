@@ -19,6 +19,38 @@ const yieldToEventLoop = (): Promise<void> => new Promise(resolve => {
   timer.unref?.();
 });
 
+/** 引文 DOI 列表在笔记里改用换行分隔的字符串：JSON 数组的引号/逗号太占位置，约省 25%。 */
+function compactPayload(kind: string, payload: Record<string, unknown>): Record<string, unknown> {
+  if (kind !== 'citations' || !Array.isArray(payload.doiList)) return payload;
+  const { doiList, ...rest } = payload as { doiList: Array<string | null> } & Record<string, unknown>;
+  return { ...rest, dois: doiList.map(value => value ?? '').join('\n') };
+}
+
+/** 还原成 `doiList`（与本机记录保持同一形状，否则合并会误判冲突）。 */
+function expandPayload(kind: string, payload: Record<string, unknown>): Record<string, unknown> {
+  if (kind !== 'citations' || typeof payload.dois !== 'string') return payload;
+  const { dois, ...rest } = payload as { dois: string } & Record<string, unknown>;
+  return { ...rest, doiList: dois === '' ? [] : dois.split('\n').map(value => (value === '' ? null : value)) };
+}
+
+/** 把一份笔记数据里的记录还原成本机形状。 */
+function expandNoteData(data: NoteData): NoteData {
+  const records: NoteData['records'] = {};
+  for (const [kind, value] of Object.entries(data.records)) {
+    if (isSharedRecord(kind)) {
+      const bucket: Record<string, NoteRecord> = {};
+      for (const [key, record] of Object.entries(value as Record<string, NoteRecord>)) {
+        bucket[key] = { ...record, payload: expandPayload(kind, record.payload) };
+      }
+      records[kind] = bucket;
+      continue;
+    }
+    const record = value as NoteRecord;
+    records[kind] = { ...record, payload: expandPayload(kind, record.payload) };
+  }
+  return { ...data, records };
+}
+
 export interface NotePushStats { notes: number; written: number; skipped: number; records: number; orphans: number; skippedOrphans: number }
 export interface NotePullStats { notes: number; applied: number; kept: number; conflicts: string[]; protectedKeys: string[] }
 
@@ -179,7 +211,7 @@ export function createNoteSync(options: {
           kind: record.kind, key: record.key,
           schemaVersion: record.schemaVersion ?? '1.0.0',
           updatedAt: record.updatedAt ?? now(),
-          payload: record.payload as Record<string, unknown>,
+          payload: compactPayload(record.kind, record.payload as Record<string, unknown>),
         };
         // 期刊指标是期刊维度的数据：全部进库级「期刊信息」，不再散落到论文笔记里。
         if (record.kind === 'metrics') { journalRecords.push(record); continue; }
@@ -274,7 +306,7 @@ export function createNoteSync(options: {
 
     async pull() {
       const libraryId = options.zotero.Libraries?.userLibraryID ?? 1;
-      const notes = await mirror.scan(libraryId);
+      const notes = (await mirror.scan(libraryId)).map(expandNoteData);
       const local = await readRecords();
       const plan = planRestore(notes, local.map(record => ({
         kind: record.kind, key: record.key,

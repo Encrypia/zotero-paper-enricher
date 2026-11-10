@@ -29,7 +29,7 @@ export const NOTE_INTRO = '由「论文摘要与全文补全」插件自动维�
  * 而属实测本机最长的一条曾到 801 KB 导致同步失败。60 KB 的 base64 约合 45 KB 原始数据，
  * 即使再叠上 HTML 包装也远离上限。
  */
-export const NOTE_MAX_CHARS = 60_000;
+export const NOTE_MAX_CHARS = 12_000;
 
 /** 一条记录的持久化形态；与 `StoredRecordEnvelope` 对齐，只是不带 kind（kind 由外层键给出）。 */
 export interface NoteRecord { schemaVersion: string; updatedAt: string; payload: Record<string, unknown> }

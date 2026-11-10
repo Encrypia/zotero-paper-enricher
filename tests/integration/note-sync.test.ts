@@ -177,3 +177,21 @@ test('清理无归属记录：删掉 DOI 不在库的引文与条目已删的记
   assert.ok(await backend.getRecord('citations', 'doi:10.1000/xyz|citations'), '能匹配条目的引文保留');
   assert.ok(await backend.getRecord('metrics', '2041-1723'), '指标不属于无归属');
 });
+
+test('引文 DOI 列表在笔记里压缩为换行字符串，还原后与原数据一致', async () => {
+  const { zotero, backend, sync } = fixture();
+  const doiList = ['10.1000/a', null, '10.1000/b'];
+  await backend.putRecord(record('citations', 'doi:10.1000/xyz|citations', { format: 'doi-list-v1', direction: 'references', doiList }));
+  await sync.push();
+
+  const k1 = await zotero.Items!.getByLibraryAndKeyAsync(1, 'K1') as import('../../src/app/runtime.js').RuntimeItem;
+  const mirrored = await sync.mirror().read(k1);
+  const stored = (mirrored!.data.records.citations as unknown as Record<string, { payload: Record<string, unknown> }>)['doi:10.1000/xyz|citations']!;
+  assert.equal(typeof stored.payload.dois, 'string', '笔记里应存换行字符串');
+  assert.equal(stored.payload.doiList, undefined, '不应再存 JSON 数组');
+
+  const fresh = createMemoryStorageBackend();
+  await createNoteSync({ zotero, backend: fresh, enabled: () => true }).pull();
+  const restored = await fresh.getRecord('citations', 'doi:10.1000/xyz|citations');
+  assert.deepEqual((restored!.payload as { doiList: Array<string | null> }).doiList, doiList, '还原后 null 也要保留');
+});
