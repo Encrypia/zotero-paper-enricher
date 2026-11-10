@@ -245,12 +245,12 @@ export function createCloudSync(options: CloudSyncOptions) {
     status: () => ({ ...status, conflicts: [...status.conflicts] }),
     subscribe(listener: (status: SyncStatus) => void) { listeners.add(listener); listener(status); return () => { listeners.delete(listener); }; },
     sync,
-    start() {
+    start(choice?: 'local' | 'remote') {
       stopped = false;
       if (!timer) timer = setInterval(() => { if (enabled()) void sync(options.expanded === true); }, 2 * 60 * 1000);
       timer.unref?.();
       // Runs on hot installation too; no dependency on a past Zotero sync event.
-      return sync(options.expanded === true);
+      return sync(options.expanded === true, choice);
     },
     async stop() { stopped = true; if (timer) clearInterval(timer); timer = null; if (running) await running; },
   };

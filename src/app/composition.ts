@@ -765,7 +765,8 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       ? await cloudSync.pruneWhere(key => key.startsWith('ui:') || key.startsWith('module:') || key.startsWith('term:') || key.startsWith('alias:') || key === 'pending')
       : { removed: 0, bytes: 0 };
     prefs.set('noteSync.webdavSettingsCleared', true);
-    if (cloudSync && pruned.removed) await cloudSync.sync(false);
+    // ?????????????????????? store.json ???????????????
+    if (cloudSync && pruned.removed) await cloudSync.sync(false, 'local');
     return { note: true, pruned: pruned.removed };
   };
   /**
@@ -1088,7 +1089,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
         });
         const result = await Promise.race([
           cloudSync
-            .start()
+            .start(noteSync?.enabled() ? 'local' : undefined)
             .then(() => 'done' as const)
             .catch((error: unknown) => {
               logger.warn('云同步启动失败，界面照常启动', {

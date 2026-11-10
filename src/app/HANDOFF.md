@@ -1,5 +1,14 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-10：0.3.172 双端冲突直接采用本机
+
+- **来源**：`cloud-sync.ts:123` 在 `merged.conflicts.length && !choice` 时 publish('conflict', '请选择冲突项使用哪一端')。
+  0.3.171 把 UI 浓缩成一个复选框后，没有任何入口传 choice，于是这句提示成了死胡同。
+- **结论**：采用**本机**。`store.json` 是权威，云端那份即将废弃，且迁移本就是"本机 → 笔记"。
+- **修复**：`migrateSettingsToNotes()` 里的同步改为 `cloudSync.sync(false, 'local')`；
+  `cloudSync.start(choice?)` 新增可选参数，composition 在笔记开关打开时传 `'local'`。被覆盖的云端值仍进 `archive:*` 归档可回查。
+- 验证：全量 1577 通过 / 6 条既有基线失败。
+
 ## 2026-11-10：0.3.171 同步设置浓缩为一个复选框 + 一次性清理旧同步残留
 
 - **UI**：`settings.xhtml` 的工具栏（与「恢复默认」同一行）加 `#chk-note-sync`；
