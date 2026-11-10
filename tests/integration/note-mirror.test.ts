@@ -206,9 +206,10 @@ test('期刊信息按页拆分：每页一条标题写明范围的子笔记，�
   const children = (host.getNotes?.() ?? []).map(asNote).filter((child): child is NoteItem => Boolean(child));
   const titles = children.map(child => /<h1>([^<]+)<\/h1>/.exec(child.getNote?.() ?? '')?.[1] ?? '').sort();
   assert.ok(titles.includes('UI 设置'), `设置笔记标题应明确：${titles.join(' / ')}`);
-  assert.ok(titles.some(title => title.startsWith('期刊信息 第 1–100 条（共 250 条）')), `第一页标题：${titles.join(' / ')}`);
-  assert.ok(titles.some(title => title.startsWith('期刊信息 第 101–200 条（共 250 条）')), `第二页标题：${titles.join(' / ')}`);
-  assert.ok(titles.some(title => title.startsWith('期刊信息 第 201–250 条（共 250 条）')), `第三页标题：${titles.join(' / ')}`);
+  assert.ok(titles.some(title => title.startsWith('期刊信息 第 1–30 条（共 250 条）')), `第一页标题：${titles.join(' / ')}`);
+  assert.ok(titles.some(title => title.startsWith('期刊信息 第 31–60 条（共 250 条）')), `第二页标题：${titles.join(' / ')}`);
+  assert.ok(titles.some(title => title.startsWith('期刊信息 第 241–250 条（共 250 条）')), `最后一页标题：${titles.join(' / ')}`);
+  assert.ok(titles.every(title => !title.includes('(')), '每页 30 条时不应再切段');
 
   const back = await mirror.readLibrary(1);
   assert.ok(back);

@@ -20,8 +20,8 @@ export const LIBRARY_HOST_TAG = 'paper-enricher-data-host';
 export const LIBRARY_HOST_TITLE = 'Paper Enricher 数据（库）';
 export const LIBRARY_SETTINGS_TAG = 'paper-enricher-data-settings';
 export const LIBRARY_JOURNALS_TAG = 'paper-enricher-data-journals';
-/** 每页多少条期刊信息；一页可能再按单条笔记长度切成多段。 */
-export const LIBRARY_JOURNAL_PAGE_SIZE = 100;
+/** 每页多少条期刊信息；一页应当正好是一条笔记（约 30 条 ≈ 7,000 字符 < 单条上限）。 */
+export const LIBRARY_JOURNAL_PAGE_SIZE = 30;
 export const NOTE_INTRO = '由「论文摘要与全文补全」插件自动维护，请勿手动编辑。';
 
 /**
