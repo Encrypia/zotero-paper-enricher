@@ -1,5 +1,16 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-10：0.3.167 库级笔记归到一个容器条目（期刊信息 / 设置分开）
+
+- **旧布局**：一条独立笔记（tag `paper-enricher-data-library`，实测 748.7 KB）同时装 `records`（孤儿引文/期刊指标）
+  与 `settings`（模块设置/界面偏好/词库）。
+- **新布局**：`ensureHost()` 保证存在容器条目 `Paper Enricher 数据（库）`（itemType `document`，tag `paper-enricher-data-host`），
+  其下两组子笔记：`…-journals`（records）与 `…-settings`（settings），各自独立编码 + 切段（每段 ≤ 60 KB）。
+- **读取兼容**：`libraryGroups()` 优先读容器条目的子笔记；没有容器时回退到旧的独立笔记（`…-library`）。
+- **迁移**：`writeLibrary` 写完新布局后把旧独立笔记移到回收站（已在用户库里验证：1 条 748.7 KB）。
+- **注意**：容器条目是用户可见的普通条目（`document`），不加入任何收藏夹；它本身不存数据。
+- 验证：笔记相关 25 条全绿；全量 1573 通过 / 6 条既有基线失败。
+
 ## 2026-11-10：0.3.166 笔记太长无法同步 → 自动切段
 
 - **现场**：本机 `itemNotes` 里 749 条 `pe-data` 笔记共 22.5 MB，最长一条 **801 KB**，库级笔记 **748 KB**；

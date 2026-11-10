@@ -4,7 +4,7 @@ import { createNoteSync } from '../../src/app/note-sync.js';
 import { createMemoryStorageBackend } from '../../src/modules/storage/index.js';
 import type { StoredRecordEnvelope } from '../../src/modules/storage/index.js';
 import { createFakeZotero } from './helpers/fake-runtime.js';
-import { LIBRARY_NOTE_TAG, NOTE_TAG } from '../../src/app/adapters/zotero-note-mirror.js';
+import { NOTE_TAG } from '../../src/app/adapters/zotero-note-mirror.js';
 
 const record = (kind: StoredRecordEnvelope['kind'], key: string, payload: unknown, updatedAt = '2026-11-10T00:00:00.000Z'): StoredRecordEnvelope =>
   ({ kind, key, schemaVersion: '1.0.0', updatedAt, payload } as StoredRecordEnvelope);
@@ -51,10 +51,10 @@ test('推送：条目记录写进该条目的唯一笔记，无归属记录进�
   assert.equal(again.written, 0, '内容未变不重写');
   assert.equal(again.skipped, 3);
 
+  // 库级数据落在容器条目下的子笔记里（期刊信息 / 设置分开）。
   const library = await sync.mirror().readLibrary(1);
   assert.ok(library);
-  assert.equal(library.note.getTags().some(entry => entry.tag === LIBRARY_NOTE_TAG), true);
-  assert.ok(library.data.records.metrics);
+  assert.ok(library.data.records.metrics, '孤儿期刊指标仍在库级数据里');
 });
 
 test('拉取：换一台机器（空库）能从笔记还原全部记录', async () => {

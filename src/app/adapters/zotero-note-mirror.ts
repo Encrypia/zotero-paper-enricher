@@ -15,6 +15,11 @@ export const NOTE_SCHEMA = 1;
 export const NOTE_TITLE = 'Paper Enricher 数据';
 export const NOTE_TAG = 'paper-enricher-data';
 export const LIBRARY_NOTE_TAG = 'paper-enricher-data-library';
+/** 库级数据的容器条目（常规条目，标题固定）；设置与期刊信息是它的子笔记。 */
+export const LIBRARY_HOST_TAG = 'paper-enricher-data-host';
+export const LIBRARY_HOST_TITLE = 'Paper Enricher 数据（库）';
+export const LIBRARY_SETTINGS_TAG = 'paper-enricher-data-settings';
+export const LIBRARY_JOURNALS_TAG = 'paper-enricher-data-journals';
 export const NOTE_INTRO = '由「论文摘要与全文补全」插件自动维护，请勿手动编辑。';
 
 /**
@@ -329,6 +334,35 @@ export function createNoteMirror(zotero: RuntimeZotero, options: { maxChars?: nu
     return out;
   };
 
+  /** 库级数据的容器条目：一个固定标题的常规条目，设置与期刊信息作为它的子笔记。 */
+  const ensureHost = async (libraryId: number): Promise<NoteRuntimeItem | null> => {
+    const found = (await notesInLibrary(libraryId, LIBRARY_HOST_TAG))[0];
+    if (found) return found;
+    const Ctor = zotero.Item;
+    if (!Ctor) return null;
+    const host = new Ctor('document') as NoteRuntimeItem;
+    host.libraryID = libraryId;
+    host.setField('title', LIBRARY_HOST_TITLE);
+    host.addTag(LIBRARY_HOST_TAG);
+    await host.saveTx();
+    return host;
+  };
+
+  /** 库级数据的两组笔记；兼容旧版本留下的独立库级笔记。 */
+  const libraryGroups = async (libraryId: number): Promise<{ settings: NoteRuntimeItem[]; journals: NoteRuntimeItem[] }> => {
+    const host = (await notesInLibrary(libraryId, LIBRARY_HOST_TAG))[0] ?? null;
+    if (host) {
+      const children = notesOf(host);
+      return {
+        settings: children.filter(note => note.getTags().some(entry => entry.tag === LIBRARY_SETTINGS_TAG)),
+        journals: children.filter(note => note.getTags().some(entry => entry.tag === LIBRARY_JOURNALS_TAG)),
+      };
+    }
+    // 旧布局：一条独立笔记同时装 records 与 settings。
+    const legacy = await notesInLibrary(libraryId, LIBRARY_NOTE_TAG);
+    return { settings: legacy, journals: legacy };
+  };
+
   const readFrom = async (notes: NoteRuntimeItem[]): Promise<{ data: NoteData; note: NoteRuntimeItem } | null> => {
     const parsed = notes
       .map(note => ({ note, raw: rawOf(note) }))
@@ -434,30 +468,79 @@ export function createNoteMirror(zotero: RuntimeZotero, options: { maxChars?: nu
         const assembled = await readFrom(group);
         if (assembled) out.push(assembled.data);
       }
-      const libraryNotes = await notesInLibrary(libraryId, LIBRARY_NOTE_TAG);
-      const libraryAssembled = await readFrom(libraryNotes);
-      if (libraryAssembled) out.push(libraryAssembled.data);
+      const libraryNotes = await libraryGroups(libraryId);
+      for (const group of [libraryNotes.journals, libraryNotes.settings]) {
+        const assembled = await readFrom(group);
+        if (assembled) out.push(assembled.data);
+      }
       return out;
     },
 
-    readLibrary: async (libraryId) => readFrom(await notesInLibrary(libraryId, LIBRARY_NOTE_TAG)),
+    readLibrary: async (libraryId) => {
+      const { settings, journals } = await libraryGroups(libraryId);
+      const settingsData = await readFrom(settings);
+      const journalsData = await readFrom(journals);
+      if (!settingsData && !journalsData) return null;
+      const base = journalsData ?? settingsData!;
+      return {
+        data: {
+          ...base.data,
+          records: journalsData?.data.records ?? {},
+          ...(settingsData?.data.settings ? { settings: settingsData.data.settings } : {}),
+        },
+        note: base.note,
+      };
+    },
 
     async writeLibrary(libraryId, data, writeOptions = {}) {
       const Ctor = zotero.Item;
-      return writeInto({
-        notes: await notesInLibrary(libraryId, LIBRARY_NOTE_TAG),
+      if (!Ctor) throw new Error('Zotero.Item 构造器不可用，无法写入库级笔记');
+      const host = await ensureHost(libraryId);
+      /** 容器条目下的子笔记：设置与期刊信息各自一条（超长仍按段切分）。 */
+      const childNotes = async (tag: string): Promise<NoteRuntimeItem[]> => {
+        const all = host ? notesOf(host) : [];
+        return all.filter(note => note.getTags().some(entry => entry.tag === tag));
+      };
+      const createChild = (tag: string) => {
+        const note = new Ctor('note') as NoteRuntimeItem;
+        note.parentItemID = host ? host.id : null;
+        note.libraryID = libraryId;
+        note.addTag(tag);
+        return note;
+      };
+
+      const journals = await writeInto({
+        notes: await childNotes(LIBRARY_JOURNALS_TAG),
         data,
         writtenAt: writeOptions.writtenAt ?? data.writtenAt,
-        settings: writeOptions.settings,
-        create: () => {
-          if (!Ctor) throw new Error('Zotero.Item 构造器不可用，无法写入库级笔记');
-          const note = new Ctor('note') as NoteRuntimeItem;
-          note.libraryID = libraryId;
-          return note;
-        },
-        tag: LIBRARY_NOTE_TAG,
-        createdReason: '已新建库级笔记',
+        create: () => createChild(LIBRARY_JOURNALS_TAG),
+        tag: LIBRARY_JOURNALS_TAG,
+        createdReason: '已新建期刊信息笔记',
       });
+
+      let settingsResult: NoteWriteResult = { written: false, noteId: null, reason: '没有设置数据' };
+      if (writeOptions.settings && Object.keys(writeOptions.settings).length) {
+        settingsResult = await writeInto({
+          notes: await childNotes(LIBRARY_SETTINGS_TAG),
+          data: buildNoteData({ host: { kind: 'library', libraryId }, records: [], writtenAt: writeOptions.writtenAt ?? data.writtenAt }),
+          writtenAt: writeOptions.writtenAt ?? data.writtenAt,
+          settings: writeOptions.settings,
+          create: () => createChild(LIBRARY_SETTINGS_TAG),
+          tag: LIBRARY_SETTINGS_TAG,
+          createdReason: '已新建设置笔记',
+        });
+      }
+
+      // 迁移：旧的"独立库级笔记"内容已经在上面重写，连同多余段一起移到回收站。
+      for (const legacy of await notesInLibrary(libraryId, LIBRARY_NOTE_TAG)) {
+        await items?.trashTx?.(legacy.id);
+      }
+
+      return {
+        written: journals.written || settingsResult.written,
+        noteId: journals.noteId ?? settingsResult.noteId,
+        reason: [journals.reason, settingsResult.reason].filter(Boolean).join('；'),
+      };
     },
 
     async remove(item) {
