@@ -49,7 +49,7 @@ export interface NoteData {
   settings?: Record<string, unknown>;
 }
 
-export type NoteEncoding = 'base64' | 'base64+deflate';
+export type NoteEncoding = 'base64' | 'base64+deflate' | 'base64+gzip';
 
 export interface NoteBody { encoding: NoteEncoding; text: string }
 
@@ -151,6 +151,40 @@ export async function encodeNoteBody(payload: Record<string, unknown>, deflate =
   return { encoding: 'base64+deflate', text: bytesToBase64(await transform(new Compressor('deflate-raw'), new TextEncoder().encode(json))) };
 }
 
+/** Zotero 自带的 gzip（`Zotero.Utilities.Internal`）：真机上没有 CompressionStream，这是可用的压缩通道。 */
+export interface GzipApi { gzip(data: string): Promise<string>; gunzip(data: string): Promise<string> }
+
+function binaryToBytes(text: string): Uint8Array {
+  const bytes = new Uint8Array(text.length);
+  for (let index = 0; index < text.length; index += 1) bytes[index] = text.charCodeAt(index) & 0xff;
+  return bytes;
+}
+
+function bytesToBinary(bytes: Uint8Array): string {
+  let out = '';
+  for (let index = 0; index < bytes.length; index += 1) out += String.fromCharCode(bytes[index]!);
+  return out;
+}
+
+/** 压缩优先级：Zotero gzip（真机）> deflate-stream（测试/新引擎）> 不压缩。 */
+export async function encodePayload(payload: Record<string, unknown>, gzipApi: GzipApi | null): Promise<NoteBody> {
+  const json = canonicalJson(payload);
+  if (gzipApi) {
+    const packed = await gzipApi.gzip(json);
+    return { encoding: 'base64+gzip', text: bytesToBase64(binaryToBytes(packed)) };
+  }
+  return encodeNoteBody(payload);
+}
+
+export async function decodePayload(encoding: NoteEncoding, text: string, gzipApi: GzipApi | null): Promise<Record<string, unknown>> {
+  if (encoding !== 'base64+gzip') return decodeNoteBody(encoding, text);
+  if (!gzipApi) throw new Error('当前环境不支持解压笔记数据（缺少 Zotero.Utilities.Internal）');
+  const json = await gzipApi.gunzip(bytesToBinary(base64ToBytes(text)));
+  const parsed: unknown = JSON.parse(json);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('笔记里的数据不是对象');
+  return parsed as Record<string, unknown>;
+}
+
 export async function decodeNoteBody(encoding: NoteEncoding, text: string): Promise<Record<string, unknown>> {
   const raw = base64ToBytes(text);
   let json: string;
@@ -201,7 +235,7 @@ export function parseNoteHtml(html: string): ParsedNoteBody | null {
   const schema = Number(attribute('data-schema'));
   const encoding = attribute('data-encoding');
   if (format !== NOTE_FORMAT || !Number.isInteger(schema)) return null;
-  if (encoding !== 'base64' && encoding !== 'base64+deflate') return null;
+  if (encoding !== 'base64' && encoding !== 'base64+deflate' && encoding !== 'base64+gzip') return null;
   const unescape = (value: string): string => value
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
   const part = Number(attribute('data-part') ?? '1');
@@ -249,6 +283,17 @@ export function flattenNoteData(data: NoteData): Array<{ kind: string; key: stri
   return out;
 }
 
+/** 从 Zotero 全局取自带的 gzip/gunzip（`Zotero.Utilities.Internal`）；没有就返回 null。 */
+function runtimeGzip(zotero: RuntimeZotero): GzipApi | null {
+  const internal = (zotero as unknown as {
+    Utilities?: { Internal?: { gzip?: unknown; gunzip?: unknown } };
+  }).Utilities?.Internal;
+  if (internal && typeof internal.gzip === 'function' && typeof internal.gunzip === 'function') {
+    return internal as unknown as GzipApi;
+  }
+  return null;
+}
+
 export interface NoteRuntimeItem extends RuntimeItem {
   setNote?(html: string): void;
   getNote?(): string;
@@ -272,9 +317,10 @@ export interface NoteMirror {
   remove(item: RuntimeItem): Promise<number>;
 }
 
-export function createNoteMirror(zotero: RuntimeZotero, options: { maxChars?: number } = {}): NoteMirror {
+export function createNoteMirror(zotero: RuntimeZotero, options: { maxChars?: number; gzip?: GzipApi | null } = {}): NoteMirror {
   const items = zotero.Items;
   const maxChars = options.maxChars ?? NOTE_MAX_CHARS;
+  const gzipApi = options.gzip ?? runtimeGzip(zotero);
 
   /** 解析单条笔记的原始段（不解码），按需再拼接。 */
   const rawOf = (note: NoteRuntimeItem): ParsedNoteBody | null => {
@@ -294,7 +340,7 @@ export function createNoteMirror(zotero: RuntimeZotero, options: { maxChars?: nu
     if (sorted.some(entry => entry.raw.encoding !== encoding)) return null;
     const text = sorted.map(entry => entry.raw.text).join('');
     try {
-      const payload = await decodeNoteBody(encoding, text);
+      const payload = await decodePayload(encoding, text, gzipApi);
       const host = payload.host as NoteHost | undefined;
       const records = (payload.records ?? {}) as NoteData['records'];
       if (!host || typeof host.libraryId !== 'number') return null;
@@ -394,10 +440,10 @@ export function createNoteMirror(zotero: RuntimeZotero, options: { maxChars?: nu
   }): Promise<NoteWriteResult> => {
     const { data, settings } = options;
     const hash = textHash(canonicalJson({ host: data.host, records: data.records, settings: settings ?? null }));
-    const body = await encodeNoteBody({
+    const body = await encodePayload({
       format: NOTE_FORMAT, schema: NOTE_SCHEMA, host: data.host, writtenAt: options.writtenAt, records: data.records,
       ...(settings ? { settings } : {}),
-    });
+    }, gzipApi);
     const chunks = splitText(body.text, maxChars);
     const total = chunks.length;
 

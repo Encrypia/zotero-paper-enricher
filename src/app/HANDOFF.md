@@ -1,5 +1,17 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-10：0.3.170 接上 Zotero 自带 gzip，93% 条目只占一条笔记
+
+- **关键发现**：Zotero 没有 `CompressionStream`，但有 `Zotero.Utilities.Internal.gzip(data)` /
+  `gunzip(binaryString)`（nsIStreamConverter）。gzip 返回"**二进制字符串**"，gunzip 接受它并返回 UTF-8 文本。
+- **新编码 `base64+gzip`**：压缩优先级 gzip（真机）> deflate-stream（测试）> 不压缩；旧笔记仍可读。
+- **坑**：`parseNoteHtml` 原来只认 `base64` / `base64+deflate`，新增编码未加入白名单会导致读回 null（已修）。
+- **实测代价**（743 个有数据的条目、每段 12 KB）：
+  不压缩 21.05 MB / **2214 段** / 仅 185 个条目只占 1 条；
+  gzip **4.42 MB / 897 段 / 691 个条目只占 1 条（93%）**，最大单条目 约 10 段。
+- **仍被拒时**：依次把 `NOTE_MAX_CHARS` 12000 → 8000 → 4000 调小（只改 `zotero-note-mirror.ts` 一处）。
+- 验证：`note-mirror` 9/9（新增 gzip 往返 + 段数下降）；笔记相关 30 条全绿；全量 1578 通过 / 6 条既有基线失败。
+
 ## 2026-11-10：0.3.169 单条笔记仍过长（58.9 KB 被拒）→ 12 KB/段 + DOI 列表压缩
 
 - **实测**：`1/C2SM3ZTU`（Optical Constants of the Noble Metals）已有 **12 条×58.9 KB** 的切段笔记，

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { gzipSync, gunzipSync } from 'node:zlib';
 import test from 'node:test';
 import {
   LIBRARY_NOTE_TAG, NOTE_SCHEMA, NOTE_TAG, NOTE_TITLE,
@@ -184,4 +185,33 @@ test('写入与读取：新建子笔记、内容不变不写、库级笔记独�
   const scanned = await mirror.scan(1);
   assert.equal(scanned.length, 1, '扫描应能找到库级笔记（条目笔记被改写成库级宿主）');
   assert.equal(scanned[0]!.host.kind, 'library');
+});
+
+test('Zotero 自带 gzip：压缩后段数大幅减少，读回仍完整', async () => {
+  const zotero = createFakeZotero({ items: [{ key: 'GZ', fields: { title: 'gzip 条目' } }] });
+  const parent = await zotero.Items!.getByLibraryAndKeyAsync(1, 'GZ') as import('../../src/app/runtime.js').RuntimeItem;
+  // 模拟 Zotero 的实现：gzip 返回“二进制字符串”，gunzip 接受它并返回 UTF-8 文本。
+  const gzip = {
+    async gzip(data: string) { return gzipSync(Buffer.from(data, 'utf8')).toString('latin1'); },
+    async gunzip(data: string) { return gunzipSync(Buffer.from(data, 'latin1')).toString('utf8'); },
+  };
+  const doiList = Array.from({ length: 4000 }, (_v, i) => `10.1000/gz-${i}`);
+  const data = buildNoteData({
+    host: { kind: 'item', libraryId: 1, itemKey: 'GZ' },
+    writtenAt: 'now',
+    records: [{ kind: 'citations', key: 'doi:10.1000/gz|citations', schemaVersion: '1.0.0', updatedAt: 'now', payload: { format: 'doi-list-v1', direction: 'citations', doiList } }],
+  });
+  const { createNoteMirror: create } = await import('../../src/app/adapters/zotero-note-mirror.js');
+  const packed = create(zotero, { gzip, maxChars: 12_000 });
+  await packed.write(parent, data, { writtenAt: 'now' });
+  const packedNotes = (parent.getNotes?.() ?? []).length;
+
+  // 4000 条 DOI 的 JSON 约 100 KB：压缩后应能掉到 3 段以内。
+  assert.ok(packedNotes <= 3, `压缩后仍有 ${packedNotes} 段`);
+  const firstNote = zotero.Items!.get((parent.getNotes?.() ?? [])[0]!);
+  assert.match((firstNote as { getNote?(): string }).getNote?.() ?? '', /data-encoding="base64\+gzip"/, '应使用 gzip 编码');
+
+  const restored = await packed.read(parent);
+  const citations = restored!.data.records.citations as unknown as Record<string, { payload: { doiList: string[] } }>;
+  assert.deepEqual(citations['doi:10.1000/gz|citations']!.payload.doiList, doiList);
 });
