@@ -214,6 +214,8 @@ export function createRecommendController(options: RecommendControllerOptions): 
   let controller: AbortController | null = null;
   let jobCounter = 0;
   let appendPage = false;
+  /** setContext 显式给出批次后，不再被全局「补全批量」偏好覆盖。 */
+  let batchPinned = false;
   let starting = false;
   let state: RecommendWindowState = {
     hasMore: false,
@@ -294,6 +296,8 @@ export function createRecommendController(options: RecommendControllerOptions): 
     },
     setContext(input) {
       if (state.phase === 'running') return;
+      // 窗口显式给了批次（如推荐窗口固定 10 篇）就固定下来；没给就继续用全局偏好。
+      if (input.batchSize !== undefined) batchPinned = true;
       options.pageSource?.reset();
       collectionItemKeys = new Set(input.collectionItemKeys ?? [...collectionItemKeys]);
       state = {
@@ -340,7 +344,9 @@ export function createRecommendController(options: RecommendControllerOptions): 
         notify();
         return state;
       }
-      const batchSize = prefs.batchSize > 0 ? prefs.batchSize : state.batchSize;
+      // 窗口通过 setContext 显式给出批次时以它为准（推荐窗口固定每次 10 篇），
+    // 否则沿用「补全批量」偏好。
+    const batchSize = batchPinned && state.batchSize > 0 ? state.batchSize : prefs.batchSize > 0 ? prefs.batchSize : state.batchSize;
       if (!state.collection && !state.seeds.length) {
         starting = false;
         push(warningMessage('请从收藏夹或文献右键进入，先确定推荐种子。'));

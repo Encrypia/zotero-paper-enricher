@@ -33,6 +33,9 @@ export interface RecommendWindowOptions {
   resolveTitle?: (item: ItemRef) => string | null;
 }
 
+/** 推荐窗口每次追加的文献数；用户按一次「推荐文献」就多一批。 */
+export const RECOMMEND_BATCH_SIZE = 10;
+
 function readArguments(win: DomWindow | null): RecommendWindowArguments {
   return (win?.arguments?.[0] as RecommendWindowArguments | undefined) ?? {};
 }
@@ -48,7 +51,8 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
       collection: args.collection ?? null,
       seeds: args.seeds ?? [],
       includeSubcollections: args.includeSubcollections ?? false,
-      batchSize: args.batchSize,
+      // 推荐窗口自带批次：每点一次「推荐文献」就追加 10 篇，不沿用补全窗口的批量偏好。
+      batchSize: args.batchSize ?? RECOMMEND_BATCH_SIZE,
     });
   }
 
@@ -59,10 +63,13 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
   fitHeaders();
   win?.addEventListener('load', fitHeaders);
   win?.addEventListener('resize', fitHeaders);
-  const resultsBody = requireElement(doc, 'results');
+  const candidateList = requireElement(doc, 'candidate-list');
+  const candidateCount = doc.getElementById('candidate-count');
   const runButton = requireElement(doc, 'btn-run');
-  const nextButton = requireElement(doc, 'btn-next');
+  // 名字仍叫「推荐文献」：每点一次在右栏尾部追加一批（10 篇）。
+  const moreButton = requireElement(doc, 'btn-more');
   const importPreview = requireElement(doc, 'import-preview');
+  let selectedKey: string | null = null;
   const network = createNetworkView(doc, controller);
   win?.addEventListener('resize', () => network.render());
   const cancelButton = doc.getElementById('btn-cancel');
@@ -82,7 +89,11 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
       `${seedText} · ${collectionText} · 每批 ${state.batchSize} 条 · 已显示 ${state.visibleCount}/${state.candidates.length}${errorText}`,
     );
     runButton.disabled = state.phase === 'running' || (!state.collection && !state.seeds.length);
-    nextButton.disabled = state.phase === 'running' || (!state.hasMore && state.visibleCount >= state.candidates.length);
+    const shown = state.candidates.slice(0, state.visibleCount);
+    const remaining = state.candidates.length - shown.length;
+    moreButton.disabled = state.phase === 'running' || (!state.hasMore && remaining <= 0);
+    moreButton.textContent = state.hasMore || remaining > 0 ? `推荐文献（再来 ${state.batchSize} 篇）` : '暂无更多推荐';
+    if (candidateCount) candidateCount.textContent = shown.length ? `已显示 ${shown.length}${state.hasMore || remaining > 0 ? '+' : ''}` : '';
     if(cancelButton)cancelButton.disabled=state.phase!=='running';
     network.render();
 
@@ -109,54 +120,51 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
       seedsBody.append(tr, detail);
     }
 
-    resultsBody.replaceChildren();
-    for (const [index, candidate] of state.candidates.slice(0, state.visibleCount).entries()) {
-      const tr = doc.createElement('tr');
-      tr.className = `candidate candidate-${candidate.status}`;
-      tr.setAttribute('data-key', candidate.key);
-      tr.setAttribute('data-row-parity', index % 2 ? 'odd' : 'even');
-      const titleCellElement = doc.createElement('td');
-      titleCellElement.className = 'cell cell-title';
+    candidateList.replaceChildren();
+    if (!shown.length) {
+      candidateList.append(createElement(doc, 'p', {
+        text: state.phase === 'running' ? '\u6b63\u5728\u5bfb\u627e\u5339\u914d\u6587\u732e\u2026' : '\u70b9\u4e0b\u65b9\u300c\u63a8\u8350\u6587\u732e\u300d\u5f00\u59cb\u5bfb\u627e\u3002',
+        className: 'muted',
+      }));
+    }
+    if (selectedKey && !shown.some(candidate => candidate.key === selectedKey)) selectedKey = null;
+    for (const candidate of shown) {
+      const card = createElement(doc, 'div', { className: `candidate candidate-${candidate.status}` });
+      card.setAttribute('data-key', candidate.key);
+      card.setAttribute('role', 'button');
+      card.setAttribute('tabindex', '0');
+      card.setAttribute('aria-selected', candidate.key === selectedKey ? 'true' : 'false');
       const title = candidate.work.title ?? candidate.key;
-      titleCellElement.append(createElement(doc, 'span', { text: truncate(title, 90), title }));
+      card.append(createElement(doc, 'span', { text: truncate(title, 80), title, className: 'candidate-title' }));
       const meta: string[] = [];
+      if (candidate.work.year !== null) meta.push(String(candidate.work.year));
       if (candidate.work.journal.title) meta.push(candidate.work.journal.title);
-      titleCellElement.append(createElement(doc, 'small', { text: meta.join(' · '), className: 'cell-hint' }));
-      tr.append(titleCellElement);
-      tr.append(createElement(doc, 'td', { text: candidate.work.year === null ? '—' : String(candidate.work.year) }));
-      tr.append(createElement(doc, 'td', { text: candidate.citationCount === null ? '—' : String(candidate.citationCount) }));
-
-      const statusCell = doc.createElement('td');
-      statusCell.className = `status status-${candidate.tone}`;
-      statusCell.textContent = candidate.statusLabel;
-      tr.append(statusCell);
-
-      const reasonCell = doc.createElement('td');
-      const reasons = candidate.reasons.join('；') || '—';
-      reasonCell.textContent = reasons;
-      reasonCell.title = reasons;
-      reasonCell.className = 'recommend-reasons';
-      tr.append(reasonCell);
-
-      const actionCell = doc.createElement('td');
-      const plan = controller.planImport(candidate.key);
-      const importButton = createElement(doc, 'button', { text: '导入到收藏夹' });
-      importButton.setAttribute('type', 'button');
-      importButton.disabled = candidate.status === 'in_current_collection' || state.importedKeys.includes(candidate.key) || !state.collection;
-      importButton.addEventListener('click', () => {
-        importPreview.textContent = plan ?? '导入前请先确认目标收藏夹。';
-        void controller.importCandidate(candidate.key);
+      meta.push(candidate.citationCount === null ? '\u88ab\u5f15\u672a\u77e5' : `\u88ab\u5f15 ${candidate.citationCount}`);
+      if (candidate.statusLabel) meta.push(candidate.statusLabel);
+      card.append(createElement(doc, 'span', { text: meta.join(' \u00b7 '), className: 'candidate-meta' }));
+      const reasons = candidate.reasons.join('\uff1b');
+      if (reasons) card.title = reasons;
+      const pick = (): void => {
+        selectedKey = candidate.key;
+        // 选中后先给出导入预览，再在网络与底部详情里高亮该文献。
+        importPreview.textContent = controller.planImport(candidate.key) ?? '';
+        network.select(candidate.key);
+        render();
+      };
+      card.addEventListener('click', pick);
+      card.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault?.();
+        pick();
       });
-      actionCell.append(importButton);
-      tr.append(actionCell);
-      resultsBody.append(tr);
+      candidateList.append(card);
     }
   };
 
   runButton.addEventListener('click', () => {
     void controller.run();
   });
-  nextButton.addEventListener('click', () => controller.nextBatch());
+  moreButton.addEventListener('click', () => controller.nextBatch());
 
   const unsubscribe = controller.subscribe(() => render());
   render();

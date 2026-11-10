@@ -53,7 +53,7 @@ test('下一批才请求后五条，空闲不预取，末批保留已有结果',
 
 test('推荐理由只显示引用、共享参考文献及真实主题匹配，缺失与来源保持在记录中', async () => {
   const doc = new FakeDocument();
-  for (const id of ['config-status','seeds','results','btn-run','btn-next','import-preview']) doc.addElement(id);
+  for (const id of ['config-status','seeds','candidate-list','candidate-count','btn-run','btn-more','import-preview']) doc.addElement(id);
   const { services } = createMockServices();
   services.recommendations.recommend = async () => succeeded([{
     work: fixtureIdentity({ title:'完整候选标题' }), rank:1,
@@ -72,11 +72,11 @@ test('推荐理由只显示引用、共享参考文献及真实主题匹配，�
   const dispose=mountRecommendWindow({controller,doc:doc.asDomDocument()});
   assert.equal(controller.state.visibleCount,0);
   await controller.run();
-  const body=doc.getElementById('results')!;
-  const reason=body.children[0]!.children[4]!;
-  assert.equal(body.children[0]!.children[2]!.textContent,'100');
-  assert.equal(reason.textContent,'被2篇选中文献引用；共享6篇参考文献；累计高被引；近期高被引；🔥Top期刊');
-  assert.equal(reason.title,reason.textContent);
+  // 右栏改为卡片列表：两行简短信息，完整推荐理由放在悬停提示里。
+  const body=doc.getElementById('candidate-list')!;
+  const card=body.children[0]!;
+  assert.match(card.children[1]!.textContent!, /被引 100/);
+  assert.equal(card.title,'被2篇选中文献引用；共享6篇参考文献；累计高被引；近期高被引；🔥Top期刊');
   assert.deepEqual(controller.state.candidates[0]!.missing,['IF 未知']);
   assert.deepEqual(controller.state.candidates[0]!.coverage,['引文来源仅部分覆盖']);
   dispose();

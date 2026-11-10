@@ -1,5 +1,23 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-11：0.4.0 引文网络窗口改成「左三栏 + 右推荐列表」
+
+- **布局**（`recommend.xhtml`）：`grid-template-columns: minmax(0,1fr) 340px`。
+  左栏自上而下三段：标题与按钮（`.discover-head`）→ 网状图（`#citation-network`，`flex:1`）→
+  选中文献详情条（`#network-detail`，贴在左栏底部）；右栏是推荐文献卡片列表（`#candidate-list`）
+  + 表尾按钮（`#btn-more`，每点一次追加一批并继续被顶到最底）。
+- **每批 10 篇**：`recommend-window.ts` 新增 `RECOMMEND_BATCH_SIZE = 10`，通过 `setContext({batchSize})` 固定；
+  `recommend-controller.ts` 新增 `batchPinned`，窗口显式给了批次就优先于全局「补全批量」偏好，
+  没给时仍按原偏好（补全窗口行为不变）。
+- **右栏卡片**：两行——标题；年份 · 期刊 · 被引 · 状态。完整推荐理由放 `title` 悬停。
+  点击/回车选中后：`network.select(key)` 让图中节点高亮、左栏底部详情条显示该文献，
+  同时把导入计划写进工具栏的 `#import-preview`。
+- **删掉的旧结构**：顶部重复的 `.top` 块、`#btn-next`「扩展下一批」、`<details>` 里的候选表格 `#results`
+  （推荐理由改挂在卡片提示里）；「本次依据」表 `#seeds` 保留在 `<details>` 中。
+- **布局取舍**：仍是「年份为横轴 + 面积=被引 + 箭头=引用方向」的有向网，不用力导向——1 跳星形图上
+  力导向每次位置都在变，读不出结构；参考 Litmaps/Citation Gecko 的时间轴做法。
+- 验证：全量 1583 通过 / 6 失败（6 条为既有基线）；推荐相关 34 项、UI 层 268 项通过。
+
 ## 2026-11-11：0.3.176 条目补全新增关键词列；AI 总结移除 AI 标签
 
 - **关键词来源**：新增 `modules/abstract/keywords.ts`（`createKeywordFetcher`），只用两个真的带关键词的来源：

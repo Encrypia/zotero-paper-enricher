@@ -7,7 +7,7 @@ const SVG='http://www.w3.org/2000/svg';
 const count=(n:number|null)=>n===null?'未知':n.toLocaleString();
 
 /** 无 CDN、无额外服务调用；与列表复用同一批真实推荐结果。 */
-export function createNetworkView(doc:DomDocument,controller:RecommendController):{render():void} {
+export function createNetworkView(doc:DomDocument,controller:RecommendController):{render():void;select(id:string|null):void} {
   const host=doc.getElementById('citation-network');
   const detail=doc.getElementById('network-detail');
   const picker=doc.getElementById('network-selection');
@@ -19,6 +19,7 @@ export function createNetworkView(doc:DomDocument,controller:RecommendController
     return element;
   };
   const choose=(node:NetworkNode)=>{activeId=node.id;render();};
+  const select=(id:string|null)=>{activeId=id;render();};
   function render():void {
     if(!host||!detail)return;
     const graph=buildRecommendationNetwork(controller.state);
@@ -82,5 +83,5 @@ export function createNetworkView(doc:DomDocument,controller:RecommendController
       button.addEventListener('click',()=>choose(target));detail.append(button);}
   }
   picker?.addEventListener('change',()=>{activeId=picker.value;render();});
-  return {render};
+  return {render,select};
 }
