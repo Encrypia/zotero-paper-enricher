@@ -1,5 +1,17 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-10：0.3.165 修复开启笔记同步后启动被卡住
+
+- **根因**：0.3.164 把 `noteSync.pull()` 与 `migrateSettingsToNotes()` 放在 `start()` 里 `await`，且在界面挂载之前；
+  首次开启要一次写 约 1000 条笔记（每条 `setNote + saveTx`），主线程被占满，
+  且这些写入立刻进入 Zotero 同步队列 → 右上角同步指示器长时间常亮。
+- **修复 1**：改成 `runNoteSyncInBackground()`，在 `start()` 末尾（界面挂好后）`setTimeout(..., 2000)` 后台执行；
+  失败只写日志，不影响插件加载。
+- **修复 2**：`note-sync.push()` 每写 20 条调一次 `yieldToEventLoop()`（`setTimeout(0)`），让 Zotero 界面保持响应。
+- **日志**：后台任务记录 `applied/kept/conflicts/ms` 与 `pruned/ms`，便于判断是否真的跑完。
+- **紧急回退**（写进发布说明）：高级设置把 `noteSync.enabled` 置 `false` → 重启，插件立即恢复。
+- 验证：笔记相关 23 条全绿；全量 1571 通过 / 6 条既有基线失败。
+
 ## 2026-11-10：0.3.164 设置窗口里加笔记同步开关
 
 - **为何要加**：`noteSync.enabled` 原本只能到 Zotero 高级设置里手动新建，设置菜单里看不到。

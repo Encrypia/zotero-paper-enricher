@@ -1016,21 +1016,31 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       // Pull before mounting UI, including installation into an already running Zotero.
       // 但不能无限等：云同步会把整份记录打包上传，网盘慢或不可达时会让插件迟迟不出现。
       // 超过 STARTUP_SYNC_LIMIT_MS 就先放行界面，同步继续在后台跑。
-      if (!options.inMemory && noteSync?.enabled()) {
-        try {
-          const pulled = await noteSync.pull();
-          if (pulled.applied || pulled.conflicts.length) {
-            logger.info('已从 Zotero 笔记还原插件数据', { applied: pulled.applied, kept: pulled.kept, conflicts: pulled.conflicts.length });
+      /**
+       * 笔记同步的启动工作（从笔记还原 → 首次迁移）**不能阻塞界面**：
+       * 首次开启要写上千条笔记，每条都是一次 saveTx，会把启动拖到几十秒甚至更久，
+       * 还会让 Zotero 的同步指示器一直亮着。所以放到界面挂好之后，在后台跑。
+       */
+      const runNoteSyncInBackground = (): void => {
+        if (options.inMemory || !noteSync?.enabled()) return;
+        void (async () => {
+          const startedAt = clock();
+          try {
+            const pulled = await noteSync.pull();
+            if (pulled.applied || pulled.conflicts.length) {
+              logger.info('已从 Zotero 笔记还原插件数据', {
+                applied: pulled.applied, kept: pulled.kept, conflicts: pulled.conflicts.length, ms: clock() - startedAt,
+              });
+            }
+            if (prefs.get('noteSync.webdavSettingsCleared') !== true) {
+              const migrated = await migrateSettingsToNotes();
+              logger.info('设置已迁到 Zotero 笔记', { ...migrated, ms: clock() - startedAt });
+            }
+          } catch (error) {
+            logger.warn('笔记同步后台任务失败，已跳过', { error: error instanceof Error ? error.message : String(error) });
           }
-          // 首次开启时把设置写进库级笔记，并把 WebDAV 上的设置数据清掉。
-          if (prefs.get('noteSync.webdavSettingsCleared') !== true) {
-            const migrated = await migrateSettingsToNotes();
-            logger.info('设置已迁到 Zotero 笔记', migrated);
-          }
-        } catch (error) {
-          logger.warn('从笔记还原插件数据失败，已跳过', { error: error instanceof Error ? error.message : String(error) });
-        }
-      }
+        })();
+      };
       if (!options.inMemory && cloudSync) {
         let timer: ReturnType<typeof setTimeout> | null = null;
         const timeout = new Promise<'timeout'>((resolve) => {
@@ -1074,6 +1084,10 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
         setTimeout(() => {
           void pruneExpiredHistory({ backend, now, logger: logger.child('retention') });
         }, 3000).unref?.();
+        // 笔记同步同样放到界面之后：首次要写上千条笔记，不能挡启动。
+        setTimeout(runNoteSyncInBackground, 2000).unref?.();
+      } else {
+        runNoteSyncInBackground();
       }
     },
     async stop() {

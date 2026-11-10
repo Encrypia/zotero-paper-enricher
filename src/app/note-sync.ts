@@ -13,6 +13,12 @@ export const NOTE_RECORD_KINDS = ['affiliation', 'ai_note', 'keyword_index', 'ab
 /** 设置快照的稳定比较：键排序后序列化。 */
 const stableSnapshot = (value: unknown): string => canonicalJson(value ?? null);
 
+/** 让出一次事件循环：批量写笔记时给 Zotero 主线程留出处理时间。 */
+const yieldToEventLoop = (): Promise<void> => new Promise(resolve => {
+  const timer = setTimeout(resolve, 0) as unknown as { unref?: () => void };
+  timer.unref?.();
+});
+
 export interface NotePushStats { notes: number; written: number; skipped: number; records: number; orphans: number }
 export interface NotePullStats { notes: number; applied: number; kept: number; conflicts: string[]; protectedKeys: string[] }
 
@@ -178,6 +184,7 @@ export function createNoteSync(options: {
         for (const host of targets) perItem.set(host, [...(perItem.get(host) ?? []), entry]);
       }
 
+      let processed = 0;
       for (const [item, entries] of perItem) {
         const data = buildNoteData({
           host: { kind: 'item', libraryId: item.libraryID, itemKey: item.key },
@@ -186,6 +193,10 @@ export function createNoteSync(options: {
         const result = await mirror.write(item, data, { writtenAt: now() });
         stats.notes += 1;
         if (result.written) stats.written += 1; else stats.skipped += 1;
+        // 每条笔记都是一次 saveTx：上千条连着写会把 Zotero 主线程占满、同步指示器长时间常亮，
+        // 所以每 20 条让出一次事件循环。
+        processed += 1;
+        if (processed % 20 === 0) await yieldToEventLoop();
       }
 
       const library = await this.pushLibrary(libraryId, orphans.map(record => ({
