@@ -1,12 +1,17 @@
 import type { RuntimeItem, RuntimeZotero } from './runtime.js';
 import type { StorageBackend, StoredRecordEnvelope } from '../modules/storage/index.js';
 import {
-  buildNoteData, createNoteMirror, NOTE_TITLE, type NoteData, type NoteMirror, type NoteRecord,
+  buildNoteData, canonicalJson, createNoteMirror, NOTE_TITLE, type NoteData, type NoteMirror, type NoteRecord,
 } from './adapters/zotero-note-mirror.js';
+import type { SyncLocalData } from './cloud-sync.js';
 import { planRestore, type MirroredRecord } from './note-restore.js';
+import { mergeSync, type SyncSnapshot } from './cloud-sync-model.js';
 
 /** 参与笔记同步的记录类型（与计划一致：条目的全部记录）。 */
 export const NOTE_RECORD_KINDS = ['affiliation', 'ai_note', 'keyword_index', 'abstract', 'citations', 'metrics'] as const;
+
+/** 设置快照的稳定比较：键排序后序列化。 */
+const stableSnapshot = (value: unknown): string => canonicalJson(value ?? null);
 
 export interface NotePushStats { notes: number; written: number; skipped: number; records: number; orphans: number }
 export interface NotePullStats { notes: number; applied: number; kept: number; conflicts: string[]; protectedKeys: string[] }
@@ -21,6 +26,12 @@ export interface NoteSync {
   schedule(delayMs?: number): void;
   /** 删除本库全部镜像笔记，返回删除条数。 */
   cleanup(): Promise<number>;
+  /** 库级笔记：孤儿记录 + 设置快照。 */
+  pushLibrary(libraryId: number, orphanRecords: Array<{ kind: string; key: string; schemaVersion: string; updatedAt: string; payload: Record<string, unknown> }>): Promise<{ written: boolean; noteId: number | null } | null>;
+  /** 只推送设置（模块设置/界面偏好/词库）到库级笔记。 */
+  pushSettings(): Promise<{ written: boolean; conflicts: string[] }>;
+  /** 只从库级笔记还原设置。 */
+  pullSettings(): Promise<{ applied: boolean; conflicts: string[] }>;
   mirror(): NoteMirror;
 }
 
@@ -47,6 +58,10 @@ export function createNoteSync(options: {
   backend: StorageBackend;
   enabled: () => boolean;
   now?: () => string;
+  /** 设置/界面偏好/词库的快照与应用通道（与 WebDAV 共用同一套逻辑）。 */
+  settings?: SyncLocalData;
+  /** 三方合并用的基线快照存储；缺省不合并。 */
+  state?: { read(key: string): Promise<unknown>; write(key: string, value: unknown): Promise<void> };
 }): NoteSync {
   const mirror = createNoteMirror(options.zotero);
   const now = options.now ?? (() => new Date().toISOString());
@@ -80,6 +95,58 @@ export function createNoteSync(options: {
       out.push(...records);
     }
     return out;
+  };
+
+  const SETTINGS_BASE_KEY = 'settingsBase';
+
+  const readSettingsBase = async (): Promise<SyncSnapshot> => {
+    if (!options.state) return {};
+    const saved = await options.state.read(SETTINGS_BASE_KEY);
+    return (saved && typeof saved === 'object' ? saved : {}) as SyncSnapshot;
+  };
+
+  const saveSettingsBase = async (snapshot: SyncSnapshot): Promise<void> => {
+    if (!options.state) return;
+    await options.state.write(SETTINGS_BASE_KEY, snapshot);
+  };
+
+  /**
+   * 设置合并规则：
+   * - 有基线 → 三方合并（双端都改同一项时保留本机并记冲突）；
+   * - 没有基线（第一次开启 / 新机器）→ **以笔记为准**：本机此时通常只是默认值，
+   *   这也是「打开开关就能拿到另一台机器的设置」的预期行为。
+   */
+  const mergeSettings = (base: SyncSnapshot, local: SyncSnapshot, remote: SyncSnapshot): { data: SyncSnapshot; conflicts: string[] } => {
+    if (Object.keys(base).length) return mergeSync(base, local, remote);
+    if (Object.keys(remote).length) return { data: remote, conflicts: [] };
+    return { data: local, conflicts: [] };
+  };
+
+  /** 本机设置快照；有库级笔记时按上面规则合并。 */
+  const settingsSnapshot = async (): Promise<{ local: SyncSnapshot; merged: SyncSnapshot; conflicts: string[] }> => {
+    const local = (await options.settings!.capture()) as SyncSnapshot;
+    const libraryId = options.zotero.Libraries?.userLibraryID ?? 1;
+    const existing = await mirror.readLibrary(libraryId);
+    const remote = (existing?.data.settings ?? {}) as SyncSnapshot;
+    const base = await readSettingsBase();
+    const merged = mergeSettings(base, local, remote);
+    return { local, merged: merged.data, conflicts: merged.conflicts };
+  };
+
+  const pullSettings = async (): Promise<{ applied: boolean; conflicts: string[] }> => {
+    if (!options.settings) return { applied: false, conflicts: [] };
+    const libraryId = options.zotero.Libraries?.userLibraryID ?? 1;
+    const existing = await mirror.readLibrary(libraryId);
+    const remote = (existing?.data.settings ?? null) as SyncSnapshot | null;
+    if (!remote) return { applied: false, conflicts: [] };
+    const local = (await options.settings.capture()) as SyncSnapshot;
+    const base = await readSettingsBase();
+    const merged = mergeSettings(base, local, remote);
+    if (stableSnapshot(merged.data) !== stableSnapshot(local)) {
+      await options.settings.apply(merged.data, local);
+    }
+    await saveSettingsBase(merged.data);
+    return { applied: true, conflicts: merged.conflicts };
   };
 
   return {
@@ -116,24 +183,45 @@ export function createNoteSync(options: {
         if (result.written) stats.written += 1; else stats.skipped += 1;
       }
 
-      if (orphans.length) {
-        stats.orphans = orphans.length;
-        const data = buildNoteData({
-          host: { kind: 'library', libraryId },
-          records: orphans.map(record => ({
-            kind: record.kind, key: record.key,
-            schemaVersion: record.schemaVersion ?? '1.0.0',
-            updatedAt: record.updatedAt ?? now(),
-            payload: record.payload as Record<string, unknown>,
-          })),
-          writtenAt: now(),
-        });
-        const result = await mirror.writeLibrary(libraryId, data, { writtenAt: now() });
+      const library = await this.pushLibrary(libraryId, orphans.map(record => ({
+        kind: record.kind, key: record.key,
+        schemaVersion: record.schemaVersion ?? '1.0.0',
+        updatedAt: record.updatedAt ?? now(),
+        payload: record.payload as Record<string, unknown>,
+      })));
+      stats.orphans = orphans.length;
+      if (library) {
         stats.notes += 1;
-        if (result.written) stats.written += 1; else stats.skipped += 1;
+        if (library.written) stats.written += 1; else stats.skipped += 1;
       }
 
       return stats;
+    },
+
+    /** 库级笔记：孤儿记录 + 设置/界面偏好/词库。 */
+    async pushLibrary(libraryId: number, orphanRecords: Array<{ kind: string; key: string; schemaVersion: string; updatedAt: string; payload: Record<string, unknown> }>) {
+      const settings = options.settings ? await settingsSnapshot() : null;
+      if (!orphanRecords.length && !settings) return null;
+      const data = buildNoteData({ host: { kind: 'library', libraryId }, records: orphanRecords, writtenAt: now() });
+      const result = await mirror.writeLibrary(libraryId, data, { writtenAt: now(), ...(settings ? { settings: settings.merged } : {}) });
+      if (settings) await saveSettingsBase(settings.merged);
+      return { written: result.written, noteId: result.noteId };
+    },
+
+    /** 把本机设置写进库级笔记（三方合并，冲突时保留本机）。 */
+    async pushSettings() {
+      const libraryId = options.zotero.Libraries?.userLibraryID ?? 1;
+      const settings = await settingsSnapshot();
+      if (!settings) return { written: false, conflicts: [] as string[] };
+      const result = await mirror.writeLibrary(libraryId, buildNoteData({ host: { kind: 'library', libraryId }, records: [], writtenAt: now() }), {
+        writtenAt: now(), settings: settings.merged,
+      });
+      await saveSettingsBase(settings.merged);
+      return { written: result.written, conflicts: settings.conflicts };
+    },
+
+    async pullSettings() {
+      return pullSettings();
     },
 
     async pull() {
@@ -155,7 +243,12 @@ export function createNoteSync(options: {
           payload: write.payload,
         } as StoredRecordEnvelope);
       }
-      return { notes: notes.length, applied: plan.writes.length, kept: plan.kept.length, conflicts: plan.conflicts, protectedKeys: plan.protectedKeys };
+      const settings = await pullSettings();
+      return {
+        notes: notes.length, applied: plan.writes.length, kept: plan.kept.length,
+        conflicts: [...plan.conflicts, ...settings.conflicts.map(key => `settings:${key}`)],
+        protectedKeys: plan.protectedKeys,
+      };
     },
 
     schedule(delayMs = 2000) {

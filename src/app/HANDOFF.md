@@ -1,5 +1,21 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-10：0.3.162 设置/界面偏好/词库也走 Zotero 笔记，清掉 WebDAV 设置数据
+
+- **库级笔记多一段 `settings`**（与 WebDAV 文档同形状），复用 `createCloudSyncData` 的 capture/apply；
+  词库写入仍走 storage 边界，不会整体替换 `store.json`。
+- **合并规则**：有基线→`mergeSync` 三方合并（双端都改同一项时保留本机并记冲突）；
+  **没有基线→以笔记为准**。这一条是必须的：0.3.161 的 `mergeSync` 在无基线时把每个不同键都当冲突，
+  新机器会拿不到笔记里的设置（开发中疎在这里，用例直接失败）。
+- **WebDAV 侧清理**：开关打开时 `settingsForCloud.capture()` 返回空，合并会判成「本机已删」；
+  另用新增的 `cloudSync.pruneWhere(key => …)` 显式删掉 `ui:/module:/term:/alias:/pending`，并立即同步一次。
+- **一次性迁移**：启动时若开关打开且 `noteSync.webdavSettingsCleared` 未置位，依次做
+  `pull()` → `pushSettings()` → `pruneWhere` → `sync(false)`；失败不置位，下次重试。
+- **实例顺序**：`createNoteSync` 依赖设置/词库服务，所以推迟到它们就绪后创建；
+  `backend` 的 Proxy 通过 `noteSyncRef?.schedule()` 调用，不能直接抓实例。
+- **维护入口**：`paperEnricherApp.noteSync.{enabled,push,pull,cleanup,migrateSettings}`。
+- 验证：`note-sync-settings` 4/4、笔记相关共 21 条全绿；全量 1568 通过 / 6 条既有基线失败。
+
 ## 2026-11-10：0.3.161 插件数据可改由 Zotero 笔记同步（实验，默认关闭）
 
 - **为什么是笔记**：Zotero 没有插件自定义同步对象的接口，只能借道条目子笔记；条目数据不计入文件存储配额。

@@ -30,6 +30,8 @@ export interface NoteData {
   hash: string;
   /** 条目作用域记录是单值；共享记录（引文/指标）是「键 → 记录」。 */
   records: Record<string, NoteRecord | Record<string, NoteRecord>>;
+  /** 仅库级笔记使用：模块设置/界面偏好/词库的快照（与 WebDAV 文档同一形状）。 */
+  settings?: Record<string, unknown>;
 }
 
 export type NoteEncoding = 'base64' | 'base64+deflate';
@@ -226,7 +228,7 @@ export interface NoteMirror {
   /** 读取库级笔记（独立笔记，不挂在任何条目下）。 */
   readLibrary(libraryId: number): Promise<{ data: NoteData; note: NoteRuntimeItem } | null>;
   /** 写入库级笔记；没有就建一条独立笔记。 */
-  writeLibrary(libraryId: number, data: NoteData, options?: { writtenAt?: string }): Promise<{ written: boolean; noteId: number | null; reason: string }>;
+  writeLibrary(libraryId: number, data: NoteData, options?: { writtenAt?: string; settings?: Record<string, unknown> }): Promise<{ written: boolean; noteId: number | null; reason: string }>;
   /** 删除该条目的镜像笔记（清理入口用）。 */
   remove(item: RuntimeItem): Promise<number>;
 }
@@ -242,10 +244,13 @@ export function createNoteMirror(zotero: RuntimeZotero): NoteMirror {
       const host = payload.host as NoteHost | undefined;
       const records = (payload.records ?? {}) as NoteData['records'];
       if (!host || typeof host.libraryId !== 'number') return null;
+      const settings = payload.settings && typeof payload.settings === 'object' && !Array.isArray(payload.settings)
+        ? payload.settings as Record<string, unknown>
+        : undefined;
       return {
         format: NOTE_FORMAT, schema: NOTE_SCHEMA, host,
         writtenAt: typeof payload.writtenAt === 'string' ? payload.writtenAt : '',
-        hash: noteHash(host, records), records,
+        hash: noteHash(host, records), records, ...(settings ? { settings } : {}),
       };
     } catch {
       return null;
@@ -282,18 +287,23 @@ export function createNoteMirror(zotero: RuntimeZotero): NoteMirror {
     return out;
   };
 
-  const writeInto = async (note: NoteRuntimeItem | null, data: NoteData, writtenAt: string, create: () => NoteRuntimeItem, createdReason: string) => {
+  const writeInto = async (note: NoteRuntimeItem | null, data: NoteData, writtenAt: string, create: () => NoteRuntimeItem, createdReason: string, settings?: Record<string, unknown>) => {
     const hash = noteHash(data.host, data.records);
     if (note) {
       const existing = await parseNote(note);
-      if (existing && existing.hash === hash) return { written: false, noteId: note.id, reason: '?????' };
+      const sameRecords = existing ? existing.hash === hash : false;
+      const sameSettings = canonicalJson(existing?.settings ?? null) === canonicalJson(settings ?? null);
+      if (sameRecords && sameSettings) return { written: false, noteId: note.id, reason: '内容未变化' };
     }
-    const body = await encodeNoteBody({ format: NOTE_FORMAT, schema: NOTE_SCHEMA, host: data.host, writtenAt, records: data.records });
+    const body = await encodeNoteBody({
+      format: NOTE_FORMAT, schema: NOTE_SCHEMA, host: data.host, writtenAt, records: data.records,
+      ...(settings ? { settings } : {}),
+    });
     const html = buildNoteHtml(body, hash);
     if (note) {
       note.setNote?.(html);
       await note.saveTx({ skipAll: true });
-      return { written: true, noteId: note.id, reason: '?????' };
+      return { written: true, noteId: note.id, reason: '已更新笔记' };
     }
     const fresh = create();
     fresh.setNote?.(html);
@@ -321,7 +331,7 @@ export function createNoteMirror(zotero: RuntimeZotero): NoteMirror {
         const note = new Ctor('note') as NoteRuntimeItem;
         note.libraryID = libraryId;
         return note;
-      }, '已新建库级笔记');
+      }, '已新建库级笔记', options.settings);
     },
 
     async write(item, data, options = {}) {

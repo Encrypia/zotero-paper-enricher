@@ -200,23 +200,46 @@ export function createCloudSync(options: CloudSyncOptions) {
    * 下一次同步内容里去掉，并强制重写一份当前数据的完整快照，
    * 顺便把旧格式（未压缩）的记录一并换成当前格式。
    */
-  const pruneArchives = async (): Promise<{ removed: number; bytes: number }> => {
+  /**
+   * 从云端快照里清掉满足条件的键（下一次同步以 `null` 传播删除）。
+   * 供「把设置改放 Zotero 笔记」这类迁移用：本机不再上传这些键，云端也要一并删。
+   */
+  const pruneWhere = async (match: (key: string) => boolean): Promise<{ removed: number; bytes: number }> => {
     const saved = await readState('checkpoint') as Checkpoint | null;
     const base = saved ? validateSnapshot(saved.base) : {};
-    const keys = Object.keys(base).filter(key => key.startsWith('archive:'));
+    return pruneKeys(Object.keys(base).filter(match));
+  };
+  /**
+   * 从云端快照里清掉指定键（下一次同步以 `null` 传播删除）。
+   * 供「把设置改放 Zotero 笔记」这类迁移用：本机不再上传这些键，云端也要一并删。
+   */
+  const pruneKeys = async (candidates: Iterable<string>): Promise<{ removed: number; bytes: number }> => {
+    const saved = await readState('checkpoint') as Checkpoint | null;
+    const base = saved ? validateSnapshot(saved.base) : {};
+    const wanted = new Set(candidates);
+    const keys = Object.keys(base).filter(key => wanted.has(key));
     if (!keys.length) return { removed: 0, bytes: 0 };
     const bytes = keys.reduce((total, key) => total + JSON.stringify(base[key]).length, 0);
+    const drop = new Set(keys);
     const carried = validateSnapshot((await readState('carry') as SyncSnapshot | null) ?? {});
     const nextCarry: SyncSnapshot = Object.create(null) as SyncSnapshot;
-    for (const [key, value] of Object.entries(carried)) if (!key.startsWith('archive:')) nextCarry[key] = value;
+    for (const [key, value] of Object.entries(carried)) if (!drop.has(key)) nextCarry[key] = value;
     await writeState('carry', nextCarry);
     const pending = new Set((await readState('prune') as string[] | null) ?? []);
     for (const key of keys) pending.add(key);
     await writeState('prune', [...pending]);
     return { removed: keys.length, bytes };
   };
+  /** 清理冲突归档（旧行为）。 */
+  const pruneArchives = async (): Promise<{ removed: number; bytes: number }> => {
+    const saved = await readState('checkpoint') as Checkpoint | null;
+    const base = saved ? validateSnapshot(saved.base) : {};
+    return pruneKeys(Object.keys(base).filter(key => key.startsWith('archive:')));
+  };
   return {
     enabled,
+    pruneKeys,
+    pruneWhere,
     pruneArchives,
     setEnabled(value: boolean) { prefs.set('cloudSync.enabled', value); if (!value) publish('disabled', '自动同步已关闭'); },
     status: () => ({ ...status, conflicts: [...status.conflicts] }),

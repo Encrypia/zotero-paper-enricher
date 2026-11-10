@@ -67,7 +67,7 @@ import {
   createPrefsRecommendationStateStore,
   withStorageStores,
 } from './adapters/optional-stores.js';
-import { createMemoryPrefAccess, createZoteroPrefAccess, readJsonPref, type PrefAccess } from './adapters/prefs.js';
+import { createMemoryPrefAccess, createZoteroPrefAccess, readJsonPref, writeJsonPref, type PrefAccess } from './adapters/prefs.js';
 import { createPrefsCustomSourceRegistry, createPrefsSettingsStore } from './adapters/settings-store.js';
 import { UI_PREFERENCES_KEY, createPrefsUiPreferenceStore } from './adapters/ui-prefs.js';
 import { createCollectionQuery, createZoteroLibraryGateway } from './adapters/zotero-library.js';
@@ -386,13 +386,14 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     ? createMemoryStorageBackend()
     : createBackendWithFallback(zotero, logger, options.fileBackend ?? {});
   /**
-   * 笔记镜像（实验）：把插件补充的记录写成 Zotero 笔记，由 Zotero 自己同步，
+   * 笔记镜像（实验）：把插件补充的记录与设置写成 Zotero 笔记，由 Zotero 自己同步，
    * 不再占 WebDAV 额度。默认关闭，需要在设置里打开。
+   *
+   * `noteSync` 本身依赖后面才创建的设置/词库服务，所以这里先留一个引用，
+   * 等它们就绪后再赋值（Proxy 会在记录写入时调用 `schedule`）。
    */
-  const noteSync = createNoteSync({
-    zotero, backend: rawBackend, now,
-    enabled: () => prefs.get('noteSync.enabled') === true,
-  });
+  const noteSyncEnabled = (): boolean => prefs.get('noteSync.enabled') === true;
+  let noteSyncRef: ReturnType<typeof createNoteSync> | null = null;
   // 用 Proxy 而不是展开对象：后端可能是带原型方法/访问器的实例，展开会丢失它们。
   const backend: StorageBackend = new Proxy(rawBackend, {
     get(target, property, receiver) {
@@ -400,7 +401,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
         return async (record: Parameters<StorageBackend['putRecord']>[0]) => {
           const result = await target.putRecord(record);
           // 记录变化后防抖推送，避免每条记录都 save 一次笔记。
-          noteSync.schedule();
+          noteSyncRef?.schedule();
           return result;
         };
       }
@@ -707,24 +708,62 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     }
   };
   const cloudState = createCloudSyncState(zotero);
+  /** 设置/界面偏好/词库的同步通道：WebDAV 与 Zotero 笔记共用这一份 capture/apply 逻辑。 */
+  const settingsSyncData = createCloudSyncData({ prefs, settings, preferences, keywords: storage.keywords!,
+    exclusive: operation => termLibrary.withExclusive(operation),
+    context: () => createJobContext('cloud-sync', new AbortController().signal),
+    onApplied: () => {
+      applyAiConfig();
+      invalidateMetricColumns();
+      if ('setAliasTable' in keywords && typeof keywords.setAliasTable === 'function') {
+        keywords.setAliasTable({ entries: readJsonPref(prefs, 'keywords.aliases', []) });
+      }
+    },
+  });
+  /**
+   * 开关打开时，设置类数据改由笔记承载，WebDAV 侧不再采集它们：
+   * 采集为空 + 云端旧快照仍保留这些键 → 三方合并会把它们判为「本机已删」，随同步一起删掉。
+   */
+  const settingsForCloud = storage.keywords
+    ? {
+        capture: async () => (noteSyncEnabled() ? {} : settingsSyncData.capture()),
+        apply: async (data: Parameters<typeof settingsSyncData.apply>[0], expected: Parameters<typeof settingsSyncData.apply>[1]) => {
+          if (noteSyncEnabled()) return;
+          await settingsSyncData.apply(data, expected);
+        },
+      }
+    : { capture: async () => ({}), apply: async () => undefined };
   const cloudSync = storage.keywords ? createCloudSync({
     prefs,
     expanded: true,
     state: cloudState,
-    local: combineSyncData(createCloudSyncData({ prefs, settings, preferences, keywords: storage.keywords,
-      exclusive: operation => termLibrary.withExclusive(operation),
-      context: () => createJobContext('cloud-sync', new AbortController().signal),
-      onApplied: () => {
-        applyAiConfig();
-        invalidateMetricColumns();
-        if ('setAliasTable' in keywords && typeof keywords.setAliasTable === 'function') {
-          keywords.setAliasTable({ entries: readJsonPref(prefs, 'keywords.aliases', []) });
-        }
-      },
-    }), createCloudRecordData({ backend, mapping: createSyncLibraryMapping(zotero), state: cloudState, now })),
+    local: combineSyncData(settingsForCloud, createCloudRecordData({ backend, mapping: createSyncLibraryMapping(zotero), state: cloudState, now })),
     connect: async () => createCloudWebDav(zotero, await readZoteroWebDav(zotero), 'head-v3.json'),
     now,
   }) : null;
+  // 设置/词库服务已就绪，这里补上笔记镜像的实例（上面只留了引用）。
+  const noteSync = storage.keywords ? createNoteSync({
+    zotero, backend: rawBackend, now,
+    enabled: noteSyncEnabled,
+    settings: settingsSyncData,
+    state: {
+      read: async key => readJsonPref<unknown>(prefs, `noteSync.${key}`, null),
+      write: async (key, value) => writeJsonPref(prefs, `noteSync.${key}`, value),
+    },
+  }) : null;
+  noteSyncRef = noteSync;
+  /**
+   * 一次性的迁移：把设置写进库级笔记，并把 WebDAV 快照里的设置键删掉。
+   * 只在开关打开时执行一次（`noteSync.webdavSettingsCleared` 记标记），失败下次重试。
+   */
+  const migrateSettingsToNotes = async (): Promise<{ note: boolean; pruned: number }> => {
+    if (!noteSync || !cloudSync) return { note: false, pruned: 0 };
+    const pushed = await noteSync.pushSettings();
+    const pruned = await cloudSync.pruneWhere(key => key.startsWith('ui:') || key.startsWith('module:') || key.startsWith('term:') || key.startsWith('alias:') || key === 'pending');
+    prefs.set('noteSync.webdavSettingsCleared', true);
+    await cloudSync.sync(false);
+    return { note: pushed.written, pruned: pruned.removed };
+  };
   const cloudSyncSettings = cloudSync ? { sync: cloudSync, describe: () => describeZoteroWebDav(zotero) } : undefined;
   /** 打开一个不依赖选中条目的窗口（设置里的按钮用）。 */
   const openExtraWindow = (kind: 'journals' | 'topJournals', id: string, label: string): void => {
@@ -757,10 +796,12 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     storageBackend: backend.id,
     /** 笔记镜像的三个维护动作；设置里的按钮与后续 UI 直接用。 */
     noteSync: {
-      enabled: () => noteSync.enabled(),
-      push: () => noteSync.push(),
-      pull: () => noteSync.pull(),
-      cleanup: () => noteSync.cleanup(),
+      enabled: () => noteSync?.enabled() ?? false,
+      push: () => noteSync?.push(),
+      pull: () => noteSync?.pull(),
+      cleanup: () => noteSync?.cleanup() ?? Promise.resolve(0),
+      /** 把设置写进库级笔记，并把 WebDAV 上的设置数据删掉（一次性迁移）。 */
+      migrateSettings: () => migrateSettingsToNotes(),
     },
     openExternal:(url:string)=>institutionAccess.openUrl(url),
     institutionAccess,
@@ -957,11 +998,16 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       // Pull before mounting UI, including installation into an already running Zotero.
       // 但不能无限等：云同步会把整份记录打包上传，网盘慢或不可达时会让插件迟迟不出现。
       // 超过 STARTUP_SYNC_LIMIT_MS 就先放行界面，同步继续在后台跑。
-      if (!options.inMemory && noteSync.enabled()) {
+      if (!options.inMemory && noteSync?.enabled()) {
         try {
           const pulled = await noteSync.pull();
           if (pulled.applied || pulled.conflicts.length) {
             logger.info('已从 Zotero 笔记还原插件数据', { applied: pulled.applied, kept: pulled.kept, conflicts: pulled.conflicts.length });
+          }
+          // 首次开启时把设置写进库级笔记，并把 WebDAV 上的设置数据清掉。
+          if (prefs.get('noteSync.webdavSettingsCleared') !== true) {
+            const migrated = await migrateSettingsToNotes();
+            logger.info('设置已迁到 Zotero 笔记', migrated);
           }
         } catch (error) {
           logger.warn('从笔记还原插件数据失败，已跳过', { error: error instanceof Error ? error.message : String(error) });
