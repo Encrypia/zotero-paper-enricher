@@ -818,6 +818,8 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       push: () => noteSync?.push(),
       pull: () => noteSync?.pull(),
       cleanup: () => noteSync?.cleanup() ?? Promise.resolve(0),
+      /** 清理无归属记录（条目已删/被合并、或作品从不在库）。 */
+      purgeOrphans: () => noteSync?.purgeOrphans() ?? Promise.resolve({ removed: 0, byKind: {} }),
       /** 把设置写进库级笔记，并把 WebDAV 上的设置数据删掉（一次性迁移）。 */
       migrateSettings: () => migrateSettingsToNotes(),
     },
@@ -1039,8 +1041,15 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
               // 每次启动都补一次推送：笔记可能缺失、也可能是旧版本留下的超长笔记（会被切段重写）。
               const pushed = await noteSync.push();
               logger.info('已把插件数据写回 Zotero 笔记', {
-                notes: pushed.notes, written: pushed.written, skipped: pushed.skipped, orphans: pushed.orphans, ms: clock() - startedAt,
+                notes: pushed.notes, written: pushed.written, skipped: pushed.skipped,
+                orphans: pushed.orphans, skippedOrphans: pushed.skippedOrphans, ms: clock() - startedAt,
               });
+            }
+            // 一次性清理历史遗留的无归属记录（条目已删/被合并、或作品从不在库）。
+            if (prefs.get('noteSync.orphansPurged') !== true) {
+              const purged = await noteSync.purgeOrphans();
+              prefs.set('noteSync.orphansPurged', true);
+              logger.info('已清理无归属记录', { ...purged, ms: clock() - startedAt });
             }
           } catch (error) {
             logger.warn('笔记同步后台任务失败，已跳过', { error: error instanceof Error ? error.message : String(error) });
@@ -1076,6 +1085,24 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       itemColumns.register();
       if(!options.inMemory)unbindNativeFulltextMenu=bindNativeFulltextMenu(zotero,institutionAccess,createJobContext);
       if(!options.inMemory)connectorHandoff.bind();
+      // 条目被彻底删除（含"合并重复条目"）后，清理它留下的无归属记录。
+      if (!options.inMemory) {
+        const notifier = (zotero as unknown as {
+          Notifier?: { registerObserver?(observer: { notify(event: string, type: string): void }, types: string[]): unknown };
+        }).Notifier;
+        try {
+          notifier?.registerObserver?.({
+            notify(event, type) {
+              if (type !== 'item') return;
+              // 回收站（trash）保留数据，只有彻底删除（delete / erase）才清理。
+              if (event !== 'delete') return;
+              noteSyncRef?.schedulePurge();
+            },
+          }, ['item']);
+        } catch (error) {
+          logger.warn('注册条目删除监听失败，无归属记录需手动清理', { error: error instanceof Error ? error.message : String(error) });
+        }
+      }
       // 启动时已经打开的主窗口不会收到 onMainWindowLoad，这里补挂。
       for (const window of zotero.getMainWindows?.() ?? []) bindColumnPicker(window);
       started = true;

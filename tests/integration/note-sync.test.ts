@@ -31,7 +31,7 @@ test('推送：条目记录写进该条目的唯一笔记，无归属记录进�
 
   const stats = await sync.push();
   assert.equal(stats.notes, 3, 'K1 / K2 各一条 + 库级一条');
-  assert.equal(stats.orphans, 1, '没有条目的期刊指标算孤儿');
+  assert.equal(stats.orphans, 2, '两条期刊指标都进库级期刊信息');
   assert.equal(stats.written, 3);
 
   const k1 = await zotero.Items!.getByLibraryAndKeyAsync(1, 'K1') as import('../../src/app/runtime.js').RuntimeItem;
@@ -45,7 +45,7 @@ test('推送：条目记录写进该条目的唯一笔记，无归属记录进�
   assert.ok(mirrored);
   assert.ok(mirrored.data.records.affiliation, '条目作用域记录在笔记里');
   assert.ok(mirrored.data.records.citations, '按 DOI 匹配到的引文也在同一条笔记里');
-  assert.ok(mirrored.data.records.metrics, '按 ISSN 匹配到的指标也在同一条笔记里');
+  assert.equal(mirrored.data.records.metrics ?? null, null, '指标已改放库级期刊信息');
 
   const again = await sync.push();
   assert.equal(again.written, 0, '内容未变不重写');
@@ -66,7 +66,7 @@ test('拉取：换一台机器（空库）能从笔记还原全部记录', async
   const fresh = createMemoryStorageBackend();
   const restore = createNoteSync({ zotero, backend: fresh, enabled: () => true, now: () => '2026-11-10T02:00:00.000Z' });
   const stats = await restore.pull();
-  assert.equal(stats.notes, 1, '只有 K1 有数据');
+  assert.equal(stats.notes, 2, 'K1 条目笔记 + 库级期刊信息');
   assert.equal(stats.applied, 2);
   const affiliation = await fresh.getRecord('affiliation', '1/K1');
   assert.match(JSON.stringify(affiliation?.payload), /Tsinghua/);
@@ -138,4 +138,42 @@ test('清理入口删除本库镜像笔记', async () => {
   assert.equal(removed, 2, '条目笔记 + 库级笔记');
   assert.equal((k1.getNotes?.() ?? []).length, 0);
   assert.equal(await sync.mirror().readLibrary(1), null);
+});
+
+test('期刊指标全部进库级，不再散落在论文笔记里', async () => {
+  const { zotero, backend, sync } = fixture();
+  // K1 的 ISSN 就是 2041-1723：以前会被写进 K1 的笔记。
+  await backend.putRecord(record('metrics', '2041-1723', { journalKey: '2041-1723', metrics: [] }));
+  await sync.push();
+
+  const k1 = await zotero.Items!.getByLibraryAndKeyAsync(1, 'K1') as import('../../src/app/runtime.js').RuntimeItem;
+  assert.equal((k1.getNotes?.() ?? []).length, 0, '论文笔记里不应再有指标');
+
+  const library = await sync.mirror().readLibrary(1);
+  assert.ok(library, '应写出库级期刊信息');
+  assert.ok(library.data.records.metrics, '指标在库级期刊信息里');
+});
+
+test('无归属引文不写进笔记，只计入 skippedOrphans', async () => {
+  const { backend, sync } = fixture();
+  await backend.putRecord(record('citations', 'doi:10.1000/not-in-library|citations', { format: 'doi-list-v1', direction: 'citations', doiList: [] }));
+  const stats = await sync.push();
+  assert.equal(stats.skippedOrphans, 1);
+  assert.equal(stats.notes, 0, '没有任何笔记被写出');
+  assert.equal(await sync.mirror().readLibrary(1), null);
+});
+
+test('清理无归属记录：删掉 DOI 不在库的引文与条目已删的记录', async () => {
+  const { backend, sync } = fixture();
+  await backend.putRecord(record('citations', 'doi:10.1000/gone|citations', { format: 'doi-list-v1', direction: 'citations', doiList: [] }));
+  await backend.putRecord(record('citations', 'doi:10.1000/xyz|citations', { format: 'doi-list-v1', direction: 'citations', doiList: [] }));
+  await backend.putRecord(record('affiliation', '1/NOSUCH', { affiliation: { institutions: [], countries: [], manualEdited: false } }));
+  await backend.putRecord(record('metrics', '2041-1723', { journalKey: '2041-1723', metrics: [] }));
+
+  const result = await sync.purgeOrphans();
+  assert.equal(result.removed, 2, '只删无归属的两条');
+  assert.equal(await backend.getRecord('citations', 'doi:10.1000/gone|citations'), null);
+  assert.equal(await backend.getRecord('affiliation', '1/NOSUCH'), null);
+  assert.ok(await backend.getRecord('citations', 'doi:10.1000/xyz|citations'), '能匹配条目的引文保留');
+  assert.ok(await backend.getRecord('metrics', '2041-1723'), '指标不属于无归属');
 });

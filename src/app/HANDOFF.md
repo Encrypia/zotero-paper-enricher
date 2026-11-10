@@ -1,5 +1,22 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-10：0.3.168 库级只留期刊信息与设置；删条目/合并后自动清理
+
+- **分类（用户确认的规则）**：`metrics` 全量进库级「期刊信息」（之前 218 条被塞进论文笔记）；
+  条目作用域记录与能匹配条目的 `citations` 进条目笔记；**无归属记录不再写笔记**，
+  只计入 `NotePushStats.skippedOrphans`。
+- **删除级联（B 方案）**：`composition` 注册 `Zotero.Notifier` 的 `item` 监听，**只有 `delete`
+  （彻底删除 / 合并 erase）才清理**，回收站 `trash` 不动；防抖 5 秒后调 `purgeOrphans()`。
+  注册失败只写日志。
+- **`purgeOrphans()`**：删掉键指向条目已不存在的记录，以及 DOI 在库里找不到条目的 `citations`；
+  `metrics` 不参与（期刊维度）。用 `backend.deleteRecord`（文件后端一次落盘）。
+- **一次性清理**：启动时若 `noteSync.orphansPurged` 未置位，跑一次并置位（本机预期 2 条）。
+  另留了命令行脚本 `scripts/purge-orphan-records.mjs`（dry-run 默认、`--apply` 写入前备份、
+  检测到 Zotero 运行会拒绝）。
+- **合并重复条目的影响（已答复用户）**：子笔记跟随迁移，主条目下短暂两条镜像笔记（下次 push 自动收敛）；
+  重复条目的记录因 itemKey 消失而变无归属 → 靠本版的删除级联清理。
+- 验证：`note-sync` 9/9；笔记相关 28 条全绿；全量 1576 通过 / 6 条既有基线失败。
+
 ## 2026-11-10：0.3.167 库级笔记归到一个容器条目（期刊信息 / 设置分开）
 
 - **旧布局**：一条独立笔记（tag `paper-enricher-data-library`，实测 748.7 KB）同时装 `records`（孤儿引文/期刊指标）

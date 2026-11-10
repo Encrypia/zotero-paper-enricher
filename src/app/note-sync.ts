@@ -19,7 +19,7 @@ const yieldToEventLoop = (): Promise<void> => new Promise(resolve => {
   timer.unref?.();
 });
 
-export interface NotePushStats { notes: number; written: number; skipped: number; records: number; orphans: number }
+export interface NotePushStats { notes: number; written: number; skipped: number; records: number; orphans: number; skippedOrphans: number }
 export interface NotePullStats { notes: number; applied: number; kept: number; conflicts: string[]; protectedKeys: string[] }
 
 export interface NoteSync {
@@ -30,6 +30,8 @@ export interface NoteSync {
   pull(): Promise<NotePullStats>;
   /** 记录写入后调用：合并成一次延后写入，避免每条记录都 save 一次。 */
   schedule(delayMs?: number): void;
+  /** 条目被彻底删除后调用：延后清理无归属记录。 */
+  schedulePurge(delayMs?: number): void;
   /** 删除本库全部镜像笔记，返回删除条数。 */
   cleanup(): Promise<number>;
   /** 库级笔记：孤儿记录 + 设置快照。 */
@@ -38,6 +40,8 @@ export interface NoteSync {
   pushSettings(): Promise<{ written: boolean; conflicts: string[] }>;
   /** 只从库级笔记还原设置。 */
   pullSettings(): Promise<{ applied: boolean; conflicts: string[] }>;
+  /** 清理无归属记录（条目已删/被合并、或作品从不在库）。 */
+  purgeOrphans(): Promise<{ removed: number; byKind: Record<string, number> }>;
   mirror(): NoteMirror;
 }
 
@@ -72,6 +76,7 @@ export function createNoteSync(options: {
   const mirror = createNoteMirror(options.zotero);
   const now = options.now ?? (() => new Date().toISOString());
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let purgeTimer: ReturnType<typeof setTimeout> | null = null;
 
   const libraries = (): number[] => {
     const all = options.zotero.Libraries?.getAll?.() ?? [];
@@ -161,11 +166,11 @@ export function createNoteSync(options: {
 
     async push() {
       const records = await readRecords();
-      const stats: NotePushStats = { notes: 0, written: 0, skipped: 0, records: records.length, orphans: 0 };
+      const stats: NotePushStats = { notes: 0, written: 0, skipped: 0, records: records.length, orphans: 0, skippedOrphans: 0 };
       const libraryId = options.zotero.Libraries?.userLibraryID ?? 1;
       const index = await indexOf(libraryId);
       const perItem = new Map<RuntimeItem, MirroredRecord[]>();
-      const orphans: StoredRecordEnvelope[] = [];
+      const journalRecords: StoredRecordEnvelope[] = [];
 
       for (const record of records) {
         // 摘要正文已经写在条目的 abstractNote 字段里（Zotero 自己同步），笔记里再存一份是纯冗余。
@@ -176,10 +181,15 @@ export function createNoteSync(options: {
           updatedAt: record.updatedAt ?? now(),
           payload: record.payload as Record<string, unknown>,
         };
+        // 期刊指标是期刊维度的数据：全部进库级「期刊信息」，不再散落到论文笔记里。
+        if (record.kind === 'metrics') { journalRecords.push(record); continue; }
         const hosts = hostsOf(entry, index);
-        if (!hosts.length) { orphans.push(record); continue; }
-        // 共享记录（同一 DOI 的引文、同一期刊的指标）会匹配到多个条目：
-        // 只让 itemKey 最小的那个条目当"所有者"，否则同一份数据会在多个笔记里重复（实测多占约 5 MB）。
+        if (!hosts.length) {
+          // 无归属记录（条目已删/被合并，或作品从不在库）不写进笔记：库级只放期刊信息与设置。
+          stats.skippedOrphans += 1;
+          continue;
+        }
+        // 同一 DOI 的引文图会匹配到多个条目：只让 itemKey 最小的那个当所有者，避免重复。
         const targets = isSharedRecord(record.kind) ? [ownerOf(hosts)] : hosts;
         for (const host of targets) perItem.set(host, [...(perItem.get(host) ?? []), entry]);
       }
@@ -199,19 +209,41 @@ export function createNoteSync(options: {
         if (processed % 20 === 0) await yieldToEventLoop();
       }
 
-      const library = await this.pushLibrary(libraryId, orphans.map(record => ({
+      const library = await this.pushLibrary(libraryId, journalRecords.map(record => ({
         kind: record.kind, key: record.key,
         schemaVersion: record.schemaVersion ?? '1.0.0',
         updatedAt: record.updatedAt ?? now(),
         payload: record.payload as Record<string, unknown>,
       })));
-      stats.orphans = orphans.length;
+      stats.orphans = journalRecords.length;
       if (library) {
         stats.notes += 1;
         if (library.written) stats.written += 1; else stats.skipped += 1;
       }
 
       return stats;
+    },
+
+    /**
+     * 清理无归属记录（一次性维护动作）。
+     *
+     * "无归属"= 记录键指向的条目已不存在，或引文记录的 DOI 在库里找不到任何条目。
+     * 只删插件自己的记录，不动 Zotero 条目；删除失败会在结果里反映为 0。
+     */
+    async purgeOrphans() {
+      const libraryId = options.zotero.Libraries?.userLibraryID ?? 1;
+      const index = await indexOf(libraryId);
+      const records = await readRecords();
+      const byKind: Record<string, number> = {};
+      let removed = 0;
+      for (const record of records) {
+        if (!isOrphan(record, index)) continue;
+        const deleted = await options.backend.deleteRecord(record.kind, record.key);
+        if (!deleted) continue;
+        removed += 1;
+        byKind[record.kind] = (byKind[record.kind] ?? 0) + 1;
+      }
+      return { removed, byKind };
     },
 
     /** 库级笔记：孤儿记录 + 设置/界面偏好/词库。 */
@@ -277,6 +309,17 @@ export function createNoteSync(options: {
       (timer as { unref?: () => void }).unref?.();
     },
 
+    /** 条目被彻底删除后调用：延后清理无归属记录（合并/删除会连续触发多次）。 */
+    schedulePurge(delayMs = 5000) {
+      if (!options.enabled()) return;
+      if (purgeTimer) clearTimeout(purgeTimer);
+      purgeTimer = setTimeout(() => {
+        purgeTimer = null;
+        void this.purgeOrphans().catch(() => undefined);
+      }, delayMs);
+      (purgeTimer as { unref?: () => void }).unref?.();
+    },
+
     async cleanup() {
       let removed = 0;
       for (const libraryId of libraries()) {
@@ -295,6 +338,16 @@ export function createNoteSync(options: {
       return removed;
     },
   };
+
+  /** 无归属判定：条目键指向的条目不存在，或引文 DOI 在库里没有条目。 */
+  function isOrphan(record: StoredRecordEnvelope, index: HostIndex): boolean {
+    if (record.kind === 'metrics') return false;
+    if (record.kind === 'citations') {
+      const doi = normalizeDoi(record.key.split('|')[0]!.replace(/^doi:/, ''));
+      return !doi || !(index.byDoi.get(doi)?.length);
+    }
+    return !index.byItem.has(record.key);
+  }
 
   /** 共享记录只写一份：按 itemKey 排序取第一个，保证多台机器选出同一个所有者。 */
   function ownerOf(hosts: RuntimeItem[]): RuntimeItem {
