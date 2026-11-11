@@ -524,6 +524,18 @@ describe('推荐窗口：请求构造与状态标注', () => {
     await controller.importCandidate(third.key, { collectionId: 'COLL0001' });
     const withCollection = mock.recorder.calls.filter(call => call.service === 'storage' && call.method === 'addItemFromIdentity').at(-1)?.args;
     assert.deepEqual(withCollection?.[1], { libraryId: 1, collectionKey: 'COLL0001' });
+
+    // 3) 换到另一个文献库：目标为 null，并把库 ID 传给 storage。
+    const other = recommendation({ title: '候选四' });
+    mock.services.recommendations.recommend = async () => succeeded([other], provenance);
+    controller.setContext({ seeds: seeds.map(item => ({ item })) });
+    await controller.run();
+    const fourth = controller.state.candidates[0];
+    assert.ok(fourth);
+    await controller.importCandidate(fourth.key, { libraryId: 2, collectionId: null });
+    const crossLibrary = mock.recorder.calls.filter(call => call.service === 'storage' && call.method === 'addItemFromIdentity').at(-1)?.args;
+    assert.equal(crossLibrary?.[1], null, '另一个文献库不带收藏夹');
+    assert.deepEqual(crossLibrary?.[3], { libraryId: 2 }, '目标文库传给 storage');
   });
 });
 

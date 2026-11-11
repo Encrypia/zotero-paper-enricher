@@ -304,11 +304,14 @@ export function createUiBridge(options: UiBridgeOptions) {
         }
       },
       aiItems: toAiWindowItems(materials),
-      // 引文网络的「加入收藏夹」下拉：库内打开也要能选任意收藏夹。
-      collections: contribution.window === 'recommend' && libraryID !== null
-        ? (options.zotero.Collections?.getByLibrary?.(libraryID, false, false) ?? [])
-          .map(collection => ({ libraryId: libraryID, collectionKey: collection.key, name: collection.name }))
+      // 引文网络的「加入文献库」下拉：列出可写入的文库，默认选中当前文库。
+      libraries: contribution.window === 'recommend'
+        ? (options.zotero.Libraries?.getAll?.() ?? []).map(library => ({
+            libraryId: library.libraryID,
+            name: library.name?.trim() || `文库 ${library.libraryID}`,
+          }))
         : [],
+      currentLibraryId: libraryID,
       refreshLocalFacts: async (item:ItemRef)=>inspectLocalItem(options.zotero,item),
       supportsItem: async (item: ItemRef) => isSupportedItemType((await inspectLocalItem(options.zotero, item)).itemType),
       loadAiMaterial: async (item: ItemRef, useFulltext: boolean, materialCtx: JobContext) => {

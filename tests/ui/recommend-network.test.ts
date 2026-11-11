@@ -25,6 +25,15 @@ test('有向边忠于理由，双向与重复证据去重；间接关系不伪�
   assert.equal(graph.nodes[0]!.associationCount,0,'种子徽标不计候选文献');
 });
 
+test('热门（Top）期刊候选标记 is-hot，其余候选为蓝色',()=>{
+  const hot=candidate({key:'HOT',work:createWorkIdentity({doi:'10.1000/hot',title:'热门期刊',year:2022}),reasonFacts:[{kind:'top_journal',direction:null,count:null,relatedItemKeys:[]}]});
+  const plain=candidate({key:'PLAIN',work:createWorkIdentity({doi:'10.1000/plain',title:'普通期刊',year:2022}),reasonFacts:[]});
+  const graph=buildRecommendationNetwork({seeds:[seed('S1')],visibleCount:2,candidates:[hot,plain]});
+  assert.equal(graph.nodes.find(n=>n.id==='candidate:HOT')!.hot,true);
+  assert.equal(graph.nodes.find(n=>n.id==='candidate:PLAIN')!.hot,false);
+  assert.equal(graph.nodes.find(n=>n.selected)!.hot,false,'已选文献不按热门上色');
+});
+
 test('缺失端点或方向标为未知，不按 count 猜测关系；单种子落在圆心',()=>{
   const graph=buildRecommendationNetwork({seeds:[seed('S1',null)],visibleCount:1,candidates:[candidate({citationCount:null,reasonFacts:[{kind:'cited_by_collection_item',direction:'references',count:5,relatedItemKeys:[]}]})]});
   assert.equal(graph.edges.length,0);assert.equal(graph.unresolvedFacts,1);
@@ -99,7 +108,7 @@ test('点击节点与选择框切换实际详情和连线，不触发 AI 或导�
   const {services}=createMockServices();
   services.recommendations.recommend=async()=>succeeded([{work:createWorkIdentity({doi:'10.1000/c',title:'真实返回的标题',year:2023}),rank:1,totalScore:0,scoreParts:[{name:'cited_by',weight:1,rawValue:128,normalizedValue:1}],reasons:[{kind:'cited_by_collection_item',direction:'references',count:1,relatedItemKeys:['S1']}],algorithmVersion:'test',missingData:[],coverageNotes:['来源分页未完成'],statusFlags:[]}],fixtureProvenance());
   const controller=createRecommendController({services,preferences:createMemoryPreferenceStore()});controller.setContext({seeds:[seed('S1')]});
-  const view=createNetworkView(doc.asDomDocument(),controller);view.render();await controller.run();
+  const view=createNetworkView(doc.asDomDocument(),controller,{libraries:[{libraryId:1,name:'My Library'},{libraryId:2,name:'Group Lib'}],currentLibraryId:1});view.render();await controller.run();
   // 图上默认只有已选文献；选中右栏某篇候选后，图上才出现那一篇。
   view.select('candidate:10.1000/c');view.render();
   const host=doc.getElementById('citation-network')!,detail=doc.getElementById('network-detail')!;
@@ -110,7 +119,17 @@ test('点击节点与选择框切换实际详情和连线，不触发 AI 或导�
   // 库内打开（没有目标收藏夹）也能加入文献库；右侧另有收藏夹下拉。
   const actions=doc.getElementById('import-actions')!;
   assert.equal(actions.buttonByText('加入文献库')!.disabled,false,'无目标收藏夹也能加入文献库');
-  assert.ok(actions.findAll(n=>n.className==='import-collection').length,'应有收藏夹下拉');
+  // 文献库下拉：触发器 + 向上弹出的选项列表。
+  const trigger=actions.findAll(n=>n.className==='library-trigger')[0]!;
+  assert.ok(trigger,'应有文献库下拉');
+  assert.match(trigger.textContent??'',/My Library/,'默认显示当前文库名');
+  assert.equal(actions.findAll(n=>n.className.includes('library-popup'))[0]!.hidden,true,'默认收起');
+  trigger.fire('click');
+  const popup=actions.findAll(n=>n.className.includes('library-popup'))[0]!;
+  assert.equal(popup.hidden,false,'点一下就展开');
+  const items=popup.findAll(n=>n.className.includes('library-item'));
+  assert.equal(items.length,2,'列出两个文库');
+  assert.equal(items[0]!.getAttribute('aria-selected'),'true','默认选中当前文库');
   view.render();assert.equal(doc.getElementById('network-selection')!.value,'candidate:10.1000/c');
   const picker=doc.getElementById('network-selection')!;picker.value=buildRecommendationNetwork(controller.state).nodes[0]!.id;picker.fire('change');
   assert.ok(detail.findAll(n=>n.textContent.includes('已选文献')).length);

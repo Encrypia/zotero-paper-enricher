@@ -7,11 +7,25 @@ const SVG='http://www.w3.org/2000/svg';
 const count=(n:number|null)=>n===null?'未知':n.toLocaleString();
 
 /** 无 CDN、无额外服务调用；与列表复用同一批真实推荐结果。 */
-export function createNetworkView(doc:DomDocument,controller:RecommendController,options:{collections?: readonly {libraryId:number;collectionKey:string;name:string}[]}={}):{render():void;select(id:string|null):void} {
-  const host=doc.getElementById('citation-network');
-  const detail=doc.getElementById('network-detail');
-  const picker=doc.getElementById('network-selection');
-  const collections=options.collections??[];
+export function createNetworkView(
+  doc: DomDocument,
+  controller: RecommendController,
+  options: {
+    /** 可写入的文库列表；默认选中当前文库。 */
+    libraries?: readonly { libraryId: number; name: string }[];
+    /** 打开窗口时所在的文库（默认目标）。 */
+    currentLibraryId?: number | null;
+  } = {},
+): { render(): void; select(id: string | null): void } {
+  const host = doc.getElementById('citation-network');
+  const detail = doc.getElementById('network-detail');
+  const picker = doc.getElementById('network-selection');
+  const libraries = options.libraries ?? [];
+  /** 导入目标文库；undefined 表示还没选，用当前文库。 */
+  let targetLibrary: number | null | undefined;
+  let pickerOpen = false;
+  const defaultLibraryId = (): number | null =>
+    controller.state.collection?.libraryId ?? options.currentLibraryId ?? libraries[0]?.libraryId ?? null;
   let activeId:string|null=null;
   const svgElement=(tag:string,attrs:Record<string,string|number>,text?:string):DomElement=>{
     const element=doc.createElementNS?.(SVG,tag) ?? doc.createElement(tag);
@@ -44,7 +58,7 @@ export function createNetworkView(doc:DomDocument,controller:RecommendController
       const near=edge.from===activeId||edge.to===activeId;
       const path=svgElement('path',{d:`M${a.x+dx/len*(a.radius+2)},${a.y+dy/len*(a.radius+2)} L${b.x-dx/len*(b.radius+5)},${b.y-dy/len*(b.radius+5)}`,class:near?'citation-edge is-connected':'citation-edge','marker-end':'url(#network-arrow)','data-from':edge.from,'data-to':edge.to});svg.append(path);
     }
-    for(const node of layout.nodes){const group=svgElement('g',{transform:`translate(${node.x},${node.y})`,class:`paper-node ${node.selected?'is-seed':'is-candidate'}${node.id===activeId?' is-active':''}${linked.has(node.id)?' is-neighbor':''}`,role:'button',tabindex:0,'aria-pressed':String(node.id===activeId),'aria-label':`${node.title}，${node.selected?'已选':'候选'}，${node.year??'年份未知'}，被引 ${count(node.citationCount)}，关联 ${count(node.associationCount)} 篇已选`,'data-node-id':node.id});
+    for(const node of layout.nodes){const group=svgElement('g',{transform:`translate(${node.x},${node.y})`,class:`paper-node ${node.selected?'is-seed':node.hot?'is-hot':'is-candidate'}${node.id===activeId?' is-active':''}${linked.has(node.id)?' is-neighbor':''}`,role:'button',tabindex:0,'aria-pressed':String(node.id===activeId),'aria-label':`${node.title}，${node.selected?'已选':node.hot?'热门期刊候选':'候选'}，${node.year??'年份未知'}，被引 ${count(node.citationCount)}，关联 ${count(node.associationCount)} 篇已选`,'data-node-id':node.id});
       group.append(svgElement('title',{},`${node.title}\n🔥 热度 ${node.heat ?? '未知'} · 🔗 关联度 ${node.relevance ?? '未知'}\n被引 ${count(node.citationCount)} 次 · 关联 ${count(node.associationCount)} 篇已选`));
       group.append(svgElement('circle',{r:node.radius+3,class:'selection-ring'}));
       group.append(svgElement('circle',{r:node.radius,class:`paper-circle${node.citationCount===null?' unknown-count':''}`}));
@@ -77,7 +91,7 @@ export function createNetworkView(doc:DomDocument,controller:RecommendController
     renderImportActions(active);
   }
 
-  /** 加入文献库 + 收藏夹下拉：都在详情框里，始终可用（库内打开也能直接入文献库）。 */
+  /** 加入文献库 + 文献库下拉：都在详情框里，始终可用（库内打开也能直接入文献库）。 */
   function renderImportActions(active: NetworkNode): void {
     const actions = doc.getElementById('import-actions');
     if (!actions) return;
@@ -86,25 +100,45 @@ export function createNetworkView(doc:DomDocument,controller:RecommendController
     if (!candidate) return;
     const imported = controller.state.importedKeys.includes(candidate.key);
     const blocked = imported || candidate.status === 'in_current_collection';
-    const collectionPicker = createElement(doc, 'select', { className: 'import-collection' });
-    collectionPicker.setAttribute('aria-label', '选择要加入的收藏夹');
-    const none = createElement(doc, 'option', { text: '仅加入文献库' });
-    none.value = '';
-    collectionPicker.append(none);
-    for (const entry of collections) {
-      const option = createElement(doc, 'option', { text: entry.name || entry.collectionKey });
-      option.value = entry.collectionKey;
-      if (controller.state.collection?.collectionKey === entry.collectionKey) option.setAttribute('selected', 'selected');
-      collectionPicker.append(option);
-    }
-    collectionPicker.disabled = blocked;
+    if (targetLibrary === undefined) targetLibrary = defaultLibraryId();
     const button = createElement(doc, 'button', { text: imported ? '已加入' : '加入文献库' });
     button.disabled = blocked;
     button.addEventListener('click', () => {
       button.disabled = true;
-      void controller.importCandidate(candidate.key, { collectionId: collectionPicker.value || null }).finally(() => render());
+      void controller.importCandidate(candidate.key, { libraryId: targetLibrary ?? null, collectionId: null }).finally(() => render());
     });
-    actions.append(button, collectionPicker);
+    actions.append(button);
+
+    // 文献库下拉：向上弹出，避免贴窗口底部被裁掉；选项用普通元素，样式完全可控。
+    const picker = createElement(doc, 'div', { className: 'library-picker' });
+    const current = libraries.find(entry => entry.libraryId === targetLibrary);
+    const trigger = createElement(doc, 'button', { className: 'library-trigger', text: `${current?.name ?? '选择文献库'} ▾` });
+    trigger.setAttribute('type', 'button');
+    trigger.setAttribute('aria-haspopup', 'listbox');
+    trigger.setAttribute('aria-expanded', String(pickerOpen));
+    trigger.disabled = blocked;
+    trigger.addEventListener('click', () => { pickerOpen = !pickerOpen; render(); });
+    const popup = createElement(doc, 'div', { className: `library-popup${pickerOpen ? ' is-open' : ''}` });
+    popup.setAttribute('role', 'listbox');
+    popup.hidden = !pickerOpen;
+    for (const entry of libraries) {
+      const selectedOption = entry.libraryId === targetLibrary;
+      const option = createElement(doc, 'div', { className: `library-item${selectedOption ? ' is-selected' : ''}`, text: entry.name });
+      option.setAttribute('role', 'option');
+      option.setAttribute('tabindex', '0');
+      option.setAttribute('aria-selected', String(selectedOption));
+      option.setAttribute('data-library-id', String(entry.libraryId));
+      const choose = (): void => { targetLibrary = entry.libraryId; pickerOpen = false; render(); };
+      option.addEventListener('click', choose);
+      option.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault?.();
+        choose();
+      });
+      popup.append(option);
+    }
+    picker.append(trigger, popup);
+    actions.append(picker);
   }
   picker?.addEventListener('change',()=>{activeId=picker.value;render();});
   return {render,select};

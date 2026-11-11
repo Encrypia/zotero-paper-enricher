@@ -1,5 +1,20 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-11：0.4.9 热门期刊红色 + 文献库下拉（向上弹出）
+
+- **配色**：`NetworkNode.hot` 由候选 `reasonFacts` 里的 `top_journal` 决定；`paper-node.is-hot` 用红色
+  （`#c62828` / 深色 `#ff6b6b` + 淡红填充），其余候选保持蓝色，已选文献仍为绿色。
+- **文献库下拉**：`import-actions` 里由原生 `<select>` 改为自绘 `button.library-trigger` +
+  `div.library-popup`（`bottom:100%` 向上弹出、`background:Canvas`、悬停/选中高亮、键盘可选）。
+  原生 select 在 chrome 窗口里出现「透明字体、无法选中」的问题就此消失。
+  `.detail-box` 改 `overflow:visible`，`.detail-text` 自己滚动，避免菜单被裁。
+- **换库导入**：`StorageService.addItemFromIdentity` 增加可选第四参数 `{ libraryId }`；
+  storage 用 `target?.libraryId ?? options?.libraryId ?? null` 解析目标库。
+  控制器 `importCandidate(key, { libraryId, collectionId })`：省略 → 用窗口目标；`collectionId` 空 → 只入库；
+  指定另一库 → 该库新建（收藏夹不跨库）。
+  文库列表由 `app/ui.ts` 用 `Zotero.Libraries.getAll()` 读出，经窗口参数 `libraries` / `currentLibraryId` 传入。
+- 验证：全量 1591 通过 / 6 失败（既有基线）；新增热门配色、下拉展开/默认选中、换库导入的断言。
+
 ## 2026-11-11：0.4.8 网络节点间距放大 1.5 倍
 
 - `layoutRecommendationNetwork` 的格位间距改为 `(2×最大半径 + 8) × 1.5`，缩放下限同步改为

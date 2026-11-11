@@ -25,8 +25,10 @@ export interface RecommendWindowArguments {
   seeds?: RecommendSeedInput[];
   includeSubcollections?: boolean;
   batchSize?: number;
-  /** 可导入的收藏夹列表（由接线层从 Zotero 读取）；空数组时只能「仅加入文献库」。 */
-  collections?: Array<{ libraryId: number; collectionKey: string; name: string }>;
+  /** 可写入的文献库列表（由接线层从 Zotero 读取）。 */
+  libraries?: Array<{ libraryId: number; name: string }>;
+  /** 当前文献库（下拉默认选中）。 */
+  currentLibraryId?: number | null;
 }
 
 export interface RecommendWindowOptions {
@@ -63,7 +65,10 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
   // 只有一个动作按钮：第一次点开始寻找，之后每点一次在右栏尾部追加一批。
   const moreButton = requireElement(doc, 'btn-more');
   let selectedKey: string | null = null;
-  const network = createNetworkView(doc, controller, { collections: args.collections ?? [] });
+  const network = createNetworkView(doc, controller, {
+    libraries: args.libraries ?? [],
+    currentLibraryId: args.currentLibraryId ?? args.collection?.libraryId ?? null,
+  });
   win?.addEventListener('resize', () => network.render());
 
   const render = (): void => {

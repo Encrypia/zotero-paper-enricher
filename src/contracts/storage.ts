@@ -326,11 +326,17 @@ export interface StorageService {
   /** 全库移除某标签：先生成计划，用户按计划二次确认后才执行。 */
   planTagRemoval(tag: string, ctx: JobContext): Promise<ProviderResult<TagRemovalPlan>>;
   removeTag(plan: TagRemovalPlan, typedConfirmation: string, ctx: JobContext): Promise<ProviderResult<WriteOutcome>>;
-  /** 新建条目并加入目标收藏夹；已存在同标识条目时转为 linked_existing。 */
+  /**
+   * 新建条目并加入目标收藏夹；已存在同标识条目时转为 linked_existing。
+   *
+   * `options.libraryId` 用于「目标只有文库、没有收藏夹」的情况（`target` 传 null），
+   * 让用户可以指定把条目建到哪一个文库。
+   */
   addItemFromIdentity(
     identity: WorkIdentity,
     target: CollectionRef | null,
     ctx: JobContext,
+    options?: { libraryId?: number | null },
   ): Promise<ProviderResult<ItemAddOutcome>>;
   /** 条目已在库但不在目标收藏夹：直接加入，不新建条目。 */
   addExistingItemToCollection(

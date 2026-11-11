@@ -7,6 +7,8 @@ export interface NetworkNode {
   work: WorkIdentity;
   year: number | null;
   citationCount: number | null;
+  /** Top/热门期刊文献：网络里用红色表示，其余用蓝色。 */
+  hot: boolean;
   selected: boolean;
   candidate?: CandidateView;
   seed?: SeedView;
@@ -46,7 +48,7 @@ export function buildRecommendationNetwork(
     id: `seed:${itemRefKey(seed.item)}`, title: seed.identity?.title ?? seed.label,
     work: seed.identity ?? createWorkIdentity({item:seed.item,title:seed.label}),
     year: validYear(seed.identity?.year), citationCount: validCount(seed.citationsCount),
-    selected:true, seed, associationCount:0,
+    hot: false, selected:true, seed, associationCount:0,
   }));
   const selectedNodes = [...nodes];
   const edges: NetworkEdge[] = [];
@@ -62,6 +64,8 @@ export function buildRecommendationNetwork(
     if (selectedNodes.some(seed => identityMatches(seed.work,candidate.work))) continue;
     const node: NetworkNode = {id:`candidate:${candidate.key}`,title:candidate.work.title ?? candidate.key,
       work:candidate.work,year:validYear(candidate.work.year),citationCount:validCount(candidate.citationCount),
+      // 热门（Top）期刊文献：推荐理由里有 top_journal 就算。
+      hot:(candidate.reasonFacts??[]).some(fact=>fact.kind==='top_journal'),
       selected:false,candidate,associationCount:0};
     nodes.push(node);
     let missing = candidate.reasonFacts === undefined;

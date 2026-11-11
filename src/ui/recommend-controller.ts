@@ -207,7 +207,7 @@ export interface RecommendController {
   refreshSeeds(): Promise<RecommendWindowState>;
   planImport(key: string): string | null;
   /** target.collectionId ???/null = ????????? = ????????????? */
-  importCandidate(key: string, target?: { collectionId?: string | null }): Promise<RecommendWindowState>;
+  importCandidate(key: string, target?: { libraryId?: number | null; collectionId?: string | null }): Promise<RecommendWindowState>;
   cancel(): void;
   dispose(): void;
 }
@@ -463,17 +463,26 @@ export function createRecommendController(options: RecommendControllerOptions): 
       if (!candidate) return null;
       return describeImportPlan(candidate);
     },
-    async importCandidate(key, target?: { collectionId?: string | null }) {
+    async importCandidate(key, target?: { libraryId?: number | null; collectionId?: string | null }) {
       const candidate = state.candidates.find((entry) => entry.key === key);
       if (!candidate) return state;
       /**
-       * 目标收藏夹：
-       * - 传 `collectionId`（'' 或 null）= 只加入文献库、不放进任何收藏夹；
-       * - 不传 = 用窗口打开时的目标收藏夹；
-       * - 两者都没有也能导入——条目直接进文献库，这是「在文献库中打开」时的默认行为。
+       * 目标：
+       * - `libraryId` 省略 → 用打开窗口时的目标收藏夹（或默认库）；
+       * - `collectionId` 为空串/null → 只加入该文库、不放进任何收藏夹；
+       * - 指定了另一个文库 → 只在该文库新建条目（收藏夹不跨库）。
        */
-      const requested = target?.collectionId === undefined ? state.collection : target.collectionId ? { libraryId: state.collection?.libraryId ?? options.libraryId ?? 1, collectionKey: target.collectionId } : null;
-      const collection = requested;
+      const libraryId = target?.libraryId ?? state.collection?.libraryId ?? options.libraryId ?? 1;
+      const sameLibraryAsCollection = !state.collection || state.collection.libraryId === libraryId;
+      const collection = target?.collectionId
+        ? { libraryId, collectionKey: target.collectionId }
+        : target === undefined && state.collection
+          ? state.collection
+          : null;
+      if (target === undefined && state.collection && !sameLibraryAsCollection) {
+        // 理论上不会发生：collectionId 与 libraryId 同时给出时会走上面的分支。
+        push(warningMessage('目标收藏夹与文库不一致，已改为只加入文库。'));
+      }
       jobCounter += 1;
       const ctx = makeContext(`pe-ui-import-${jobCounter}`, new AbortController().signal);
       try {
@@ -482,9 +491,9 @@ export function createRecommendController(options: RecommendControllerOptions): 
             ? await options.services.storage.addExistingItemToCollection(candidate.work.item, collection, ctx)
             : await options.services.storage.addItemFromIdentity(candidate.work, collection, ctx)
           : candidate.work.item
-            // 已在文库的条目：目标只是「进文献库」，已经满足。
+            // 已在文库的条目：目标只是「进文库」，已经满足。
             ? { value: { status: 'linked_existing' as const }, error: null }
-            : await options.services.storage.addItemFromIdentity(candidate.work, null, ctx);
+            : await options.services.storage.addItemFromIdentity(candidate.work, null, ctx, { libraryId });
         if (!result.value) {
           push(errorMessage(`导入失败：${result.error?.message ?? '服务未返回结果'}`));
         } else {

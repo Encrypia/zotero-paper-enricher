@@ -1124,7 +1124,7 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
       });
     },
 
-    async addItemFromIdentity(identity, target, ctx) {
+    async addItemFromIdentity(identity, target, ctx, targetOptions) {
       return run('storage', ctx, async () => {
         const provenance = localProvenance(ctx, 'add-item');
         const strongFields = strongIdentifierFields(identity);
@@ -1134,7 +1134,7 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
             provenance,
           );
         }
-        const libraryId = await resolveTargetLibrary(target?.libraryId ?? null);
+        const libraryId = await resolveTargetLibrary(target?.libraryId ?? targetOptions?.libraryId ?? null);
         if (libraryId === null) {
           return failed<ItemAddOutcome>(
             createProviderError({ message: '没有可写入的文库', provider: 'storage' }),
