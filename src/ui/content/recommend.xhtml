@@ -2,11 +2,11 @@
 <html class="pe-plugin-window" xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
 <head>
 <meta charset="utf-8"/>
-<title>引文网络发现</title>
+<title>引文网络</title>
 <style>
 :root{color-scheme:light dark}
-body{font:message-box;line-height:1.4;margin:0;padding:16px 18px 28px;color:CanvasText;background:Canvas}
-h1{font-size:1.45em;margin:0 0 6px}h2{font-size:1.1em;margin:14px 0 6px}
+body{font:message-box;line-height:1.4;margin:0;padding:14px 16px;color:CanvasText;background:Canvas;height:100vh;box-sizing:border-box;display:flex;flex-direction:column;gap:10px}
+h1{font-size:1.3em;margin:0;flex:0 0 auto}h2{font-size:1.1em;margin:14px 0 6px}
 .top{position:sticky;top:0;background:Canvas;padding-bottom:8px;border-bottom:1px solid color-mix(in srgb, CanvasText 20%, Canvas);z-index:2}
 .status-line{font-weight:400;overflow-wrap:anywhere}
 .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
@@ -30,23 +30,21 @@ h1,h2,h3,h4,strong,b,th,label,select,option{font-weight:400}
 a{color:inherit}
 input{accent-color:auto}
 html.pe-plugin-window table tbody tr > td.recommend-reasons{white-space:normal;overflow:visible;overflow-wrap:anywhere}
-.discover-layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:stretch;min-height:70vh}
-.discover-main{display:flex;flex-direction:column;min-width:0;gap:8px}
-.discover-head{flex:0 0 auto}
-.network-stage{flex:1 1 auto;min-height:260px;display:flex;flex-direction:column;min-width:0}
-.discover-side{display:flex;flex-direction:column;gap:8px;min-width:0;height:70vh;border-left:1px solid color-mix(in srgb,CanvasText 18%,Canvas);padding-left:14px}
-.discover-side h2{font-size:1.05em;margin:0}
-.candidate-list{flex:1 1 auto;overflow:auto;display:flex;flex-direction:column;gap:6px;min-height:0}
-.candidate{border:1px solid color-mix(in srgb,CanvasText 18%,Canvas);border-radius:6px;padding:6px 8px;cursor:pointer;background:Canvas}
+.citation-layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:stretch;height:calc(100vh - 76px);min-height:420px}
+.citation-main{display:flex;flex-direction:column;gap:10px;min-width:0;min-height:0}
+.network-body{flex:1 1 auto;min-height:220px;overflow:auto;border:1px solid color-mix(in srgb,CanvasText 18%,Canvas);border-radius:6px}
+.citation-side{display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0}
+.candidate-list{flex:1 1 auto;overflow-y:auto;display:flex;flex-direction:column;gap:6px;min-height:0;padding-right:2px}
+.candidate{flex:0 0 auto;border:1px solid color-mix(in srgb,CanvasText 18%,Canvas);border-radius:6px;padding:6px 8px;cursor:pointer;background:Canvas}
 .candidate:hover{border-color:color-mix(in srgb,CanvasText 45%,Canvas)}
 .candidate[aria-selected="true"]{border-color:CanvasText;box-shadow:inset 0 0 0 1px CanvasText}
 .candidate .candidate-title{display:block;overflow-wrap:anywhere;word-break:break-word}
 .candidate .candidate-meta{display:block;color:GrayText;font-size:.85em;margin-top:2px;overflow-wrap:anywhere}
 .more-button{flex:0 0 auto;width:100%}
-.detail-bar{flex:0 0 auto;max-height:32vh;overflow:auto;border-top:1px solid color-mix(in srgb,CanvasText 18%,Canvas);padding-top:8px}
-.detail-bar h2{font-size:1.02em;margin:2px 0}
+.detail-bar{flex:0 0 auto;max-height:34vh;overflow:auto;border-top:1px solid color-mix(in srgb,CanvasText 18%,Canvas);padding-top:8px;overflow-wrap:anywhere}
+.detail-bar h2{font-size:1.05em;margin:0 0 4px}
 .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
-.network-legend{display:flex;gap:14px;flex-wrap:wrap;margin:6px 0}
+#citation-network{min-height:220px}
 .seed-legend{color:light-dark(#137553,#78d9aa)}.candidate-legend{color:light-dark(#2164bd,#83b8ff)}
 #citation-network{flex:1 1 auto;overflow:auto;min-height:240px;border:1px solid color-mix(in srgb,CanvasText 18%,Canvas);border-radius:6px}
 .citation-map{display:block;color:CanvasText;font:inherit}
@@ -62,48 +60,26 @@ html.pe-plugin-window table tbody tr > td.recommend-reasons{white-space:normal;o
 .paper-node.is-neighbor .selection-ring{stroke:color-mix(in srgb,CanvasText 35%,Canvas)}
 .link-badge{fill:CanvasText}.citation-map .badge-text{fill:Canvas;font-weight:500}
 #network-detail{overflow-wrap:anywhere}
-#network-detail h2{margin-top:6px}#network-detail .relation-button{display:block;text-align:left;white-space:normal;margin:6px 0;max-width:100%}
+#network-detail h2{margin-top:6px}
 #network-selection{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-#network-coverage{color:GrayText;font-size:.9em;margin:10px 0}
-summary{cursor:pointer;margin:12px 0}
-@media(max-width:950px){.discover-layout{grid-template-columns:1fr}.discover-side{height:auto;border-left:0;border-top:1px solid color-mix(in srgb,CanvasText 18%,Canvas);padding-left:0;padding-top:10px}}
+@media(max-width:950px){.citation-layout{grid-template-columns:1fr;height:auto}.citation-side{max-height:52vh}}
 </style>
 <link rel="stylesheet" href="chrome://paper-enricher/content/controls.css"/>
 </head>
 <body>
-<div class="discover-layout">
-<section class="discover-main" aria-label="引文网络">
-<div class="discover-head">
-<h1>引文网络发现</h1>
-<p class="status-line" id="config-status" role="status" aria-live="polite">正在载入…</p>
-<div class="toolbar">
-<button id="btn-run" type="button" class="primary">发现关联文献</button>
-<button id="btn-cancel" type="button" disabled="disabled">停止</button>
-<span id="import-preview" role="status" aria-live="polite"></span>
-</div>
-<div class="network-legend"><span class="seed-legend">● 已选文献</span><span class="candidate-legend">○ 候选文献</span><span>横轴：年份</span><span>节点面积：被引量</span><span>徽标：关联的已选篇数</span></div>
-</div>
-<div class="network-stage">
-<div id="citation-network"></div>
-<p id="network-coverage"></p>
+<h1>引文网络</h1>
+<div class="citation-layout">
+<section class="citation-main" aria-label="引文网络">
+<div id="citation-network" class="network-body"></div>
 <label class="visually-hidden" for="network-selection">查看文献</label>
 <select id="network-selection" aria-label="选择文献查看详情"></select>
-</div>
-<div id="network-detail" class="detail-bar" aria-live="polite" aria-label="文献详情"></div>
+<div id="network-detail" class="detail-bar" aria-live="polite" aria-label="文献详细信息"></div>
 </section>
-<aside class="discover-side" aria-label="推荐文献">
-<h2>推荐文献 <span id="candidate-count" class="muted"></span></h2>
+<aside class="citation-side" aria-label="推荐文献">
 <div id="candidate-list" class="candidate-list"></div>
 <button id="btn-more" type="button" class="more-button">推荐文献</button>
 </aside>
 </div>
-<details>
-<summary>本次依据</summary>
-<table class="header-fit-table" aria-label="推荐依据文献">
-<thead><tr><th scope="col">标题</th><th scope="col" data-min-width="72"><span class="column-heading">摘要</span></th><th scope="col"><span class="column-heading">参考文献</span></th><th scope="col"><span class="column-heading">被引文献</span></th><th scope="col"><span class="column-heading">关键词</span></th></tr></thead>
-<tbody id="seeds"></tbody>
-</table>
-</details>
 <script src="chrome://paper-enricher/content/recommend-window.js"></script>
 </body>
 </html>

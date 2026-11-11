@@ -58,29 +58,25 @@ export function createNetworkView(doc:DomDocument,controller:RecommendController
       group.addEventListener('click',()=>choose(node));group.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();choose(node);}});svg.append(group);
     }
     host.append(svg);
-    const note=doc.getElementById('network-coverage');
-    if(note)note.textContent=`仅显示已加载数据中核实的引用关系；候选之间的关系未扩展，纵向不表示数值。${graph.unresolvedFacts?` ${graph.unresolvedFacts} 条事实缺少明确端点或方向，未画线。`:''} 徽标只计算与已选文献的直接关联，不含自身；被引量未知时显示固定大小的虚线节点。`;
     if(!active)return;
-    detail.append(createElement(doc,'p',{text:active.selected?'● 已选文献':`○ 候选文献 · ${active.candidate?.statusLabel??''}`,className:'network-kind'}));
+    // 详细信息：与「条目补全」的详情行一致——标题、年份/期刊/被引/关联篇数、作者、DOI、推荐理由、导入。
     detail.append(createElement(doc,'h2',{text:active.title}));
-    detail.append(createElement(doc,'p',{text:`${active.year??'年份未知'} · 被引 ${count(active.citationCount)} 次 · 关联 ${count(active.associationCount)} 篇已选文献`}));
-    detail.append(createElement(doc,'p',{text:[active.work.authors.join('、'),active.work.journal.title,active.work.doi?`DOI: ${active.work.doi}`:null].filter(Boolean).join(' · ')}));
-    const source=active.seed?.citationSource;
-    if(active.seed)detail.append(createElement(doc,'p',{text:`被引来源：${source??'未知'} · 更新：${active.seed.citationFetchedAt??'未知'}`}));
+    detail.append(createElement(doc,'p',{text:[
+      active.year===null?'年份未知':String(active.year),
+      active.work.journal.title,
+      `被引 ${count(active.citationCount)}`,
+      `关联 ${count(active.associationCount)} 篇已选文献`,
+      active.selected?'已选文献':active.candidate?.statusLabel,
+    ].filter(Boolean).join(' · ')}));
+    const authors=active.work.authors.join('、');
+    if(authors||active.work.doi)detail.append(createElement(doc,'p',{text:[active.work.doi?`DOI: ${active.work.doi}`:null,authors].filter(Boolean).join(' · ')}));
     if(active.candidate){const c=active.candidate;
       detail.append(createElement(doc,'p',{text:c.reasons.join('；')||'暂无可用关系说明'}));
-      detail.append(createElement(doc,'p',{text:[...c.coverage,...c.missing,`推荐结果时间：${c.provenance?.fetchedAt??'未知'}`].join('；'),className:'muted'}));
       const imported=controller.state.importedKeys.includes(c.key);
       const button=createElement(doc,'button',{text:imported?'已加入收藏夹':'加入当前收藏夹'});
       button.disabled=imported||c.status==='in_current_collection'||!controller.state.collection;
       button.addEventListener('click',()=>{button.disabled=true;void controller.importCandidate(c.key).finally(()=>render());});detail.append(button);
     }
-    const relationTitle=createElement(doc,'h3',{text:'直接引用关系'});detail.append(relationTitle);
-    const related=graph.edges.filter(e=>e.from===active.id||e.to===active.id);
-    if(!related.length)detail.append(createElement(doc,'p',{text:'当前已加载数据中暂无可绘制的直接关系。'}));
-    for(const edge of related){const target=graph.nodes.find(n=>n.id===(edge.from===active.id?edge.to:edge.from))!;
-      const button=createElement(doc,'button',{text:`${edge.from===active.id?'引用 →':'被引用于 ←'} ${target.title}`,className:'relation-button'});
-      button.addEventListener('click',()=>choose(target));detail.append(button);}
   }
   picker?.addEventListener('change',()=>{activeId=picker.value;render();});
   return {render,select};

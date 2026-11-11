@@ -51,7 +51,7 @@ test('同一年密集节点分行，节点及标签留在绘图区内',()=>{
 });
 
 test('点击节点与选择框切换实际详情和连线，不触发 AI 或导入；追加批次保留选择',async()=>{
-  const doc=new FakeDocument();for(const id of ['citation-network','network-detail','network-selection','network-coverage'])doc.addElement(id);
+  const doc=new FakeDocument();for(const id of ['citation-network','network-detail','network-selection'])doc.addElement(id);
   const {services}=createMockServices();
   services.recommendations.recommend=async()=>succeeded([{work:createWorkIdentity({doi:'10.1000/c',title:'真实返回的标题',year:2023}),rank:1,totalScore:0,scoreParts:[{name:'cited_by',weight:1,rawValue:128,normalizedValue:1}],reasons:[{kind:'cited_by_collection_item',direction:'references',count:1,relatedItemKeys:['S1']}],algorithmVersion:'test',missingData:[],coverageNotes:['来源分页未完成'],statusFlags:[]}],fixtureProvenance());
   const controller=createRecommendController({services,preferences:createMemoryPreferenceStore()});controller.setContext({seeds:[seed('S1')]});
@@ -60,12 +60,11 @@ test('点击节点与选择框切换实际详情和连线，不触发 AI 或导�
   const node=host.findAll(n=>n.getAttribute('data-node-id')==='candidate:10.1000/c')[0]!;
   assert.ok(node);node.fire('click');
   assert.ok(detail.findAll(n=>n.textContent==='真实返回的标题').length);
-  assert.ok(detail.findAll(n=>n.textContent.includes('被引 128 次')).length);
-  assert.ok(detail.findAll(n=>n.textContent.includes('来源分页未完成')).length);
+  assert.ok(detail.findAll(n=>n.textContent.includes('被引 128')).length);
   assert.equal(detail.buttonByText('加入当前收藏夹')!.disabled,true,'无目标收藏夹不可导入');
   view.render();assert.equal(doc.getElementById('network-selection')!.value,'candidate:10.1000/c');
   const picker=doc.getElementById('network-selection')!;picker.value=buildRecommendationNetwork(controller.state).nodes[0]!.id;picker.fire('change');
-  assert.ok(detail.findAll(n=>n.textContent==='● 已选文献').length);
+  assert.ok(detail.findAll(n=>n.textContent.includes('已选文献')).length);
   const seedNode=host.findAll(n=>n.getAttribute('data-node-id')===picker.value)[0]!;seedNode.fire('keydown',{key:'Enter'});
   controller.dispose();
 });

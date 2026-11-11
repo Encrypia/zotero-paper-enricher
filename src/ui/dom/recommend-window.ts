@@ -4,7 +4,7 @@ import { truncate } from '../display.js';
 import type { RecommendController, SeedMetrics } from '../recommend-controller.js';
 import type { DomDocument, DomWindow } from './dom-types.js';
 import { currentDocument, currentWindow, requireElement } from './dom-types.js';
-import { createElement, fitHeaderColumns, setStatusLine } from './shared.js';
+import { createElement } from './shared.js';
 import { createNetworkView } from './recommend-network.js';
 
 /**
@@ -56,70 +56,30 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
     });
   }
 
-  const status = requireElement(doc, 'config-status');
-  const seedsBody = requireElement(doc, 'seeds');
-  const expandedSeeds = new Set<string>();
-  const fitHeaders = () => fitHeaderColumns(doc, 'seeds');
-  fitHeaders();
-  win?.addEventListener('load', fitHeaders);
-  win?.addEventListener('resize', fitHeaders);
   const candidateList = requireElement(doc, 'candidate-list');
-  const candidateCount = doc.getElementById('candidate-count');
-  const runButton = requireElement(doc, 'btn-run');
-  // 名字仍叫「推荐文献」：每点一次在右栏尾部追加一批（10 篇）。
+  // 只有一个动作按钮：第一次点开始寻找，之后每点一次在右栏尾部追加一批。
   const moreButton = requireElement(doc, 'btn-more');
-  const importPreview = requireElement(doc, 'import-preview');
   let selectedKey: string | null = null;
   const network = createNetworkView(doc, controller);
   win?.addEventListener('resize', () => network.render());
-  const cancelButton = doc.getElementById('btn-cancel');
-  cancelButton?.addEventListener('click', () => controller.cancel());
 
   const render = (): void => {
     const state = controller.state;
-    const seedText = `种子 ${state.seeds.length} 篇`;
-    const collectionText = state.collection
-      ? `目标收藏夹 ${state.collection.collectionKey}${state.includeSubcollections ? '（含子收藏夹）' : ''}`
-      : '未确定目标收藏夹';
-    // 窗口不再显示消息列表：失败原因直接接在状态行末尾。
-    const lastMessage = state.messages.at(-1);
-    const errorText = lastMessage ? ` · ${lastMessage.text}` : '';
-    setStatusLine(
-      status,
-      `${seedText} · ${collectionText} · 每批 ${state.batchSize} 条 · 已显示 ${state.visibleCount}/${state.candidates.length}${errorText}`,
-    );
-    runButton.disabled = state.phase === 'running' || (!state.collection && !state.seeds.length);
-    const shown = state.candidates.slice(0, state.visibleCount);
-    const remaining = state.candidates.length - shown.length;
-    moreButton.disabled = state.phase === 'running' || (!state.hasMore && remaining <= 0);
-    moreButton.textContent = state.hasMore || remaining > 0 ? `推荐文献（再来 ${state.batchSize} 篇）` : '暂无更多推荐';
-    if (candidateCount) candidateCount.textContent = shown.length ? `已显示 ${shown.length}${state.hasMore || remaining > 0 ? '+' : ''}` : '';
-    if(cancelButton)cancelButton.disabled=state.phase!=='running';
-    network.render();
-
-    seedsBody.replaceChildren();
-    for (const [index, seed] of state.seeds.entries()) {
-      const key = `${seed.item.libraryId}/${seed.item.itemKey}`;
-      const tr = doc.createElement('tr');
-      tr.setAttribute('data-key', key);
-      tr.setAttribute('data-row-parity', index % 2 ? 'odd' : 'even');
-      const title = options.resolveTitle?.(seed.item) ?? seed.label;
-      const titleCell = createElement(doc, 'td', { text: truncate(title, 90) }); titleCell.title = title;
-      tr.append(titleCell);
-      const count = (value: number | null | undefined, unit = '') => value === null || value === undefined ? '—' : `${value}${unit}`;
-      for (const value of [count(seed.abstractCharacters), count(seed.referencesCount), count(seed.citationsCount), count(seed.keywordCount)]) tr.append(createElement(doc, 'td', { text: value }));
-      const detail = createElement(doc, 'tr', { className: 'detail-row' });
-      detail.setAttribute('data-row-parity', index % 2 ? 'odd' : 'even');
-      const cell = createElement(doc, 'td', { text: title }); cell.setAttribute('colspan', '5'); detail.append(cell);
-      detail.hidden = !expandedSeeds.has(key); tr.setAttribute('data-expanded', detail.hidden ? 'false' : 'true');
-      tr.addEventListener('click', () => {
-        detail.hidden = !detail.hidden;
-        if (detail.hidden) expandedSeeds.delete(key); else expandedSeeds.add(key);
-        tr.setAttribute('data-expanded', detail.hidden ? 'false' : 'true');
-      });
-      seedsBody.append(tr, detail);
+    if (state.phase === 'running') {
+      moreButton.disabled = true;
+      moreButton.textContent = '正在寻找匹配文献…';
+    } else {
+      const shown = state.candidates.slice(0, state.visibleCount);
+      const remaining = state.candidates.length - shown.length;
+      const hasMore = state.hasMore || remaining > 0;
+      moreButton.disabled = !hasMore && shown.length > 0;
+      moreButton.textContent = !shown.length ? '推荐文献' : hasMore ? `推荐文献（再来 ${state.batchSize} 篇）` : '暂无更多推荐';
+      // 失败原因不再单独占一行：挂在按钮提示上，鼠标停一下就能看到。
+      const lastMessage = state.messages.at(-1);
+      moreButton.title = lastMessage?.text ?? '';
     }
-
+    network.render();
+    const shown = state.candidates.slice(0, state.visibleCount);
     candidateList.replaceChildren();
     if (!shown.length) {
       candidateList.append(createElement(doc, 'p', {
@@ -146,8 +106,6 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
       if (reasons) card.title = reasons;
       const pick = (): void => {
         selectedKey = candidate.key;
-        // 选中后先给出导入预览，再在网络与底部详情里高亮该文献。
-        importPreview.textContent = controller.planImport(candidate.key) ?? '';
         network.select(candidate.key);
         render();
       };
@@ -161,10 +119,11 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
     }
   };
 
-  runButton.addEventListener('click', () => {
-    void controller.run();
+  moreButton.addEventListener('click', () => {
+    if (controller.state.phase === 'running') return;
+    if (!controller.state.candidates.length) void controller.run();
+    else controller.nextBatch();
   });
-  moreButton.addEventListener('click', () => controller.nextBatch());
 
   const unsubscribe = controller.subscribe(() => render());
   render();
