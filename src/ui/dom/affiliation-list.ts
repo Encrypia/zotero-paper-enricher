@@ -42,25 +42,65 @@ export function mountAffiliationList(doc:DomDocument,args:AffiliationListEditor)
 
     const suggest = doc.createElement('div');
     suggest.className = 'country-suggest';
-    suggest.hidden = true;
+    // XHTML 文档里 `className` 可能不生效：同时写 class 属性。
+    suggest.setAttribute('class', 'country-suggest');
     suggest.setAttribute('role', 'listbox');
+    setOpen(false);
     let matches: Array<{ code: string; label: string }> = [];
     let active = -1;
+
+    /**
+     * 显示/隐藏：同时改 `hidden` 属性与行内 `display`。
+     *
+     * chrome 窗口是 XHTML 文档，`element.hidden` 在某些情况下不会反映到属性，
+     * 光靠它会出现「下拉存在但看不见 / 永远显示」两种怪现象。
+     */
+    function setOpen(open: boolean): void {
+      if (open) suggest.removeAttribute('hidden');
+      else suggest.setAttribute('hidden', '');
+      suggest.hidden = !open;
+      const style = suggest.style as unknown as Record<string, string>;
+      style.display = open ? 'block' : 'none';
+      box.setAttribute('aria-expanded', String(open));
+    }
+
+    /**
+     * 把下拉放到输入框下方。
+     *
+     * 表格在可滚动容器里，`absolute` 会被父级 `overflow` 裁掉；
+     * 有 `getBoundingClientRect` 时改用 `fixed`，跳出裁剪。
+     */
+    const positionIt = (): void => {
+      const rect = (box as unknown as { getBoundingClientRect?(): { left: number; bottom: number; width: number } })
+        .getBoundingClientRect?.();
+      if (!rect) return;
+      const style = suggest.style as unknown as Record<string, string>;
+      style.position = 'fixed';
+      style.zIndex = '9999';
+      style.left = `${Math.round(rect.left)}px`;
+      style.top = `${Math.round(rect.bottom) + 2}px`;
+      style.width = `${Math.max(180, Math.round(rect.width))}px`;
+      style.right = 'auto';
+      style.maxHeight = '198px';
+    };
 
     const paint = () => {
       suggest.replaceChildren();
       if (!matches.length) {
         const empty = doc.createElement('div');
         empty.className = 'country-empty';
+        empty.setAttribute('class', 'country-empty');
         empty.textContent = '没有匹配的国家';
         suggest.append(empty);
-        suggest.hidden = false;
+        setOpen(true);
         box.setAttribute('aria-expanded', 'false');
+        positionIt();
         return;
       }
       matches.forEach((match, index) => {
         const option = doc.createElement('div');
         option.className = `country-option${index === active ? ' active' : ''}`;
+        option.setAttribute('class', `country-option${index === active ? ' active' : ''}`);
         option.setAttribute('role', 'option');
         option.setAttribute('data-code', match.code);
         option.textContent = match.label;
@@ -68,15 +108,14 @@ export function mountAffiliationList(doc:DomDocument,args:AffiliationListEditor)
         option.addEventListener('mousedown', event => { event.preventDefault(); choose(match); });
         suggest.append(option);
       });
-      suggest.hidden = false;
-      box.setAttribute('aria-expanded', 'true');
+      setOpen(true);
+      positionIt();
     };
     const hide = () => {
       matches = [];
       active = -1;
       suggest.replaceChildren();
-      suggest.hidden = true;
-      box.setAttribute('aria-expanded', 'false');
+      setOpen(false);
     };
 
     const choose = (match: { code: string; label: string }) => {
@@ -131,6 +170,9 @@ export function mountAffiliationList(doc:DomDocument,args:AffiliationListEditor)
 
     box.addEventListener('input', search);
     box.addEventListener('focus', expanded);
+    // 有些情况下聚焦事件不一定到（例如窗口已在该输入框上）：点一下也展开。
+    box.addEventListener('click', expanded);
+    box.addEventListener('mousedown', expanded);
     box.addEventListener('blur', accept);
     box.addEventListener('keydown', event => {
       const key = event.key;

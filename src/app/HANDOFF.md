@@ -1,5 +1,14 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-11：0.4.19 修好国家下拉「看不见」
+
+- 根因：① 只靠 `element.hidden` 控制显隐，chrome 是 XHTML 文档，属性不总映射；
+  ② 下拉 `position:absolute` 在表格单元格里，被外层 `overflow:auto` 的列表容器裁掉。
+- 修法：`setOpen()` 同时改 `hidden` 属性与行内 `style.display`；`positionIt()` 用
+  `getBoundingClientRect()` 改成 `position:fixed; z-index:9999`；`focus/click/mousedown` 都会展开；
+  `className` 之外再写 `class` 属性。
+- 验证：全量 1599 通过 / 6 失败（既有基线）；国家列表 UI 10 项 + 机构列表集成 4 项通过。
+
 ## 2026-11-11：0.4.18 国家下拉按新准则重做
 
 - `country-options.ts`：代码表 ~90 → **完整 ISO 3166-1 alpha-2（249）**；新增 `allCountryOptions()`。
