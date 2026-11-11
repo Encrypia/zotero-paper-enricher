@@ -31,7 +31,7 @@ test('输入中文名即可搜索：输入「德」出现德国，点一下即�
  germany.fire('mousedown');
  assert.equal(input.value,'德国（DE）','选中后输入框留下规范写法');
  assert.equal(suggest(0).hidden,true,'选中后收起候选');
- assert.equal(row(0).children[2]!.textContent,'德国（DE）','显示名称列同步更新');
+ assert.equal(row(0).children.length,3,'只剩编号/国家/操作三列');
  const saved=await save();
  assert.deepEqual([saved?.[0]!.countryCode,saved?.[0]!.countryName],['DE','']);
  assert.equal(countryInput(0).value,'德国（DE）');
@@ -46,9 +46,24 @@ test('也能按两位代码和英文名搜索，回车即选中第一项',async(
  assert.equal(suggest(0).hidden,false);
  countryInput(0).fire('keydown',{key:'Enter'});
  assert.equal(countryInput(0).value,'德国（DE）');
- assert.equal(row(0).children[2]!.textContent,'德国（DE）');
+ assert.deepEqual([row(0).children.length,countryInput(0).value],[3,'德国（DE）']);
  const saved=await save();
  assert.equal(saved?.[0]!.countryCode,'DE');
+ dispose();
+});
+
+test('输入不存在的国家也有下拉选项，回车一定有反应',async()=>{
+ const {dispose,save,countryInput,suggest,options,type,doc}=mount('country',[{originalKey:'',institutionName:'',countryCode:'',countryName:'',rorId:''}]);
+ type(0,'Atlantis');
+ assert.equal(suggest(0).hidden,false,'不匹配时也要弹出下拉');
+ const custom=options(0).find(option=>option.getAttribute('data-custom')==='true')!;
+ assert.ok(custom,'应提供「使用自定义名称」选项');
+ assert.match(custom.textContent??'',/Atlantis/);
+ countryInput(0).fire('keydown',{key:'Enter'});
+ assert.equal(countryInput(0).value,'Atlantis','回车后输入框保留自定义名称');
+ assert.match(doc.getElementById('status')!.textContent??'',/自定义国家名称/,'状态行给出反馈');
+ const saved=await save();
+ assert.deepEqual([saved?.[0]!.countryCode,saved?.[0]!.countryName],['','Atlantis']);
  dispose();
 });
 
@@ -57,7 +72,7 @@ test('下拉里没有的国家照旧可自由输入，存成自定义名称且�
  addRow();
  type(0,'Atlantis');
  countryInput(0).fire('blur');
- assert.equal(row(0).children[2]!.textContent,'Atlantis','自定义名称显示在只读列');
+ assert.equal(countryInput(0).value,'Atlantis','自定义名称留在输入框');
  let saved=await save();
  assert.deepEqual([saved?.[0]!.countryCode,saved?.[0]!.countryName],['','Atlantis']);
 
@@ -77,7 +92,7 @@ test('已有代码打开时输入框显示规范名，不会一进来就弹候�
 });
 
 test('方向键在候选间移动，Esc 取消并恢复原值',async()=>{
- const {dispose,countryInput,options,type,row}=mount('country',[{originalKey:'DE',institutionName:'',countryCode:'DE',countryName:'',rorId:''}]);
+ const {dispose,countryInput,options,type}=mount('country',[{originalKey:'DE',institutionName:'',countryCode:'DE',countryName:'',rorId:''}]);
  type(0,'国');
  const count=options(0).length;
  assert.ok(count>1,`「国」应匹配多个国家：${count}`);
@@ -87,7 +102,7 @@ test('方向键在候选间移动，Esc 取消并恢复原值',async()=>{
  countryInput(0).fire('keydown',{key:'Escape'});
  assert.equal(countryInput(0).value,'德国（DE）','Esc 恢复原值');
  countryInput(0).fire('blur');
- assert.equal(row(0).children[2]!.textContent,'德国（DE）');
+ assert.equal(countryInput(0).value,'德国（DE）');
  dispose();
 });
 
