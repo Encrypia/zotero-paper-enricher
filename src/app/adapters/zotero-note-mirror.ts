@@ -495,21 +495,27 @@ export function createNoteMirror(zotero: RuntimeZotero, options: { maxChars?: nu
       // 默认标题不入哈希：老笔记的哈希保持不变，避免升级后整库重写。
       ...(options.title && options.title !== NOTE_TITLE ? { title: options.title } : {}),
     }));
+    const existing = options.notes
+      .map(note => ({ note, raw: rawOf(note) }))
+      .filter((entry): entry is { note: NoteRuntimeItem; raw: ParsedNoteBody } => Boolean(entry.raw))
+      .sort((left, right) => left.raw.part - right.raw.part);
+    /**
+     * 内容哈希没变就直接返回：**编码之前**判断，省掉 base64 + gzip。
+     *
+     * 哈希覆盖内容本身，所以哈希相同必然段数相同；因此只要现有各段都带同一个哈希
+     * 且序号连续、总数一致，就可以确认这条笔记不需要重写。
+     */
+    const complete = existing.length > 0
+      && existing[0]!.raw.total === existing.length
+      && existing.every((entry, index) => entry.raw.part === index + 1 && entry.raw.hash === hash);
+    if (complete) return { written: false, noteId: existing[0]!.note.id, reason: '内容未变化' };
+
     const body = await encodePayload({
       format: NOTE_FORMAT, schema: NOTE_SCHEMA, host: data.host, writtenAt: options.writtenAt, records: data.records,
       ...(settings ? { settings } : {}),
     }, gzipApi);
     const chunks = splitText(body.text, maxChars);
     const total = chunks.length;
-
-    const existing = options.notes
-      .map(note => ({ note, raw: rawOf(note) }))
-      .filter((entry): entry is { note: NoteRuntimeItem; raw: ParsedNoteBody } => Boolean(entry.raw))
-      .sort((left, right) => left.raw.part - right.raw.part);
-    // 判等只看内容哈希与段结构：`writtenAt` 是说明性字段，不该触发重写。
-    const unchanged = existing.length === total
-      && existing.every((entry, index) => entry.raw.total === total && entry.raw.part === index + 1 && entry.raw.hash === hash);
-    if (unchanged) return { written: false, noteId: existing[0]!.note.id, reason: '内容未变化' };
 
     // 复用已有笔记（按序号），多余的删掉，缺的新建。
     const ordered = [...existing].sort((left, right) => left.raw.part - right.raw.part);

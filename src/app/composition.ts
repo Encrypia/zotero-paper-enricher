@@ -402,8 +402,8 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       if (property === 'putRecord') {
         return async (record: Parameters<StorageBackend['putRecord']>[0]) => {
           const result = await target.putRecord(record);
-          // 记录变化后防抖推送，避免每条记录都 save 一次笔记。
-          noteSyncRef?.schedule();
+          // 摘要正文写在 abstractNote 字段里（Zotero 自己同步），笔记里不存 → 变更后无需推送。
+          if (record.kind !== 'abstract') noteSyncRef?.schedule();
           return result;
         };
       }
@@ -1122,6 +1122,8 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
           notifier?.registerObserver?.({
             notify(event, type) {
               if (type !== 'item') return;
+              // 条目新增/删除/移入回收站都会让条目索引过期：先失效，再按需清理无归属记录。
+              noteSyncRef?.invalidateIndex?.();
               // 回收站（trash）保留数据，只有彻底删除（delete / erase）才清理。
               if (event !== 'delete') return;
               noteSyncRef?.schedulePurge();

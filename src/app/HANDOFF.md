@@ -1,5 +1,15 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-11：0.4.14 笔记写入只重算变化的那条
+
+- **哈希前置**：`zotero-note-mirror.writeInto()` 先算内容哈希；若现有各段的 `hash/part/total`
+  与新内容一致，直接返回「内容未变化」，**不再 base64+gzip**（原来先编码再比对）。
+- **索引缓存**：`note-sync.indexOf()` 结果缓存 30 秒（`INDEX_TTL_MS`），新增 `NoteSync.invalidateIndex()`；
+  composition 的 `Zotero.Notifier` 监听在 `item` 事件上先失效索引，再决定是否 `schedulePurge`。
+- **跳过无意义推送**：`putRecord` 钩子里 `kind === 'abstract'` 不排推送（摘要记录不进笔记）。
+- 沿用上版：推送重叠保护、5 秒防抖、索引遍历每 100 条让出事件循环。
+- 验证：全量 1594 通过 / 6 失败（既有基线）；笔记层 31 项定向测试全过。
+
 ## 2026-11-11：0.4.13 性能修复（Zotero 卡死）
 
 - **引文网络种子池上限**：`app/ui.ts` 新增 `RECOMMEND_SEED_LIMIT = 40`，整库/大收藏夹打开时

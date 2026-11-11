@@ -64,6 +64,8 @@ export interface NoteSync {
   schedule(delayMs?: number): void;
   /** 条目被彻底删除后调用：延后清理无归属记录。 */
   schedulePurge(delayMs?: number): void;
+  /** 条目新建/删除后调用：丢掉条目索引缓存。 */
+  invalidateIndex(): void;
   /** 删除本库全部镜像笔记，返回删除条数。 */
   cleanup(): Promise<number>;
   /** 库级笔记：孤儿记录 + 设置快照。 */
@@ -111,6 +113,9 @@ export function createNoteSync(options: {
   /** 正在推送：重叠调用只记标记，避免同时计算全库。 */
   let pushing = false;
   let pushAgain = false;
+  /** 条目索引缓存：每次推送都重建要遍历上千条目，改成带 TTL 的缓存。 */
+  let indexCache: { libraryId: number; at: number; index: HostIndex } | null = null;
+  const INDEX_TTL_MS = 30_000;
   let purgeTimer: ReturnType<typeof setTimeout> | null = null;
 
   const libraries = (): number[] => {
@@ -120,6 +125,7 @@ export function createNoteSync(options: {
   };
 
   const indexOf = async (libraryId: number): Promise<HostIndex> => {
+    if (indexCache && indexCache.libraryId === libraryId && Date.now() - indexCache.at < INDEX_TTL_MS) return indexCache.index;
     const index: HostIndex = { byItem: new Map(), byDoi: new Map(), byJournal: new Map() };
     const ids = (await options.zotero.Items?.getAll?.(libraryId, true, false, true)) ?? [];
     let seen = 0;
@@ -134,8 +140,12 @@ export function createNoteSync(options: {
       const journals = [...normalizeIssn(item.getField('ISSN')), item.getField('publicationTitle')?.trim().toLowerCase()].filter((value): value is string => Boolean(value));
       for (const journal of journals) index.byJournal.set(journal, [...(index.byJournal.get(journal) ?? []), item]);
     }
+    indexCache = { libraryId, at: Date.now(), index };
     return index;
   };
+
+  /** ???????????????????????? DOI/????? */
+  const invalidateIndex = (): void => { indexCache = null; };
 
   const readRecords = async (): Promise<StoredRecordEnvelope[]> => {
     const out: StoredRecordEnvelope[] = [];
@@ -374,6 +384,10 @@ export function createNoteSync(options: {
     },
 
     /** 条目被彻底删除后调用：延后清理无归属记录（合并/删除会连续触发多次）。 */
+    invalidateIndex() {
+      invalidateIndex();
+    },
+
     schedulePurge(delayMs = 5000) {
       if (!options.enabled()) return;
       if (purgeTimer) clearTimeout(purgeTimer);
