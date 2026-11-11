@@ -7,10 +7,11 @@ const SVG='http://www.w3.org/2000/svg';
 const count=(n:number|null)=>n===null?'未知':n.toLocaleString();
 
 /** 无 CDN、无额外服务调用；与列表复用同一批真实推荐结果。 */
-export function createNetworkView(doc:DomDocument,controller:RecommendController):{render():void;select(id:string|null):void} {
+export function createNetworkView(doc:DomDocument,controller:RecommendController,options:{collections?: readonly {libraryId:number;collectionKey:string;name:string}[]}={}):{render():void;select(id:string|null):void} {
   const host=doc.getElementById('citation-network');
   const detail=doc.getElementById('network-detail');
   const picker=doc.getElementById('network-selection');
+  const collections=options.collections??[];
   let activeId:string|null=null;
   const svgElement=(tag:string,attrs:Record<string,string|number>,text?:string):DomElement=>{
     const element=doc.createElementNS?.(SVG,tag) ?? doc.createElement(tag);
@@ -72,11 +73,38 @@ export function createNetworkView(doc:DomDocument,controller:RecommendController
     if(authors||active.work.doi)detail.append(createElement(doc,'p',{text:[active.work.doi?`DOI: ${active.work.doi}`:null,authors].filter(Boolean).join(' · ')}));
     if(active.candidate){const c=active.candidate;
       detail.append(createElement(doc,'p',{text:c.reasons.join('；')||'暂无可用关系说明'}));
-      const imported=controller.state.importedKeys.includes(c.key);
-      const button=createElement(doc,'button',{text:imported?'已加入收藏夹':'加入当前收藏夹'});
-      button.disabled=imported||c.status==='in_current_collection'||!controller.state.collection;
-      button.addEventListener('click',()=>{button.disabled=true;void controller.importCandidate(c.key).finally(()=>render());});detail.append(button);
     }
+    renderImportActions(active);
+  }
+
+  /** 加入文献库 + 收藏夹下拉：都在详情框里，始终可用（库内打开也能直接入文献库）。 */
+  function renderImportActions(active: NetworkNode): void {
+    const actions = doc.getElementById('import-actions');
+    if (!actions) return;
+    actions.replaceChildren();
+    const candidate = active.candidate;
+    if (!candidate) return;
+    const imported = controller.state.importedKeys.includes(candidate.key);
+    const blocked = imported || candidate.status === 'in_current_collection';
+    const collectionPicker = createElement(doc, 'select', { className: 'import-collection' });
+    collectionPicker.setAttribute('aria-label', '选择要加入的收藏夹');
+    const none = createElement(doc, 'option', { text: '仅加入文献库' });
+    none.value = '';
+    collectionPicker.append(none);
+    for (const entry of collections) {
+      const option = createElement(doc, 'option', { text: entry.name || entry.collectionKey });
+      option.value = entry.collectionKey;
+      if (controller.state.collection?.collectionKey === entry.collectionKey) option.setAttribute('selected', 'selected');
+      collectionPicker.append(option);
+    }
+    collectionPicker.disabled = blocked;
+    const button = createElement(doc, 'button', { text: imported ? '已加入' : '加入文献库' });
+    button.disabled = blocked;
+    button.addEventListener('click', () => {
+      button.disabled = true;
+      void controller.importCandidate(candidate.key, { collectionId: collectionPicker.value || null }).finally(() => render());
+    });
+    actions.append(button, collectionPicker);
   }
   picker?.addEventListener('change',()=>{activeId=picker.value;render();});
   return {render,select};

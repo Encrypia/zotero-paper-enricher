@@ -1,5 +1,20 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-11：0.4.7 库内打开也能导入 + 收藏夹下拉 + 三区域边框
+
+- **修复**：`importCandidate()` 原来在 `!state.collection` 时直接拒绝，导致文献库中打开时按钮永远灰。
+  现在签名是 `importCandidate(key, target?: { collectionId?: string | null })`：
+  - 省略 `target` → 用窗口目标收藏夹；`collectionId` 为空 → **只加入文献库**（`addItemFromIdentity(work, null)`）；
+  - 已在文库的候选（`work.item`）在「仅加入文献库」目标下直接标记已加入，不重复建条目；
+  - 只有「已在当前收藏夹」或刚导入过才禁用。
+  `RecommendControllerOptions.libraryId` 新增，用于没有目标收藏夹时确定文库。
+- **收藏夹下拉**：详情框新增 `#import-actions`，按钮 + `.import-collection` 下拉。
+  收藏夹列表由 `app/ui.ts` 用 `Zotero.Collections.getByLibrary(libraryID)` 读出，
+  经窗口参数 `collections` 传入 `mountRecommendWindow` → `createNetworkView(doc, controller, { collections })`。
+- **UI**：`.network-body` / `.citation-side` / `.detail-box` 各自 1px 全边框 + 圆角；
+  详情框拆成 `.detail-text`（文字）与 `.detail-actions`（按钮+下拉）。
+- 验证：全量 1590 通过 / 6 失败（既有基线）；新增库内导入与指定收藏夹的测试。
+
 ## 2026-11-11：0.4.6 网络图改为蜂窝（六边形）等距布局
 
 - 用户反馈「多篇已选文献时只有一篇在中间、旁边围一圈」不对；改为**按重要程度沿六边形层层展开**。

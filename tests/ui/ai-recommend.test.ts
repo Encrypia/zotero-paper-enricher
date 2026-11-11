@@ -491,6 +491,40 @@ describe('推荐窗口：请求构造与状态标注', () => {
     assert.equal(mock.recorder.countOf('storage', 'addItemFromIdentity'), 1);
     assert.deepEqual(controller.state.importedKeys.sort(), [existing.key, external.key].sort());
   });
+
+  it('在文献库中打开也能加入文献库；也可指定任意收藏夹', async () => {
+    const results = [recommendation({ title: '候选一', itemKey: 'X1' }), recommendation({ title: '候选二' })];
+    const mock = createMockServices({ recommendations: { recommend: async () => succeeded(results, provenance) } });
+    const controller = createRecommendController({
+      services: mock.services,
+      preferences: createMemoryPreferenceStore({ batchSize: 2 }),
+      now: () => FIXTURE_TIME,
+      // 从文献库打开：没有目标收藏夹（collection 为 null）。
+      initialCollection: null,
+      initialSeeds: seeds,
+      libraryId: 1,
+      createContext: (jobId, signal, onProgress) => createMockJobContext({ jobId, signal, reportProgress: onProgress }),
+    });
+    await controller.run();
+    const [existing, external] = controller.state.candidates;
+    assert.ok(existing && external);
+    // 1) 默认：只加入文献库（目标为 null）。
+    await controller.importCandidate(external.key);
+    assert.equal(mock.recorder.countOf('storage', 'addItemFromIdentity'), 1);
+    const callArgs = (method: string): unknown[] | undefined => mock.recorder.calls.find(call => call.service === 'storage' && call.method === method)?.args;
+    const firstCall = callArgs('addItemFromIdentity');
+    assert.equal(firstCall?.[1], null, '没选收藏夹时目标为 null');
+    // 2) 指定收藏夹：带上 collectionKey 再导入一次。
+    const another = recommendation({ title: '候选三' });
+    mock.services.recommendations.recommend = async () => succeeded([another], provenance);
+    controller.setContext({ seeds: seeds.map(item => ({ item })) });
+    await controller.run();
+    const third = controller.state.candidates[0];
+    assert.ok(third);
+    await controller.importCandidate(third.key, { collectionId: 'COLL0001' });
+    const withCollection = mock.recorder.calls.filter(call => call.service === 'storage' && call.method === 'addItemFromIdentity').at(-1)?.args;
+    assert.deepEqual(withCollection?.[1], { libraryId: 1, collectionKey: 'COLL0001' });
+  });
 });
 
 describe('AI 窗口：只补空缺', () => {

@@ -183,6 +183,8 @@ export interface RecommendControllerOptions {
   preferences: UiPreferenceStore;
   now?: () => string;
   initialCollection?: CollectionRef | null;
+  /** 默认库 ID；从文献库打开时用它决定导入目标。 */
+  libraryId?: number;
   initialSeeds?: readonly ItemRef[];
   /** 当前收藏夹内已收录的条目键（libraryId/itemKey），由接线层提供。 */
   collectionItemKeys?: readonly string[];
@@ -204,7 +206,8 @@ export interface RecommendController {
   /** 补齐种子的年份/题目/期刊/被引数（网络图与热度靠它们）。 */
   refreshSeeds(): Promise<RecommendWindowState>;
   planImport(key: string): string | null;
-  importCandidate(key: string): Promise<RecommendWindowState>;
+  /** target.collectionId ???/null = ????????? = ????????????? */
+  importCandidate(key: string, target?: { collectionId?: string | null }): Promise<RecommendWindowState>;
   cancel(): void;
   dispose(): void;
 }
@@ -460,21 +463,28 @@ export function createRecommendController(options: RecommendControllerOptions): 
       if (!candidate) return null;
       return describeImportPlan(candidate);
     },
-    async importCandidate(key) {
+    async importCandidate(key, target?: { collectionId?: string | null }) {
       const candidate = state.candidates.find((entry) => entry.key === key);
       if (!candidate) return state;
-      if (!state.collection) {
-        push(warningMessage('请先确定目标收藏夹，再导入推荐结果。'));
-        notify();
-        return state;
-      }
+      /**
+       * 目标收藏夹：
+       * - 传 `collectionId`（'' 或 null）= 只加入文献库、不放进任何收藏夹；
+       * - 不传 = 用窗口打开时的目标收藏夹；
+       * - 两者都没有也能导入——条目直接进文献库，这是「在文献库中打开」时的默认行为。
+       */
+      const requested = target?.collectionId === undefined ? state.collection : target.collectionId ? { libraryId: state.collection?.libraryId ?? options.libraryId ?? 1, collectionKey: target.collectionId } : null;
+      const collection = requested;
       jobCounter += 1;
       const ctx = makeContext(`pe-ui-import-${jobCounter}`, new AbortController().signal);
       try {
-        const result =
-          candidate.status === 'in_library_elsewhere' && candidate.work.item
-            ? await options.services.storage.addExistingItemToCollection(candidate.work.item, state.collection, ctx)
-            : await options.services.storage.addItemFromIdentity(candidate.work, state.collection, ctx);
+        const result = collection
+          ? candidate.status === 'in_library_elsewhere' && candidate.work.item
+            ? await options.services.storage.addExistingItemToCollection(candidate.work.item, collection, ctx)
+            : await options.services.storage.addItemFromIdentity(candidate.work, collection, ctx)
+          : candidate.work.item
+            // 已在文库的条目：目标只是「进文献库」，已经满足。
+            ? { value: { status: 'linked_existing' as const }, error: null }
+            : await options.services.storage.addItemFromIdentity(candidate.work, null, ctx);
         if (!result.value) {
           push(errorMessage(`导入失败：${result.error?.message ?? '服务未返回结果'}`));
         } else {

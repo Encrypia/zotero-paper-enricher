@@ -14,7 +14,6 @@ interface RecommendArgs {
 }
 
 const args = (currentWindow()?.arguments?.[0] as RecommendArgs | undefined) ?? null;
-
 if (!args?.services) {
   const doc = currentWindow()?.document;
   const status = doc?.getElementById('config-status');
