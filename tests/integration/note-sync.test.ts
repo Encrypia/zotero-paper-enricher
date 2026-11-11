@@ -29,7 +29,7 @@ test('推送：条目记录写进该条目的唯一笔记，无归属记录进�
   await backend.putRecord(record('metrics', '2041-1723', { journalKey: '2041-1723', metrics: [] }));
   await backend.putRecord(record('metrics', '9999-9999', { journalKey: '9999-9999', metrics: [] }));
 
-  const stats = await sync.push();
+  const stats = await sync.pushAll();
   assert.equal(stats.notes, 3, 'K1 / K2 各一条 + 库级一条');
   assert.equal(stats.orphans, 2, '两条期刊指标都进库级期刊信息');
   assert.equal(stats.written, 3);
@@ -47,7 +47,7 @@ test('推送：条目记录写进该条目的唯一笔记，无归属记录进�
   assert.ok(mirrored.data.records.citations, '按 DOI 匹配到的引文也在同一条笔记里');
   assert.equal(mirrored.data.records.metrics ?? null, null, '指标已改放库级期刊信息');
 
-  const again = await sync.push();
+  const again = await sync.pushAll();
   assert.equal(again.written, 0, '内容未变不重写');
   assert.equal(again.skipped, 3);
 
@@ -62,7 +62,7 @@ test('增量推送：只重建变更记录所属的笔记，不读全库', async
   const schedule = (f.sync as unknown as { schedule(delayMs?: number, touched?: { kind: string; key: string }): void });
   await f.backend.putRecord(record('affiliation', '1/K1', { affiliation: { institutions: [], countries: [], manualEdited: false } }));
   await f.backend.putRecord(record('ai_note', '1/K2', { variants: [] }));
-  const first = await f.sync.push();
+  const first = await f.sync.pushAll();
   assert.equal(first.notes, 2, '首次是全量：K1 / K2 各一条（没有期刊指标时不建库级笔记）');
 
   // 只改 K1：登记脏记录后再推，应只动 K1 一条笔记。
@@ -83,16 +83,22 @@ test('增量推送：只重建变更记录所属的笔记，不读全库', async
   assert.equal(affiliation?.payload?.affiliation?.manualEdited, true, '变更已写进 K1 的笔记');
 
   // 脏记录清空后再推，又回到全量（用于孤儿检查）。
-  const full = await f.sync.push();
-  assert.equal(full.notes, 2, '无脏记录时回到全量推送');
+  const full = await f.sync.pushAll();
+  assert.equal(full.notes, 2, '手动完整推送：仍然只处理应有的两条笔记');
   assert.equal(full.written, 0, '内容未变时不重写');
+
+  // 普通推送在没有脏记录时应什么都不做（全量只能手动触发）。
+  const idlePush = await f.sync.push();
+  assert.equal(idlePush.notes, 0, '没有变更时不做全量推送');
+  assert.equal(idlePush.written, 0);
+  assert.equal(idlePush.records, 0);
 });
 
 test('拉取：换一台机器（空库）能从笔记还原全部记录', async () => {
   const { zotero, backend, sync } = fixture();
   await backend.putRecord(record('affiliation', '1/K1', { affiliation: { institutions: [{ institutionName: 'Tsinghua' }], countries: ['CN'], manualEdited: false } }));
   await backend.putRecord(record('metrics', '2041-1723', { journalKey: '2041-1723', metrics: [] }));
-  await sync.push();
+  await sync.pushAll();
 
   const fresh = createMemoryStorageBackend();
   const restore = createNoteSync({ zotero, backend: fresh, enabled: () => true, now: () => '2026-11-10T02:00:00.000Z' });
@@ -110,7 +116,7 @@ test('拉取：换一台机器（空库）能从笔记还原全部记录', async
 test('拉取不覆盖本机更新与人工编辑过的机构', async () => {
   const { zotero, backend, sync } = fixture();
   await backend.putRecord(record('affiliation', '1/K1', { affiliation: { institutions: [{ institutionName: '来自笔记' }], countries: [], manualEdited: false } }, '2026-11-10T00:00:00.000Z'));
-  await sync.push();
+  await sync.pushAll();
 
   const local = createMemoryStorageBackend();
   // 本机更旧但是人工编辑：笔记里的自动结果不能覆盖它。
@@ -126,7 +132,7 @@ test('拉取不覆盖本机更新与人工编辑过的机构', async () => {
 test('摘要记录不写进笔记：正文已在 abstractNote 字段，由 Zotero 自己同步', async () => {
   const { zotero, backend, sync } = fixture();
   await backend.putRecord(record('abstract', '1/K1', { text: '摘要正文', provenance: null }));
-  const stats = await sync.push();
+  const stats = await sync.pushAll();
   assert.equal(stats.records, 1);
   assert.equal(stats.notes, 0, '只有摘要时不产生笔记');
   const k1 = await zotero.Items!.getByLibraryAndKeyAsync(1, 'K1');
@@ -143,7 +149,7 @@ test('共享记录只写一份：同一 DOI 的引文图只进 itemKey 最小的
   const backend = createMemoryStorageBackend();
   const sync = createNoteSync({ zotero, backend, enabled: () => true, now: () => '2026-11-10T01:00:00.000Z' });
   await backend.putRecord(record('citations', 'doi:10.1000/shared|citations', { format: 'doi-list-v1', direction: 'citations', doiList: ['10.1000/x'] }));
-  const stats = await sync.push();
+  const stats = await sync.pushAll();
   assert.equal(stats.notes, 1, '同一份引文图只写进一条笔记');
 
   const ka = await zotero.Items!.getByLibraryAndKeyAsync(1, 'KA') as import('../../src/app/runtime.js').RuntimeItem;
@@ -162,7 +168,7 @@ test('清理入口删除本库镜像笔记', async () => {
   const { zotero, backend, sync } = fixture();
   await backend.putRecord(record('affiliation', '1/K1', { affiliation: { institutions: [], countries: [], manualEdited: false } }));
   await backend.putRecord(record('metrics', '9999-9999', { journalKey: '9999-9999', metrics: [] }));
-  await sync.push();
+  await sync.pushAll();
   const k1 = await zotero.Items!.getByLibraryAndKeyAsync(1, 'K1') as import('../../src/app/runtime.js').RuntimeItem;
   assert.equal((k1.getNotes?.() ?? []).length, 1);
   const removed = await sync.cleanup();
@@ -175,7 +181,7 @@ test('期刊指标全部进库级，不再散落在论文笔记里', async () =>
   const { zotero, backend, sync } = fixture();
   // K1 的 ISSN 就是 2041-1723：以前会被写进 K1 的笔记。
   await backend.putRecord(record('metrics', '2041-1723', { journalKey: '2041-1723', metrics: [] }));
-  await sync.push();
+  await sync.pushAll();
 
   const k1 = await zotero.Items!.getByLibraryAndKeyAsync(1, 'K1') as import('../../src/app/runtime.js').RuntimeItem;
   assert.equal((k1.getNotes?.() ?? []).length, 0, '论文笔记里不应再有指标');
@@ -188,7 +194,7 @@ test('期刊指标全部进库级，不再散落在论文笔记里', async () =>
 test('无归属引文不写进笔记，只计入 skippedOrphans', async () => {
   const { backend, sync } = fixture();
   await backend.putRecord(record('citations', 'doi:10.1000/not-in-library|citations', { format: 'doi-list-v1', direction: 'citations', doiList: [] }));
-  const stats = await sync.push();
+  const stats = await sync.pushAll();
   assert.equal(stats.skippedOrphans, 1);
   assert.equal(stats.notes, 0, '没有任何笔记被写出');
   assert.equal(await sync.mirror().readLibrary(1), null);
@@ -213,7 +219,7 @@ test('引文 DOI 列表在笔记里压缩为换行字符串，还原后与原数
   const { zotero, backend, sync } = fixture();
   const doiList = ['10.1000/a', null, '10.1000/b'];
   await backend.putRecord(record('citations', 'doi:10.1000/xyz|citations', { format: 'doi-list-v1', direction: 'references', doiList }));
-  await sync.push();
+  await sync.pushAll();
 
   const k1 = await zotero.Items!.getByLibraryAndKeyAsync(1, 'K1') as import('../../src/app/runtime.js').RuntimeItem;
   const mirrored = await sync.mirror().read(k1);

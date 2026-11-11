@@ -764,7 +764,8 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   const migrateSettingsToNotes = async (): Promise<{ note: boolean; pruned: number }> => {
     if (!noteSync) return { note: false, pruned: 0 };
     // 记录 + 设置一起写进笔记（同一套合并逻辑），再把 WebDAV 上的设置键删掉。
-    await noteSync.push();
+    // 这是一次性迁移：要把已有记录全部写成笔记，所以用完整推送。
+    await noteSync.pushAll();
     const pruned = cloudSync
       ? await cloudSync.pruneWhere(key => key.startsWith('ui:') || key.startsWith('module:') || key.startsWith('term:') || key.startsWith('alias:') || key === 'pending')
       : { removed: 0, bytes: 0 };
@@ -840,6 +841,8 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     noteSync: {
       enabled: () => noteSync?.enabled() ?? false,
       push: () => noteSync?.push(),
+      /** 设置里的「完整推送」：忽略增量脏集合，重写全部笔记。 */
+      pushAll: () => noteSync?.pushAll() ?? Promise.resolve(null),
       pull: () => noteSync?.pull(),
       cleanup: () => noteSync?.cleanup() ?? Promise.resolve(0),
       /** 清理无归属记录（条目已删/被合并、或作品从不在库）。 */
@@ -1061,14 +1064,9 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
             if (prefs.get('noteSync.webdavSettingsCleared') !== true) {
               const migrated = await migrateSettingsToNotes();
               logger.info('设置已迁到 Zotero 笔记', { ...migrated, ms: clock() - startedAt });
-            } else {
-              // 每次启动都补一次推送：笔记可能缺失、也可能是旧版本留下的超长笔记（会被切段重写）。
-              const pushed = await noteSync.push();
-              logger.info('已把插件数据写回 Zotero 笔记', {
-                notes: pushed.notes, written: pushed.written, skipped: pushed.skipped,
-                orphans: pushed.orphans, skippedOrphans: pushed.skippedOrphans, ms: clock() - startedAt,
-              });
             }
+            // 启动时不再做全量推送：平时只推变化的那几条笔记；
+            // 需要重建全部笔记（笔记缺失、旧格式残留）时，用设置里的「完整推送」按钮。
             // 一次性清理历史遗留的无归属记录（条目已删/被合并、或作品从不在库）。
             if (prefs.get('noteSync.legacyStateCleared') !== true) {
               const removed = await cleanupLegacySyncState();

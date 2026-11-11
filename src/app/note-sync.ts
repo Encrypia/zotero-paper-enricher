@@ -57,7 +57,12 @@ export interface NotePullStats { notes: number; applied: number; kept: number; c
 export interface NoteSync {
   enabled(): boolean;
   /** 本机记录 → 笔记（每个条目一条 + 一条库级）。 */
+  /** 增量推送：只重建变更记录所属的笔记；没有变更就什么都不做。 */
   push(): Promise<NotePushStats>;
+  /** 完整推送：读全库记录并重建全部笔记。只由设置里的「完整推送」按钮与首次迁移调用。 */
+  pushAll(): Promise<NotePushStats>;
+  /** 只重写库级「期刊信息」分页笔记（指标记录变化时用）。 */
+  pushJournalPages(): Promise<NotePushStats>;
   /** 笔记 → 本机记录（按 updatedAt 合并，保护人工编辑）。 */
   pull(): Promise<NotePullStats>;
   /** 记录写入后调用：合并成一次延后写入，避免每条记录都 save 一次。 */
@@ -315,7 +320,61 @@ export function createNoteSync(options: {
     enabled: options.enabled,
     mirror: () => mirror,
 
+    /**
+     * 增量推送：只重建脏集合里那些记录所属的笔记。
+     *
+     * 没有脏记录就什么都不做——全量重建只由设置里的「完整推送」触发（`pushAll()`）。
+     */
     async push() {
+      const empty: NotePushStats = { notes: 0, written: 0, skipped: 0, records: 0, orphans: 0, skippedOrphans: 0 };
+      if (pushing) {
+        pushAgain = true;
+        return empty;
+      }
+      const batch = [...dirty.values()];
+      dirty.clear();
+      if (!batch.length) return empty;
+      pushing = true;
+      try {
+        let stats: NotePushStats | null = null;
+        const itemBatch = batch.filter(entry => entry.kind !== 'metrics');
+        if (itemBatch.length) stats = await pushTargeted(itemBatch);
+        if (batch.some(entry => entry.kind === 'metrics')) {
+          // 期刊指标属于库级分页笔记：只重写库级，不碰条目笔记。
+          const journals = await this.pushJournalPages();
+          stats = stats
+            ? { ...stats, notes: stats.notes + journals.notes, written: stats.written + journals.written, skipped: stats.skipped + journals.skipped, orphans: stats.orphans + journals.orphans }
+            : journals;
+        }
+        return stats ?? empty;
+      } finally {
+        pushing = false;
+        if (pushAgain) { pushAgain = false; this.schedule(1000); }
+      }
+    },
+
+    /** 只重写库级「期刊信息」分页笔记（指标记录变化时用）。 */
+    async pushJournalPages(): Promise<NotePushStats> {
+      const journalRecords = await options.backend.listRecords('metrics', {});
+      const libraryId = options.zotero.Libraries?.userLibraryID ?? 1;
+      const library = await this.pushLibrary(libraryId, journalRecords.map(record => ({
+        kind: record.kind, key: record.key,
+        schemaVersion: record.schemaVersion ?? '1.0.0',
+        updatedAt: record.updatedAt ?? now(),
+        payload: record.payload as Record<string, unknown>,
+      })));
+      return {
+        notes: library ? 1 : 0,
+        written: library?.written ? 1 : 0,
+        skipped: library && !library.written ? 1 : 0,
+        records: journalRecords.length,
+        orphans: journalRecords.length,
+        skippedOrphans: 0,
+      };
+    },
+
+    /** 全量推送：读全库记录、重建全部笔记。只由「完整推送」按钮与首次迁移调用。 */
+    async pushAll() {
       if (pushing) {
         // 上一次还在推：记下标记，等它结束后补一次，不重叠算。
         pushAgain = true;
@@ -323,13 +382,7 @@ export function createNoteSync(options: {
       }
       pushing = true;
       try {
-      // 有具体变更记录时先走增量：只重建受影响的笔记，不再读全库。
-      const batch = [...dirty.values()];
       dirty.clear();
-      if (batch.length) {
-        const targeted = await pushTargeted(batch);
-        if (targeted) return targeted;
-      }
       const records = await readRecords();
       const stats: NotePushStats = { notes: 0, written: 0, skipped: 0, records: records.length, orphans: 0, skippedOrphans: 0 };
       const libraryId = options.zotero.Libraries?.userLibraryID ?? 1;

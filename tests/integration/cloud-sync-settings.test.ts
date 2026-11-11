@@ -42,3 +42,33 @@ test('设置顶部只有一个「开启插件信息云同步」复选框，勾�
   assert.match(status.textContent, /已关闭/);
   dispose();
 });
+
+test('同一行的「完整推送」按钮会调用 pushAll 并报告结果', async () => {
+  const doc = new FakeDocument();
+  const root = doc.addElement('sections');
+  const status = doc.addElement('config-status', 'p');
+  doc.addElement('chk-note-sync', 'input');
+  const pushButton = doc.addElement('btn-push-notes', 'button');
+  const originalCreate = doc.createElement.bind(doc);
+  doc.createElement = tag => originalCreate(tag);
+  doc.createElementNS = (_namespace: string, tag: string) => doc.createElement(tag);
+  root.querySelectorAll = () => [];
+
+  let pushes = 0;
+  const handle = {
+    note: {
+      enabled: () => true,
+      setEnabled: async () => ({ migrated: true, pruned: 0 }),
+      pushAll: async () => { pushes += 1; return { notes: 900, written: 1, skipped: 899, orphans: 408, skippedOrphans: 3 }; },
+    },
+  };
+  const dispose = mountCloudSyncSettings(doc.asDomDocument(), root as unknown as DomElement, handle);
+  const button = pushButton as unknown as { fire(type: string): void; disabled: boolean };
+  button.fire('click');
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(pushes, 1, '点一次就完整推送一次');
+  assert.match(status.textContent ?? '', /写入 1 条/);
+  assert.match(status.textContent ?? '', /899/);
+  assert.equal(button.disabled, false, '结束后按钮恢复可用');
+  dispose();
+});

@@ -1,5 +1,17 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-11：0.4.16 只有「完整推送」按钮做全量
+
+- `note-sync.ts`：`push()` 改为**纯增量**（无脏记录直接返回 0，不再隐式全量）；
+  新增 `pushAll()`（原全量体，方法名改掉）与 `pushJournalPages()`（只重写库级期刊分页）；
+  指标记录走 `pushJournalPages()`，条目/引文走 `pushTargeted()`。
+- `composition.ts`：启动后台任务不再 `push()`，只 `pull()` + 一次性迁移/清理；
+  `migrateSettingsToNotes()`（首次启用迁移）改用 `pushAll()`；`paneHandle.noteSync.pushAll` 暴露给界面。
+- 设置：`settings.xhtml` 工具栏在同步开关同一行加 `#btn-push-notes`「完整推送」；
+  `cloud-sync-settings.ts` 接 `pushAll()` 并回报写入/跳过/无归属条数。
+- 测试：note-sync 用例初始化改 `pushAll()`、增量用 `push()`；新增「无脏记录时 push 什么都不做」；
+  新增设置按钮测试。全量 1596 通过 / 6 失败（既有基线）。
+
 ## 2026-11-11：0.4.15 推送改为定向增量（不再全量检查）
 
 - `note-sync.ts` 新增 `dirty` Map；`schedule(delayMs?, touched?)` 接收 `{kind,key}`。
