@@ -1,5 +1,19 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-11：0.4.5 网图只显示选中的那一篇；推荐文献补齐题名/年份/期刊
+
+- **图上只留一篇候选**：`buildRecommendationNetwork(state, { focusCandidateKey })`。
+  省略该参数 = 不限制（供直接调用与测试）；`null` = 只画已选文献；字符串 = 只画那一篇。
+  视图默认 `null`，右栏点选后传 `candidate:<key>`；详情默认显示被引最高的已选文献。
+- **修交互 bug**：右栏 `pick()` 原来传裸 DOI，而节点 id 是 `candidate:<key>`，高亮一直没生效。
+- **候选元数据回填**：新增 `modules/recommendations/metadata.ts`（`createWorkMetadataFetcher`）。
+  引文来源的一跳邻居常只有 DOI → 先 OpenAlex（title/publication_year/primary_location/authorships），
+  拿不到题名再退回 Crossref（title/container-title/issued/author）；`mergeMetadata` 只补空缺。
+  只在精算阶段对 `visible` 候选执行（≤ maxCandidates），无 DOI 不发请求。
+  `RecommendationsServiceDeps.workMetadata` 可选，composition 用 `createWorkMetadataFetcher({ http })` 接线。
+  该文件自带 `asRecord` / `normalizeDoiLoose`，**不跨模块 import**（否则越界导入检查失败——这轮踩过一次）。
+- 验证：全量 1588 通过 / 6 失败（6 条为既有基线）；新增 metadata 测试 4 项。
+
 ## 2026-11-11：0.4.4 密集网状布局 + 热度/关联度双分数 + 种子信息自动补齐
 
 - **取消年份排序**：`layoutRecommendationNetwork` 从「横轴年份 + 按年分行」改为**放射状密集布局**。

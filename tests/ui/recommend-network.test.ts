@@ -68,7 +68,9 @@ test('点击节点与选择框切换实际详情和连线，不触发 AI 或导�
   const {services}=createMockServices();
   services.recommendations.recommend=async()=>succeeded([{work:createWorkIdentity({doi:'10.1000/c',title:'真实返回的标题',year:2023}),rank:1,totalScore:0,scoreParts:[{name:'cited_by',weight:1,rawValue:128,normalizedValue:1}],reasons:[{kind:'cited_by_collection_item',direction:'references',count:1,relatedItemKeys:['S1']}],algorithmVersion:'test',missingData:[],coverageNotes:['来源分页未完成'],statusFlags:[]}],fixtureProvenance());
   const controller=createRecommendController({services,preferences:createMemoryPreferenceStore()});controller.setContext({seeds:[seed('S1')]});
-  const view=createNetworkView(doc.asDomDocument(),controller);view.render();await controller.run();view.render();
+  const view=createNetworkView(doc.asDomDocument(),controller);view.render();await controller.run();
+  // 图上默认只有已选文献；选中右栏某篇候选后，图上才出现那一篇。
+  view.select('candidate:10.1000/c');view.render();
   const host=doc.getElementById('citation-network')!,detail=doc.getElementById('network-detail')!;
   const node=host.findAll(n=>n.getAttribute('data-node-id')==='candidate:10.1000/c')[0]!;
   assert.ok(node);node.fire('click');

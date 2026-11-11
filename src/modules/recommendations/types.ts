@@ -67,6 +67,8 @@ export interface RecommendationsServiceDeps {
   maxCollectionItems?: number;
   maxSeedItems?: number;
   keywordProbeLimit?: number;
+  /** 候选元数据回填（年份/题目/期刊）；缺省不回填。 */
+  workMetadata?: import('./metadata.js').WorkMetadataFetcher | null;
 }
 
 export interface RecommendationSettings {

@@ -50,6 +50,7 @@ import {
 import { createNotesService } from '../modules/notes/index.js';
 import {
   createRecommendationsService,
+  createWorkMetadataFetcher,
   type CollectionItemSource,
   type RecommendationStatePort,
 } from '../modules/recommendations/index.js';
@@ -618,6 +619,8 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       collections: buildCollectionItemSource(storage, reader.findByIdentifiers, defaultLibraryId),
       state: buildStatePort(prefs),
       weights: readWeights(prefs),
+      // 候选元数据回填：引文来源只给 DOI 时补齐题名/年份/期刊。
+      workMetadata: createWorkMetadataFetcher({ http: http ?? createZoteroHttpClient(zotero) }),
     });
 
   const services: ServiceMap = {

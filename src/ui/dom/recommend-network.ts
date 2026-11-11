@@ -22,8 +22,10 @@ export function createNetworkView(doc:DomDocument,controller:RecommendController
   const select=(id:string|null)=>{activeId=id;render();};
   function render():void {
     if(!host||!detail)return;
-    const graph=buildRecommendationNetwork(controller.state);
-    if(!graph.nodes.some(n=>n.id===activeId))activeId=graph.nodes.find(n=>!n.selected)?.id??graph.nodes[0]?.id??null;
+    // 图上只画已选文献 + 当前选中的那一篇候选；其余推荐文献留在右栏列表里。
+    const focusKey=activeId?.startsWith('candidate:')?activeId.slice('candidate:'.length):null;
+    const graph=buildRecommendationNetwork(controller.state,{focusCandidateKey:focusKey});
+    if(!graph.nodes.some(n=>n.id===activeId))activeId=graph.nodes.find(n=>n.selected)?.id??graph.nodes[0]?.id??null;
     const active=graph.nodes.find(n=>n.id===activeId);
     const width=(host as DomElement & {clientWidth?:number}).clientWidth??900;
     const layout=layoutRecommendationNetwork(graph,width);

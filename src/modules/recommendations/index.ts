@@ -6,6 +6,7 @@
  * Citations / Keywords / Metrics / Storage 服务取得；本模块不联网、不直接写 Zotero。
  */
 export { createRecommendationsService, type RecommendationsServiceMethods } from './service.js';
+export { createWorkMetadataFetcher, mergeMetadata, workNeedsMetadata, type WorkMetadata, type WorkMetadataFetcher } from './metadata.js';
 
 export {
   buildCandidates,

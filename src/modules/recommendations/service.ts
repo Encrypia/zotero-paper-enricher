@@ -38,6 +38,7 @@ import { describeDraftCoverage, resolveDraftCitations } from './draft.js';
 import { describeRecommendation } from './explain.js';
 import { addRecommendationToLibrary, planLibraryAdd } from './library.js';
 import { buildCandidates, collectionLinkStrength, directSeedCount, dedupeEdges, type SeedGraph } from './graph.js';
+import { mergeMetadata, workNeedsMetadata } from './metadata.js';
 import { orderRecommendations, resolveRecommendationWeights, scoreCandidate } from './scoring.js';
 import {
   DEFAULT_ALGORITHM_VERSION,
@@ -809,6 +810,16 @@ export function createRecommendationsService(
     }
     if (draftResolution && !draftResolution.sufficient) {
       baseCoverageNotes.push('草稿覆盖不足：本条只能标为「疑似未被草稿引用」，不得判定为未引用');
+    }
+
+    // ???????????????? DOI???????/??/????????????? DOI?
+    if (deps.workMetadata) {
+      for (const candidate of visible) {
+        if (ctx.signal.aborted) return cancelled<Recommendation[]>(attempts);
+        if (!workNeedsMetadata(candidate.work)) continue;
+        const metadata = await deps.workMetadata.fetch(candidate.work, ctx);
+        if (metadata) candidate.work = mergeMetadata(candidate.work, metadata);
+      }
     }
 
     const probeSelectedKeywords = createSelectedKeywordProbe(deps.storage, request.seedItems.length ? request.seedItems : seeds.flatMap(seed => seed.item ? [seed.item] : []), ctx);

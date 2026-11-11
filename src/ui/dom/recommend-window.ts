@@ -109,7 +109,8 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
       if (reasons) card.title = reasons;
       const pick = (): void => {
         selectedKey = candidate.key;
-        network.select(candidate.key);
+        // 图上的节点 id 带 `candidate:` 前缀；只把这一篇画进网络。
+        network.select(`candidate:${candidate.key}`);
         render();
       };
       card.addEventListener('click', pick);

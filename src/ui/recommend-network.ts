@@ -30,7 +30,18 @@ function identityMatches(a: WorkIdentity, b: WorkIdentity): boolean {
 }
 
 /** 只画有明确端点、方向的引用事实。主题/共享参考文献不能变成直接边。 */
-export function buildRecommendationNetwork(state: Pick<RecommendWindowState, 'seeds'|'candidates'|'visibleCount'>): RecommendationNetwork {
+export function buildRecommendationNetwork(
+  state: Pick<RecommendWindowState, 'seeds'|'candidates'|'visibleCount'>,
+  options: {
+    /**
+     * 只把这一篇候选画进网络（默认只画已选文献）。
+     *
+     * 用户要求：推荐文献不要一次性全部摊在图上，只显示当前选中的那一篇。
+     * 省略（undefined）= 不限制；null = 一篇候选都不画。
+     */
+    focusCandidateKey?: string | null;
+  } = {},
+): RecommendationNetwork {
   const nodes: NetworkNode[] = state.seeds.map(seed => ({
     id: `seed:${itemRefKey(seed.item)}`, title: seed.identity?.title ?? seed.label,
     work: seed.identity ?? createWorkIdentity({item:seed.item,title:seed.label}),
@@ -46,6 +57,8 @@ export function buildRecommendationNetwork(state: Pick<RecommendWindowState, 'se
     if (from !== to && !seen.has(key)) {seen.add(key);edges.push({from,to});}
   };
   for (const candidate of state.candidates.slice(0,state.visibleCount)) {
+    // undefined = 不限制（供直接调用方与测试拿全图）；null = 一篇候选都不画；字符串 = 只画这一篇。
+    if (options.focusCandidateKey !== undefined && candidate.key !== options.focusCandidateKey) continue;
     if (selectedNodes.some(seed => identityMatches(seed.work,candidate.work))) continue;
     const node: NetworkNode = {id:`candidate:${candidate.key}`,title:candidate.work.title ?? candidate.key,
       work:candidate.work,year:validYear(candidate.work.year),citationCount:validCount(candidate.citationCount),
