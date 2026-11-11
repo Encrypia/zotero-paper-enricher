@@ -25,6 +25,30 @@ test('有向边忠于理由，双向与重复证据去重；间接关系不伪�
   assert.equal(graph.nodes[0]!.associationCount,0,'种子徽标不计候选文献');
 });
 
+test('打开就选中第一篇推荐，文献库下拉总有选项',async()=>{
+  const doc=new FakeDocument();
+  for(const id of ['citation-network','network-detail','import-actions','network-selection'])doc.addElement(id);
+  const {services}=createMockServices();
+  services.recommendations.recommend=async()=>succeeded([{work:createWorkIdentity({doi:'10.1000/x',title:'推荐一',year:2023}),rank:1,totalScore:0,scoreParts:[{name:'cited_by',weight:1,rawValue:10,normalizedValue:1}],reasons:[{kind:'cited_by_collection_item',direction:'references',count:1,relatedItemKeys:['S1']}],algorithmVersion:'test',missingData:[],coverageNotes:[],statusFlags:[]}],fixtureProvenance());
+  const controller=createRecommendController({services,preferences:createMemoryPreferenceStore()});
+  controller.setContext({seeds:[seed('S1')]});
+  // 不传 libraries：接线层没给列表时也不能是空下拉。
+  const view=createNetworkView(doc.asDomDocument(),controller,{currentLibraryId:1});
+  await controller.run();
+  view.render();
+  const detail=doc.getElementById('network-detail')!;
+  assert.ok(detail.findAll(n=>n.textContent==='推荐一').length,'默认展示第一篇推荐的详情');
+  const actions=doc.getElementById('import-actions')!;
+  assert.ok(actions.buttonByText('加入文献库'),'打开就有加入文献库按钮');
+  const trigger=actions.findAll(n=>n.className==='library-trigger')[0]!;
+  assert.ok(trigger,'文献库下拉触发器存在');
+  trigger.fire('click');
+  const items=actions.findAll(n=>n.className.includes('library-item'));
+  assert.equal(items.length,1,'没有文库列表时至少给一项');
+  assert.match(items[0]!.textContent??'',/当前文献库/);
+  controller.dispose();
+});
+
 test('热门（Top）期刊候选标记 is-hot，其余候选为蓝色',()=>{
   const hot=candidate({key:'HOT',work:createWorkIdentity({doi:'10.1000/hot',title:'热门期刊',year:2022}),reasonFacts:[{kind:'top_journal',direction:null,count:null,relatedItemKeys:[]}]});
   const plain=candidate({key:'PLAIN',work:createWorkIdentity({doi:'10.1000/plain',title:'普通期刊',year:2022}),reasonFacts:[]});

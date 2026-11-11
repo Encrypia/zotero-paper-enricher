@@ -247,6 +247,18 @@ export function createUiBridge(options: UiBridgeOptions) {
     const preferences = await options.preferences.read();
     const titles = titlesOf(materials);
     const libraryName = libraryID !== null ? libraryLabel(libraryID) : null;
+    /** 可写入的文库列表；读不到 API 时退回当前文库一项，保证下拉不会是空的。 */
+    const recommendLibraries = (): Array<{ libraryId: number; name: string }> => {
+      const api = options.zotero.Libraries;
+      const all = api?.getAll?.() ?? [];
+      const entries = all.map(library => ({
+        libraryId: library.libraryID,
+        name: library.name?.trim() || (library.libraryID === api?.userLibraryID ? '我的文库' : `文库 ${library.libraryID}`),
+      }));
+      if (entries.length) return entries;
+      const fallback = libraryID ?? api?.userLibraryID;
+      return typeof fallback === 'number' ? [{ libraryId: fallback, name: '我的文库' }] : [];
+    };
     const args = {
       kind: contribution.window,
       services: options.services,
@@ -305,12 +317,7 @@ export function createUiBridge(options: UiBridgeOptions) {
       },
       aiItems: toAiWindowItems(materials),
       // 引文网络的「加入文献库」下拉：列出可写入的文库，默认选中当前文库。
-      libraries: contribution.window === 'recommend'
-        ? (options.zotero.Libraries?.getAll?.() ?? []).map(library => ({
-            libraryId: library.libraryID,
-            name: library.name?.trim() || `文库 ${library.libraryID}`,
-          }))
-        : [],
+      libraries: contribution.window === 'recommend' ? recommendLibraries() : [],
       currentLibraryId: libraryID,
       refreshLocalFacts: async (item:ItemRef)=>inspectLocalItem(options.zotero,item),
       supportsItem: async (item: ItemRef) => isSupportedItemType((await inspectLocalItem(options.zotero, item)).itemType),

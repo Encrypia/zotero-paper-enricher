@@ -1,5 +1,16 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-11：0.4.10 修好「看不到加入文献库」
+
+- **根因一**：`render()` 的默认 `activeId` 是「第一个已选文献」，而导入行只属于候选 →
+  打开窗口时详情里根本没有导入按钮，必须先点右栏卡片。
+  修复：首次渲染若未选中节点且已有候选，自动选中 `candidate:<第一篇 key>`，
+  并通过新增的 `onSelect` 回调让右栏卡片同步高亮（`recommend-window` 用它维护 `selectedKey`）。
+- **根因二**：`libraries` 为空时下拉是空菜单。修复两层兜底：
+  `app/ui.ts` 的 `recommendLibraries()`（`Zotero.Libraries.getAll()` → 名称兜底 → 当前文库单项），
+  以及视图侧 `libraryChoices()`（空列表时给「当前文献库」一项）。
+- 验证：全量 1592 通过 / 6 失败（既有基线）；新增「打开就选中第一篇推荐，文献库下拉总有选项」。
+
 ## 2026-11-11：0.4.9 热门期刊红色 + 文献库下拉（向上弹出）
 
 - **配色**：`NetworkNode.hot` 由候选 `reasonFacts` 里的 `top_journal` 决定；`paper-node.is-hot` 用红色

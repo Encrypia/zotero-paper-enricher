@@ -68,6 +68,7 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
   const network = createNetworkView(doc, controller, {
     libraries: args.libraries ?? [],
     currentLibraryId: args.currentLibraryId ?? args.collection?.libraryId ?? null,
+    onSelect: (id) => { selectedKey = id?.startsWith('candidate:') ? id.slice('candidate:'.length) : null; },
   });
   win?.addEventListener('resize', () => network.render());
 

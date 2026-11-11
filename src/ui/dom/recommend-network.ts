@@ -15,6 +15,8 @@ export function createNetworkView(
     libraries?: readonly { libraryId: number; name: string }[];
     /** 打开窗口时所在的文库（默认目标）。 */
     currentLibraryId?: number | null;
+    /** 网络里选中节点变化时回调（右栏卡片据此高亮）。 */
+    onSelect?: (id: string | null) => void;
   } = {},
 ): { render(): void; select(id: string | null): void } {
   const host = doc.getElementById('citation-network');
@@ -33,14 +35,16 @@ export function createNetworkView(
     if(text!==undefined)element.textContent=text;
     return element;
   };
-  const choose=(node:NetworkNode)=>{activeId=node.id;render();};
-  const select=(id:string|null)=>{activeId=id;render();};
+  const choose=(node:NetworkNode)=>{activeId=node.id;options.onSelect?.(activeId);render();};
+  const select=(id:string|null)=>{activeId=id;options.onSelect?.(activeId);render();};
   function render():void {
     if(!host||!detail)return;
+    // 默认选中第一篇推荐文献：这样一打开就能在详情里看到「加入文献库」。
+    if(!activeId&&controller.state.candidates.length){const first=controller.state.candidates[0];if(first){activeId=`candidate:${first.key}`;options.onSelect?.(activeId);}}
     // 图上只画已选文献 + 当前选中的那一篇候选；其余推荐文献留在右栏列表里。
     const focusKey=activeId?.startsWith('candidate:')?activeId.slice('candidate:'.length):null;
     const graph=buildRecommendationNetwork(controller.state,{focusCandidateKey:focusKey});
-    if(!graph.nodes.some(n=>n.id===activeId))activeId=graph.nodes.find(n=>n.selected)?.id??graph.nodes[0]?.id??null;
+    if(!graph.nodes.some(n=>n.id===activeId))activeId=graph.nodes.find(n=>!n.selected)?.id??graph.nodes.find(n=>n.selected)?.id??graph.nodes[0]?.id??null;
     const active=graph.nodes.find(n=>n.id===activeId);
     const width=(host as DomElement & {clientWidth?:number}).clientWidth??900;
     const layout=layoutRecommendationNetwork(graph,width);
@@ -111,8 +115,10 @@ export function createNetworkView(
 
     // 文献库下拉：向上弹出，避免贴窗口底部被裁掉；选项用普通元素，样式完全可控。
     const picker = createElement(doc, 'div', { className: 'library-picker' });
-    const current = libraries.find(entry => entry.libraryId === targetLibrary);
-    const trigger = createElement(doc, 'button', { className: 'library-trigger', text: `${current?.name ?? '选择文献库'} ▾` });
+    const choices = libraryChoices();
+    const current = choices.find(entry => entry.libraryId === targetLibrary) ?? choices[0];
+    if (current) targetLibrary = current.libraryId;
+    const trigger = createElement(doc, 'button', { className: 'library-trigger', text: `${current?.name ?? '当前文献库'} ▾` });
     trigger.setAttribute('type', 'button');
     trigger.setAttribute('aria-haspopup', 'listbox');
     trigger.setAttribute('aria-expanded', String(pickerOpen));
@@ -121,7 +127,7 @@ export function createNetworkView(
     const popup = createElement(doc, 'div', { className: `library-popup${pickerOpen ? ' is-open' : ''}` });
     popup.setAttribute('role', 'listbox');
     popup.hidden = !pickerOpen;
-    for (const entry of libraries) {
+    for (const entry of choices) {
       const selectedOption = entry.libraryId === targetLibrary;
       const option = createElement(doc, 'div', { className: `library-item${selectedOption ? ' is-selected' : ''}`, text: entry.name });
       option.setAttribute('role', 'option');
@@ -139,6 +145,13 @@ export function createNetworkView(
     }
     picker.append(trigger, popup);
     actions.append(picker);
+  }
+
+  /** 文库列表兜底：接线层没给列表时，至少给出「当前文献库」一项，避免下拉是空的。 */
+  function libraryChoices(): Array<{ libraryId: number | null; name: string }> {
+    if (libraries.length) return libraries.map(entry => ({ libraryId: entry.libraryId, name: entry.name }));
+    const fallback = defaultLibraryId();
+    return [{ libraryId: fallback, name: '当前文献库' }];
   }
   picker?.addEventListener('change',()=>{activeId=picker.value;render();});
   return {render,select};
