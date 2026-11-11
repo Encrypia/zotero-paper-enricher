@@ -61,7 +61,8 @@ export interface NoteSync {
   /** 笔记 → 本机记录（按 updatedAt 合并，保护人工编辑）。 */
   pull(): Promise<NotePullStats>;
   /** 记录写入后调用：合并成一次延后写入，避免每条记录都 save 一次。 */
-  schedule(delayMs?: number): void;
+  /** `touched` 传变更过的记录：有它就走增量推送，只重建受影响的笔记。 */
+  schedule(delayMs?: number, touched?: { kind: string; key: string }): void;
   /** 条目被彻底删除后调用：延后清理无归属记录。 */
   schedulePurge(delayMs?: number): void;
   /** 条目新建/删除后调用：丢掉条目索引缓存。 */
@@ -117,6 +118,8 @@ export function createNoteSync(options: {
   let indexCache: { libraryId: number; at: number; index: HostIndex } | null = null;
   const INDEX_TTL_MS = 30_000;
   let purgeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** ???????putRecord ???????????????????????? */
+  const dirty = new Map<string, { kind: string; key: string }>();
 
   const libraries = (): number[] => {
     const all = options.zotero.Libraries?.getAll?.() ?? [];
@@ -223,6 +226,91 @@ export function createNoteSync(options: {
     return { applied: true, conflicts: merged.conflicts };
   };
 
+  /**
+   * 增量推送：只重建「被写入的那条记录」所属的笔记。
+   *
+   * 之前每次 `push()` 都会读全库记录 + 重建全部笔记；其实我们已经在 `putRecord` 钩子里
+   * 拿到了变更的 `{kind, key}`，可以只动受影响的宿主：
+   * - 条目作用域记录（affiliation / ai_note / keyword_index / abstract）→ 按 key 直接找到条目；
+   * - 引文图（共享记录）→ 按 DOI 找到宿主，并只让 itemKey 最小的那个持有；
+   * - 期刊指标属于库级分页笔记，需要全局重排，直接回落全量推送。
+   *
+   * 返回 null 表示"这次不能增量"（找不到宿主 / 涉及库级笔记 / 索引缺失），由调用方回落全量。
+   */
+  const pushTargeted = async (batch: Array<{ kind: string; key: string }>): Promise<NotePushStats | null> => {
+    if (!batch.length) return null;
+    // 期刊指标会改变库级分页，交给全量推送处理。
+    if (batch.some(entry => entry.kind === 'metrics')) return null;
+    const libraryId = options.zotero.Libraries?.userLibraryID ?? 1;
+    let index: HostIndex;
+    try {
+      index = await indexOf(libraryId);
+    } catch {
+      return null;
+    }
+    const hosts = new Map<string, RuntimeItem>();
+    for (const entry of batch) {
+      if (entry.kind === 'abstract') continue;
+      if (isSharedRecord(entry.kind)) {
+        const doi = normalizeDoi(entry.key.split('|')[0]!.replace(/^doi:/, ''));
+        const candidates = doi ? index.byDoi.get(doi) ?? [] : [];
+        const owner = candidates.length ? ownerOf(candidates) : null;
+        if (!owner) return null;
+        hosts.set(`${owner.libraryID}/${owner.key}`, owner);
+        continue;
+      }
+      const item = index.byItem.get(entry.key);
+      if (!item) return null;
+      hosts.set(entry.key, item);
+    }
+    if (!hosts.size) return { notes: 0, written: 0, skipped: 0, records: batch.length, orphans: 0, skippedOrphans: 0 };
+
+    const stats: NotePushStats = { notes: 0, written: 0, skipped: 0, records: batch.length, orphans: 0, skippedOrphans: 0 };
+    let processed = 0;
+    for (const item of hosts.values()) {
+      const entries = await recordsOfHost(item, index);
+      const data = buildNoteData({
+        host: { kind: 'item', libraryId: item.libraryID, itemKey: item.key },
+        records: entries, writtenAt: now(),
+      });
+      const result = await mirror.write(item, data, { writtenAt: now() });
+      stats.notes += 1;
+      if (result.written) stats.written += 1; else stats.skipped += 1;
+      processed += 1;
+      if (processed % 10 === 0) await yieldToEventLoop();
+    }
+    return stats;
+  };
+
+  /**
+   * 单个宿主自己的记录（不读全库）：条目作用域按 key 直接取，引文图按 DOI 取并核对归属。
+   */
+  const recordsOfHost = async (item: RuntimeItem, index: HostIndex): Promise<MirroredRecord[]> => {
+    const entries: MirroredRecord[] = [];
+    const add = async (kind: string, key: string): Promise<void> => {
+      const record = await options.backend.getRecord(kind as never, key).catch(() => null);
+      if (!record) return;
+      entries.push({
+        kind: record.kind,
+        key: record.key,
+        schemaVersion: record.schemaVersion ?? '1.0.0',
+        updatedAt: record.updatedAt ?? now(),
+        payload: compactPayload(record.kind, record.payload as Record<string, unknown>),
+      });
+    };
+    const itemKey = `${item.libraryID}/${item.key}`;
+    for (const kind of ['affiliation', 'ai_note', 'keyword_index']) await add(kind, itemKey);
+    const doi = normalizeDoi(item.getField('DOI'));
+    if (doi) {
+      const candidates = index.byDoi.get(doi) ?? [];
+      const owner = candidates.length ? ownerOf(candidates) : null;
+      if (owner && owner.key === item.key) {
+        for (const direction of ['references', 'citations']) await add('citations', `doi:${doi}|${direction}`);
+      }
+    }
+    return entries;
+  };
+
   return {
     enabled: options.enabled,
     mirror: () => mirror,
@@ -235,6 +323,13 @@ export function createNoteSync(options: {
       }
       pushing = true;
       try {
+      // 有具体变更记录时先走增量：只重建受影响的笔记，不再读全库。
+      const batch = [...dirty.values()];
+      dirty.clear();
+      if (batch.length) {
+        const targeted = await pushTargeted(batch);
+        if (targeted) return targeted;
+      }
       const records = await readRecords();
       const stats: NotePushStats = { notes: 0, written: 0, skipped: 0, records: records.length, orphans: 0, skippedOrphans: 0 };
       const libraryId = options.zotero.Libraries?.userLibraryID ?? 1;
@@ -373,8 +468,9 @@ export function createNoteSync(options: {
       };
     },
 
-    schedule(delayMs = 5000) {
+    schedule(delayMs = 5000, touched) {
       if (!options.enabled()) return;
+      if (touched) dirty.set(`${touched.kind}\u0000${touched.key}`, touched);
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
         timer = null;

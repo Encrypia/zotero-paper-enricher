@@ -1,5 +1,16 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-11：0.4.15 推送改为定向增量（不再全量检查）
+
+- `note-sync.ts` 新增 `dirty` Map；`schedule(delayMs?, touched?)` 接收 `{kind,key}`。
+  composition 的 `putRecord` 钩子改为 `noteSyncRef?.schedule(undefined, { kind, key })`（摘要仍跳过）。
+- 新增 `pushTargeted(batch)` + `recordsOfHost(item, index)`：
+  - 条目作用域记录按 `库ID/条目键` 定位宿主；引文按 DOI 定位并只认 itemKey 最小的宿主；
+  - 只 `backend.getRecord()` 取该宿主自己的记录，重建这一条笔记；
+  - `metrics`、找不到宿主、索引不可用时返回 null → **回落全量**（孤儿检查与库级分页仍由全量负责）。
+- `push()` 顺序：先清空 `dirty` 试增量 → 不能增量才走原全量路径。
+- 验证：全量 1595 通过 / 6 失败（既有基线）；新增「增量推送只处理 1 条笔记」测试。
+
 ## 2026-11-11：0.4.14 笔记写入只重算变化的那条
 
 - **哈希前置**：`zotero-note-mirror.writeInto()` 先算内容哈希；若现有各段的 `hash/part/total`

@@ -403,7 +403,8 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
         return async (record: Parameters<StorageBackend['putRecord']>[0]) => {
           const result = await target.putRecord(record);
           // 摘要正文写在 abstractNote 字段里（Zotero 自己同步），笔记里不存 → 变更后无需推送。
-          if (record.kind !== 'abstract') noteSyncRef?.schedule();
+          // 其它记录把 {kind,key} 交给同步层：只重建受影响的那条笔记，不再全库重算。
+          if (record.kind !== 'abstract') noteSyncRef?.schedule(undefined, { kind: record.kind, key: record.key });
           return result;
         };
       }

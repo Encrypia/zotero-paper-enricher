@@ -57,6 +57,37 @@ test('推送：条目记录写进该条目的唯一笔记，无归属记录进�
   assert.ok(library.data.records.metrics, '孤儿期刊指标仍在库级数据里');
 });
 
+test('增量推送：只重建变更记录所属的笔记，不读全库', async () => {
+  const f = fixture();
+  const schedule = (f.sync as unknown as { schedule(delayMs?: number, touched?: { kind: string; key: string }): void });
+  await f.backend.putRecord(record('affiliation', '1/K1', { affiliation: { institutions: [], countries: [], manualEdited: false } }));
+  await f.backend.putRecord(record('ai_note', '1/K2', { variants: [] }));
+  const first = await f.sync.push();
+  assert.equal(first.notes, 2, '首次是全量：K1 / K2 各一条（没有期刊指标时不建库级笔记）');
+
+  // 只改 K1：登记脏记录后再推，应只动 K1 一条笔记。
+  await f.backend.putRecord(record(
+    'affiliation', '1/K1',
+    { affiliation: { institutions: [{ institutionName: '新机构', countryCode: null, countryName: null, rorId: null }], countries: [], manualEdited: true } },
+    '2026-11-10T02:00:00.000Z',
+  ));
+  schedule.schedule(0, { kind: 'affiliation', key: '1/K1' });
+  const incremental = await f.sync.push();
+  assert.equal(incremental.notes, 1, '增量推送只处理一条笔记');
+  assert.equal(incremental.written, 1);
+  assert.equal(incremental.orphans, 0, '增量不碰库级期刊笔记');
+
+  const k1 = await f.zotero.Items!.getByLibraryAndKeyAsync(1, 'K1') as import('../../src/app/runtime.js').RuntimeItem;
+  const mirrored = await f.sync.mirror().read(k1);
+  const affiliation = mirrored?.data.records.affiliation as { payload?: { affiliation?: { manualEdited?: boolean } } } | undefined;
+  assert.equal(affiliation?.payload?.affiliation?.manualEdited, true, '变更已写进 K1 的笔记');
+
+  // 脏记录清空后再推，又回到全量（用于孤儿检查）。
+  const full = await f.sync.push();
+  assert.equal(full.notes, 2, '无脏记录时回到全量推送');
+  assert.equal(full.written, 0, '内容未变时不重写');
+});
+
 test('拉取：换一台机器（空库）能从笔记还原全部记录', async () => {
   const { zotero, backend, sync } = fixture();
   await backend.putRecord(record('affiliation', '1/K1', { affiliation: { institutions: [{ institutionName: 'Tsinghua' }], countries: ['CN'], manualEdited: false } }));
