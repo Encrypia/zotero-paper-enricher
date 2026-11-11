@@ -191,6 +191,9 @@ export interface RecommendControllerOptions {
   createContext?: (jobId: string, signal: AbortSignal, onProgress: (update: Partial<JobProgress>) => void) => JobContext;
 }
 
+/** ?????????????????/??/???????????????? */
+export const SEED_FACT_LIMIT = 10;
+
 export interface RecommendController {
   readonly state: RecommendWindowState;
   subscribe(listener: (state: RecommendWindowState) => void): () => void;
@@ -347,11 +350,14 @@ export function createRecommendController(options: RecommendControllerOptions): 
       const missing = state.seeds.filter(seed =>
         !seed.identity?.title || seed.identity.year === null || !seed.identity.journal.title || seed.citationsCount === null);
       if (!missing.length) return state;
-      // 用独立的 promise 让 run() 能等它，而不是互相挡住。
+      // 只补前若干个种子并逐个让出事件循环：种子多时补抓会拖慢整个窗口。
+      const budget = missing.slice(0, SEED_FACT_LIMIT);
       const task = (async (): Promise<RecommendWindowState> => {
         const ctx = makeContext(`pe-ui-seed-facts-${(jobCounter += 1)}`, new AbortController().signal);
         const patched = new Map<string, Partial<SeedView>>();
-        for (const seed of missing) {
+        let index = 0;
+        for (const seed of budget) {
+          if (index++ > 0) await new Promise<void>(resolve => setTimeout(resolve, 0));
           const patch: Partial<SeedView> = {};
           try {
             const resolved = await options.services.identity.resolve(seed.item, ctx);

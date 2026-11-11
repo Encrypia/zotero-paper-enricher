@@ -62,7 +62,10 @@ export async function collectLocalMaterials(
   options: CollectLocalMaterialsOptions,
 ): Promise<LocalMaterialResult[]> {
   const results: LocalMaterialResult[] = [];
+  let processed = 0;
   for (const ref of refs) {
+    // 大收藏夹/整库时让出事件循环，避免长时间占用后让 Zotero 界面卡住。
+    if (++processed % 8 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0));
     const notes: string[] = [];
     const local = await options.inspectItem?.(ref);
     if (local && !isSupportedItemType(local.itemType)) {

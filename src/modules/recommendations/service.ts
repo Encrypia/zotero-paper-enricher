@@ -108,7 +108,10 @@ interface CitationCountLookup {
 }
 
 /** 本地初筛保留多少个候选进入精算（引用关系已在本地，只对这批抓被引与期刊指标）。 */
-export const PREFILTER_LIMIT = 60;
+export const PREFILTER_LIMIT = 30;
+
+/** ??????????????????????????????? */
+const yieldToEventLoop = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0));
 
 const UNKNOWN_MODE_NOTE = '未知的推荐模式，仅支持 not_in_collection 与 not_cited_in_draft';
 
@@ -814,18 +817,25 @@ export function createRecommendationsService(
 
     // ???????????????? DOI???????/??/????????????? DOI?
     if (deps.workMetadata) {
+      let fetched = 0;
       for (const candidate of visible) {
         if (ctx.signal.aborted) return cancelled<Recommendation[]>(attempts);
         if (!workNeedsMetadata(candidate.work)) continue;
         const metadata = await deps.workMetadata.fetch(candidate.work, ctx);
         if (metadata) candidate.work = mergeMetadata(candidate.work, metadata);
+        // ???????????????????????????
+        if (++fetched % 3 === 0) await yieldToEventLoop();
       }
     }
 
     const probeSelectedKeywords = createSelectedKeywordProbe(deps.storage, request.seedItems.length ? request.seedItems : seeds.flatMap(seed => seed.item ? [seed.item] : []), ctx);
     const recommendations: Recommendation[] = [];
+    let scored = 0;
     for (const candidate of visible) {
       if (ctx.signal.aborted) return cancelled<Recommendation[]>(attempts);
+      // ??????????????????????????????
+      if (scored > 0 && scored % 3 === 0) await yieldToEventLoop();
+      scored += 1;
       const keyword = candidate.work.title?.trim() ? await probeSelectedKeywords(candidate.work.title) : {count:null,relatedItemKeys:[],failure:false,failureNote:'无题名，未做关键词匹配'};
       // 关键词不再参与评分；它只作为「主题重叠」推荐理由展示。
       if (keyword.failure) degradations.push('关键词索引部分不可用，主题重叠理由可能缺失');

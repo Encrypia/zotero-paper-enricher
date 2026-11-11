@@ -1,5 +1,18 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-11：0.4.13 性能修复（Zotero 卡死）
+
+- **引文网络种子池上限**：`app/ui.ts` 新增 `RECOMMEND_SEED_LIMIT = 40`，整库/大收藏夹打开时
+  只取前 40 条做种子（`materialPool`），否则会为上千条各读身份/摘要/两份引文图。
+  `app/material.ts` 的 `collectLocalMaterials` 每 8 条、`app/recommend-seeds.ts` 每 5 条让出事件循环。
+- **种子补抓上限**：`recommend-controller.ts` 新增 `SEED_FACT_LIMIT = 10`，`refreshSeeds()` 只补前 10 个，
+  且逐个 `setTimeout(0)` 让出。
+- **深打分预算**：`PREFILTER_LIMIT` 60 → 30；`service.ts` 新增 `yieldToEventLoop()`，
+  元数据回填每 3 篇、候选打分每 3 个让出一次。
+- **笔记同步**：`note-sync.indexOf()` 每 100 条让出事件循环；`schedule()` 防抖 2000→5000ms；
+  `push()` 加 `pushing/pushAgain` 重叠保护（重叠时只记标记，结束后合并成一次）。
+- 验证：全量 1594 通过 / 6 失败（既有基线）；笔记同步+镜像+推荐 114 项定向测试全过。
+
 ## 2026-11-11：0.4.12 导入下拉列出文库 + 全部收藏夹，默认定位当前收藏夹
 
 - **问题**：下拉只有「文献库：我的文库」一项，收藏夹一个都没列，也没默认选中当前收藏夹。

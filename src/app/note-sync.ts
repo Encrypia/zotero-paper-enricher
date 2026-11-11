@@ -108,6 +108,9 @@ export function createNoteSync(options: {
   const mirror = createNoteMirror(options.zotero);
   const now = options.now ?? (() => new Date().toISOString());
   let timer: ReturnType<typeof setTimeout> | null = null;
+  /** 正在推送：重叠调用只记标记，避免同时计算全库。 */
+  let pushing = false;
+  let pushAgain = false;
   let purgeTimer: ReturnType<typeof setTimeout> | null = null;
 
   const libraries = (): number[] => {
@@ -119,7 +122,10 @@ export function createNoteSync(options: {
   const indexOf = async (libraryId: number): Promise<HostIndex> => {
     const index: HostIndex = { byItem: new Map(), byDoi: new Map(), byJournal: new Map() };
     const ids = (await options.zotero.Items?.getAll?.(libraryId, true, false, true)) ?? [];
+    let seen = 0;
     for (const id of ids) {
+      // 整库上千条目：每 100 条让出一次事件循环，避免同步加载把界面卡住。
+      if (++seen % 100 === 0) await yieldToEventLoop();
       const item = options.zotero.Items?.get(id);
       if (!item || item.deleted) continue;
       index.byItem.set(`${item.libraryID}/${item.key}`, item);
@@ -212,6 +218,13 @@ export function createNoteSync(options: {
     mirror: () => mirror,
 
     async push() {
+      if (pushing) {
+        // 上一次还在推：记下标记，等它结束后补一次，不重叠算。
+        pushAgain = true;
+        return { notes: 0, written: 0, skipped: 0, records: 0, orphans: 0, skippedOrphans: 0 };
+      }
+      pushing = true;
+      try {
       const records = await readRecords();
       const stats: NotePushStats = { notes: 0, written: 0, skipped: 0, records: records.length, orphans: 0, skippedOrphans: 0 };
       const libraryId = options.zotero.Libraries?.userLibraryID ?? 1;
@@ -269,6 +282,10 @@ export function createNoteSync(options: {
       }
 
       return stats;
+      } finally {
+        pushing = false;
+        if (pushAgain) { pushAgain = false; this.schedule(1000); }
+      }
     },
 
     /**
@@ -346,7 +363,7 @@ export function createNoteSync(options: {
       };
     },
 
-    schedule(delayMs = 2000) {
+    schedule(delayMs = 5000) {
       if (!options.enabled()) return;
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {

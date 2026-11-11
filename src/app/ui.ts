@@ -237,7 +237,13 @@ export function createUiBridge(options: UiBridgeOptions) {
       return;
     }
 
-    const materials = await collectLocalMaterials(items, ctx, {
+    // 引文网络只需要一小批种子：整库/大收藏夹打开时限制条目数，
+    // 否则会为上千篇逐个读身份、摘要与引文图，Zotero 主线程会长时间无响应。
+    const RECOMMEND_SEED_LIMIT = 40;
+    const materialPool = contribution.window === 'recommend' && items.length > RECOMMEND_SEED_LIMIT
+      ? items.slice(0, RECOMMEND_SEED_LIMIT)
+      : items;
+    const materials = await collectLocalMaterials(materialPool, ctx, {
       services: options.services,
       pdfText: options.pdfText,
       includeFulltext: contribution.window !== 'ai' && contribution.window !== 'scan' && contribution.window !== 'recommend',
