@@ -158,7 +158,7 @@ function hexToPixel(slot: HexSlot, spacing: number): { x: number; y: number } {
  *
  * 重要程度：已选文献按被引量降序（未知排后面），其后是本次选中的候选（按关联度、热度）。
  * 每个节点占一个蜂窝格位，所以任意两点的间距一致，形成等距的六边形蜂窝，
- * 不再出现「一篇在圆心、其余挤成一圈」的放射图。
+ * 不再出现「一篇在圆心、其余挤成一圈」的放射图。格位间距为「2×最大半径 + 8px」的 1.5 倍。
  */
 export function layoutRecommendationNetwork(graph:RecommendationNetwork, availableWidth:number):NetworkLayout {
   const width=Math.max(320,availableWidth);
@@ -198,12 +198,15 @@ export function layoutRecommendationNetwork(graph:RecommendationNetwork, availab
     return { minX, maxX, minY, maxY };
   };
   const margin = maxRadius + 10;
-  let spacing = maxRadius * 2 + 8;
+  // 基础间距 = 两个最大半径 + 8px，再放大 1.5 倍（用户要求更松散的排布）。
+  const SPACING_SCALE = 1.5;
+  let spacing = (maxRadius * 2 + 8) * SPACING_SCALE;
+  const minSpacing = maxRadius * 2 * SPACING_SCALE;
   const available = width - margin * 2;
-  for (let attempt = 0; attempt < 40; attempt += 1) {
+  for (let attempt = 0; attempt < 60; attempt += 1) {
     const box = fit(spacing);
-    if (box.maxX - box.minX + maxRadius * 2 <= available || spacing <= maxRadius * 1.35) break;
-    spacing = Math.max(maxRadius * 1.35, spacing - 2);
+    if (box.maxX - box.minX + maxRadius * 2 <= available || spacing <= minSpacing) break;
+    spacing = Math.max(minSpacing, spacing - 2);
   }
   const box = fit(spacing);
   const offsetX = margin - box.minX;

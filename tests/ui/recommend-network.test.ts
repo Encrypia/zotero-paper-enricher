@@ -76,6 +76,10 @@ test('蜂窝布局：多篇已选文献各占一个六边形容位，按被引�
   const dist=(n:{x:number;y:number})=>Math.hypot(n.x-layout.center.x,n.y-layout.center.y);
   const ringOne=byCount.filter(n=>n.ring===1).map(dist);
   assert.equal(new Set(ringOne.map(value=>Math.round(value))).size,1,'同一层的格位到中心等距');
+  // 间距 = 「2×最大半径 + 8px」的 1.5 倍（用户要求放大到 1.5 倍）。
+  const maxRadiusOfLayout=Math.max(...layout.nodes.map(n=>n.radius));
+  const expectedSpacing=(maxRadiusOfLayout*2+8)*1.5;
+  assert.ok(Math.abs(ringOne[0]!-expectedSpacing)<=1.5,`同层间距应为 ${expectedSpacing.toFixed(1)}，实际 ${ringOne[0]!.toFixed(1)}`);
   // 任意两节点的中心距都不小于最大直径，保证节点不重叠。
   const maxRadius=Math.max(...layout.nodes.map(n=>n.radius));
   for(const a of layout.nodes)for(const b of layout.nodes){
