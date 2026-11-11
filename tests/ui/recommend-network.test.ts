@@ -5,7 +5,7 @@ import { createMockServices, fixtureItemRef, fixtureProvenance } from '../../src
 import { succeeded } from '../../src/contracts/results.js';
 import { createMemoryPreferenceStore } from '../../src/ui/settings-state.js';
 import { createRecommendController, type CandidateView, type SeedView } from '../../src/ui/recommend-controller.js';
-import { buildRecommendationNetwork, citationRadius, layoutRecommendationNetwork } from '../../src/ui/recommend-network.js';
+import { buildRecommendationNetwork, citationRadius, hexSlots, layoutRecommendationNetwork } from '../../src/ui/recommend-network.js';
 import { createNetworkView } from '../../src/ui/dom/recommend-network.js';
 import { FakeDocument } from './helpers/fake-dom.js';
 
@@ -61,6 +61,33 @@ test('密集网状：高被引已选文献居中，候选按关联度由内向�
   for(const n of layout.nodes){assert.ok(n.x-n.radius>=0);assert.ok(n.x+n.radius<=layout.width);assert.ok(n.y-n.radius>=0);assert.ok(n.y+n.radius<=layout.height);}
   assert.ok(layout.height<420,'30 条候选仍保持紧凑（不再按年份分行）');
   assert.equal(layout.nodes.filter(n=>n.selected).length,2);
+});
+
+test('蜂窝布局：多篇已选文献各占一个六边形容位，按被引量由内向外展开',()=>{
+  // 5 篇已选文献，被引量递减；蜂窝第 0 层 1 个、第 1 层 6 个。
+  const seeds=[900,500,300,120,10].map((count,index)=>{const s=seed(`S${index+1}`);s.citationsCount=count;return s;});
+  const graph=buildRecommendationNetwork({seeds,visibleCount:0,candidates:[]});
+  const layout=layoutRecommendationNetwork(graph,720);
+  assert.equal(layout.nodes.length,5);
+  const byCount=[...layout.nodes].sort((a,b)=>(b.citationCount??-1)-(a.citationCount??-1));
+  assert.deepEqual(byCount.map(n=>n.citationCount),[900,500,300,120,10]);
+  assert.deepEqual(byCount.map(n=>n.ring),[0,1,1,1,1],'最重要的在内层，其余进入第 1 层');
+  // 同心层里的节点到中心距离相同（等距蜂窝），不再是一条圆周上挤满所有节点。
+  const dist=(n:{x:number;y:number})=>Math.hypot(n.x-layout.center.x,n.y-layout.center.y);
+  const ringOne=byCount.filter(n=>n.ring===1).map(dist);
+  assert.equal(new Set(ringOne.map(value=>Math.round(value))).size,1,'同一层的格位到中心等距');
+  // 任意两节点的中心距都不小于最大直径，保证节点不重叠。
+  const maxRadius=Math.max(...layout.nodes.map(n=>n.radius));
+  for(const a of layout.nodes)for(const b of layout.nodes){
+    if(a===b)continue;
+    assert.ok(Math.hypot(a.x-b.x,a.y-b.y)>=maxRadius*2,'蜂窝格位不会让节点重叠');
+  }
+  for(const n of layout.nodes){assert.ok(n.x-n.radius>=0);assert.ok(n.x+n.radius<=layout.width);assert.ok(n.y-n.radius>=0);assert.ok(n.y+n.radius<=layout.height);}
+  // hexSlots：层容量 1 / 6 / 12 / 18
+  assert.deepEqual(hexSlots(1).map(s=>s.ring),[0]);
+  assert.deepEqual(hexSlots(7).map(s=>s.ring),[0,1,1,1,1,1,1]);
+  assert.equal(hexSlots(19)[18]!.ring,2);
+  assert.equal(new Set(hexSlots(37).map(s=>`${s.q},${s.r}`)).size,37,'格位不重复');
 });
 
 test('点击节点与选择框切换实际详情和连线，不触发 AI 或导入；追加批次保留选择',async()=>{

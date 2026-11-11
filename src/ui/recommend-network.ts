@@ -119,15 +119,46 @@ export function relevanceScore(reasons: readonly { kind: string; count: number |
   return Math.round((weight / (1 + weight)) * 100);
 }
 
-export interface PositionedNode extends NetworkNode { x:number; y:number; radius:number; heat:number|null; relevance:number|null }
+export interface PositionedNode extends NetworkNode { x:number; y:number; radius:number; heat:number|null; relevance:number|null; ring:number }
 export interface NetworkLayout { nodes:PositionedNode[]; width:number; height:number; center:{x:number;y:number} }
 
+/** 蜂窝网格的一个格位（轴向坐标 q/r）；ring 是离中心的层数。 */
+export interface HexSlot { q:number; r:number; ring:number; angle:number }
+
 /**
- * 密集网状布局（不再按发表年份排横轴）。
+ * 蜂窝（六边形）网格格位，按层由内向外排列。
  *
- * - 圆心是被引次数最高的**已选文献**，其余已选文献紧贴圆心排第一圈；
- * - 候选按关联度（再按热度）由内向外分圈，圈间距离很小，形成密集的放射网状结构；
- * - 每圈内均匀分布并带一点角度偏移，避免同圈节点在一条直线上。
+ * 第 0 层 1 个、第 1 层 6 个、第 2 层 12 个……每层内按极角排序，
+ * 这样按重要程度依次落位时，最重要的在中心，其余沿六边形层层展开。
+ */
+export function hexSlots(count: number): HexSlot[] {
+  const slots: HexSlot[] = [];
+  for (let ring = 0; slots.length < count && ring < 128; ring += 1) {
+    const layer: HexSlot[] = [];
+    for (let q = -ring; q <= ring; q += 1) {
+      for (let r = -ring; r <= ring; r += 1) {
+        // 六边形距离 = max(|q|,|r|,|q+r|)；等于 ring 的才属于当前层。
+        if (Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)) !== ring) continue;
+        layer.push({ q, r, ring, angle: Math.atan2((r * Math.sqrt(3)) / 2, q + r / 2) });
+      }
+    }
+    layer.sort((a, b) => a.angle - b.angle || a.q - b.q || a.r - b.r);
+    slots.push(...layer);
+  }
+  return slots.slice(0, count);
+}
+
+/** 轴向坐标 → 像素坐标（尖角朝上的蜂窝）。 */
+function hexToPixel(slot: HexSlot, spacing: number): { x: number; y: number } {
+  return { x: spacing * (slot.q + slot.r / 2), y: spacing * ((slot.r * Math.sqrt(3)) / 2) };
+}
+
+/**
+ * 蜂窝状布局：按重要程度由中心向外层层展开。
+ *
+ * 重要程度：已选文献按被引量降序（未知排后面），其后是本次选中的候选（按关联度、热度）。
+ * 每个节点占一个蜂窝格位，所以任意两点的间距一致，形成等距的六边形蜂窝，
+ * 不再出现「一篇在圆心、其余挤成一圈」的放射图。
  */
 export function layoutRecommendationNetwork(graph:RecommendationNetwork, availableWidth:number):NetworkLayout {
   const width=Math.max(320,availableWidth);
@@ -136,40 +167,61 @@ export function layoutRecommendationNetwork(graph:RecommendationNetwork, availab
     heat: heatScore(node.citationCount),
     relevance: node.selected ? 100 : relevanceScore(node.candidate?.reasonFacts, node.associationCount),
   }));
-  // 已选文献按被引量降序（未知排最后），第一位坐圆心。
-  const seeds = positioned.filter(entry => entry.node.selected)
-    .sort((a,b)=>(b.node.citationCount ?? -1)-(a.node.citationCount ?? -1) || a.node.id.localeCompare(b.node.id));
-  const candidates = positioned.filter(entry => !entry.node.selected)
-    .sort((a,b)=>((b.relevance ?? -1)-(a.relevance ?? -1)) || ((b.heat ?? -1)-(a.heat ?? -1)) || a.node.id.localeCompare(b.node.id));
-  const center = { x: width / 2, y: 0 };
-  const ringGap = 34;
-  const placed: PositionedNode[] = [];
-  const place = (entry: typeof positioned[number], x: number, y: number): void => {
-    placed.push({ ...entry.node, x, y, radius: citationRadius(entry.node.citationCount), heat: entry.heat, relevance: entry.relevance });
-  };
-  // 第一圈半径：种子较少时更紧，保证「高被引在中间」看得见。
-  const seedRing = seeds.length > 1 ? Math.max(16, 12 + seeds.length * 3.2) : 0;
-  seeds.forEach((entry, index) => {
-    const angle = -Math.PI / 2 + (index / Math.max(1, seeds.length)) * Math.PI * 2;
-    const radius = index === 0 ? 0 : seedRing;
-    place(entry, center.x + Math.cos(angle) * radius, Math.sin(angle) * radius);
+  const ordered = [...positioned].sort((a, b) => {
+    // 已选文献优先（它们在图上承担骨架），组内按被引量，再按关联度、热度。
+    const selected = Number(b.node.selected) - Number(a.node.selected);
+    if (selected !== 0) return selected;
+    if (a.node.selected) {
+      const cited = (b.node.citationCount ?? -1) - (a.node.citationCount ?? -1);
+      if (cited !== 0) return cited;
+    } else {
+      const relevance = (b.relevance ?? -1) - (a.relevance ?? -1);
+      if (relevance !== 0) return relevance;
+      const heat = (b.heat ?? -1) - (a.heat ?? -1);
+      if (heat !== 0) return heat;
+    }
+    return a.node.id.localeCompare(b.node.id);
   });
-  // 候选按圈填：先估每圈容量，再依次分配。
-  let cursor = 0;
-  let ring = 0;
-  while (cursor < candidates.length) {
-    const radius = (seedRing || 24) + ringGap * (ring + 1);
-    const capacity = Math.max(6, Math.floor((Math.PI * 2 * radius) / 26));
-    const slice = candidates.slice(cursor, cursor + capacity);
-    const offset = (ring % 2) * (Math.PI / slice.length);
-    slice.forEach((entry, index) => {
-      const angle = -Math.PI / 2 + offset + (index / slice.length) * Math.PI * 2;
-      place(entry, center.x + Math.cos(angle) * radius, Math.sin(angle) * radius);
-    });
-    cursor += slice.length;
-    ring += 1;
+  const count = ordered.length;
+  if (!count) return { nodes: [], width, height: 220, center: { x: width / 2, y: 110 } };
+  const slots = hexSlots(count);
+  const radiusOf = (entry: typeof positioned[number]): number => citationRadius(entry.node.citationCount);
+  const maxRadius = Math.max(...ordered.map(radiusOf), 6);
+  // 间距：先给一个紧凑默认值（约两个最大半径 + 6px），放不下再整体缩小。
+  const fit = (spacing: number): { minX:number; maxX:number; minY:number; maxY:number } => {
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const slot of slots) {
+      const { x, y } = hexToPixel(slot, spacing);
+      minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+    }
+    return { minX, maxX, minY, maxY };
+  };
+  const margin = maxRadius + 10;
+  let spacing = maxRadius * 2 + 8;
+  const available = width - margin * 2;
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const box = fit(spacing);
+    if (box.maxX - box.minX + maxRadius * 2 <= available || spacing <= maxRadius * 1.35) break;
+    spacing = Math.max(maxRadius * 1.35, spacing - 2);
   }
-  const half = placed.reduce((max, node) => Math.max(max, Math.abs(node.y) + node.radius + 22), 60);
-  const padded = placed.map(node => ({ ...node, y: node.y + half }));
-  return { nodes: padded, width, height: Math.max(220, half * 2), center: { x: center.x, y: half } };
+  const box = fit(spacing);
+  const offsetX = margin - box.minX;
+  const offsetY = margin - box.minY;
+  const nodes: PositionedNode[] = ordered.map((entry, index) => {
+    const slot = slots[index]!;
+    const { x, y } = hexToPixel(slot, spacing);
+    return {
+      ...entry.node,
+      x: x + offsetX,
+      y: y + offsetY,
+      radius: radiusOf(entry),
+      heat: entry.heat,
+      relevance: entry.relevance,
+      ring: slot.ring,
+    };
+  });
+  const height = Math.max(220, box.maxY - box.minY + margin * 2);
+  const centerNode = nodes[0]!;
+  return { nodes, width, height, center: { x: centerNode.x, y: centerNode.y } };
 }
