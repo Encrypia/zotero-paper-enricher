@@ -242,6 +242,30 @@ export function createNoteSync(options: {
    *
    * 返回 null 表示"这次不能增量"（找不到宿主 / 涉及库级笔记 / 索引缺失），由调用方回落全量。
    */
+  /** ???????????????????????????? */
+  const PULL_STAMPS_KEY = 'pullStamps';
+  const readPullStamps = async (): Promise<Map<number, string>> => {
+    try {
+      const raw = await options.state?.read(PULL_STAMPS_KEY);
+      if (!raw || typeof raw !== 'object') return new Map();
+      const out = new Map<number, string>();
+      for (const [id, stamp] of Object.entries(raw as Record<string, unknown>)) {
+        const noteId = Number(id);
+        if (Number.isInteger(noteId) && typeof stamp === 'string') out.set(noteId, stamp);
+      }
+      return out;
+    } catch {
+      return new Map();
+    }
+  };
+  const writePullStamps = async (stamps: Map<number, string>): Promise<void> => {
+    try {
+      await options.state?.write(PULL_STAMPS_KEY, Object.fromEntries(stamps));
+    } catch {
+      /* 版本戳只是加速用，写不进去就下次全量扫描 */
+    }
+  };
+
   const pushTargeted = async (batch: Array<{ kind: string; key: string }>): Promise<NotePushStats | null> => {
     if (!batch.length) return null;
     // 期刊指标会改变库级分页，交给全量推送处理。
@@ -496,7 +520,15 @@ export function createNoteSync(options: {
 
     async pull() {
       const libraryId = options.zotero.Libraries?.userLibraryID ?? 1;
-      const notes = (await mirror.scan(libraryId)).map(expandNoteData);
+      // 只解码变化过的笔记：上次扫描的版本戳存在偏好里，没变的直接跳过。
+      const stamps = await readPullStamps();
+      const scanned = await mirror.scanWithStamps(libraryId, stamps);
+      await writePullStamps(scanned.stamps);
+      const notes = scanned.notes.map(expandNoteData);
+      if (!notes.length) {
+        // 没有任何笔记变化：不必重算、也不必读本机记录。
+        return { notes: 0, applied: 0, kept: 0, conflicts: [], protectedKeys: [] };
+      }
       const local = await readRecords();
       const plan = planRestore(notes, local.map(record => ({
         kind: record.kind, key: record.key,

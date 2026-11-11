@@ -260,6 +260,9 @@ export class FakeItem implements RuntimeItem {
   /** 附件是否有本地文件（由 init.attachments[].fileExists 决定）。 */
   hasLocalFile = false;
   saveCount = 0;
+  /** 模拟 Zotero 维护的版本戳：每次 saveTx 都会变，笔记增量扫描靠它判断。 */
+  dateModified = 'v0';
+  version = 0;
 
   constructor(
     readonly id: number,
@@ -295,6 +298,8 @@ export class FakeItem implements RuntimeItem {
 
   async saveTx(): Promise<number> {
     this.saveCount += 1;
+    this.version += 1;
+    this.dateModified = `v${this.version}`;
     if (!this.library().editable) throw new Error('文库只读，拒绝写入');
     FakeItem.afterSave?.(this);
     return this.id;

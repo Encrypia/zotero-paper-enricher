@@ -1,5 +1,15 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-11：0.4.17 拉取也改增量
+
+- `zotero-note-mirror.ts`：`NoteRuntimeItem` 补 `dateModified?/version?`；新增
+  `scanWithStamps(libraryId, stamps?)` → `{ notes, stamps }`，整组版本戳未变就跳过多段拼接与解码；
+  `scan()` 保留旧签名（内部委托）。
+- `note-sync.pull()`：从偏好 `noteSync.pullStamps` 读版本戳 → `scanWithStamps` → 写回新版本戳；
+  一条都没变时直接返回 `{notes:0,applied:0}`，连本机记录都不读。
+- 测试夹具 `FakeItem` 增加 `dateModified/version`（每次 `saveTx` 递增）；`note-sync` 夹具补偏好存储。
+  新增「拉取也是增量：没变化的笔记不解码」。全量 1597 通过 / 6 失败（既有基线）。
+
 ## 2026-11-11：0.4.16 只有「完整推送」按钮做全量
 
 - `note-sync.ts`：`push()` 改为**纯增量**（无脏记录直接返回 0，不再隐式全量）；

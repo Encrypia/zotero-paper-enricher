@@ -300,6 +300,9 @@ export interface NoteRuntimeItem extends RuntimeItem {
   setNote?(html: string): void;
   getNote?(): string;
   getNotes?(): number[];
+  /** ?????????? Zotero ????? `version` ???????????? */
+  dateModified?: string;
+  version?: number;
 }
 
 export interface NoteWriteResult { written: boolean; noteId: number | null; reason: string }
@@ -311,6 +314,8 @@ export interface NoteMirror {
   write(item: RuntimeItem, data: NoteData, options?: { writtenAt?: string }): Promise<NoteWriteResult>;
   /** 扫描整库的镜像笔记（含库级笔记）。 */
   scan(libraryId: number): Promise<NoteData[]>;
+  /** 只解码变化过的笔记；返回本次看到的版本戳，供下次增量。 */
+  scanWithStamps(libraryId: number, stamps?: Map<number, string>): Promise<{ notes: NoteData[]; stamps: Map<number, string> }>;
   /** 读取库级笔记（独立笔记，不挂在任何条目下）。 */
   readLibrary(libraryId: number): Promise<{ data: NoteData; note: NoteRuntimeItem } | null>;
   /** 写入库级笔记；没有就建一条独立笔记。 */
@@ -563,27 +568,49 @@ export function createNoteMirror(zotero: RuntimeZotero, options: { maxChars?: nu
     },
 
     async scan(libraryId) {
+      return (await this.scanWithStamps(libraryId)).notes;
+    },
+
+    /**
+     * ????????**?????????**?
+     *
+     * `stamps` ???????????? ID ? ???????????????????
+     * ?? Zotero ???????????????????????? base64 + gunzip??
+     * ??? `stamps` ????????????????????????????
+     */
+    async scanWithStamps(libraryId, stamps = new Map<number, string>()): Promise<{ notes: NoteData[]; stamps: Map<number, string> }> {
       const notes = await notesInLibrary(libraryId, NOTE_TAG);
+      const next = new Map<number, string>();
+      const stampOf = (note: NoteRuntimeItem): string => `${note.dateModified ?? ''}|${note.version ?? ''}`;
+      const unchanged = (group: NoteRuntimeItem[]): boolean =>
+        group.length > 0 && group.every(note => stamps.get(note.id) === next.get(note.id));
       const out: NoteData[] = [];
-      // 按宿主分组：条目笔记按父条目（同一份数据的多段共享同一个 parent），库级笔记单独处理。
+      // ???????????????????????????? parent???????????
       const byHost = new Map<string, NoteRuntimeItem[]>();
       for (const note of notes) {
+        next.set(note.id, stampOf(note));
         const key = note.parentItemID ? `item:${note.parentItemID}` : `note:${note.id}`;
         byHost.set(key, [...(byHost.get(key) ?? []), note]);
       }
       for (const group of byHost.values()) {
+        if (unchanged(group)) continue;
         const assembled = await readFrom(group);
         if (assembled) out.push(assembled.data);
       }
       const libraryNotes = await libraryGroups(libraryId);
+      for (const note of [...libraryNotes.settings, ...libraryNotes.journals]) next.set(note.id, stampOf(note));
       const journalPagesOf = journalPages(libraryNotes.journals);
       for (const index of [...journalPagesOf.keys()].sort((left, right) => left - right)) {
-        const assembled = await readFrom(journalPagesOf.get(index)!);
+        const group = journalPagesOf.get(index)!;
+        if (unchanged(group)) continue;
+        const assembled = await readFrom(group);
         if (assembled) out.push(assembled.data);
       }
-      const assembled = await readFrom(libraryNotes.settings);
-      if (assembled) out.push(assembled.data);
-      return out;
+      if (!unchanged(libraryNotes.settings)) {
+        const assembled = await readFrom(libraryNotes.settings);
+        if (assembled) out.push(assembled.data);
+      }
+      return { notes: out, stamps: next };
     },
 
     readLibrary: async (libraryId) => {

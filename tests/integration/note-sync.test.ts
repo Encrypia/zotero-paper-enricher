@@ -17,7 +17,12 @@ function fixture() {
     ],
   });
   const backend = createMemoryStorageBackend();
-  const sync = createNoteSync({ zotero, backend, enabled: () => true, now: () => '2026-11-10T01:00:00.000Z' });
+  // 模拟偏好存储：增量拉取的版本戳存在这里。
+  const store = new Map<string, unknown>();
+  const sync = createNoteSync({
+    zotero, backend, enabled: () => true, now: () => '2026-11-10T01:00:00.000Z',
+    state: { read: async key => store.get(key) ?? null, write: async (key, value) => { store.set(key, value); } },
+  });
   return { zotero, backend, sync };
 }
 
@@ -92,6 +97,30 @@ test('增量推送：只重建变更记录所属的笔记，不读全库', async
   assert.equal(idlePush.notes, 0, '没有变更时不做全量推送');
   assert.equal(idlePush.written, 0);
   assert.equal(idlePush.records, 0);
+});
+
+test('拉取也是增量：没变化的笔记不解码', async () => {
+  const f = fixture();
+  await f.backend.putRecord(record('affiliation', '1/K1', { affiliation: { institutions: [], countries: [], manualEdited: false } }));
+  await f.backend.putRecord(record('ai_note', '1/K2', { variants: [] }));
+  await f.sync.pushAll();
+
+  const firstPull = await f.sync.pull();
+  assert.ok(firstPull.notes >= 2, `首次拉取要读到笔记：${firstPull.notes}`);
+
+  // 笔记没变：第二次拉取不解码任何笔记。
+  const secondPull = await f.sync.pull();
+  assert.equal(secondPull.notes, 0, '没变化就不解码');
+  assert.equal(secondPull.applied, 0);
+
+  // 只改 K1 的笔记：下次拉取只读这一条。
+  const k1 = await f.zotero.Items!.getByLibraryAndKeyAsync(1, 'K1') as import('../../src/app/runtime.js').RuntimeItem;
+  const noteId = (k1.getNotes?.() ?? [])[0]!;
+  const note = f.zotero.Items!.get(noteId) as unknown as { getNote?(): string; setNote?(html: string): void; saveTx(): Promise<number> };
+  note.setNote?.((note.getNote?.() ?? '').replace('manualEdited&quot;:false', 'manualEdited&quot;:false'));
+  await note.saveTx();
+  const thirdPull = await f.sync.pull();
+  assert.equal(thirdPull.notes, 1, '只解码变化的那一条笔记');
 });
 
 test('拉取：换一台机器（空库）能从笔记还原全部记录', async () => {
