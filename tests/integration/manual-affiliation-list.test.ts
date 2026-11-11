@@ -21,18 +21,27 @@ test('后台更新拒绝旧草稿，关闭不写入',async()=>{
  const before=(await f.storage.affiliations!.readAffiliation(f.item,f.ctx)).value!;await f.storage.affiliations!.writeAffiliation(f.item,{...before,countries:['LT'],manualEdited:true},f.ctx);
  const saved=await editor!.save(editor!.rows);assert.equal(saved.ok,false);assert.match(saved.message,/后台变化/);editor!.cancel();await pending;assert.deepEqual((await f.storage.affiliations!.readAffiliation(f.item,f.ctx)).value!.countries,['LT']);
 });
-test('自定义国家名可改成标准代码，机构随之更新；再次改名仍生效',async()=>{
- const f=setup(),item={libraryId:1,itemKey:'ITEM0001'};
- const provenance=createProvenance({provider:'crossref',fetchedAt:f.ctx.now()});
- await f.storage.affiliations!.writeAffiliation(item,{institutions:[{institutionName:'Atlantis University',countryCode:null,countryName:'Atlantis',rorId:null,rawText:'Atlantis University, Atlantis',isCorresponding:null,provenance}],countries:['Atlantis'],evidence:[],manualEdited:false},f.ctx);
- let editor:AffiliationListEditor|undefined;const open=createManualAffiliationList(f.storage,{}as RuntimeZotero,args=>{editor=args;return{close(){}}});
- let pending=open(item,'country',f.ctx);await until(()=>!!editor);
- assert.deepEqual(editor!.rows.map(row=>[row.originalKey,row.countryCode,row.countryName]),[['Atlantis','','Atlantis']]);
- assert.equal((await editor!.save([{originalKey:'Atlantis',institutionName:'',countryCode:'US',countryName:'',rorId:''}])).ok,true);await pending; let saved=(await f.storage.affiliations!.readAffiliation(item,f.ctx)).value!;
- assert.deepEqual(saved.countries,['US']);assert.equal(saved.institutions[0]!.countryCode,'US');assert.equal(saved.institutions[0]!.countryName,null);
- // 再改一次名称：新建/自定义的国家必须还能改
- editor=undefined;pending=open(item,'country',f.ctx);await until(()=>!!editor);
- assert.equal((await editor!.save([{originalKey:'US',institutionName:'',countryCode:'',countryName:'America',rorId:''}])).ok,true);await pending;
- saved=(await f.storage.affiliations!.readAffiliation(item,f.ctx)).value!;
- assert.deepEqual(saved.countries,['America']);assert.equal(saved.institutions[0]!.countryCode,null);assert.equal(saved.institutions[0]!.countryName,'America');
+test('自定义国家名不再保存：保存时被剔除，机构国家清空',async()=>{
+  const f=setup(),item={libraryId:1,itemKey:'ITEM0001'};
+  const provenance=createProvenance({provider:'crossref',fetchedAt:f.ctx.now()});
+  await f.storage.affiliations!.writeAffiliation(item,{institutions:[{institutionName:'Atlantis University',countryCode:null,countryName:'Atlantis',rorId:null,rawText:'Atlantis University, Atlantis',isCorresponding:null,provenance}],countries:['Atlantis'],evidence:[],manualEdited:false},f.ctx);
+  let editor:AffiliationListEditor|undefined;const open=createManualAffiliationList(f.storage,{}as RuntimeZotero,args=>{editor=args;return{close(){}}});
+  const pending=open(item,'country',f.ctx);await until(()=>!!editor);
+  // 旧数据里的自定义名称仍然能读出来，但保存时只认两位代码。
+  assert.deepEqual(editor!.rows.map(row=>[row.originalKey,row.countryCode,row.countryName]),[['Atlantis','','Atlantis']]);
+  assert.equal((await editor!.save([{originalKey:'Atlantis',institutionName:'',countryCode:'US',countryName:'',rorId:''}])).ok,true);
+  await pending;
+  let saved=(await f.storage.affiliations!.readAffiliation(item,f.ctx)).value!;
+  assert.deepEqual(saved.countries,['US']);
+  assert.equal(saved.institutions[0]!.countryCode,'US');
+  assert.equal(saved.institutions[0]!.countryName,null);
+
+  // 再保存一次：国家代码被清空 → 该条目被丢弃，机构的国家字段也被清空。
+  editor=undefined;const pending2=open(item,'country',f.ctx);await until(()=>!!editor);
+  assert.equal((await editor!.save([{originalKey:'US',institutionName:'',countryCode:'',countryName:'America',rorId:''}])).ok,true);
+  await pending2;
+  saved=(await f.storage.affiliations!.readAffiliation(item,f.ctx)).value!;
+  assert.deepEqual(saved.countries,[],'没有代码的国家行不再保存');
+  assert.equal(saved.institutions[0]!.countryCode,null);
+  assert.equal(saved.institutions[0]!.countryName,null,'机构的自定义国家名也被清空');
 });

@@ -36,25 +36,26 @@ export function createManualAffiliationList(storage:StorageService,zotero:Runtim
       const latest=await store.readAffiliation(item,ctx);if(latest.error)return{ok:false,message:latest.error.message};const current=latest.value??empty;
       if(JSON.stringify(current)!==before)return{ok:false,message:'国家或机构已在后台变化，请重新打开列表'};
       const cleaned=input.map(row=>({...row,institutionName:row.institutionName.trim(),countryCode:row.countryCode.trim().toUpperCase(),countryName:row.countryName.trim(),rorId:row.rorId.trim()}));
-      for(const row of cleaned){if(row.countryCode&&!/^[A-Z]{2}$/.test(row.countryCode))throw Error('国家代码应为两个字母，也可留空并填写国家名称');if(row.rorId&&!/^https:\/\/ror\.org\/[a-z0-9]+$/i.test(row.rorId))throw Error('ROR 请填写 https://ror.org/ 开头的机构标识');}
+      for(const row of cleaned){if(row.countryCode&&!/^[A-Z]{2}$/.test(row.countryCode))throw Error('国家代码应为两个字母');if(row.rorId&&!/^https:\/\/ror\.org\/[a-z0-9]+$/i.test(row.rorId))throw Error('ROR 请填写 https://ror.org/ 开头的机构标识');}
       const provenance=createProvenance({provider:'manual-affiliation-list',fetchedAt:ctx.now(),method:'user-edited-affiliation'});
       let next:WorkAffiliation;
       if(kind==='country'){
-       const selected=cleaned.filter(row=>row.countryCode||row.countryName),mapping=new Map(selected.filter(row=>row.originalKey).map(row=>[row.originalKey!,row]));
+       // 只保留下拉列表里的国家（有两位代码）；自定义名称不再保存。
+       const selected=cleaned.filter(row=>row.countryCode),mapping=new Map(selected.filter(row=>row.originalKey).map(row=>[row.originalKey!,row]));
        const institutions=original.institutions.map(record=>{
         const previous=countryOf(record);if(!previous)return record;const row=mapping.get(previous);
         if(!row)return{...record,countryCode:null,countryName:null,provenance};
-        if(country(row.countryCode||row.countryName)===previous)return record;
-        return{...record,countryCode:row.countryCode||null,countryName:row.countryName||null,provenance};
+        if(country(row.countryCode)===previous)return record;
+        return{...record,countryCode:row.countryCode||null,countryName:null,provenance};
        });
-       next={...original,institutions,countries:[...new Set(selected.map(row=>country(row.countryCode||row.countryName)))],manualEdited:true,provenance};
+       next={...original,institutions,countries:[...new Set(selected.map(row=>country(row.countryCode)))],manualEdited:true,provenance};
       }else{
        const institutions:AffiliationRecord[]=[],seen=new Set<string>();
        for(const row of cleaned){
         if(!row.institutionName){if(row.countryCode||row.countryName||row.rorId)throw Error('请填写机构名称');continue;}
-        const id=row.institutionName.toLowerCase()+'|'+(row.countryCode||row.countryName);if(seen.has(id))continue;seen.add(id);
+        const id=row.institutionName.toLowerCase()+'|'+row.countryCode;if(seen.has(id))continue;seen.add(id);
         const previous=row.originalKey!==undefined?original.institutions[Number(row.originalKey)]:undefined;
-        institutions.push({...previous,institutionName:row.institutionName,countryCode:row.countryCode||null,countryName:row.countryName||null,rorId:row.rorId||null,rawText:previous?.institutionName===row.institutionName?previous.rawText:null,isCorresponding:previous?.isCorresponding??null,provenance});
+        institutions.push({...previous,institutionName:row.institutionName,countryCode:row.countryCode||null,countryName:null,rorId:row.rorId||null,rawText:previous?.institutionName===row.institutionName?previous.rawText:null,isCorresponding:previous?.isCorresponding??null,provenance});
        }
        next={...original,institutions,countries:[...new Set([...original.countries,...institutions.map(countryOf)].filter(Boolean))],manualEdited:true,provenance};
       }

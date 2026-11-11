@@ -1,5 +1,18 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-11：0.4.18 国家下拉按新准则重做
+
+- `country-options.ts`：代码表 ~90 → **完整 ISO 3166-1 alpha-2（249）**；新增 `allCountryOptions()`。
+- `dom/affiliation-list.ts`：国家单元格重写——聚焦/空输入展开全部（9 行滚动）、输入过滤、
+  点击选中、回车/失焦取首个匹配、无匹配时"有原值恢复 / 新建行清空"、`Esc` 恢复；
+  删除「使用自定义名称」项，不再用 `resolveCountryText()` 落库。
+  修掉"空输入按回车无反应"（原判断把空串当成"未改动"）。
+- `affiliation-list.xhtml`：`.country-suggest` 限高 198px + 滚动；新增 `.country-empty` 提示行。
+- `app/adapters/manual-affiliation-list.ts`：保存时只保留有 `countryCode` 的国家行；
+  机构行 `countryName` 一律置空。
+- 测试：`tests/ui/affiliation-list.test.ts` 10 项、`tests/integration/manual-affiliation-list.test.ts` 4 项通过；
+  全量 1599 通过 / 6 失败（既有基线）。
+
 ## 2026-11-11：0.4.17 拉取也改增量
 
 - `zotero-note-mirror.ts`：`NoteRuntimeItem` 补 `dateModified?/version?`；新增

@@ -52,36 +52,57 @@ test('也能按两位代码和英文名搜索，回车即选中第一项',async(
  dispose();
 });
 
-test('输入不存在的国家也有下拉选项，回车一定有反应',async()=>{
- const {dispose,save,countryInput,suggest,options,type,doc}=mount('country',[{originalKey:'',institutionName:'',countryCode:'',countryName:'',rorId:''}]);
- type(0,'Atlantis');
- assert.equal(suggest(0).hidden,false,'不匹配时也要弹出下拉');
- const custom=options(0).find(option=>option.getAttribute('data-custom')==='true')!;
- assert.ok(custom,'应提供「使用自定义名称」选项');
- assert.match(custom.textContent??'',/Atlantis/);
+test('空输入展开全部国家，高度限制在约 9 行',()=>{
+ const {dispose,countryInput,suggest,options,row}=mount('country',[{originalKey:'',institutionName:'',countryCode:'',countryName:'',rorId:''}]);
+ countryInput(0).fire('focus');
+ assert.equal(suggest(0).hidden,false,'聚焦就展开');
+ const all=options(0);
+ assert.ok(all.length>200,`应列出全部国家，实际 ${all.length}`);
+ assert.ok(all.some(option=>option.getAttribute('data-code')==='DE'));
+ assert.ok(all.some(option=>option.getAttribute('data-code')==='ZW'),'不常用的国家也在列表里');
+ // 全部列出时不高亮任何一项，直接回车就选第一个。
  countryInput(0).fire('keydown',{key:'Enter'});
- assert.equal(countryInput(0).value,'Atlantis','回车后输入框保留自定义名称');
- assert.match(doc.getElementById('status')!.textContent??'',/自定义国家名称/,'状态行给出反馈');
- const saved=await save();
- assert.deepEqual([saved?.[0]!.countryCode,saved?.[0]!.countryName],['','Atlantis']);
+ assert.match(countryInput(0).value??'',/（[A-Z]{2}）$/,'回车选中第一个国家');
+ assert.equal(row(0).children.length,3);
  dispose();
 });
 
-test('下拉里没有的国家照旧可自由输入，存成自定义名称且能再改',async()=>{
- const {dispose,save,countryInput,type,row,addRow}=mount('country',[]);
+test('无匹配时不再保存自定义名称：新建行被清空',async()=>{
+ const {dispose,save,countryInput,suggest,options,type,doc,addRow}=mount('country',[]);
  addRow();
  type(0,'Atlantis');
- countryInput(0).fire('blur');
- assert.equal(countryInput(0).value,'Atlantis','自定义名称留在输入框');
- let saved=await save();
- assert.deepEqual([saved?.[0]!.countryCode,saved?.[0]!.countryName],['','Atlantis']);
-
- type(0,'德');
- const option=row(0).findAll(element=>element.getAttribute('data-code')==='DE')[0]!;
- option.fire('mousedown');
- saved=await save();
- assert.deepEqual([saved?.[0]!.countryCode,saved?.[0]!.countryName],['DE','']);
+ assert.equal(suggest(0).hidden,false,'不匹配时也要给提示');
+ assert.equal(options(0).length,1,'只有一行提示');
+ assert.equal(options(0)[0]!.className,'country-empty');
+ assert.equal(options(0)[0]!.getAttribute('data-custom'),null,'不再提供自定义项');
+ countryInput(0).fire('keydown',{key:'Enter'});
+ assert.equal(countryInput(0).value,'','新建行无匹配时被清空');
+ assert.match(doc.getElementById('status')!.textContent??'',/已清空/);
+ const saved=await save();
+ assert.deepEqual([saved?.[0]!.countryCode,saved?.[0]!.countryName],['',''],'清空后不再带任何国家值');
  dispose();
+});
+
+test('无匹配时已有值的行恢复原值',async()=>{
+ const {dispose,save,countryInput,type,doc}=mount('country',[{originalKey:'DE',institutionName:'',countryCode:'DE',countryName:'',rorId:''}]);
+ type(0,'Atlantis');
+ countryInput(0).fire('keydown',{key:'Enter'});
+ assert.equal(countryInput(0).value,'德国（DE）','恢复原值');
+ assert.match(doc.getElementById('status')!.textContent??'',/已恢复原值/);
+ const saved=await save();
+ assert.equal(saved?.[0]!.countryCode,'DE');
+ dispose();
+});
+
+test('失焦时自动取第一个匹配项',async()=>{
+ const m=mount('country',[]);
+ m.addRow();
+ m.type(0,'germ');
+ m.countryInput(0).fire('blur');
+ assert.equal(m.countryInput(0).value,'德国（DE）','失焦取第一个匹配');
+ const saved=await m.save();
+ assert.equal(saved?.[0]!.countryCode,'DE');
+ m.dispose();
 });
 
 test('已有代码打开时输入框显示规范名，不会一进来就弹候选',()=>{

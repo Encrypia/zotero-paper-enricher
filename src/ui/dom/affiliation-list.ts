@@ -1,6 +1,5 @@
 import type {AffiliationListEditor,AffiliationListRow} from '../../app/adapters/manual-affiliation-list.js';
-import {formatCountryLabel} from '../../contracts/affiliation.js';
-import {countryRowValue,resolveCountryText,searchCountries} from '../country-options.js';
+import {allCountryOptions,countryRowValue,searchCountries} from '../country-options.js';
 import type {DomDocument} from './dom-types.js';
 import {requireElement} from './dom-types.js';
 
@@ -14,82 +13,135 @@ export function mountAffiliationList(doc:DomDocument,args:AffiliationListEditor)
  const textInput=(value:string,set:(value:string)=>void)=>{const box=doc.createElement('input');box.setAttribute('type','text');box.value=value;box.disabled=busy;box.addEventListener('input',()=>set(box.value));return box};
  const labelOf=(row:AffiliationListRow)=>{const value=countryRowValue(row.countryCode,row.countryName);return value.code?value.label:value.name;};
 
- /**
-  * 国家单元格：输入 + 检索两用的下拉（combobox）。
-  *
-  * 输入就会弹出匹配的国家（输入「德」列出「德国（DE）」，输入 `DE` 或 `germ` 同样能找到）；
-  * 下拉里始终多一项「使用自定义名称」，所以**按回车一定会有反应**：
-  * 有匹配就用第一项，没有匹配就存成自定义名称，并把结果显示在状态行。
-  */
- const countryCell=(row:AffiliationListRow,refresh?:()=>void)=>{
-  const cell=doc.createElement('td');cell.className='country-cell';
-  const box=doc.createElement('input');
-  box.setAttribute('type','text');
-  box.setAttribute('aria-label','国家（输入中文或代码检索，或从下拉选择）');
-  box.setAttribute('placeholder','输入国家名或代码，如 德 / DE；也可直接输入自定义名称');
-  box.setAttribute('autocomplete','off');
-  box.setAttribute('role','combobox');
-  box.setAttribute('aria-expanded','false');
-  box.value=labelOf(row);box.disabled=busy;
-  const suggest=doc.createElement('div');
-  suggest.className='country-suggest';suggest.hidden=true;suggest.setAttribute('role','listbox');
-  type Suggestion={code:string;label:string;custom?:boolean};
-  let matches:Suggestion[]=[];let active=-1;
-  const paint=()=>{
-   suggest.replaceChildren();
-   matches.forEach((match,index)=>{
-    const option=doc.createElement('div');
-    option.className=`country-option${index===active?' active':''}${match.custom?' custom':''}`;
-    option.setAttribute('role','option');
-    option.setAttribute('data-code',match.code);
-    if(match.custom)option.setAttribute('data-custom','true');
-    option.textContent=match.label;
-    // mousedown + preventDefault：点候选时输入框不会先失焦，选择过程不会被打断。
-    option.addEventListener('mousedown',event=>{event.preventDefault();choose(match);});
-    suggest.append(option);
-   });
-   suggest.hidden=!matches.length;
-   box.setAttribute('aria-expanded',String(matches.length>0));
-  };
-  const choose=(match:Suggestion)=>{
-   if(match.custom){row.countryCode='';row.countryName=box.value.trim();}
-   else{row.countryCode=match.code;row.countryName='';}
-   box.value=match.custom?row.countryName:match.label;
-   matches=[];active=-1;paint();refresh?.();
-   node('status').textContent=row.countryName?`已使用自定义国家名称：${row.countryName}`:`已选择 ${box.value}`;
-  };
-  const search=()=>{
-   if(busy)return;
-   const text=box.value.trim();
-   if(!text||text===labelOf(row)){matches=[];active=-1;paint();return}
-   const found: Suggestion[]=searchCountries(text).map(option=>({code:option.code,label:option.label}));
-   // 下拉里永远补一项自定义名称：这样「输入了不一样的国家」按回车也有明确结果。
-   matches=found.some(option=>option.label===text)?found:[...found,{code:'',label:`使用自定义名称：${text}`,custom:true}];
-   active=0;
-   paint();
-  };
+  /**
+   * 国家单元格：录入 + 检索两用的下拉（combobox）。
+   *
+   * 规则（用户确认）：
+   * - 空输入 / 聚焦：展开全部国家（约 9 行高，超出滚动）；
+   * - 输入：实时过滤（中文名 / 英文名 / 两位代码）；
+   * - 点选：只能用列表里的国家（不再支持自定义名称）；
+   * - 回车 / 失焦：选当前高亮项，没有就取第一个匹配项；
+   * - 无匹配：有原值就恢复原值，新建行则清空该行。
+   */
+  const countryCell = (row: AffiliationListRow, refresh?: () => void) => {
+    const cell = doc.createElement('td');
+    cell.className = 'country-cell';
+    const box = doc.createElement('input');
+    box.setAttribute('type', 'text');
+    box.setAttribute('aria-label', '国家（输入中文、英文或代码检索，或从下拉选择）');
+    box.setAttribute('placeholder', '输入国家名或代码，如 德 / DE / germany；不输入则列出全部');
+    box.setAttribute('autocomplete', 'off');
+    box.setAttribute('role', 'combobox');
+    box.setAttribute('aria-expanded', 'false');
+    box.value = labelOf(row);
+    box.disabled = busy;
 
-  const commit=()=>{
-   if(busy)return;
-   const resolved=resolveCountryText(box.value);
-   row.countryCode=resolved.code;row.countryName=resolved.name;
-   box.value=resolved.code?formatCountryLabel(resolved.code,null):resolved.name;
-   matches=[];active=-1;paint();refresh?.();
-   node('status').textContent=row.countryName?`已使用自定义国家名称：${row.countryName}`:row.countryCode?`已选择 ${box.value}`:'';
+    // 修改前的值：无匹配时用它恢复。
+    const originalCode = row.countryCode;
+    const originalName = row.countryName;
+
+    const suggest = doc.createElement('div');
+    suggest.className = 'country-suggest';
+    suggest.hidden = true;
+    suggest.setAttribute('role', 'listbox');
+    let matches: Array<{ code: string; label: string }> = [];
+    let active = -1;
+
+    const paint = () => {
+      suggest.replaceChildren();
+      if (!matches.length) {
+        const empty = doc.createElement('div');
+        empty.className = 'country-empty';
+        empty.textContent = '没有匹配的国家';
+        suggest.append(empty);
+        suggest.hidden = false;
+        box.setAttribute('aria-expanded', 'false');
+        return;
+      }
+      matches.forEach((match, index) => {
+        const option = doc.createElement('div');
+        option.className = `country-option${index === active ? ' active' : ''}`;
+        option.setAttribute('role', 'option');
+        option.setAttribute('data-code', match.code);
+        option.textContent = match.label;
+        // mousedown + preventDefault：点候选时输入框不会先失焦。
+        option.addEventListener('mousedown', event => { event.preventDefault(); choose(match); });
+        suggest.append(option);
+      });
+      suggest.hidden = false;
+      box.setAttribute('aria-expanded', 'true');
+    };
+    const hide = () => {
+      matches = [];
+      active = -1;
+      suggest.replaceChildren();
+      suggest.hidden = true;
+      box.setAttribute('aria-expanded', 'false');
+    };
+
+    const choose = (match: { code: string; label: string }) => {
+      row.countryCode = match.code;
+      row.countryName = '';
+      box.value = match.label;
+      hide();
+      refresh?.();
+      node('status').textContent = `已选择 ${match.label}`;
+    };
+
+    // 无匹配：有原值就恢复，新建行则清空。
+    const revertOrClear = () => {
+      row.countryCode = originalCode;
+      row.countryName = originalName;
+      box.value = labelOf(row);
+      hide();
+      refresh?.();
+      node('status').textContent = originalCode || originalName
+        ? '未匹配到国家，已恢复原值'
+        : '未匹配到国家，已清空';
+    };
+
+    const expanded = () => {
+      if (busy) return;
+      const text = box.value.trim();
+      matches = text ? searchCountries(text, 200) : allCountryOptions();
+      active = text && matches.length ? 0 : -1;
+      paint();
+    };
+
+    const search = () => {
+      if (busy) return;
+      const text = box.value.trim();
+      if (!text) { expanded(); return; }
+      if (text === labelOf(row)) { hide(); return; }
+      matches = searchCountries(text, 200);
+      active = matches.length ? 0 : -1;
+      paint();
+    };
+
+    // 回车 / 失焦：有匹配就取当前高亮或第一项。
+    const accept = () => {
+      if (busy) return;
+      const text = box.value.trim();
+      // 文字没动过就不用重选；空输入时列表是全部国家，回车取第一个。
+      if (text && text === labelOf(row)) { hide(); return; }
+      const picked = matches[active >= 0 ? active : 0];
+      if (picked) choose(picked);
+      else revertOrClear();
+    };
+
+    box.addEventListener('input', search);
+    box.addEventListener('focus', expanded);
+    box.addEventListener('blur', accept);
+    box.addEventListener('keydown', event => {
+      const key = event.key;
+      if (key === 'ArrowDown') { event.preventDefault(); if (matches.length) { active = (active + 1) % matches.length; paint(); } }
+      else if (key === 'ArrowUp') { event.preventDefault(); if (matches.length) { active = (active - 1 + matches.length) % matches.length; paint(); } }
+      else if (key === 'Enter') { event.preventDefault(); accept(); }
+      else if (key === 'Escape') { hide(); box.value = labelOf(row); }
+    });
+    cell.append(box, suggest);
+    return cell;
   };
-  box.addEventListener('input',search);
-  box.addEventListener('focus',search);
-  box.addEventListener('blur',commit);
-  box.addEventListener('keydown',event=>{
-   const key=event.key;
-   if(key==='ArrowDown'){event.preventDefault();if(matches.length){active=(active+1)%matches.length;paint()}}
-   else if(key==='ArrowUp'){event.preventDefault();if(matches.length){active=(active-1+matches.length)%matches.length;paint()}}
-   else if(key==='Enter'){event.preventDefault();const picked=matches[active>=0?active:0];if(picked)choose(picked);else commit()}
-   else if(key==='Escape'){matches=[];active=-1;paint();box.value=labelOf(row)}
-  });
-  cell.append(box,suggest);
-  return cell;
- };
 
  const render=()=>{
   node('rows').replaceChildren();rows.forEach((row,index)=>{

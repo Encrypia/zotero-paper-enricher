@@ -3,28 +3,38 @@ import { formatCountryLabel } from '../contracts/affiliation.js';
 /**
  * 「国家」下拉框的选项。
  *
- * 只在界面层维护一份**常见国家**代码表：显示名一律由 `Intl.DisplayNames` 生成，
- * 不内置国名表（与契约一致）。下拉里没有的国家走「自定义…」，由用户手填名称，
- * 保存后仍然可以被再次修改。
+ * 显示名一律由 `Intl.DisplayNames` 生成，不内置国名表（与契约一致）；
+ * 代码表用**完整 ISO 3166-1 alpha-2**，这样空输入时能列出所有国家。
  */
 export const CUSTOM_COUNTRY_SELECTION = '__custom__';
 
-/** 常见国家/地区（ISO 3166-1 alpha-2），按地区大致排列，便于查找。 */
+/** 完整 ISO 3166-1 alpha-2 代码表（249 个），按字母顺序便于二分/查找。 */
 const COMMON_COUNTRY_CODES = [
-  // 中国与东亚
-  'CN', 'HK', 'TW', 'MO', 'JP', 'KR', 'KP', 'MN',
-  // 东南亚与南亚
-  'SG', 'MY', 'TH', 'VN', 'ID', 'PH', 'IN', 'PK', 'BD', 'LK', 'NP',
-  // 西亚与中亚
-  'AE', 'SA', 'IL', 'TR', 'IR', 'IQ', 'QA', 'KW', 'KZ',
-  // 欧洲
-  'GB', 'IE', 'DE', 'FR', 'IT', 'ES', 'PT', 'NL', 'BE', 'LU', 'CH', 'AT',
-  'SE', 'NO', 'DK', 'FI', 'IS', 'PL', 'CZ', 'SK', 'HU', 'RO', 'BG', 'GR',
-  'HR', 'SI', 'RS', 'UA', 'RU', 'EE', 'LV', 'LT',
-  // 美洲
-  'US', 'CA', 'MX', 'BR', 'AR', 'CL', 'CO', 'PE', 'UY', 'VE',
-  // 大洋洲与非洲
-  'AU', 'NZ', 'ZA', 'EG', 'NG', 'KE', 'MA', 'TN', 'ET', 'GH',
+  'AD', 'AE', 'AF', 'AG', 'AI', 'AL', 'AM', 'AO', 'AQ', 'AR', 'AS', 'AT', 'AU', 'AW', 'AX', 'AZ',
+  'BA', 'BB', 'BD', 'BE', 'BF', 'BG', 'BH', 'BI', 'BJ', 'BL', 'BM', 'BN', 'BO', 'BQ', 'BR', 'BS', 'BT', 'BV', 'BW', 'BY', 'BZ',
+  'CA', 'CC', 'CD', 'CF', 'CG', 'CH', 'CI', 'CK', 'CL', 'CM', 'CN', 'CO', 'CR', 'CU', 'CV', 'CW', 'CX', 'CY', 'CZ',
+  'DE', 'DJ', 'DK', 'DM', 'DO', 'DZ',
+  'EC', 'EE', 'EG', 'EH', 'ER', 'ES', 'ET',
+  'FI', 'FJ', 'FK', 'FM', 'FO', 'FR',
+  'GA', 'GB', 'GD', 'GE', 'GF', 'GG', 'GH', 'GI', 'GL', 'GM', 'GN', 'GP', 'GQ', 'GR', 'GS', 'GT', 'GU', 'GW', 'GY',
+  'HK', 'HM', 'HN', 'HR', 'HT', 'HU',
+  'ID', 'IE', 'IL', 'IM', 'IN', 'IO', 'IQ', 'IR', 'IS', 'IT',
+  'JE', 'JM', 'JO', 'JP',
+  'KE', 'KG', 'KH', 'KI', 'KM', 'KN', 'KP', 'KR', 'KW', 'KY', 'KZ',
+  'LA', 'LB', 'LC', 'LI', 'LK', 'LR', 'LS', 'LT', 'LU', 'LV', 'LY',
+  'MA', 'MC', 'MD', 'ME', 'MF', 'MG', 'MH', 'MK', 'ML', 'MM', 'MN', 'MO', 'MP', 'MQ', 'MR', 'MS', 'MT', 'MU', 'MV', 'MW', 'MX', 'MY', 'MZ',
+  'NA', 'NC', 'NE', 'NF', 'NG', 'NI', 'NL', 'NO', 'NP', 'NR', 'NU', 'NZ',
+  'OM',
+  'PA', 'PE', 'PF', 'PG', 'PH', 'PK', 'PL', 'PM', 'PN', 'PR', 'PS', 'PT', 'PW', 'PY',
+  'QA',
+  'RE', 'RO', 'RS', 'RU', 'RW',
+  'SA', 'SB', 'SC', 'SD', 'SE', 'SG', 'SH', 'SI', 'SJ', 'SK', 'SL', 'SM', 'SN', 'SO', 'SR', 'SS', 'ST', 'SV', 'SX', 'SY', 'SZ',
+  'TC', 'TD', 'TF', 'TG', 'TH', 'TJ', 'TK', 'TL', 'TM', 'TN', 'TO', 'TR', 'TT', 'TV', 'TW', 'TZ',
+  'UA', 'UG', 'UM', 'US', 'UY', 'UZ',
+  'VA', 'VC', 'VE', 'VG', 'VI', 'VN', 'VU',
+  'WF', 'WS',
+  'YE', 'YT',
+  'ZA', 'ZM', 'ZW',
 ];
 
 /**
@@ -39,9 +49,18 @@ export interface CountryOption {
   label: string;
 }
 
-/** 下拉里的常见国家选项：代码 + `中文名（代码）`；Intl 不可用时退回代码本身。 */
+/** 下拉里的国家选项：代码 + `中文名（代码）`；Intl 不可用时退回代码本身。 */
 export function commonCountryOptions(locale = 'zh-CN'): CountryOption[] {
   return COMMON_COUNTRY_CODES.map(code => ({ code, label: formatCountryLabel(code, null, locale) }));
+}
+
+/**
+ * 全部国家选项：输入框为空时展开用。
+ *
+ * 目录已带缓存，`label` 只生成一次，反复展开不会重复调用 `Intl.DisplayNames`。
+ */
+export function allCountryOptions(): CountryOption[] {
+  return catalog().map(item => ({ code: item.code, label: item.label }));
 }
 
 interface IndexedCountry extends CountryOption {
