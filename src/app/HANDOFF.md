@@ -1,5 +1,17 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-11：0.4.12 导入下拉列出文库 + 全部收藏夹，默认定位当前收藏夹
+
+- **问题**：下拉只有「文献库：我的文库」一项，收藏夹一个都没列，也没默认选中当前收藏夹。
+- **做法**：`createNetworkView` 的选项从 `libraries` 扩成 `libraries + collections`，
+  内部统一成 `targetChoices()`（`{kind:'library'|'collection', libraryId, collectionKey, label}`）：
+  先文库（只入库），再该库全部收藏夹（`getByLibrary(id, true, false)`，含子收藏夹），
+  多库时收藏夹项标注所属库；收藏夹项加 `.is-collection` 缩进。
+- **默认目标**：`defaultTarget()` = 打开窗口时的收藏夹，其次当前文库；选中项存成
+  `{ libraryId, collectionKey }`，导入时传给 `importCandidate(key, { libraryId, collectionId })`。
+- 接线：`app/ui.ts` 新增 `recommendCollections()`，与 `recommendLibraries()` 一起经窗口参数传入。
+- 验证：全量 1594 通过 / 6 失败（既有基线）；新增「下拉列出文库与全部收藏夹，默认停在当前收藏夹」。
+
 ## 2026-11-11：0.4.11 国家列表合并单列 + 输入即检索的下拉
 
 - `ui/dom/affiliation-list.ts`：国家列表表头由「编号/国家/显示名称/操作」改为**「编号/国家/操作」**，

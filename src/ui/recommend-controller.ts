@@ -473,16 +473,11 @@ export function createRecommendController(options: RecommendControllerOptions): 
        * - 指定了另一个文库 → 只在该文库新建条目（收藏夹不跨库）。
        */
       const libraryId = target?.libraryId ?? state.collection?.libraryId ?? options.libraryId ?? 1;
-      const sameLibraryAsCollection = !state.collection || state.collection.libraryId === libraryId;
-      const collection = target?.collectionId
-        ? { libraryId, collectionKey: target.collectionId }
-        : target === undefined && state.collection
-          ? state.collection
+      const collection = target === undefined
+        ? state.collection
+        : target.collectionId
+          ? { libraryId, collectionKey: target.collectionId }
           : null;
-      if (target === undefined && state.collection && !sameLibraryAsCollection) {
-        // 理论上不会发生：collectionId 与 libraryId 同时给出时会走上面的分支。
-        push(warningMessage('目标收藏夹与文库不一致，已改为只加入文库。'));
-      }
       jobCounter += 1;
       const ctx = makeContext(`pe-ui-import-${jobCounter}`, new AbortController().signal);
       try {

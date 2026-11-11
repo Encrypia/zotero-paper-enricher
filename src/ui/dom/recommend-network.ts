@@ -13,6 +13,8 @@ export function createNetworkView(
   options: {
     /** 可写入的文库列表；默认选中当前文库。 */
     libraries?: readonly { libraryId: number; name: string }[];
+    /** 可写入的收藏夹列表（含子收藏夹）；默认选中打开窗口时所在的收藏夹。 */
+    collections?: readonly { libraryId: number; collectionKey: string; name: string }[];
     /** 打开窗口时所在的文库（默认目标）。 */
     currentLibraryId?: number | null;
     /** 网络里选中节点变化时回调（右栏卡片据此高亮）。 */
@@ -23,8 +25,9 @@ export function createNetworkView(
   const detail = doc.getElementById('network-detail');
   const picker = doc.getElementById('network-selection');
   const libraries = options.libraries ?? [];
-  /** 导入目标文库；undefined 表示还没选，用当前文库。 */
-  let targetLibrary: number | null | undefined;
+  const collections = options.collections ?? [];
+  /** 导入目标：文库必选，收藏夹可选（null = 只入库）。undefined 表示还没手动选过。 */
+  let target: { libraryId: number | null; collectionKey: string | null } | undefined;
   let pickerOpen = false;
   const defaultLibraryId = (): number | null =>
     controller.state.collection?.libraryId ?? options.currentLibraryId ?? libraries[0]?.libraryId ?? null;
@@ -95,7 +98,7 @@ export function createNetworkView(
     renderImportActions(active);
   }
 
-  /** 加入文献库 + 文献库下拉：都在详情框里，始终可用（库内打开也能直接入文献库）。 */
+  /** 加入文献库 / 收藏夹：都在详情框里，始终可用（库内打开也能直接入文献库）。 */
   function renderImportActions(active: NetworkNode): void {
     const actions = doc.getElementById('import-actions');
     if (!actions) return;
@@ -104,21 +107,29 @@ export function createNetworkView(
     if (!candidate) return;
     const imported = controller.state.importedKeys.includes(candidate.key);
     const blocked = imported || candidate.status === 'in_current_collection';
-    if (targetLibrary === undefined) targetLibrary = defaultLibraryId();
+    if (target === undefined) target = defaultTarget();
+    const current = target;
     const button = createElement(doc, 'button', { text: imported ? '已加入' : '加入文献库' });
     button.disabled = blocked;
     button.addEventListener('click', () => {
       button.disabled = true;
-      void controller.importCandidate(candidate.key, { libraryId: targetLibrary ?? null, collectionId: null }).finally(() => render());
+      void controller.importCandidate(candidate.key, {
+        libraryId: current?.libraryId ?? null,
+        collectionId: current?.collectionKey ?? null,
+      }).finally(() => render());
     });
     actions.append(button);
 
-    // 文献库下拉：向上弹出，避免贴窗口底部被裁掉；选项用普通元素，样式完全可控。
+    // 目标下拉：文库 + 全部收藏夹，向上弹出，默认停在当前收藏夹。
     const picker = createElement(doc, 'div', { className: 'library-picker' });
-    const choices = libraryChoices();
-    const current = choices.find(entry => entry.libraryId === targetLibrary) ?? choices[0];
-    if (current) targetLibrary = current.libraryId;
-    const trigger = createElement(doc, 'button', { className: 'library-trigger', text: `${current?.name ?? '当前文献库'} ▾` });
+    const choices = targetChoices();
+    const selected = choices.find(choice => matchesTarget(choice, current)) ?? choices[0];
+    if (selected) target = { libraryId: selected.libraryId, collectionKey: selected.collectionKey };
+    const trigger = createElement(doc, 'button', {
+      className: 'library-trigger',
+      text: `${selected?.label ?? '当前文献库'} ▾`,
+      title: selected?.label ?? '选择要加入的文库或收藏夹',
+    });
     trigger.setAttribute('type', 'button');
     trigger.setAttribute('aria-haspopup', 'listbox');
     trigger.setAttribute('aria-expanded', String(pickerOpen));
@@ -127,14 +138,23 @@ export function createNetworkView(
     const popup = createElement(doc, 'div', { className: `library-popup${pickerOpen ? ' is-open' : ''}` });
     popup.setAttribute('role', 'listbox');
     popup.hidden = !pickerOpen;
-    for (const entry of choices) {
-      const selectedOption = entry.libraryId === targetLibrary;
-      const option = createElement(doc, 'div', { className: `library-item${selectedOption ? ' is-selected' : ''}`, text: entry.name });
+    for (const choice of choices) {
+      const isSelected = matchesTarget(choice, target);
+      const option = createElement(doc, 'div', {
+        className: `library-item${isSelected ? ' is-selected' : ''}${choice.kind === 'collection' ? ' is-collection' : ''}`,
+        text: choice.label,
+      });
       option.setAttribute('role', 'option');
       option.setAttribute('tabindex', '0');
-      option.setAttribute('aria-selected', String(selectedOption));
-      option.setAttribute('data-library-id', String(entry.libraryId));
-      const choose = (): void => { targetLibrary = entry.libraryId; pickerOpen = false; render(); };
+      option.setAttribute('aria-selected', String(isSelected));
+      option.setAttribute('data-kind', choice.kind);
+      option.setAttribute('data-library-id', String(choice.libraryId ?? ''));
+      if (choice.collectionKey) option.setAttribute('data-collection-key', choice.collectionKey);
+      const choose = (): void => {
+        target = { libraryId: choice.libraryId, collectionKey: choice.collectionKey };
+        pickerOpen = false;
+        render();
+      };
       option.addEventListener('click', choose);
       option.addEventListener('keydown', (event) => {
         if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -147,11 +167,37 @@ export function createNetworkView(
     actions.append(picker);
   }
 
-  /** 文库列表兜底：接线层没给列表时，至少给出「当前文献库」一项，避免下拉是空的。 */
-  function libraryChoices(): Array<{ libraryId: number | null; name: string }> {
-    if (libraries.length) return libraries.map(entry => ({ libraryId: entry.libraryId, name: entry.name }));
-    const fallback = defaultLibraryId();
-    return [{ libraryId: fallback, name: '当前文献库' }];
+  type TargetChoice = { kind: 'library' | 'collection'; libraryId: number | null; collectionKey: string | null; label: string };
+
+  /** 打开窗口时的目标：优先当前收藏夹，其次当前文库。 */
+  function defaultTarget(): { libraryId: number | null; collectionKey: string | null } {
+    const collection = controller.state.collection;
+    if (collection) return { libraryId: collection.libraryId, collectionKey: collection.collectionKey };
+    return { libraryId: defaultLibraryId(), collectionKey: null };
+  }
+
+  const matchesTarget = (choice: TargetChoice, current: { libraryId: number | null; collectionKey: string | null } | undefined): boolean =>
+    Boolean(current) && choice.libraryId === current!.libraryId && (choice.collectionKey ?? null) === (current!.collectionKey ?? null);
+
+  /** 下拉选项：先是文库（只入库），再是该文库的全部收藏夹；列表为空时给一项兜底。 */
+  function targetChoices(): TargetChoice[] {
+    const choices: TargetChoice[] = libraries.map(entry => ({
+      kind: 'library', libraryId: entry.libraryId, collectionKey: null, label: `文献库：${entry.name}`,
+    }));
+    for (const entry of collections) {
+      const libraryName = libraries.find(library => library.libraryId === entry.libraryId)?.name;
+      choices.push({
+        kind: 'collection',
+        libraryId: entry.libraryId,
+        collectionKey: entry.collectionKey,
+        label: `收藏夹：${entry.name}${libraryName && libraries.length > 1 ? `（${libraryName}）` : ''}`,
+      });
+    }
+    if (!choices.length) {
+      const fallback = defaultLibraryId();
+      choices.push({ kind: 'library', libraryId: fallback, collectionKey: null, label: '当前文献库' });
+    }
+    return choices;
   }
   picker?.addEventListener('change',()=>{activeId=picker.value;render();});
   return {render,select};

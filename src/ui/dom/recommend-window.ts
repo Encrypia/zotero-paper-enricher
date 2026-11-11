@@ -27,6 +27,8 @@ export interface RecommendWindowArguments {
   batchSize?: number;
   /** 可写入的文献库列表（由接线层从 Zotero 读取）。 */
   libraries?: Array<{ libraryId: number; name: string }>;
+  /** 可写入的收藏夹列表（含子收藏夹），供导入时选择。 */
+  collections?: Array<{ libraryId: number; collectionKey: string; name: string }>;
   /** 当前文献库（下拉默认选中）。 */
   currentLibraryId?: number | null;
 }
@@ -67,6 +69,7 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
   let selectedKey: string | null = null;
   const network = createNetworkView(doc, controller, {
     libraries: args.libraries ?? [],
+    collections: args.collections ?? [],
     currentLibraryId: args.currentLibraryId ?? args.collection?.libraryId ?? null,
     onSelect: (id) => { selectedKey = id?.startsWith('candidate:') ? id.slice('candidate:'.length) : null; },
   });

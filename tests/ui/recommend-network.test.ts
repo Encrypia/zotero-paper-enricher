@@ -25,6 +25,35 @@ test('有向边忠于理由，双向与重复证据去重；间接关系不伪�
   assert.equal(graph.nodes[0]!.associationCount,0,'种子徽标不计候选文献');
 });
 
+test('下拉列出文库与全部收藏夹，默认停在当前收藏夹',async()=>{
+  const doc=new FakeDocument();
+  for(const id of ['citation-network','network-detail','import-actions','network-selection'])doc.addElement(id);
+  const {services}=createMockServices();
+  services.recommendations.recommend=async()=>succeeded([{work:createWorkIdentity({doi:'10.1000/y',title:'推荐 Y',year:2024}),rank:1,totalScore:0,scoreParts:[{name:'cited_by',weight:1,rawValue:5,normalizedValue:1}],reasons:[],algorithmVersion:'test',missingData:[],coverageNotes:[],statusFlags:[]}],fixtureProvenance());
+  const controller=createRecommendController({services,preferences:createMemoryPreferenceStore()});
+  // 从收藏夹 COLL0001 打开；同一文库下还有另一个收藏夹。
+  controller.setContext({collection:{libraryId:1,collectionKey:'COLL0001'},seeds:[{item:seed('S1').item}]});
+  const view=createNetworkView(doc.asDomDocument(),controller,{
+    libraries:[{libraryId:1,name:'My Library'}],
+    collections:[
+      {libraryId:1,collectionKey:'COLL0001',name:'当前收藏夹'},
+      {libraryId:1,collectionKey:'COLL0002',name:'另一个收藏夹'},
+    ],
+    currentLibraryId:1,
+  });
+  await controller.run();view.render();
+  const actions=doc.getElementById('import-actions')!;
+  const trigger=actions.findAll(n=>n.className==='library-trigger')[0]!;
+  assert.match(trigger.textContent??'',/当前收藏夹/,'默认选中当前收藏夹');
+  trigger.fire('click');
+  const items=actions.findAll(n=>n.className.includes('library-item'));
+  assert.deepEqual(items.map(item=>item.getAttribute('data-kind')),['library','collection','collection'],'文库 + 全部收藏夹');
+  assert.equal(items[1]!.getAttribute('aria-selected'),'true','当前收藏夹高亮');
+  items[2]!.fire('click');
+  assert.equal(actions.findAll(n=>n.className==='library-trigger')[0]!.textContent?.includes('另一个收藏夹'),true,'选中后触发器同步');
+  controller.dispose();
+});
+
 test('打开就选中第一篇推荐，文献库下拉总有选项',async()=>{
   const doc=new FakeDocument();
   for(const id of ['citation-network','network-detail','import-actions','network-selection'])doc.addElement(id);

@@ -247,7 +247,7 @@ export function createUiBridge(options: UiBridgeOptions) {
     const preferences = await options.preferences.read();
     const titles = titlesOf(materials);
     const libraryName = libraryID !== null ? libraryLabel(libraryID) : null;
-    /** 可写入的文库列表；读不到 API 时退回当前文库一项，保证下拉不会是空的。 */
+    /** 可写入的文库与收藏夹；列表读不到时至少给当前文库一项。 */
     const recommendLibraries = (): Array<{ libraryId: number; name: string }> => {
       const api = options.zotero.Libraries;
       const all = api?.getAll?.() ?? [];
@@ -258,6 +258,18 @@ export function createUiBridge(options: UiBridgeOptions) {
       if (entries.length) return entries;
       const fallback = libraryID ?? api?.userLibraryID;
       return typeof fallback === 'number' ? [{ libraryId: fallback, name: '我的文库' }] : [];
+    };
+    /** 全部收藏夹（含子收藏夹），供「加入收藏夹」下拉使用。 */
+    const recommendCollections = (): Array<{ libraryId: number; collectionKey: string; name: string }> => {
+      const collectionsApi = options.zotero.Collections;
+      const ids = libraryID !== null ? [libraryID] : (options.zotero.Libraries?.getAll?.() ?? []).map(library => library.libraryID);
+      const out: Array<{ libraryId: number; collectionKey: string; name: string }> = [];
+      for (const id of ids) {
+        for (const collection of collectionsApi?.getByLibrary?.(id, true, false) ?? []) {
+          out.push({ libraryId: id, collectionKey: collection.key, name: collection.name });
+        }
+      }
+      return out;
     };
     const args = {
       kind: contribution.window,
@@ -316,8 +328,9 @@ export function createUiBridge(options: UiBridgeOptions) {
         }
       },
       aiItems: toAiWindowItems(materials),
-      // 引文网络的「加入文献库」下拉：列出可写入的文库，默认选中当前文库。
+      // 引文网络的「加入文献库」下拉：列出可写入的文库与全部收藏夹，默认停在当前收藏夹。
       libraries: contribution.window === 'recommend' ? recommendLibraries() : [],
+      collections: contribution.window === 'recommend' ? recommendCollections() : [],
       currentLibraryId: libraryID,
       refreshLocalFacts: async (item:ItemRef)=>inspectLocalItem(options.zotero,item),
       supportsItem: async (item: ItemRef) => isSupportedItemType((await inspectLocalItem(options.zotero, item)).itemType),
