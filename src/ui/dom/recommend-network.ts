@@ -1,6 +1,6 @@
 import type { DomDocument, DomElement } from './dom-types.js';
 import { createElement } from './shared.js';
-import { buildRecommendationNetwork, layoutRecommendationNetwork, type NetworkNode } from '../recommend-network.js';
+import { buildRecommendationNetwork, heatScore, layoutRecommendationNetwork, relevanceScore, type NetworkNode } from '../recommend-network.js';
 import type { RecommendController } from '../recommend-controller.js';
 
 const SVG='http://www.w3.org/2000/svg';
@@ -31,30 +31,26 @@ export function createNetworkView(doc:DomDocument,controller:RecommendController
     for(const node of graph.nodes){const option=createElement(doc,'option',{text:`${node.selected?'已选':'候选'} · ${node.year??'年份未知'} · ${node.title}`});option.value=node.id;picker?.append(option);}
     if(picker)picker.value=activeId??'';
     if(!graph.nodes.length){host.append(createElement(doc,'p',{text:'请先选择文献，再发现关联文献。'}));return;}
-    const svg=svgElement('svg',{viewBox:`0 0 ${layout.width} ${layout.height}`,width:layout.width,height:layout.height,class:'citation-map',role:'group','aria-label':'引文网络：横轴年份，节点面积为对数缩放的被引量，徽标为关联的已选篇数'});
-    const defs=svgElement('defs',{}),marker=svgElement('marker',{id:'network-arrow',viewBox:'0 -4 8 8',refX:7,markerWidth:7,markerHeight:7,orient:'auto'});
+    const svg=svgElement('svg',{viewBox:`0 0 ${layout.width} ${layout.height}`,width:layout.width,height:layout.height,class:'citation-map',role:'group','aria-label':'引文网络：高被引的已选文献在中心，节点面积为对数缩放的被引量，徽标为关联的已选篇数'});
+    const defs=svgElement('defs',{}),marker=svgElement('marker',{id:'network-arrow',viewBox:'0 -4 8 8',refX:7,markerWidth:5,markerHeight:5,orient:'auto'});
     marker.append(svgElement('path',{d:'M0,-3L7,0L0,3',fill:'currentColor'}));defs.append(marker);svg.append(defs);
-    const axisY=layout.height-46;
-    for(const tick of layout.ticks){svg.append(svgElement('line',{x1:tick.x,x2:tick.x,y1:30,y2:axisY,class:'year-grid'}));svg.append(svgElement('text',{x:tick.x,y:axisY+20,'text-anchor':'middle'},String(tick.year)));}
-    if(layout.unknownX!==null)svg.append(svgElement('text',{x:layout.unknownX,y:axisY+20,'text-anchor':'middle'},'年份未知'));
-    svg.append(svgElement('text',{x:layout.width/2,y:layout.height-5,'text-anchor':'middle'},'发表年份 →'));
     const positions=new Map(layout.nodes.map(n=>[n.id,n]));
     const linked=new Set(graph.edges.flatMap(e=>e.from===activeId?[e.to]:e.to===activeId?[e.from]:[]));
     for(const edge of graph.edges){const a=positions.get(edge.from)!,b=positions.get(edge.to)!;
       const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);if(!len)continue;
       const near=edge.from===activeId||edge.to===activeId;
-      const path=svgElement('path',{d:`M${a.x+dx/len*(a.radius+5)},${a.y+dy/len*(a.radius+5)} L${b.x-dx/len*(b.radius+10)},${b.y-dy/len*(b.radius+10)}`,class:near?'citation-edge is-connected':'citation-edge','marker-end':'url(#network-arrow)','data-from':edge.from,'data-to':edge.to});svg.append(path);
+      const path=svgElement('path',{d:`M${a.x+dx/len*(a.radius+2)},${a.y+dy/len*(a.radius+2)} L${b.x-dx/len*(b.radius+5)},${b.y-dy/len*(b.radius+5)}`,class:near?'citation-edge is-connected':'citation-edge','marker-end':'url(#network-arrow)','data-from':edge.from,'data-to':edge.to});svg.append(path);
     }
     for(const node of layout.nodes){const group=svgElement('g',{transform:`translate(${node.x},${node.y})`,class:`paper-node ${node.selected?'is-seed':'is-candidate'}${node.id===activeId?' is-active':''}${linked.has(node.id)?' is-neighbor':''}`,role:'button',tabindex:0,'aria-pressed':String(node.id===activeId),'aria-label':`${node.title}，${node.selected?'已选':'候选'}，${node.year??'年份未知'}，被引 ${count(node.citationCount)}，关联 ${count(node.associationCount)} 篇已选`,'data-node-id':node.id});
-      group.append(svgElement('title',{},`${node.title}\n被引 ${count(node.citationCount)} 次 · 关联 ${count(node.associationCount)} 篇已选`));
-      group.append(svgElement('circle',{r:node.radius+6,class:'selection-ring'}));
+      group.append(svgElement('title',{},`${node.title}\n🔥 热度 ${node.heat ?? '未知'} · 🔗 关联度 ${node.relevance ?? '未知'}\n被引 ${count(node.citationCount)} 次 · 关联 ${count(node.associationCount)} 篇已选`));
+      group.append(svgElement('circle',{r:node.radius+3,class:'selection-ring'}));
       group.append(svgElement('circle',{r:node.radius,class:`paper-circle${node.citationCount===null?' unknown-count':''}`}));
-      group.append(svgElement('circle',{r:Math.max(22,node.radius),fill:'transparent',class:'node-hit'}));
-      const bx=node.radius*.75,by=-node.radius*.8,badge=count(node.associationCount),badgeWidth=Math.max(26,badge.length*9+10);
-      group.append(svgElement('rect',{x:bx-badgeWidth/2,y:by-11,width:badgeWidth,height:22,rx:11,class:'link-badge'}));
-      group.append(svgElement('text',{x:bx,y:by+4,'text-anchor':'middle',class:'badge-text'},badge));
+      group.append(svgElement('circle',{r:Math.max(11,node.radius),fill:'transparent',class:'node-hit'}));
+      const bx=node.radius*.8,by=-node.radius*.85,badge=count(node.associationCount),badgeWidth=Math.max(13,badge.length*5+5);
+      group.append(svgElement('rect',{x:bx-badgeWidth/2,y:by-6,width:badgeWidth,height:12,rx:6,class:'link-badge'}));
+      group.append(svgElement('text',{x:bx,y:by+2.5,'text-anchor':'middle',class:'badge-text'},badge));
       const label=node.work.authors[0]?.split(/\s+/).at(-1)??node.title;
-      group.append(svgElement('text',{y:node.radius+23,'text-anchor':'middle'},`${label.slice(0,8)}${label.length>8?'…':''} · ${node.year??'未知'}`));
+      group.append(svgElement('text',{y:node.radius+9,'text-anchor':'middle'},`${label.slice(0,8)}${label.length>8?'…':''} · ${node.year??'未知'}`));
       group.addEventListener('click',()=>choose(node));group.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();choose(node);}});svg.append(group);
     }
     host.append(svg);
@@ -65,6 +61,8 @@ export function createNetworkView(doc:DomDocument,controller:RecommendController
       active.year===null?'年份未知':String(active.year),
       active.work.journal.title,
       `被引 ${count(active.citationCount)}`,
+      `🔥 ${heatScore(active.citationCount) ?? '未知'}`,
+      `🔗 ${active.selected ? 100 : relevanceScore(active.candidate?.reasonFacts, active.associationCount) ?? '未知'}`,
       `关联 ${count(active.associationCount)} 篇已选文献`,
       active.selected?'已选文献':active.candidate?.statusLabel,
     ].filter(Boolean).join(' · ')}));

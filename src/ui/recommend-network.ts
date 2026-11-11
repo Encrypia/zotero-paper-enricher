@@ -81,27 +81,82 @@ export function buildRecommendationNetwork(state: Pick<RecommendWindowState, 'se
 
 export function citationRadius(count: number | null): number {
   // 半径平方与 log(1+被引量) 成线性关系；上下限避免新论文消失或高被引占满。
-  return count===null ? 12 : Math.sqrt(100 + Math.min(Math.log1p(Math.max(0,count))/Math.log1p(10000),1)*800);
+  // 0.5 倍：节点面积减到四分之一，让密集网状结构能塞下更多篇。
+  return count===null ? 6 : Math.sqrt(100 + Math.min(Math.log1p(Math.max(0,count))/Math.log1p(10000),1)*800) / 2;
 }
-export interface PositionedNode extends NetworkNode { x:number; y:number; radius:number }
-export interface NetworkLayout { nodes:PositionedNode[]; width:number; height:number; ticks:{year:number;x:number}[]; unknownX:number|null }
+
+/** 热度：被引量的对数归一，0–100；未知为 null（不冒充 0）。 */
+export function heatScore(count: number | null): number | null {
+  if (count === null || !Number.isFinite(count) || count < 0) return null;
+  return Math.round(Math.min(1, Math.log1p(count) / Math.log1p(1000)) * 100);
+}
+/**
+ * 关联度：直接引用 1.0/条、共享参考文献与共同被引 0.5/条，饱和到 0–100。
+ *
+ * `associationCount` 不传时用 reasonFacts 里的直接关联条目去重计数（与网络徽标同口径）。
+ */
+export function relevanceScore(reasons: readonly { kind: string; count: number | null; relatedItemKeys?: readonly string[] }[] | undefined, associationCount?: number | null): number | null {
+  if (reasons === undefined && associationCount == null) return null;
+  const direct = (reasons ?? []).filter(fact => fact.kind === 'cited_by_collection_item');
+  const derived = new Set(direct.flatMap(fact => fact.relatedItemKeys ?? [])).size;
+  let weight = Math.max(0, associationCount ?? derived);
+  for (const fact of reasons ?? []) {
+    if (fact.kind === 'shares_references' || fact.kind === 'co_cited') weight += 0.5 * Math.max(0, fact.count ?? 0);
+  }
+  return Math.round((weight / (1 + weight)) * 100);
+}
+
+export interface PositionedNode extends NetworkNode { x:number; y:number; radius:number; heat:number|null; relevance:number|null }
+export interface NetworkLayout { nodes:PositionedNode[]; width:number; height:number; center:{x:number;y:number} }
+
+/**
+ * 密集网状布局（不再按发表年份排横轴）。
+ *
+ * - 圆心是被引次数最高的**已选文献**，其余已选文献紧贴圆心排第一圈；
+ * - 候选按关联度（再按热度）由内向外分圈，圈间距离很小，形成密集的放射网状结构；
+ * - 每圈内均匀分布并带一点角度偏移，避免同圈节点在一条直线上。
+ */
 export function layoutRecommendationNetwork(graph:RecommendationNetwork, availableWidth:number):NetworkLayout {
-  const width=Math.max(640,availableWidth),left=70,right=width-80;
-  const years=graph.nodes.flatMap(n=>n.year===null?[]:[n.year]);
-  const min=years.length?Math.min(...years):null,max=years.length?Math.max(...years):null;
-  const hasUnknown=graph.nodes.some(n=>n.year===null),unknownX=hasUnknown?right:null;
-  const end=hasUnknown?right-155:right;
-  const x=(year:number)=>min===max?(left+end)/2:left+(year-min!)/(max!-min!)*(end-left);
-  const rows:number[][]=[];
-  const nodes=[...graph.nodes].sort((a,b)=>(a.year??Infinity)-(b.year??Infinity)||a.id.localeCompare(b.id)).map(n=>{
-    const nx=n.year===null?unknownX!:x(n.year);
-    let row=rows.findIndex(values=>values.every(value=>Math.abs(value-nx)>=150));
-    if(row<0){row=rows.length;rows.push([]);} rows[row]!.push(nx);
-    return {...n,x:nx,y:70+row*112,radius:citationRadius(n.citationCount)};
+  const width=Math.max(320,availableWidth);
+  const positioned = graph.nodes.map(node => ({
+    node,
+    heat: heatScore(node.citationCount),
+    relevance: node.selected ? 100 : relevanceScore(node.candidate?.reasonFacts, node.associationCount),
+  }));
+  // 已选文献按被引量降序（未知排最后），第一位坐圆心。
+  const seeds = positioned.filter(entry => entry.node.selected)
+    .sort((a,b)=>(b.node.citationCount ?? -1)-(a.node.citationCount ?? -1) || a.node.id.localeCompare(b.node.id));
+  const candidates = positioned.filter(entry => !entry.node.selected)
+    .sort((a,b)=>((b.relevance ?? -1)-(a.relevance ?? -1)) || ((b.heat ?? -1)-(a.heat ?? -1)) || a.node.id.localeCompare(b.node.id));
+  const center = { x: width / 2, y: 0 };
+  const ringGap = 34;
+  const placed: PositionedNode[] = [];
+  const place = (entry: typeof positioned[number], x: number, y: number): void => {
+    placed.push({ ...entry.node, x, y, radius: citationRadius(entry.node.citationCount), heat: entry.heat, relevance: entry.relevance });
+  };
+  // 第一圈半径：种子较少时更紧，保证「高被引在中间」看得见。
+  const seedRing = seeds.length > 1 ? Math.max(16, 12 + seeds.length * 3.2) : 0;
+  seeds.forEach((entry, index) => {
+    const angle = -Math.PI / 2 + (index / Math.max(1, seeds.length)) * Math.PI * 2;
+    const radius = index === 0 ? 0 : seedRing;
+    place(entry, center.x + Math.cos(angle) * radius, Math.sin(angle) * radius);
   });
-  const ticks:{year:number;x:number}[]=[];
-  if(min!==null&&max!==null){const step=Math.max(1,Math.ceil((max-min)/Math.max(1,Math.floor((end-left)/95))));
-    for(let year=min;year<=max;year+=step)ticks.push({year,x:x(year)});
-    if(ticks.at(-1)?.year!==max){if(ticks.length>1&&x(max)-ticks.at(-1)!.x<60)ticks.pop();ticks.push({year:max,x:x(max)});}}
-  return {nodes,width,height:Math.max(380,rows.length*112+100),ticks,unknownX};
+  // 候选按圈填：先估每圈容量，再依次分配。
+  let cursor = 0;
+  let ring = 0;
+  while (cursor < candidates.length) {
+    const radius = (seedRing || 24) + ringGap * (ring + 1);
+    const capacity = Math.max(6, Math.floor((Math.PI * 2 * radius) / 26));
+    const slice = candidates.slice(cursor, cursor + capacity);
+    const offset = (ring % 2) * (Math.PI / slice.length);
+    slice.forEach((entry, index) => {
+      const angle = -Math.PI / 2 + offset + (index / slice.length) * Math.PI * 2;
+      place(entry, center.x + Math.cos(angle) * radius, Math.sin(angle) * radius);
+    });
+    cursor += slice.length;
+    ring += 1;
+  }
+  const half = placed.reduce((max, node) => Math.max(max, Math.abs(node.y) + node.radius + 22), 60);
+  const padded = placed.map(node => ({ ...node, y: node.y + half }));
+  return { nodes: padded, width, height: Math.max(220, half * 2), center: { x: center.x, y: half } };
 }

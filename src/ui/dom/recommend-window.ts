@@ -5,6 +5,7 @@ import type { RecommendController, SeedMetrics } from '../recommend-controller.j
 import type { DomDocument, DomWindow } from './dom-types.js';
 import { currentDocument, currentWindow, requireElement } from './dom-types.js';
 import { createElement } from './shared.js';
+import { heatScore, relevanceScore } from '../recommend-network.js';
 import { createNetworkView } from './recommend-network.js';
 
 /**
@@ -99,10 +100,12 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
       const meta: string[] = [];
       if (candidate.work.year !== null) meta.push(String(candidate.work.year));
       if (candidate.work.journal.title) meta.push(candidate.work.journal.title);
-      meta.push(candidate.citationCount === null ? '\u88ab\u5f15\u672a\u77e5' : `\u88ab\u5f15 ${candidate.citationCount}`);
+      meta.push(candidate.citationCount === null ? '被引未知' : `被引 ${candidate.citationCount}`);
+      // 与网络节点同一口径：🔥 热度（被引量）、🔗 关联度（与已选文献的引用/耦合强度）。
+      meta.push(`🔥 ${heatScore(candidate.citationCount) ?? '未知'}`, `🔗 ${relevanceScore(candidate.reasonFacts) ?? '未知'}`);
       if (candidate.statusLabel) meta.push(candidate.statusLabel);
-      card.append(createElement(doc, 'span', { text: meta.join(' \u00b7 '), className: 'candidate-meta' }));
-      const reasons = candidate.reasons.join('\uff1b');
+      card.append(createElement(doc, 'span', { text: meta.join(' · '), className: 'candidate-meta' }));
+      const reasons = candidate.reasons.join('；');
       if (reasons) card.title = reasons;
       const pick = (): void => {
         selectedKey = candidate.key;
@@ -121,12 +124,16 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
 
   moreButton.addEventListener('click', () => {
     if (controller.state.phase === 'running') return;
-    if (!controller.state.candidates.length) void controller.run();
-    else controller.nextBatch();
+    if (!controller.state.candidates.length) {
+      // 先补齐种子的年份/题目/期刊/被引数，再找推荐；否则网络与热度都缺数据。
+      void controller.refreshSeeds().then(() => controller.run());
+    } else controller.nextBatch();
   });
 
   const unsubscribe = controller.subscribe(() => render());
   render();
+  // 打开窗口就把种子的年份/题目/期刊/被引数补齐：网络图与热度依赖它们。
+  void controller.refreshSeeds();
   return () => {
     unsubscribe();
     controller.dispose();

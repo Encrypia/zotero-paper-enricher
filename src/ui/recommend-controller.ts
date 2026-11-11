@@ -201,6 +201,8 @@ export interface RecommendController {
   }): void;
   run(): Promise<RecommendWindowState>;
   nextBatch(): void;
+  /** 补齐种子的年份/题目/期刊/被引数（网络图与热度靠它们）。 */
+  refreshSeeds(): Promise<RecommendWindowState>;
   planImport(key: string): string | null;
   importCandidate(key: string): Promise<RecommendWindowState>;
   cancel(): void;
@@ -217,6 +219,8 @@ export function createRecommendController(options: RecommendControllerOptions): 
   /** setContext 显式给出批次后，不再被全局「补全批量」偏好覆盖。 */
   let batchPinned = false;
   let starting = false;
+  /** 正在补齐种子基本信息；run() 会先等它完成。 */
+  let refreshing: Promise<RecommendWindowState> | null = null;
   let state: RecommendWindowState = {
     hasMore: false,
     phase: 'idle',
@@ -329,7 +333,50 @@ export function createRecommendController(options: RecommendControllerOptions): 
       };
       notify();
     },
+    /**
+     * 补齐种子的基本信息（年份/题目/期刊/被引数）。
+     *
+     * 窗口从选中条目打开时，种子只带已缓存的属性；缺失的年份与期刊用本地身份补，
+     * 被引数用引文统计补（每个种子至多一次请求）。失败不阻断推荐。
+     */
+    async refreshSeeds(): Promise<RecommendWindowState> {
+      if (state.phase === 'running' || refreshing) return refreshing ?? state;
+      const missing = state.seeds.filter(seed =>
+        !seed.identity?.title || seed.identity.year === null || !seed.identity.journal.title || seed.citationsCount === null);
+      if (!missing.length) return state;
+      // 用独立的 promise 让 run() 能等它，而不是互相挡住。
+      const task = (async (): Promise<RecommendWindowState> => {
+        const ctx = makeContext(`pe-ui-seed-facts-${(jobCounter += 1)}`, new AbortController().signal);
+        const patched = new Map<string, Partial<SeedView>>();
+        for (const seed of missing) {
+          const patch: Partial<SeedView> = {};
+          try {
+            const resolved = await options.services.identity.resolve(seed.item, ctx);
+            if (resolved.value) patch.identity = resolved.value;
+          } catch { /* 本地身份解析失败时保留原值 */ }
+          if (seed.citationsCount === null) {
+            try {
+              const stats = await options.services.citations.statistics(patch.identity ?? seed.identity ?? undefined as never, ctx);
+              const count = stats.value?.citingWorks ?? null;
+              if (count !== null) patch.citationsCount = count;
+            } catch { /* 引文统计不可用时不填假数字 */ }
+          }
+          patched.set(itemKeyOf(seed.item), patch);
+        }
+        state = {
+          ...state,
+          seeds: state.seeds.map(seed => ({ ...seed, ...(patched.get(itemKeyOf(seed.item)) ?? {}) })),
+        };
+        notify();
+        return state;
+      })();
+      refreshing = task.finally(() => { refreshing = null; });
+      return refreshing;
+    },
+
     async run() {
+      // 种子信息还没补齐时先等它，避免网络图与热度缺数据。
+      if (refreshing) await refreshing.catch(() => undefined);
       if (state.phase === 'running' || starting) return state;
       starting = true;
       const append=appendPage; appendPage=false;

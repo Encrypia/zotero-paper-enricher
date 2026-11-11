@@ -25,13 +25,16 @@ test('有向边忠于理由，双向与重复证据去重；间接关系不伪�
   assert.equal(graph.nodes[0]!.associationCount,0,'种子徽标不计候选文献');
 });
 
-test('缺失端点或方向标为未知，不按 count 猜测关系；未知年份独立布局',()=>{
+test('缺失端点或方向标为未知，不按 count 猜测关系；单种子落在圆心',()=>{
   const graph=buildRecommendationNetwork({seeds:[seed('S1',null)],visibleCount:1,candidates:[candidate({citationCount:null,reasonFacts:[{kind:'cited_by_collection_item',direction:'references',count:5,relatedItemKeys:[]}]})]});
   assert.equal(graph.edges.length,0);assert.equal(graph.unresolvedFacts,1);
   assert.equal(graph.nodes[1]!.associationCount,null);assert.equal(graph.nodes[1]!.citationCount,null);
   const layout=layoutRecommendationNetwork(graph,640);
-  assert.equal(layout.nodes.find(n=>n.selected)!.x,layout.unknownX);
+  const centerNode=layout.nodes.find(n=>n.selected)!;
+  assert.equal(centerNode.x,layout.center.x);
+  assert.equal(centerNode.y,layout.center.y);
   assert.ok(citationRadius(0)<citationRadius(100));assert.ok(citationRadius(100)<citationRadius(10000));assert.equal(citationRadius(1e10),citationRadius(10000));
+  assert.equal(citationRadius(10000),15,'节点半径是原来的一半（原上限 30）');
 });
 
 test('种子间缓存引用去重；已选论文不会重复成为候选节点',()=>{
@@ -42,12 +45,22 @@ test('种子间缓存引用去重；已选论文不会重复成为候选节点',
   assert.equal(graph.nodes.length,2);assert.equal(graph.edges.length,1);assert.deepEqual(graph.nodes.map(n=>n.associationCount),[1,1]);
 });
 
-test('同一年密集节点分行，节点及标签留在绘图区内',()=>{
-  const graph=buildRecommendationNetwork({seeds:[seed('S1')],visibleCount:30,candidates:Array.from({length:30},(_,i)=>candidate({key:String(i),work:createWorkIdentity({doi:`10.1000/${i}`,year:2020}),citationCount:i*200}))});
+test('密集网状：高被引已选文献居中，候选按关联度由内向外，节点留在画布内',()=>{
+  const s1=seed('S1'),s2=seed('S2');s1.citationsCount=900;s2.citationsCount=50;
+  const graph=buildRecommendationNetwork({seeds:[s1,s2],visibleCount:30,
+    candidates:Array.from({length:30},(_,i)=>candidate({key:String(i),work:createWorkIdentity({doi:`10.1000/${i}`,year:2020}),citationCount:i*200,
+      reasonFacts:i%2?[{kind:'cited_by_collection_item' as const,direction:'references' as const,count:1,relatedItemKeys:['S1']}]:[]}))});
   const layout=layoutRecommendationNetwork(graph,720);
-  assert.equal(new Set(layout.nodes.map(n=>n.y)).size,31);
-  for(const n of layout.nodes){assert.ok(n.x-n.radius>=0);assert.ok(n.x+n.radius<=layout.width);assert.ok(n.y+n.radius+25<layout.height-40);}
-  assert.deepEqual(layout.ticks.map(t=>t.year),[2020]);
+  const dist=(n:{x:number;y:number})=>Math.hypot(n.x-layout.center.x,n.y-layout.center.y);
+  const centerSeed=layout.nodes.find(n=>n.id===`seed:1/S1`)!;
+  assert.equal(dist(centerSeed),0,'被引最高的已选文献在圆心');
+  assert.ok(dist(layout.nodes.find(n=>n.id==='seed:1/S2')!)>0,'其余已选文献在第一圈');
+  const linked=layout.nodes.filter(n=>!n.selected&&(n.associationCount??0)>0);
+  const unlinked=layout.nodes.filter(n=>!n.selected&&(n.associationCount??0)===0);
+  assert.ok(Math.min(...linked.map(dist))<Math.max(...unlinked.map(dist)),'有关联的候选更靠内');
+  for(const n of layout.nodes){assert.ok(n.x-n.radius>=0);assert.ok(n.x+n.radius<=layout.width);assert.ok(n.y-n.radius>=0);assert.ok(n.y+n.radius<=layout.height);}
+  assert.ok(layout.height<420,'30 条候选仍保持紧凑（不再按年份分行）');
+  assert.equal(layout.nodes.filter(n=>n.selected).length,2);
 });
 
 test('点击节点与选择框切换实际详情和连线，不触发 AI 或导入；追加批次保留选择',async()=>{
