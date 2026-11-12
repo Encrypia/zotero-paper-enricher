@@ -33,6 +33,7 @@ import {
   isCompatibleSchemaVersion,
   CONTRACTS_VERSION,
 } from '../../src/contracts/index.js';
+import { keywordTagOf } from '../../src/contracts/abstract.js';
 import type { JournalMetric } from '../../src/contracts/metrics.js';
 import type { AiNote } from '../../src/contracts/notes.js';
 import { fixtureIdentity, fixtureProvenance } from '../../src/contracts/mocks/index.js';
@@ -284,6 +285,8 @@ describe('推荐模式与标签隔离', () => {
   });
 
   it('插件写入的标签带命名空间前缀', () => {
+    assert.equal(keywordTagOf('SERS'), 'pe/kw:SERS');
+    assert.equal(keywordTagOf(' surface plasmon '), 'pe/kw:surface plasmon');
   });
 });
 

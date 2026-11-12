@@ -241,6 +241,18 @@ describe('标签写入的命名空间', () => {
     assert.equal(zotero.writes.length, 0);
   });
 
+  it('裸 kw: 前缀会被整批拒绝，必须给出 pe/kw: 完整标签名', async () => {
+    const { storage, zotero, ctx } = setup();
+    const denied = await storage.writeTags(ITEM, ['kw:SERS'], ctx);
+    assert.equal(denied.value?.status, 'denied', 'kw:SERS 不在 pe/ 命名空间内');
+    assert.equal(zotero.writes.length, 0);
+
+    const written = await storage.writeTags(ITEM, ['pe/kw:SERS'], ctx);
+    assert.equal(written.value?.status, 'written');
+    assert.equal(zotero.writes.at(-1)?.operation, 'addTags');
+    assert.equal(zotero.writes.at(-1)?.value, 'pe/kw:SERS');
+  });
+
   it('全部标签已存在时返回 skipped', async () => {
     const { storage, ctx } = setup({ items: [seedItem({ tags: ['pe/keep'] })] });
     const result = await storage.writeTags(ITEM, ['pe/keep'], ctx);

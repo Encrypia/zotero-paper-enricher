@@ -1,5 +1,15 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-12：0.4.25 关键词写入修好（命名空间前缀）
+
+- **根因**：`executeKeywords` 传 `kw:${keyword}`，而 `storage.writeTags` 校验 `pe/` 命名空间后**整批拒绝**，
+  所以一个标签都没写进库（查 `zotero.sqlite`：0 个 `pe/kw:`）。扫描阶段是成功的，界面会短暂显示候选，
+  写入被拒后重画即消失——完全对得上「偶尔显示几个后被删掉」。原注释「由 storage 统一拼 `pe/` 前缀」是错的。
+- **修法**：`contracts/abstract.ts` 新增 `keywordTagOf(term)`（唯一负责拼 `pe/kw:<term>`）；
+  `ui/scan-controller.ts` 改用 `keywords.map(keywordTagOf)`；两处误导注释改为「storage 校验命名空间、不补前缀」。
+- 验证：`tsc` 通过；新增 3 项断言（storage 裸 `kw:` 被拒 + `pe/kw:` 写入；controller 传入完整标签名；
+  `keywordTagOf` 前缀）；全量 **1506 项 / 1501 通过 / 5 失败**（5 条既有基线）。
+
 ## 2026-11-12：0.4.24 移除 AI 关键词索引（只留作者关键词）
 
 - **范围（用户确认）**：彻底移除 AI 标签输出/生成/存储与相关界面；词库（术语表）一并移除；

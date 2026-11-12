@@ -2,6 +2,7 @@ import type { HeaderSelectionStore } from './header-selection.js';
 import { SCAN_COLUMNS, columnEnabled, type ScanColumn, type ScanItemRoute } from './types.js';
 import { selectedMetrics, selectedAffiliation } from './scan-columns.js';
 import { CONTRACTS_VERSION } from '../contracts/version.js';
+import { keywordTagOf } from '../contracts/abstract.js';
 import type { CitationDirection, CitationBudget } from '../contracts/citations.js';
 import type { WorkIdentity } from '../contracts/identity.js';
 import type { JobContext, JobProgress } from '../contracts/jobs.js';
@@ -355,7 +356,8 @@ export function createScanController(options: ScanControllerOptions): ScanContro
       return { status: 'skipped', writtenFields: [], reason: '没有可写入的作者关键词', conflictPreview: null, undoToken: null };
     }
     if (ctx.signal.aborted) return 'cancelled';
-    const result = await options.services.storage.writeTags(scanned.item, keywords.map(keyword => `kw:${keyword}`), ctx);
+    // 必须给完整标签名（`pe/kw:…`）：storage 会校验 `pe/` 命名空间，裸 `kw:` 会被整批拒绝。
+    const result = await options.services.storage.writeTags(scanned.item, keywords.map(keywordTagOf), ctx);
     if (!result.value) {
       return { status: 'failed', writtenFields: [], reason: result.error?.message ?? '关键词写入没有返回结果', conflictPreview: null, undoToken: null };
     }

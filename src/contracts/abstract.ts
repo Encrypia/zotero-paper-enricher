@@ -47,9 +47,19 @@ export interface KeywordCandidate {
 
 export type KeywordResult = ProviderResult<KeywordCandidate>;
 
-/** 关键词标签前缀：`kw:` 作者关键词，`mesh:` MeSH 主题词；由 storage 再拼 `pe/` 前缀。 */
+/** 关键词标签前缀：`kw:` 作者关键词，`mesh:` MeSH 主题词。 */
 export const KEYWORD_TAG_PREFIX = 'kw:';
 export const MESH_TAG_PREFIX = 'mesh:';
+
+/**
+ * 插件写入用的完整标签名。
+ *
+ * `storage.writeTags` 会校验命名空间（默认 `pe/`），传裸 `kw:` 会被直接拒绝、
+ * 一个标签都写不进去，所以调用方必须给出带命名空间的完整值。
+ */
+export function keywordTagOf(term: string): string {
+  return `pe/${KEYWORD_TAG_PREFIX}${term.trim()}`;
+}
 
 /** 条目里已有的关键词标签值（去掉 `pe/` 与 `kw:` 前缀）。 */
 export function keywordTagsOf(tags: readonly { tag: string }[]): string[] {
