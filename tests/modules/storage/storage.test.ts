@@ -444,12 +444,6 @@ describe('ProviderResult 不变量', () => {
         await storage.extra.writeExtraLine(ITEM, 'remark', '不变量检查', 'fill', ctx),
       );
     }
-    if (storage.keywords) {
-      results.push(
-        await storage.keywords.readVocabulary(ctx),
-        await storage.keywords.readItemIndex(ITEM, ctx),
-      );
-    }
     for (const result of results) {
       assert.equal(isValidProviderResult(result), true, `不满足不变量: ${result.status}`);
     }

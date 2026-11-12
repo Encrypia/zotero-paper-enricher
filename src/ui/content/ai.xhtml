@@ -42,7 +42,6 @@ tbody tr:hover{background:Canvas}
 .chip{display:inline-flex;align-items:center;gap:4px;margin:3px 6px 3px 0;padding:2px 8px;background:color-mix(in srgb, CanvasText 6%, Canvas);border-radius:12px;overflow-wrap:anywhere}
 .chip-remove{border:0;background:transparent;padding:0 2px;color:GrayText;cursor:pointer}
 .muted{color:GrayText}
-#new-terms{min-height:32px}
 .table-wrap{overflow-y:auto;overflow-x:hidden;max-height:55vh;min-height:140px;overscroll-behavior:contain}
 h1,h2,h3,h4,strong,b,th,label,select,option{font-weight:400}
 a{color:inherit}
@@ -61,7 +60,6 @@ input{accent-color:auto}
 <button id="btn-run" type="button" class="primary">开始总结</button>
 <button id="btn-cancel" type="button" disabled="disabled">停止</button>
 <span class="material-source" role="radiogroup" aria-label="AI素材来源"><span>AI素材来源：</span><label><input id="use-abstract" name="ai-material-source" type="radio" checked="checked"/>摘要（用量小）</label><label><input id="use-fulltext" name="ai-material-source" type="radio"/>全文（用量大）</label></span>
-<label class="material-source"><input id="auto-accept-terms" type="checkbox"/>自动加入词表</label>
 </div>
 <div class="progress-row">
 <progress id="progress-meter" value="0" max="1" aria-label="AI 总结进度"></progress>
@@ -74,10 +72,6 @@ input{accent-color:auto}
 <thead><tr><th scope="col" class="column-number">序号</th><th scope="col">标题</th><th scope="col"><span class="column-heading">摘要</span></th><th scope="col"><span class="column-heading">全文</span></th><th scope="col" data-min-width="240"><label><input id="output-note" type="checkbox" checked="checked"/>简记</label></th></tr></thead>
 <tbody id="items"></tbody>
 </table>
-</div>
-<div class="toolbar">
-<button id="btn-terms" type="button">新词容器与词表…</button>
-<div id="new-terms" aria-live="polite"></div>
 </div>
 <script src="chrome://paper-enricher/content/ai-window.js"></script>
 </body>

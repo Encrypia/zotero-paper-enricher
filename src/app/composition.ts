@@ -10,12 +10,10 @@ import {createPdfReferenceLayoutSource} from './adapters/pdf-reference-layout.js
 import {createReferenceDoiMatcher} from './adapters/reference-matcher.js';
 import { withPdfReferenceOrder } from './adapters/reference-order.js';
 import { createHeaderSelectionStore } from './adapters/header-selection.js';
-import { createKeywordCatalog } from './keyword-catalog.js';
 import { SERVICE_NAMES, type ServiceMap } from '../contracts/index.js';
 import { withSavedCitationGraphs } from './citation-cache.js';
 import { createLiveMetrics } from './live-metrics.js';
 import { createPublicMetricsProvider, createScriptPublicMetricsLoader } from './public-metrics.js';
-import { createTermLibrary, TERM_ALIASES_KEY } from './term-library.js';
 import { createProvenance } from '../contracts/provenance.js';
 import type { HttpClient } from '../contracts/http.js';
 import type { JobContext } from '../contracts/jobs.js';
@@ -43,7 +41,6 @@ import { createRouteAwareAbstract, createRouteAwareAffiliation, createRouteAware
 import { createAiService } from '../modules/ai/index.js';
 import { createCitationsService } from '../modules/citations/index.js';
 import { createFulltextService } from '../modules/fulltext/index.js';
-import { createKeywordsService } from '../modules/keywords/index.js';
 import {
   createTopResolver,
   type TopResolver,
@@ -195,10 +192,9 @@ function moduleDefinitions(
     { id: 'citations', requires: ['settings'], provides: ['citations'], ...transition('citations') },
     { id: 'metrics', requires: ['settings'], provides: ['metrics'], ...transition('metrics') },
     { id: 'notes', requires: ['ai', 'storage'], provides: ['notes'], ...transition('notes') },
-    { id: 'keywords', requires: ['ai', 'storage'], provides: ['keywords'], ...transition('keywords') },
     {
       id: 'recommendations',
-      requires: ['citations', 'keywords', 'metrics', 'storage'],
+      requires: ['citations', 'metrics', 'storage'],
       provides: ['recommendations'],
       ...transition('recommendations'),
     },
@@ -346,10 +342,6 @@ function createLiveTopResolver(prefs: PrefAccess): TopResolver {
       return { userListLoaded: true, externalListLoaded: false, userTopCount: list.length, userRemovedCount: 0 };
     },
   };
-}
-
-function readAliasEntries(prefs: PrefAccess): Array<{ alias: string; canonical: string }> {
-  return readJsonPref(prefs, TERM_ALIASES_KEY, []);
 }
 
 function readWeights(prefs: PrefAccess): Partial<Record<RecommendationScoreName, number>> {
@@ -606,28 +598,11 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       maxInputCharacters: storedPrefs.usageLimitCharacters ?? null,
     });
 
-  const keywords =
-    options.overrides?.keywords ??
-    createKeywordsService({
-      ai,
-      storage,
-      aliases: { entries: readAliasEntries(prefs) },
-      authorKeywords: async (ref) => {
-        const record = await reader.getItem(ref);
-        if (!record) return null;
-        return { extra: record.fields.extra ?? null, tags: record.tags };
-      },
-    });
-
   const defaultLibraryId = zotero.Libraries?.userLibraryID ?? 1;
-  const termLibrary = createTermLibrary(storage.keywords, prefs, aliases => {
-    if ('setAliasTable' in keywords && typeof keywords.setAliasTable === 'function') keywords.setAliasTable({ entries: aliases });
-  });
   const recommendations =
     options.overrides?.recommendations ??
     createRecommendationsService({
       citations: withSavedCitationGraphs(citations, storage),
-      keywords,
       metrics,
       storage,
       collections: buildCollectionItemSource(storage, reader.findByIdentifiers, defaultLibraryId),
@@ -648,7 +623,6 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     metrics,
     ai,
     notes,
-    keywords,
     recommendations,
   };
 
@@ -729,41 +703,35 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     }
   };
   const cloudState = createCloudSyncState(zotero);
-  /** 设置/界面偏好/词库的同步通道：WebDAV 与 Zotero 笔记共用这一份 capture/apply 逻辑。 */
-  const settingsSyncData = createCloudSyncData({ prefs, settings, preferences, keywords: storage.keywords!,
-    exclusive: operation => termLibrary.withExclusive(operation),
+  /** 设置/界面偏好的同步通道：WebDAV 与 Zotero 笔记共用这一份 capture/apply 逻辑。 */
+  const settingsSyncData = createCloudSyncData({ settings, preferences,
     context: () => createJobContext('cloud-sync', new AbortController().signal),
     onApplied: () => {
       applyAiConfig();
       invalidateMetricColumns();
-      if ('setAliasTable' in keywords && typeof keywords.setAliasTable === 'function') {
-        keywords.setAliasTable({ entries: readJsonPref(prefs, 'keywords.aliases', []) });
-      }
     },
   });
   /**
    * 开关打开时，设置类数据改由笔记承载，WebDAV 侧不再采集它们：
    * 采集为空 + 云端旧快照仍保留这些键 → 三方合并会把它们判为「本机已删」，随同步一起删掉。
    */
-  const settingsForCloud = storage.keywords
-    ? {
-        capture: async () => (noteSyncEnabled() ? {} : settingsSyncData.capture()),
-        apply: async (data: Parameters<typeof settingsSyncData.apply>[0], expected: Parameters<typeof settingsSyncData.apply>[1]) => {
-          if (noteSyncEnabled()) return;
-          await settingsSyncData.apply(data, expected);
-        },
-      }
-    : { capture: async () => ({}), apply: async () => undefined };
-  const cloudSync = storage.keywords ? createCloudSync({
+  const settingsForCloud = {
+    capture: async () => (noteSyncEnabled() ? {} : settingsSyncData.capture()),
+    apply: async (data: Parameters<typeof settingsSyncData.apply>[0], expected: Parameters<typeof settingsSyncData.apply>[1]) => {
+      if (noteSyncEnabled()) return;
+      await settingsSyncData.apply(data, expected);
+    },
+  };
+  const cloudSync = createCloudSync({
     prefs,
     expanded: true,
     state: cloudState,
     local: combineSyncData(settingsForCloud, createCloudRecordData({ backend, mapping: createSyncLibraryMapping(zotero), state: cloudState, now })),
     connect: async () => createCloudWebDav(zotero, await readZoteroWebDav(zotero), 'head-v3.json'),
     now,
-  }) : null;
-  // 设置/词库服务已就绪，这里补上笔记镜像的实例（上面只留了引用）。
-  const noteSync = storage.keywords ? createNoteSync({
+  });
+  // 设置服务已就绪，这里补上笔记镜像的实例（上面只留了引用）。
+  const noteSync = createNoteSync({
     zotero, backend: rawBackend, now,
     enabled: noteSyncEnabled,
     settings: settingsSyncData,
@@ -771,7 +739,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       read: async key => readJsonPref<unknown>(prefs, `noteSync.${key}`, null),
       write: async (key, value) => writeJsonPref(prefs, `noteSync.${key}`, value),
     },
-  }) : null;
+  });
   noteSyncRef = noteSync;
   /**
    * 一次性的迁移：把设置写进库级笔记，并把 WebDAV 快照里的设置键删掉。
@@ -885,12 +853,6 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     openTopJournalsWindow: (): void => {
       openExtraWindow('topJournals', 'pe-top-journals', 'Top 期刊名单');
     },
-    openKeywordListWindow: (): void => {
-      const main=zotero.getMainWindow?.();
-      if(!main?.openDialog||!storage.keywords)return;
-      const keywordCatalog=createKeywordCatalog({backend,store:storage.keywords,library:termLibrary,onChanged:items=>itemColumns.invalidate(items)});
-      main.openDialog('chrome://paper-enricher/content/terms.xhtml','pe-keyword-catalog','chrome,centerscreen,resizable=yes,width=1000,height=700',{keywordCatalog});
-    },
   };
   const sharedZotero = zotero as unknown as Record<string, unknown>;
   sharedZotero.paperEnricherApp = paneHandle;
@@ -965,8 +927,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
           : {}),
         // 「期刊信息」窗口用它读取本地期刊目录。
         catalog: journalCatalog,
-        termLibrary,
-        createRecommendationPager: () => {
+            createRecommendationPager: () => {
           const service=recommendations as Partial<ReturnType<typeof createRecommendationsService>>;
           let session=service.createSession?.();
           return {reset(){session=service.createSession?.();},next(request: import('../contracts/recommendations.js').RecommendationRequest,ctx:JobContext){return session?.next(request,ctx)??recommendations.recommend(request,ctx);}};
@@ -1154,6 +1115,9 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
                 }
                 if (refs.length) itemColumns.invalidate(refs);
               }
+              // 标签改动（含插件写入的作者关键词、用户手动改标签）只重画可见行：
+              // 关键词列直接读条目标签，不需要重新读取任何记录。
+              if (event === 'modify') itemColumns.refresh();
               // 条目新增/删除/移入回收站都会让条目索引过期：先失效，再按需清理无归属记录。
               noteSyncRef?.invalidateIndex?.();
               // 回收站（trash）保留数据，只有彻底删除（delete / erase）才清理。
@@ -1176,6 +1140,25 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       });
       // 撤销快照/审计日志清理放到界面起来之后再做：它要整份读写 store，不能挤在启动路径上。
       if (typeof setTimeout === 'function') {
+        // 一次性清除历史遗留的 AI 关键词索引记录（0.4.24 起只保留作者关键词）。
+        setTimeout(() => {
+          void (async () => {
+            if (prefs.get('keywordIndexPurged') === true) return;
+            try {
+              const rows = await backend.listRecords('keyword_index');
+              const keys = rows.map(row => row.key);
+              if (keys.length && typeof backend.deleteRecords === 'function') {
+                const removed = await backend.deleteRecords('keyword_index', keys);
+                logger.info('已清除 AI 关键词索引记录', { found: keys.length, removed, ms: clock() - tModules });
+              }
+              prefs.set('keywordIndexPurged', true);
+            } catch (error) {
+              logger.warn('清除 AI 关键词索引记录失败，下次启动重试', {
+                error: error instanceof Error ? error.message : String(error),
+              });
+            }
+          })();
+        }, 2500).unref?.();
         setTimeout(() => {
           // 只按天清理：整份 store 读写在启动阶段代价太高，一天一次足够。
           const last = prefs.get('retention.lastPruned');

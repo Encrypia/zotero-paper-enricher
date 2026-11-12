@@ -4,7 +4,6 @@ import type { PaperMaterial } from '../contracts/material.js';
 import type { ServiceMap } from '../contracts/services.js';
 import { normalizeNoteVariants } from '../contracts/storage.js';
 import type { PdfTextSource } from '../modules/abstract/index.js';
-import { aiTagTerms } from '../ui/display.js';
 import { buildMaterial } from '../ui/index.js';
 import type { AiWindowItemInput } from '../ui/dom/ai-window.js';
 import { inheritRemark } from './adapters/remark.js';
@@ -164,13 +163,6 @@ export async function enrichAiItems(
         result.noteSnippet = inherited;
         result.noteFull = inherited;
       }
-    }
-    try {
-      const keywords = await services.storage.keywords?.readItemIndex(entry.item, ctx);
-      const index = keywords && keywords.status === 'success' ? keywords.value : null;
-      if (index) result.keywords = aiTagTerms(index);
-    } catch {
-      // 同上
     }
     enriched.push(result);
   }

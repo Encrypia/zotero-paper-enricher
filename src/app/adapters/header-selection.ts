@@ -20,17 +20,13 @@ export function createHeaderSelectionStore(prefs: PrefAccess): HeaderSelectionSt
       const saved = object(readJsonPref<unknown>(prefs, AI_HEADER_KEY, null));
       return {
         note: boolean(saved.note, true),
-        keywords: boolean(saved.keywords, true),
         useFulltext: boolean(saved.useFulltext, false),
-        autoAcceptTerms: boolean(saved.autoAcceptTerms, false),
       };
     },
     writeAi(selection) {
       writeJsonPref(prefs, AI_HEADER_KEY, {
         note: selection.note,
-        keywords: selection.keywords,
         useFulltext: selection.useFulltext,
-        autoAcceptTerms: selection.autoAcceptTerms,
       });
     },
   };

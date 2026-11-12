@@ -70,7 +70,6 @@ function worldConfig(overrides: TestWorldConfig = {}): TestWorldConfig {
       '1111-1111': [metricOf('1111-1111', { value: 4, topJournal: false, metricYear: 2023 })],
       '2222-2222': [metricOf('2222-2222', { value: 10, topJournal: true, metricYear: 2023 })],
     },
-    keywordHits: [{ title: 'Provider One', terms: ['deep learning', 'gnn'] }],
     ...overrides,
   };
 }
@@ -307,7 +306,6 @@ describe('状态标记', () => {
     const world = buildTestWorld();
     const serviceWithoutState = createRecommendationsService({
       citations: world.citations,
-      keywords: world.keywords,
       metrics: world.metrics,
       storage: world.storage.storage,
     });

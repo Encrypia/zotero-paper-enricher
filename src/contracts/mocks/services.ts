@@ -5,7 +5,6 @@ import type { CitationBudget, CitationResult, CitationDirection, CitationStatist
 import type { FulltextResult, LocatedTextResult, TextExtractionRequest } from '../fulltext.js';
 import type { CollectionRef, ItemRef, JournalIdentity, WorkIdentity } from '../identity.js';
 import type { JobContext } from '../jobs.js';
-import type { KeywordIndexResult, KeywordQuery, KeywordSearchResult } from '../keywords.js';
 import type { PaperMaterial } from '../material.js';
 import type { JournalMetricResult } from '../metrics.js';
 import type { AiNoteResult } from '../notes.js';
@@ -236,15 +235,6 @@ function defaultImplementations(): ServiceMap {
     notes: {
       buildNote: async (_material: PaperMaterial, _ctx: JobContext): Promise<AiNoteResult> =>
         notFound([], 'mock 不生成简记'),
-    },
-    keywords: {
-      buildIndex: async (_material: PaperMaterial, _ctx: JobContext): Promise<KeywordIndexResult> =>
-        notFound([], 'mock 不构建索引'),
-      search: async (
-        _query: KeywordQuery,
-        _collection: CollectionRef | null,
-        _ctx: JobContext,
-      ): Promise<KeywordSearchResult> => succeeded([], provenance),
     },
     recommendations: {
       recommend: async (

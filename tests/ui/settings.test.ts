@@ -217,7 +217,6 @@ describe('设置窗口：AI 配置与密钥遮蔽', () => {
     assert.ok(validateAiConfigPatch({ timeoutMs: 0 }).length === 1);
     assert.ok(validateAiConfigPatch({ maxConcurrency: 0 }).length === 1);
     assert.ok(validatePreferencesPatch({ batchSize: 0 }).length === 1);
-    assert.ok(validatePreferencesPatch({ newTermCapacity: 0 }).length === 1);
     assert.ok(validatePreferencesPatch({ usageLimitCharacters: -1 }).length === 1);
   });
 });
@@ -242,7 +241,7 @@ describe('设置窗口：偏好与恢复默认', () => {
   it('恢复默认会重置全部模块与偏好', async () => {
     const { controller, store, preferences, counters } = setup();
     await controller.load();
-    await controller.updatePreferences({ batchSize: 9, newTermCapacity: 7 });
+    await controller.updatePreferences({ batchSize: 9 });
     await controller.setProviderEnabled('abstract', 'abstract', 'openalex', true);
     const model = await controller.resetAll();
     assert.equal(counters().resets, 5);
@@ -250,7 +249,6 @@ describe('设置窗口：偏好与恢复默认', () => {
     assert.equal(model.isDefault, true);
     assert.match(model.statusLine, /默认/);
     assert.equal(model.preferences.batchSize, 5);
-    assert.equal(model.preferences.newTermCapacity, 20);
     const abstract = model.modules.find((module) => module.moduleId === 'abstract');
     assert.equal(abstract?.fields[0]?.providers.every((provider) => provider.enabled), true);
     const stored = await preferences.read();

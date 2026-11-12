@@ -43,7 +43,7 @@ const read = (remote: Remote, base: SyncSnapshot | null, revision: number | null
 const write = (remote: Remote, data: SyncSnapshot, remoteState: RemoteRead) =>
   writeIncrementalRemote({ transport: remote, data, remote: remoteState, ensureDirectory: async () => {} });
 
-const initial: SyncSnapshot = { 'ui:batchSize': 5, 'term:sers': { term: 'SERS', groups: ['topics'] } };
+const initial: SyncSnapshot = { 'ui:batchSize': 5, 'ui:usageLimitCharacters': 1000, 'ui:topJournalList': [] };
 const changed: SyncSnapshot = { ...initial, 'ui:batchSize': 6 };
 const segmentNames = (remote: Remote) => [...remote.files.keys()].filter(name => name.startsWith('segment-'));
 const snapshotNames = (remote: Remote) => [...remote.files.keys()].filter(name => name.startsWith('snapshot-'));
@@ -104,7 +104,7 @@ test('删除以段内 null 传播；段损坏停止且不返回旧数据', async
   const first = await read(remote, null, null);
   const base = await write(remote, initial, first);
   const second = await read(remote, initial, base.head.revision);
-  const withoutTerm = { 'ui:batchSize': 5 } as SyncSnapshot;
+  const withoutTerm = { 'ui:batchSize': 5, 'ui:topJournalList': [] } as SyncSnapshot;
   const written = await write(remote, withoutTerm, second);
   const deleted = await read(remote, initial, base.head.revision);
   assert.equal(stable(deleted.data), stable(withoutTerm));

@@ -7,7 +7,6 @@ import {
   type WorkIdentity,
 } from '../../contracts/identity.js';
 import type { JobContext } from '../../contracts/jobs.js';
-import { createSelectedKeywordProbe } from './selected-keywords.js';
 import { citationInfluence } from './citation-influence.js';
 import type { AnnualCitations } from '../../contracts/citations.js';
 import type { JournalMetric } from '../../contracts/metrics.js';
@@ -145,10 +144,6 @@ function normalizeSettings(settings: RecommendationSettings): RecommendationSett
       DEFAULT_RECOMMENDATION_SETTINGS.maxCollectionItems,
     ),
     maxSeedItems: clampPositive(settings.maxSeedItems, DEFAULT_RECOMMENDATION_SETTINGS.maxSeedItems),
-    keywordProbeLimit: clampPositive(
-      settings.keywordProbeLimit,
-      DEFAULT_RECOMMENDATION_SETTINGS.keywordProbeLimit,
-    ),
   };
 }
 
@@ -162,7 +157,6 @@ function settingsFromDeps(deps: RecommendationsServiceDeps): RecommendationSetti
       deps.maxNeighborExpansions ?? DEFAULT_RECOMMENDATION_SETTINGS.maxNeighborExpansions,
     maxCollectionItems: deps.maxCollectionItems ?? DEFAULT_RECOMMENDATION_SETTINGS.maxCollectionItems,
     maxSeedItems: deps.maxSeedItems ?? DEFAULT_RECOMMENDATION_SETTINGS.maxSeedItems,
-    keywordProbeLimit: deps.keywordProbeLimit ?? DEFAULT_RECOMMENDATION_SETTINGS.keywordProbeLimit,
   });
 }
 
@@ -828,7 +822,6 @@ export function createRecommendationsService(
       }
     }
 
-    const probeSelectedKeywords = createSelectedKeywordProbe(deps.storage, request.seedItems.length ? request.seedItems : seeds.flatMap(seed => seed.item ? [seed.item] : []), ctx);
     const recommendations: Recommendation[] = [];
     let scored = 0;
     for (const candidate of visible) {
@@ -836,9 +829,6 @@ export function createRecommendationsService(
       // ??????????????????????????????
       if (scored > 0 && scored % 3 === 0) await yieldToEventLoop();
       scored += 1;
-      const keyword = candidate.work.title?.trim() ? await probeSelectedKeywords(candidate.work.title) : {count:null,relatedItemKeys:[],failure:false,failureNote:'无题名，未做关键词匹配'};
-      // 关键词不再参与评分；它只作为「主题重叠」推荐理由展示。
-      if (keyword.failure) degradations.push('关键词索引部分不可用，主题重叠理由可能缺失');
       const metric = await lookupMetrics(candidate.work, ctx, attempts, notes, metricCache);
       if (metric.failure) degradations.push('指标来源部分不可用，IF/Top 按 0 计');
       const citationCount = await lookupCitationCount(candidate.work, ctx, attempts, notes);
@@ -849,15 +839,6 @@ export function createRecommendationsService(
       if (influence.highCumulative) reasons.push({kind:'high_cumulative_citations',count:citationCount.count,relatedItemKeys:[],direction:null});
       if (influence.highRecent) reasons.push({kind:'high_recent_citations',count:influence.recentAverage,relatedItemKeys:[],direction:null,years:influence.years});
       if (metric.topJournal === true) reasons.push({kind:'top_journal',count:null,relatedItemKeys:[],direction:null});
-      if (keyword.count !== null) {
-        reasons.push({
-          kind: 'topic_overlap',
-          count: keyword.count,
-          relatedItemKeys: keyword.relatedItemKeys,
-          direction: null,
-        });
-      }
-
       const missingOverrides: Partial<Record<RecommendationScoreName, string>> = {};
       if (metric.failureNote && metric.journalKnown) {
         missingOverrides.impact_factor = metric.failureNote;
@@ -920,7 +901,7 @@ export function createRecommendationsService(
       provider: 'recommendations',
       sourceUrl: null,
       fetchedAt: ctx.now(),
-      method: 'citation-graph+keyword-index+journal-metrics',
+      method: 'citation-graph+journal-metrics',
       note: degradations.length ? degradations.join('；') : null,
     });
 

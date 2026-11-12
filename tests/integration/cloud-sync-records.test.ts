@@ -8,7 +8,6 @@ import { createCloudSyncState, type CloudSyncState } from '../../src/app/cloud-s
 import { recordSnapshotKey, validateCloudRecord } from '../../src/app/cloud-record-model.js';
 import { mergeExpandedSync, encodeSyncDocument, parseSyncDocument, stable, type SyncSnapshot } from '../../src/app/cloud-sync-model.js';
 import { createFakeZotero } from './helpers/fake-runtime.js';
-import { createKeywordIndex } from '../../src/contracts/keywords.js';
 import { createWorkIdentity, createJournalIdentity } from '../../src/contracts/identity.js';
 import { createProvenance } from '../../src/contracts/provenance.js';
 import type { StoredRecordEnvelope } from '../../src/modules/storage/index.js';
@@ -24,15 +23,11 @@ function note(key = 'user:42/ITEM0001', model = 'one', time = at): StoredRecordE
 const snap = (record: StoredRecordEnvelope): SyncSnapshot => ({ [recordSnapshotKey(record.kind, record.key)]: record });
 const payload = (record: unknown) => (record as StoredRecordEnvelope).payload as Record<string, unknown>;
 
-test('双端新增模型简记和索引分类词合并，交换两端结果一致', () => {
+test('双端新增模型简记合并，交换两端结果一致', () => {
   const a = snap(note()), b = snap(note(undefined, 'two', later));
   const merged = mergeExpandedSync({}, a, b).data;
   assert.equal((payload(Object.values(merged)[0]).variants as unknown[]).length, 2);
   assert.equal(stable(merged), stable(mergeExpandedSync({}, b, a).data));
-  const index = createKeywordIndex({ builtAt: at, materialHash: 'h', provenance });
-  const key = 'user:42/ITEM0001', make = (term: string): StoredRecordEnvelope => ({ kind: 'keyword_index', key, schemaVersion: '1.2.0', updatedAt: at, payload: { ...index, metrics: [{ term, normalized: term, language: null, source: 'model', evidenceRefs: [] }] } });
-  const result = mergeExpandedSync({}, snap(make('accuracy')), snap(make('recall'))).data;
-  assert.equal((payload(Object.values(result)[0]).metrics as unknown[]).length, 2);
 });
 
 test('同简记冲突自动收敛并保留双方完整副本；单端删除传播，删除编辑保留内容', () => {
@@ -130,7 +125,7 @@ function pc(dav: Dav, initial: SyncSnapshot) {
   return { sync, read: () => data, change: (next: SyncSnapshot) => { data = next; } };
 }
 test('升级自动迁移 v1 设置并首次上传记录；新电脑默认值不覆盖云端', async () => {
-  const dav = new Dav(), legacy = encodeSyncDocument({ 'ui:batchSize': 19, 'term:sers': { term: 'SERS', groups: ['topics'] } });
+  const dav = new Dav(), legacy = encodeSyncDocument({ 'ui:batchSize': 19 });
   dav.put('settings-v1.json', legacy);
   const a = pc(dav, { 'ui:batchSize': 5, ...snap(note()) });
   assert.equal((await a.sync.start()).kind, 'ok'); await a.sync.stop(); assert.equal(a.read()['ui:batchSize'], 19);

@@ -1,6 +1,12 @@
 # 公共契约 v1.1（已冻结）
 
-版本：`1.3.9`，见 [version.ts](version.ts) 的 `CONTRACTS_VERSION`。
+版本：`1.4.0`，见 [version.ts](version.ts) 的 `CONTRACTS_VERSION`。
+
+1.4.0（破坏性）：移除 AI 关键词索引与词库，关键词只保留作者关键词（OpenAlex / EuropePMC，写成 `pe/kw:` 标签）。
+删除 `contracts/keywords.ts`（`KeywordIndex`/`KeywordTerm`/`KeywordQuery`/`EmbeddingProvider`）、
+`KeywordsService`、`StorageService.keywords`（`KeywordStore`）、`AgentContentReader.readKeywords`、
+`AgentKeywordView`、`AgentSurface.getKeywords()` 与 `AGENT_TOOL_NAMES` 中的 `get_keywords`。
+`STORAGE_RECORD_KINDS` 保留 `keyword_index` 字面量，仅用于一次性清理旧记录。
 
 1.3.9：AgentSurface 新增只读 getAffiliations；AgentContentReader 可选 readAffiliation 与 AgentAffiliationView 返回插件已有作者机构、国家、来源及人工编辑状态。未保存为 null，不从学位授予单位推断，不触发抓取或 AI；无通道和读取失败不冒充数据缺失。
 
@@ -47,7 +53,6 @@
 | `CitationEdge` | [citations.ts](citations.ts) | 方向固定 `citingWork → citedWork`；`unresolved` 保留未解析记录；不同来源计数禁止相加（`forbidCrossSourceSum()`） |
 | `JournalMetric` | [metrics.ts](metrics.ts) | `metricYear` 缺失为 `null`，禁止用抓取年份冒充；`formatMetricLabel()` 同时输出体系与年份 |
 | `AiNote` | [notes.ts](notes.ts) | `abstractOnly` 时必须标记 `unknownFields`；`validateNote()` 校验证据必须来自输入 |
-| `KeywordIndex` | [keywords.ts](keywords.ts) | `KeywordSource` 区分 `author`/`extracted`/`model`/`alias`；写 Zotero 标签默认关闭且带 `pe/` 命名空间 |
 | `Recommendation` | [recommendations.ts](recommendations.ts) | 默认模式 `not_in_collection` 指“不在当前收藏夹”；`not_cited_in_draft` 需草稿清单（`canUseDraftMode()`） |
 | 存储 | [storage.ts](storage.ts) | `StorageService` 是唯一写入入口；`WriteOutcome.status` 为 `written`/`skipped`/`conflict`/`denied`/`failed`；撤销需 `undoToken` |
 | 服务表 | [services.ts](services.ts) | `ServiceMap` 的十二个服务名由 `SERVICE_NAMES` 固定，DI 容器拒绝未声明名称 |
@@ -76,7 +81,7 @@
 | 15 | `HistoryEntry.actor` / `clientId` / `requestId` / `operationId` | 审计字段（13 使用） |
 | 16 | `settings` 服务进入 `ServiceMap` | 各模块读取自身设置 |
 
-`SERVICE_NAMES` 现为 12 个：`identity`、`storage`、`settings`、`abstract`、`affiliation`、`fulltext`、`citations`、`metrics`、`ai`、`notes`、`keywords`、`recommendations`。
+`SERVICE_NAMES` 现为 11 个：`identity`、`storage`、`settings`、`abstract`、`affiliation`、`fulltext`、`citations`、`metrics`、`ai`、`notes`、`recommendations`。
 
 ## 契约 v1.1.1 增补（批次 1 验收后补齐的 4 条缺口）
 
@@ -96,13 +101,12 @@
 |---|---|---|
 | 1 | `StoredNoteSet.variants: (AiNote \| NoteVariant)[]` + `normalizeNoteVariants()` | 契约自相矛盾（同文件定义了 `NoteVariant` 却用 `AiNote[]`）；联合类型保证旧记录可读，新写入必须用变体包装 |
 | 2 | `StorageService.extra?: ExtraFieldStore` | `remark:` / `keywords:` 行有归属；按行匹配，禁止整段覆盖 |
-| 3 | `StorageService.keywords?: KeywordStore` | 09 的词库与条目索引可持久化（`keyword_index`） |
 | 4 | `NotesService.buildNote(material, ctx, options?)` + `NoteBuildOptions` | `useFulltext` / `previewId` / `force` 有正式位置，默认仍只用摘要 |
 | 5 | `AiService.readConfig?()` | 界面显示模型与上下文上限，不含密钥 |
 | 6 | `PaperMaterial.authorKeywords?` | 作者关键词随材料传递，不必单独注入 |
 
-落地情况：02 已实现 `extra`（按行替换/追加、`fill` 不覆盖、可撤销）与 `keywords`（词库 + 条目索引）；
-`attachments` / `affiliations` 仍未实现，调用方须降级。
+落地情况：02 已实现 `extra`（按行替换/追加、`fill` 不覆盖、可撤销）与 `affiliations`；
+`attachments` 仍未实现，调用方须降级。
 
 ## 契约 v1.1.3 增补（批次 3 验收后，为 12 接线补齐）
 
@@ -115,7 +119,6 @@
 | 5 | `AbstractWriteRequest.operationId?/clientId?/actor?` + `HistoryActor` 具名类型 | 审计只能从 `ctx.jobId` 推断，无法逐次声明 |
 | 6 | `TagRemovalPlan.libraryIds?` | 多文库环境下"全库"范围不明确 |
 | 7 | `RecommendationRequest.weights?` | 权重只能改构造参数，设置页无法按次覆盖 |
-| 8 | `KeywordsService.matchTerms?()` | 10 无法为未入库的外部候选做关键词相关度 |
 | 9 | `writeTags` 注释明确 `pe/` 前缀由 storage 统一拼接 | 避免 09/11 各自拼前缀 |
 
 全部为可选字段或可选能力：未提供时调用方必须降级，因此不破坏已交付的 02/09/10/11。
@@ -142,8 +145,9 @@
 | 12 | `Job.interruption?` + `interruptedByRestart()` | 进程重启导致的中断标 `cancelled`（原因 `process_restart`），不标 failed、不自动续跑 |
 | 13 | `isIsoDateTime()`（从 provenance 导出） | 统一拒绝 `2026` 这类只有年份的时间值 |
 
-首版工具：`get_capabilities`、`get_selection`、`search_items`、`get_items`、`get_note`、`get_keywords`、
+首版工具：`get_capabilities`、`get_selection`、`search_items`、`get_items`、`get_note`、
 `start_enrichment`、`get_job`、`cancel_job`、`retry_failed`、`query_activity`、`get_changes`。
+1.4.0 起 `get_keywords` 已移除（AI 关键词索引不再存在）。
 `get_abstract`、`get_text_chunks`、`revert_operation` 列为未来工具，`get_capabilities` 必须标为不可用。
 
 ## 契约 v1.3.0 增补（只读内容工具）

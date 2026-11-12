@@ -3,7 +3,6 @@ import type { CitationCoverage, CitationDirection, CitationEdge, CitationSourceC
 import type { WorkAffiliation } from './affiliation.js';
 import type { CollectionRef, ItemRef, JournalIdentity, WorkIdentity } from './identity.js';
 import type { JobContext } from './jobs.js';
-import type { KeywordIndex } from './keywords.js';
 import type { JournalMetric } from './metrics.js';
 import type { AiNote, NoteVariant } from './notes.js';
 import type { Provenance } from './provenance.js';
@@ -20,10 +19,15 @@ export const STORAGE_RECORD_KINDS = [
   'metrics',
   'citations',
   'ai_note',
-  'keyword_index',
   'job',
   'provenance',
   'history',
+  /**
+   * 已废弃：AI 关键词索引在 0.4.24 被移除（只保留 OpenAlex/EuropePMC 的作者关键词）。
+   *
+   * 保留这个种类只为一次性清理旧记录，插件不再写入它，界面与同步也不再读取。
+   */
+  'keyword_index',
 ] as const;
 
 export type StorageRecordKind = (typeof STORAGE_RECORD_KINDS)[number];
@@ -253,14 +257,6 @@ export interface ExtraFieldStore {
   ): Promise<ProviderResult<WriteOutcome>>;
 }
 
-/** 关键词词库与索引的持久化能力（v1.1.2）。 */
-export interface KeywordStore {
-  readVocabulary(ctx: JobContext): Promise<ProviderResult<KeywordIndex | null>>;
-  writeVocabulary(index: KeywordIndex, ctx: JobContext): Promise<ProviderResult<WriteOutcome>>;
-  readItemIndex(item: ItemRef, ctx: JobContext): Promise<ProviderResult<KeywordIndex | null>>;
-  writeItemIndex(item: ItemRef, index: KeywordIndex, ctx: JobContext): Promise<ProviderResult<WriteOutcome>>;
-}
-
 /**
  * 收藏夹成员与归属查询（v1.1.3，只读）。
  *
@@ -353,8 +349,6 @@ export interface StorageService {
   affiliations?: AffiliationStore;
   /** v1.1.2 可选能力：`extra` 读写（remark / keywords 行）。未提供时 08/09 必须降级。 */
   extra?: ExtraFieldStore;
-  /** v1.1.2 可选能力：关键词词库与索引持久化。未提供时 09 只在内存保存。 */
-  keywords?: KeywordStore;
   /** v1.1.3 可选能力：收藏夹成员与归属只读查询。未提供时 10/11 必须降级标注。 */
   collections?: CollectionQueryStore;
   /** v1.1.3 可选能力：推荐状态持久化。未提供时状态只在内存。 */

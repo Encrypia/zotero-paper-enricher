@@ -1,10 +1,8 @@
 import { createFieldSettings, createProviderSetting, type ModuleSettings } from '../contracts/settings.js';
 import { DEFAULT_UI_PREFERENCES, mergePreferences, type UiPreferences } from '../ui/settings-state.js';
-import { termKey } from '../ui/terms.js';
 import { validateCloudRecord, recordSnapshotKey, mergeRecordValues, archiveKey, object } from './cloud-record-model.js';
 
 export const SYNC_MODULES = ['abstract', 'fulltext', 'citations', 'metrics', 'affiliation'] as const;
-export const TERM_GROUPS = ['topics', 'methods', 'tasks', 'objects', 'datasets', 'metrics', 'conclusions'] as const;
 export type SyncSnapshot = Record<string, unknown>;
 export interface SyncDocument { format: 'paper-enricher-sync'; version: 1 | 2; data: SyncSnapshot }
 export const MAX_SYNC_CHARS = 64 * 1024 * 1024;
@@ -33,8 +31,7 @@ export function safeModule(value: unknown, id: string): ModuleSettings {
   return { moduleId: id, fields, updatedAt: '' };
 }
 export function safeUi(key: string, value: unknown): unknown {
-  if (['batchSize','newTermCapacity'].includes(key)) { if (!Number.isInteger(value) || (value as number) < 1 || (value as number) > 10000) invalid(); return value; }
-  if (key === 'writeZoteroTags') { if (typeof value !== 'boolean') invalid(); return value; }
+  if (key === 'batchSize') { if (!Number.isInteger(value) || (value as number) < 1 || (value as number) > 10000) invalid(); return value; }
   if (key === 'usageLimitCharacters') { if (value !== null && (!Number.isInteger(value) || (value as number) < 1)) invalid(); return value; }
   if (key === 'topJournalList') { if (!strings(value)) invalid(); return value; }
   if (key === 'journalAliases') {
@@ -67,16 +64,18 @@ export function validateSnapshot(value: unknown): SyncSnapshot {
       const safe = { key: entry.key, deleted: entry.deleted, value: archived };
       if (key !== archiveKey(entry.key, safe)) invalid();
       next[key] = safe;
-    } else if (key.startsWith('ui:') && Object.hasOwn(DEFAULT_UI_PREFERENCES, key.slice(3))) next[key] = safeUi(key.slice(3), entry);
+    } else if (key.startsWith('ui:')) {
+      // 已删除的界面偏好（例如 0.4.24 的 writeZoteroTags）在旧快照里可能还在：直接忽略，
+      // 不能因为多出一个历史键就判定整份同步文件无效。
+      if (Object.hasOwn(DEFAULT_UI_PREFERENCES, key.slice(3))) next[key] = safeUi(key.slice(3), entry);
+      continue;
+    }
     else if (key.startsWith('module:') && SYNC_MODULES.some(id => id === key.slice(7))) next[key] = safeModule(entry, key.slice(7));
-    else if (key.startsWith('term:')) {
-      if (!plain(entry) || !string(entry.term) || !termKey(entry.term) || key !== `term:${encodeURIComponent(termKey(entry.term))}` || !Array.isArray(entry.groups) || !entry.groups.length || !entry.groups.every(group => TERM_GROUPS.includes(group as typeof TERM_GROUPS[number]))) invalid();
-      next[key] = { term: entry.term, groups: [...new Set(entry.groups)].sort() };
-    } else if (key.startsWith('alias:')) {
-      if (!plain(entry) || !string(entry.alias) || !string(entry.canonical) || !termKey(entry.alias) || !termKey(entry.canonical) || key !== `alias:${encodeURIComponent(termKey(entry.alias))}`) invalid();
-      next[key] = { alias: entry.alias, canonical: entry.canonical };
-    } else if (key === 'pending') { if (!strings(entry)) invalid(); next[key] = entry; }
-    else invalid();
+    else if (key.startsWith('term:') || key.startsWith('alias:') || key === 'pending') {
+      // 0.4.24 起关键词词库移除（只保留作者关键词）：旧云端快照里的词条/别名/待处理新词直接忽略，
+      // 这样老同步文件仍然能恢复设置，不会因为多出来的键判定格式无效。
+      continue;
+    } else invalid();
   }
   return next;
 }

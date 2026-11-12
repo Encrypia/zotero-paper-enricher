@@ -1,6 +1,5 @@
 import type { CollectionRef, ItemRef } from './identity.js';
 import type { JobProgress } from './jobs.js';
-import type { KeywordIndex } from './keywords.js';
 import type { NoteVariant } from './notes.js';
 import type { LocatedText } from './fulltext.js';
 import type { WorkAffiliation } from './affiliation.js';
@@ -37,7 +36,6 @@ export const AGENT_TOOL_NAMES = [
   'search_items',
   'get_items',
   'get_note',
-  'get_keywords',
   'get_affiliations',
   'get_abstract',
   'get_text_chunks',
@@ -74,12 +72,6 @@ export interface AgentNoteView {
   hasNote: boolean;
 }
 
-export interface AgentKeywordView {
-  item: ItemRef;
-  /** 结构化关键词索引；尚未生成时为 null。 */
-  index: KeywordIndex | null;
-}
-
 /** 论文作者发表机构；与学位论文的 university 字段无关。 */
 export interface AgentAffiliationView {
   item: ItemRef;
@@ -101,7 +93,6 @@ export interface AgentContentReader {
     item: ItemRef,
     ctx: import('./jobs.js').JobContext,
   ): Promise<{ variants: NoteVariant[]; remark: string | null } | null>;
-  readKeywords(item: ItemRef, ctx: import('./jobs.js').JobContext): Promise<KeywordIndex | null>;
 }
 
 /**
@@ -473,12 +464,6 @@ export interface AgentSurface {
     refs: ItemRef[],
     ctx: import('./jobs.js').JobContext,
   ): Promise<ProviderResult<AgentPage<AgentNoteView>>>;
-  /** 只读：读取已生成的关键词索引，不触发生成。 */
-  getKeywords(
-    client: AgentClientIdentity,
-    refs: ItemRef[],
-    ctx: import('./jobs.js').JobContext,
-  ): Promise<ProviderResult<AgentPage<AgentKeywordView>>>;
   startEnrichment(
     client: AgentClientIdentity,
     request: AgentEnrichmentRequest,

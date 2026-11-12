@@ -1,5 +1,4 @@
 import { createJobProgress, createJobScope, type Job } from '../../../src/contracts/jobs.js';
-import { createKeywordIndex, type KeywordIndex } from '../../../src/contracts/keywords.js';
 import type { JournalMetric } from '../../../src/contracts/metrics.js';
 import type { AiNote } from '../../../src/contracts/notes.js';
 import { createMockJobContext, FIXTURE_TIME, type MockJobContext } from '../../../src/contracts/mocks/index.js';
@@ -123,14 +122,6 @@ export function noteFixture(patch: Partial<AiNote> = {}): AiNote {
     schemaVersion: '1.1.0',
     ...patch,
   };
-}
-
-export function keywordIndexFixture(patch: Partial<KeywordIndex> = {}): KeywordIndex {
-  return createKeywordIndex({
-    provenance: provenance({ provider: 'keywords' }),
-    materialHash: 'b'.repeat(64),
-    ...patch,
-  });
 }
 
 export function jobFixture(patch: Partial<Job> = {}): Job {

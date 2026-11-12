@@ -1,12 +1,11 @@
 import type { AiNote } from '../contracts/notes.js';
-import type { KeywordIndex } from '../contracts/keywords.js';
 import type { Recommendation } from '../contracts/recommendations.js';
-import { MAX_READER_TAGS } from '../contracts/keywords.js';
 import {
   renderAbstractCell,
   renderCitationsCell,
   renderFulltextCell,
   renderImpactFactorCell,
+  renderKeywordsCell,
   renderMetricsCell,
   renderTopFromMetrics,
   type CellView,
@@ -39,7 +38,6 @@ export interface ItemCardModel {
 export interface ItemCardInput {
   scanned: ScannedItem;
   note?: FieldState<AiNote> | null;
-  keywords?: FieldState<KeywordIndex> | null;
   recommendations?: FieldState<Recommendation[]> | null;
   metricTemplate?: string | null;
 }
@@ -66,17 +64,21 @@ function noteCell(state: FieldState<AiNote>): CellView {
   };
 }
 
-function keywordCell(state: FieldState<KeywordIndex>): CellView {
+/**
+ * 作者关键词（来自 OpenAlex / Europe PMC）。
+ *
+ * 0.4.24 起只保留作者关键词：卡片直接用补全扫描到的结果，
+ * 不再读 AI 关键词索引。
+ */
+function authorKeywordCell(state: FieldState<{ keywords: string[] }>): CellView {
   if (state.status === 'not_requested') return { tone: 'unqueried', text: '', hint: null };
   if (state.status === 'failed' || state.status === 'cancelled') {
     return { tone: 'failure', text: describeError(state.error), hint: null };
   }
-  if (state.status === 'not_found' || !state.value) {
-    return { tone: 'empty', text: '未建立关键词索引', hint: state.note };
-  }
-  const topics = state.value.topics.slice(0, MAX_READER_TAGS).map((term) => term.normalized);
-  if (!topics.length) return { tone: 'empty', text: '未提取到关键词', hint: state.note };
-  return { tone: state.status === 'partial' ? 'partial' : 'value', text: topics.join('、'), hint: state.note };
+  const terms = state.value?.keywords ?? [];
+  const cell = renderKeywordsCell(terms);
+  if (cell.tone === 'empty') return { ...cell, hint: state.note };
+  return { ...cell, tone: state.status === 'partial' ? 'partial' : 'value', hint: state.note };
 }
 
 function recommendationCell(state: FieldState<Recommendation[]>): CellView {
@@ -106,11 +108,7 @@ export function buildItemCard(input: ItemCardInput): ItemCardModel {
       { id: 'abstract', title: '原摘要', cell: renderAbstractCell(scanned.abstract, scanned.existingAbstract) },
       { id: 'fulltext', title: '全文', cell: renderFulltextCell(scanned.fulltext) },
       { id: 'note', title: 'AI 简记', cell: input.note ? noteCell(input.note) : { tone: 'unqueried', text: '', hint: null } },
-      {
-        id: 'keywords',
-        title: '关键词',
-        cell: input.keywords ? keywordCell(input.keywords) : { tone: 'unqueried', text: '', hint: null },
-      },
+      { id: 'keywords', title: '关键词', cell: authorKeywordCell(scanned.keywords) },
       { id: 'citations', title: '引用与被引', cell: renderCitationsCell(scanned.citations) },
       {
         id: 'metrics',

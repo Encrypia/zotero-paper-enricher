@@ -30,7 +30,6 @@ import {
   type WorkIdentity,
 } from '../../contracts/identity.js';
 import type { JobContext } from '../../contracts/jobs.js';
-import type { KeywordIndex } from '../../contracts/keywords.js';
 import type { WorkAffiliation } from '../../contracts/affiliation.js';
 import { mergeJournalMetrics, sameJournal } from '../../contracts/journal-cache.js';
 import type { AffiliationStore, StoredAffiliation } from '../../contracts/storage.js';
@@ -45,7 +44,6 @@ import {
   type ExtraFieldStore,
   type HistoryEntry,
   type ItemAddOutcome,
-  type KeywordStore,
   type MigrationReport,
   type StorageExport,
   type StorageExportRecord,
@@ -230,7 +228,6 @@ function fieldsMatchSnapshot(record: ZoteroItemRecord, snapshot: Record<string, 
 
 const EXTRA_LINE_PATTERN = /^\s*([A-Za-z][A-Za-z0-9 _-]*?)\s*[:：]\s*(.*)$/;
 const EXTRA_KEY_PATTERN = /^[A-Za-z][A-Za-z0-9 _-]*$/;
-const KEYWORD_VOCABULARY_KEY = 'vocabulary';
 
 function splitExtraLines(text: string | null): string[] {
   if (!text) return [];
@@ -1523,72 +1520,8 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
     },
   };
 
-  const keywordStore: KeywordStore = {
-    async readVocabulary(ctx) {
-      return run('storage', ctx, async () => {
-        const stored = await backend.getRecord('keyword_index', KEYWORD_VOCABULARY_KEY);
-        if (!stored) return notFound<KeywordIndex | null>([], '尚无关键词词库');
-        return succeeded<KeywordIndex | null>(stored.payload as KeywordIndex, localProvenance(ctx, 'read-keyword-vocabulary'));
-      });
-    },
-
-    async writeVocabulary(index, ctx) {
-      return run('storage', ctx, async () => {
-        assertNoForbiddenFields(index, '关键词词库', [FIELD_OWNERSHIP.abstract]);
-        assertProvenance(index.provenance, '关键词词库');
-        const identity = auditFor(ctx);
-        const undoToken = await persistRecord({
-          kind: 'keyword_index',
-          key: KEYWORD_VOCABULARY_KEY,
-          payload: index,
-          ctx,
-          identity,
-          action: 'write_keyword_vocabulary',
-        });
-        return succeeded(writtenOutcome([], undoToken), localProvenance(ctx, 'write-keyword-vocabulary'));
-      });
-    },
-
-    async readItemIndex(item, ctx) {
-      return run('storage', ctx, async () => {
-        const record = await reader.getItem(item);
-        if (!record) return notFound<KeywordIndex | null>([], '条目不在库中');
-        const key = itemRefKey(item);
-        const stored = key ? await backend.getRecord('keyword_index', key) : null;
-        if (!stored) return notFound<KeywordIndex | null>([], '尚无该条目的关键词索引');
-        return succeeded<KeywordIndex | null>(stored.payload as KeywordIndex, localProvenance(ctx, 'read-keyword-index'));
-      });
-    },
-
-    async writeItemIndex(item, index, ctx) {
-      return run('storage', ctx, async () => {
-        const record = await reader.getItem(item);
-        if (!record) return notFound<WriteOutcome>([], '条目不在库中');
-        assertNoForbiddenFields(index, '关键词索引', [FIELD_OWNERSHIP.abstract]);
-        assertProvenance(index.provenance, '关键词索引');
-        const key = itemRefKey(item);
-        if (!key) return failed<WriteOutcome>(createProviderError({ message: '缺少条目键', provider: 'storage' }));
-        const identity = auditFor(ctx);
-        const undoToken = await persistRecord({
-          kind: 'keyword_index',
-          key,
-          payload: index,
-          ctx,
-          identity,
-          action: 'write_keyword_index',
-        });
-        await backend.appendHistory(
-          itemScope(item),
-          historyEntry(ctx, identity, 'write_keyword_index', 'keyword_index', null, index.materialHash, undoToken),
-        );
-        return succeeded(writtenOutcome([], undoToken), localProvenance(ctx, 'write-keyword-index'));
-      });
-    },
-  };
-
   service.extra = extraStore;
   service.affiliations = affiliationStore;
-  service.keywords = keywordStore;
 
   return service;
 }

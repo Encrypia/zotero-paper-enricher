@@ -185,20 +185,15 @@ export interface AiConfigView {
 export interface UiPreferences {
   /** 推荐窗口一次一批的数量。 */
   batchSize: number;
-  /** 新词容器容量。 */
-  newTermCapacity: number;
   topJournalList: string[];
   journalAliases: JournalAlias[];
   aiConfig: AiConfigView;
-  /** 是否写入 Zotero 标签；默认关闭。 */
-  writeZoteroTags: boolean;
   /** 单篇材料字符数上限（AI 总结逐篇发送，多篇不相加）；null 表示不限制。 */
   usageLimitCharacters: number | null;
 }
 
 export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   batchSize: 5,
-  newTermCapacity: 20,
   topJournalList: [],
   journalAliases: [],
   aiConfig: {
@@ -210,7 +205,6 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
     contextLimitTokens: null,
     credentialRef: null,
   },
-  writeZoteroTags: false,
   usageLimitCharacters: 200_000,
 };
 
@@ -289,12 +283,6 @@ export function validatePreferencesPatch(patch: Partial<UiPreferences>): string[
     issues.push('每批推荐数量必须是 1..50 的整数');
   }
   if (
-    patch.newTermCapacity !== undefined &&
-    (!Number.isInteger(patch.newTermCapacity) || patch.newTermCapacity < 1 || patch.newTermCapacity > 500)
-  ) {
-    issues.push('新词容器容量必须是 1..500 的整数');
-  }
-  if (
     patch.usageLimitCharacters !== undefined &&
     patch.usageLimitCharacters !== null &&
     (!Number.isFinite(patch.usageLimitCharacters) || patch.usageLimitCharacters <= 0)
@@ -347,10 +335,8 @@ export interface AiConfigFormView {
 
 export interface PreferencesFormView {
   batchSize: number;
-  newTermCapacity: number;
   topJournalList: string[];
   journalAliases: JournalAlias[];
-  writeZoteroTags: boolean;
   usageLimitCharacters: number | null;
   ai: AiConfigFormView;
 }
@@ -426,7 +412,6 @@ export function buildStatusLine(
     `别名 ${preferences.journalAliases.length} 条`,
     ai,
     `推荐批次 ${preferences.batchSize}`,
-    `新词容量 ${preferences.newTermCapacity}`,
   ].join(' · ');
 }
 
@@ -478,11 +463,9 @@ export function createSettingsController(options: SettingsControllerOptions): Se
     const aiConfig = preferences.aiConfig;
     const preferencesView: PreferencesFormView = {
       batchSize: preferences.batchSize,
-      newTermCapacity: preferences.newTermCapacity,
       topJournalList: [...preferences.topJournalList],
       journalAliases: preferences.journalAliases.map((alias) => ({ ...alias })),
-      writeZoteroTags: preferences.writeZoteroTags,
-      usageLimitCharacters: preferences.usageLimitCharacters,
+          usageLimitCharacters: preferences.usageLimitCharacters,
       ai: {
         // 旧配置里 providerId 可能是 'custom'；地址能对上预设时按预设显示。
         providerId:

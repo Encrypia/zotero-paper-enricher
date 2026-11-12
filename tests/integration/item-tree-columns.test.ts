@@ -198,22 +198,18 @@ describe('条目列表自定义列', () => {
     assert.equal(noteColumn.dataProvider(target, 'peNote'), '其他插件写的简记');
   });
 
-  it('期刊指标加载后保留已读出的简记和 AI 标签', async () => {
+  it('关键词列直接读作者关键词标签（pe/kw:），不需要任何记录读取', () => {
     const { handle, columns, mock } = setup();
-    mock.services.storage.metrics = { readMetrics: async () => succeeded([], fixtureProvenance()) } as never;
-    mock.services.storage.readNotes = async () => succeeded({
-      item: fixtureItemRef(), variants: [{ variant: 'ai_generated', editedAt: null, note: { oneLine: '保留简记' } }], schemaVersion: '1.0.0',
-    } as never, fixtureProvenance());
-    mock.services.storage.keywords = { readItemIndex: async () => succeeded({
-      topics: [{ term: 'SERS', source: 'model' }, { term: 'sers', source: 'model' }],
-      methods: [], tasks: [], objects: [], datasets: [], metrics: [], conclusions: [],
-    } as never, fixtureProvenance()) } as never;
     handle.register();
-    const target = item('COMBINED');
-    columns.get('peKeywords')!.dataProvider(target, 'peKeywords');
-    await new Promise(resolve => setTimeout(resolve, 30));
-    assert.equal(columns.get('peNote')!.dataProvider(target, 'peNote'), '保留简记');
-    assert.equal(columns.get('peKeywords')!.dataProvider(target, 'peKeywords'), 'SERS');
+    const target = {
+      key: 'KEYWORD1', libraryID: 1, isRegularItem: () => true,
+      getTags: () => [{ tag: 'pe/kw:SERS' }, { tag: 'pe/kw:surface plasmon' }, { tag: '/unread' }, { tag: 'pe/remark:简记' }],
+    } as unknown as RuntimeItem;
+    assert.equal(columns.get('peKeywords')!.dataProvider(target, 'peKeywords'), 'SERS、surface plasmon');
+    // 没有标签就是空串，也不会去读任何记录。
+    const empty = { key: 'KEYWORD2', libraryID: 1, isRegularItem: () => true, getTags: () => [{ tag: '/unread' }] } as unknown as RuntimeItem;
+    assert.equal(columns.get('peKeywords')!.dataProvider(empty, 'peKeywords'), '');
+    assert.equal(mock.recorder.countOf('storage', 'readNotes'), 0);
     handle.unregister();
   });
 

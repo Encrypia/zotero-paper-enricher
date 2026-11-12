@@ -63,10 +63,9 @@ describe('契约 v1.1.2', () => {
     assert.equal(normalizeNoteVariants(set.variants).length, 2);
   });
 
-  it('存储的 extra 与 keywords 能力可选，缺失时降级', () => {
-    const capabilities: Pick<StorageService, 'extra' | 'keywords'> = {};
+  it('存储的 extra 能力可选，缺失时降级', () => {
+    const capabilities: Pick<StorageService, 'extra'> = {};
     assert.equal(capabilities.extra, undefined);
-    assert.equal(capabilities.keywords, undefined);
   });
 
   it('buildNote 的第三个参数可省略（默认只用摘要）', () => {

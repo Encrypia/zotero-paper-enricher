@@ -412,39 +412,25 @@ function createPersistentSections(
   batch.setAttribute('min', '1');
   batch.setAttribute('max', '50');
   batch.setAttribute('aria-label', '每批推荐数量');
-  const capacity = input(doc, '', 'number');
-  capacity.setAttribute('min', '1');
-  capacity.setAttribute('max', '500');
-  capacity.setAttribute('aria-label', '新词容器容量');
   const usage = input(doc, '', 'number');
   usage.setAttribute('aria-label', '单篇材料字符上限');
-  const writeTags = checkbox(doc, '', false, (next) => {
-    void controller.updatePreferences({ writeZoteroTags: next });
-  });
 
   const saveBatch = (): void => {
     void controller.updatePreferences({ batchSize: Number.parseInt(batch.value, 10) });
-  };
-  const saveCapacity = (): void => {
-    void controller.updatePreferences({ newTermCapacity: Number.parseInt(capacity.value, 10) });
   };
   const saveUsage = (): void => {
     const raw = usage.value.trim();
     void controller.updatePreferences({ usageLimitCharacters: raw === '' ? null : Number.parseInt(raw, 10) });
   };
   onEnter(batch, saveBatch);
-  onEnter(capacity, saveCapacity);
   onEnter(usage, saveUsage);
   // 失焦也保存：用户填完直接点别处不会丢。
   batch.addEventListener('change', saveBatch);
-  capacity.addEventListener('change', saveCapacity);
   usage.addEventListener('change', saveUsage);
 
   preferences.append(
     row(doc, { label: '每批推荐数量', control: batch, hint: '“开始推荐”一次显示的条数。' }),
-    row(doc, { label: '新词容器容量', control: capacity, hint: '达到容量即暂停 AI 批次。' }),
     row(doc, { label: '单篇材料字符上限', control: usage, hint: '一次 AI 请求只发一篇文献的标题与摘要（含可选全文），多篇不会相加；留空表示不限制。' }),
-    row(doc, { label: '写入 Zotero 标签（pe/ 命名空间）', toggle: writeTags }),
     row(doc, {
       label: 'Top 期刊名单',
       hint: '在独立窗口里按每行一条维护，用于判断 Top 期刊。',
@@ -709,11 +695,9 @@ function createPersistentSections(
       if (!modelInput.value.trim()) modelInput.value = model.preferences.ai.model;
       if (!timeout.value.trim()) timeout.value = String(model.preferences.ai.timeoutMs);
       if (!batch.value.trim()) batch.value = String(model.preferences.batchSize);
-      if (!capacity.value.trim()) capacity.value = String(model.preferences.newTermCapacity);
       if (!usage.value.trim() && model.preferences.usageLimitCharacters !== null) {
         usage.value = String(model.preferences.usageLimitCharacters);
       }
-      writeTags.checked = model.preferences.writeZoteroTags;
       if (!providerInitialized) {
         providerSelect.value = model.preferences.ai.providerId || guessProviderId(model.preferences.ai.baseUrl);
         syncProviderHint(providerSelect.value);
@@ -724,10 +708,8 @@ function createPersistentSections(
     },
     syncInputs(model) {
       batch.value = String(model.preferences.batchSize);
-      capacity.value = String(model.preferences.newTermCapacity);
       usage.value =
         model.preferences.usageLimitCharacters === null ? '' : String(model.preferences.usageLimitCharacters);
-      writeTags.checked = model.preferences.writeZoteroTags;
       baseUrl.value = model.preferences.ai.baseUrl;
       modelInput.value = model.preferences.ai.model;
       timeout.value = String(model.preferences.ai.timeoutMs);

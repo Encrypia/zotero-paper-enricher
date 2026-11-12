@@ -3,7 +3,6 @@ import { describe, it } from 'node:test';
 import type { CollectionQueryStore, MetricsStore, RecommendationStateStore, StorageService } from '../../src/contracts/storage.js';
 import type { Recommendation, RecommendationRequest } from '../../src/contracts/recommendations.js';
 import { DEFAULT_RECOMMENDATION_WEIGHTS, validateRecommendationWeights } from '../../src/contracts/recommendations.js';
-import type { KeywordsService } from '../../src/contracts/services.js';
 import { createMockJobContext, fixtureIdentity, fixtureItemRef, fixtureProvenance } from '../../src/contracts/mocks/index.js';
 import { CONTRACTS_VERSION } from '../../src/contracts/version.js';
 
@@ -106,10 +105,5 @@ describe('契约 v1.1.3', () => {
       }),
     };
     assert.equal((await metrics.readMetrics('issn:1234-5678', ctx)).status, 'not_found');
-  });
-
-  it('matchTerms 是可选方法', () => {
-    const withoutMatch: Pick<KeywordsService, 'matchTerms'> = {};
-    assert.equal(withoutMatch.matchTerms, undefined);
   });
 });

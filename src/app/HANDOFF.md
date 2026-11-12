@@ -1,5 +1,26 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-12：0.4.24 移除 AI 关键词索引（只留作者关键词）
+
+- **范围（用户确认）**：彻底移除 AI 标签输出/生成/存储与相关界面；词库（术语表）一并移除；
+  已存在的 `keyword_index` 记录直接清除不备份。公共契约升到 **1.4.0**。
+- **删除**：`src/modules/keywords/`、`src/contracts/keywords.ts`、`app/ai-keywords.ts`、
+  `app/keyword-catalog.ts`、`app/term-library.ts`、`windows/terms.ts`、`ui/terms.ts`、
+  `ui/keyword-catalog.ts`、`dom/terms-window.ts`、`dom/keyword-catalog-window.ts`、`content/terms.xhtml`；
+  `scripts/build.mjs` 的 terms bundle（18 → 17 个 bundle）。
+- **契约**：删 `KeywordsService`/`StorageService.keywords`/`AgentContentReader.readKeywords`/
+  `AgentKeywordView`/`AgentSurface.getKeywords()`/`get_keywords` 工具（工具数 15 → 14）；
+  `STORAGE_RECORD_KINDS` 保留 `keyword_index` 字面量，仅用于一次性清理旧记录。
+- **界面**：文库列表「关键词」列改读条目 `pe/kw:` 标签（同步内存数据、不读记录）；
+  扫描窗口详情卡的关键词格改显示作者关键词（`scanned.keywords`）；AI 总结只剩简记输出；
+  设置里去掉「新词容器容量」「写入 Zotero 标签」；工具菜单不再有词库入口。
+- **同步**：`note-sync`/`cloud-sync` 记录种类去掉 `keyword_index`；云快照里旧的
+  `term:`/`alias:`/`pending`/已删除的 `ui:` 键一律忽略而不是判定格式无效。
+- **一次性清理**：启动 2.5 秒后（界面已可用）清空 `keyword_index` 记录，标志位 `keywordIndexPurged`。
+- **推荐**：去掉关键词「主题重叠」理由与 `keywordProbeLimit` 设置（仍用引文图 + 期刊指标）；
+  推荐种子的 `keywordCount` 改为作者关键词标签数（去重）。
+- 验证：`tsc`（src/test）通过；全量 **1504 项 / 1499 通过 / 5 失败**（5 条为既有基线失败）。
+
 ## 2026-11-12：0.4.23 引文「+」的抓取预算与跳过原因
 
 - **根因**：补全的引文预算 `maxEdges=MAX_SAFE_INTEGER` 且不限页数，一篇 800 条参考文献的文献会

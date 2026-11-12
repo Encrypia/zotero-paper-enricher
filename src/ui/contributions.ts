@@ -183,14 +183,6 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionContribution[] = [
     description: '每行“别名 => 规范名”；只用于匹配辅助，不改变原始记录。',
   },
   {
-    id: 'new-term-container',
-    title: '新词容器容量',
-    kind: 'number',
-    moduleId: null,
-    order: 120,
-    description: '达到容量即暂停 AI 批次，避免悄悄丢弃新词。',
-  },
-  {
     id: 'recommend-batch',
     title: '每批推荐数量',
     kind: 'number',

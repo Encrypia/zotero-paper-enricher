@@ -42,7 +42,19 @@ function computer(dav: Dav, initial: SyncSnapshot = { 'ui:batchSize': 5 }) {
   return { prefs, make, read: () => data, change: (next: SyncSnapshot) => { data = structuredClone(next); }, applies: () => applies };
 }
 const uploads = (dav: Dav) => dav.calls.filter(call => call.method === 'PUT' && call.name === 'settings-v1.json');
-const term = (name: string) => ({ [`term:${encodeURIComponent(name.toLowerCase())}`]: { term: name, groups: ['topics'] } });
+/**
+ * 同步引擎测试用的「一条设置」。
+ *
+ * 0.4.24 起词库（`term:` / `alias:` / `pending`）已移除，`validateSnapshot` 会丢弃这些键，
+ * 所以这里改用真实存在的界面偏好键。
+ */
+const SETTING_KEYS = {
+  SERS: ['ui:usageLimitCharacters', 1000],
+  Raman: ['ui:batchSize', 5],
+  Laser: ['ui:topJournalList', ['Nature']],
+  New: ['ui:journalAliases', [{ from: 'Nat', to: 'Nature' }]],
+} as const;
+const term = (name: keyof typeof SETTING_KEYS) => ({ [SETTING_KEYS[name][0]]: SETTING_KEYS[name][1] }) as SyncSnapshot;
 
 test('热安装：Zotero 已完成同步也主动拉取，默认设置零上传，备份本机内容', async () => {
   const dav = new Dav(); dav.put({ 'ui:batchSize': 19, ...term('SERS') });
@@ -61,9 +73,9 @@ test('两电脑离线新增不同词条自动合并；删除词条不复活', as
   const sa = a.make(), sb = b.make(); await sa.sync(true); await sb.sync();
   a.change({ ...a.read(), ...term('Raman') }); b.change({ ...b.read(), ...term('Laser') });
   await sa.sync(); await sb.sync(); await sa.sync();
-  assert.deepEqual(Object.keys(a.read()).sort(), ['term:laser', 'term:raman', 'term:sers']);
-  const deleted = { ...a.read() }; delete deleted['term:sers']; a.change(deleted);
-  await sa.sync(); await sb.sync(); assert.equal(b.read()['term:sers'], undefined);
+  assert.deepEqual(Object.keys(a.read()).sort(), ['ui:batchSize', 'ui:topJournalList', 'ui:usageLimitCharacters'].sort());
+  const deleted = { ...a.read() }; delete deleted['ui:usageLimitCharacters']; a.change(deleted);
+  await sa.sync(); await sb.sync(); assert.equal(b.read()['ui:usageLimitCharacters'], undefined);
 });
 test('同项双端修改暂停、保全两端，显式选云端只解决冲突项', async () => {
   const dav = new Dav(), a = computer(dav), b = computer(dav); const sa = a.make(), sb = b.make();
@@ -71,7 +83,7 @@ test('同项双端修改暂停、保全两端，显式选云端只解决冲突�
   await sa.sync(); const before = uploads(dav).length;
   const conflict = await sb.sync(); assert.equal(conflict.kind, 'conflict'); assert.deepEqual(conflict.conflicts, ['ui:batchSize']);
   assert.equal(b.read()['ui:batchSize'], 9); assert.equal(dav.data()['ui:batchSize'], 7); assert.equal(uploads(dav).length, before);
-  assert.equal((await sb.sync(true, 'remote')).kind, 'ok'); assert.equal(b.read()['ui:batchSize'], 7); assert.ok(dav.data()['term:new']);
+  assert.equal((await sb.sync(true, 'remote')).kind, 'ok'); assert.equal(b.read()['ui:batchSize'], 7); assert.deepEqual(dav.data()['ui:journalAliases'], [{ from: 'Nat', to: 'Nature' }]);
 });
 test('冲突也可显式使用本机；重建服务后复用持久化基线', async () => {
   const dav = new Dav(), pc = computer(dav); await pc.make().sync(true);
@@ -118,7 +130,7 @@ test('关闭同步不访问网络；并发调用共用一个任务', async () =>
   const a = sync.sync(true), b = sync.sync(true); assert.equal(a, b); await a; assert.equal(uploads(dav).length, 1);
 });
 test('删除与另一端编辑同词条构成冲突，不静默丢失', () => {
-  assert.deepEqual(mergeSync(term('SERS'), {}, term('sers')).conflicts, ['term:sers']);
+  assert.deepEqual(mergeSync({ 'ui:batchSize': 5 }, {}, { 'ui:batchSize': 9 }).conflicts, ['ui:batchSize']);
 });
 test('恢复前备份不被后续无变化同步覆盖；恢复失败不提交基线', async () => {
   const dav = new Dav(); dav.put({ 'ui:batchSize': 12 });

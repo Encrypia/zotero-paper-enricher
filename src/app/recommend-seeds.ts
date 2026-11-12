@@ -13,15 +13,15 @@ export async function recommendationSeeds(entries: readonly LocalMaterialResult[
     if (++processed % 5 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0));
     const identity = entry.material?.identity ?? entry.identity;
     const read = async <T>(fn: () => Promise<T>): Promise<T | null> => { try { return await fn(); } catch { return null; } };
-    const [references, citations, keywords] = await Promise.all([
+    const [references, citations] = await Promise.all([
       identity ? read(() => services.storage.readCitationGraph(identity, 'references', ctx)) : null,
       identity ? read(() => services.storage.readCitationGraph(identity, 'citations', ctx)) : null,
-      services.storage.keywords ? read(() => services.storage.keywords!.readItemIndex(entry.item, ctx)) : null,
     ]);
-    const index = keywords?.value;
-    const terms = index ? [index.topics,index.methods,index.tasks,index.objects,index.datasets,index.metrics,index.conclusions].flat().map(term => term.term.normalize('NFKC').trim().toLowerCase()).filter(Boolean) : [];
-    const keywordCount = keywords?.status === 'failed' ? null : new Set(terms).size;
     const sourceCount = citations?.value?.counts.find(c => c.count !== null && Number.isInteger(c.count) && c.count >= 0);
+    // 关键词只数作者关键词标签（`pe/kw:`）：AI 推断词已在 0.4.24 移除。
+    const keywordCount = new Set(
+      (entry.tags ?? []).map(tag => String(tag.tag ?? '')).filter(tag => tag.startsWith('pe/kw:')),
+    ).size;
     result.push({ item: entry.item, identity: identity ?? null,
       citationEdges: [...(references?.value?.edges ?? []), ...(citations?.value?.edges ?? [])],
       citationSource: sourceCount?.provider ?? null, citationFetchedAt: sourceCount?.fetchedAt ?? null,

@@ -12,7 +12,6 @@ const query = { maxPages: 5, startFragment: 0, maxFragments: 2, maxCharacters: 1
 function content(): AgentContentReader {
   return {
     readNote: async () => null,
-    readKeywords: async () => null,
     readAbstract: async () => succeeded({ text: 'Existing abstract', provenance: null, schemaVersion: '1.0.0' }, testProvenance()),
     readText: async () => succeeded({ fragments: ['first', 'second', 'third'].map((text, i) => ({ text, fragmentId: `f${i}`, locator: fragmentLocator(`f${i}`) })), characterCount: 16, pageCount: 3, ocrRequired: false, provenance: testProvenance() }, testProvenance()),
   };

@@ -207,12 +207,6 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
       }
       return { variants: normalizeNoteVariants(notes.value.variants), remark };
     },
-    async readKeywords(item, ctx) {
-      const store = options.services.storage.keywords;
-      if (!store) return null;
-      const result = await store.readItemIndex(item, ctx);
-      return result.status === 'success' ? (result.value ?? null) : null;
-    },
   };
 
   const runtime = createAgentRuntime({

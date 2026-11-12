@@ -33,7 +33,7 @@ function mapRefs(value: unknown, library: (id: unknown) => unknown): unknown {
   return out;
 }
 function localKey(record: StoredRecordEnvelope, mapping: LibraryMapping): string | null {
-  if (!['ai_note','keyword_index'].includes(record.kind)) return record.key;
+  if (record.kind !== 'ai_note') return record.key;
   const match = /^((?:user|group):[1-9]\d*)\/([A-Za-z0-9]{1,32})$/.exec(record.key);
   if (!match) throw new Error('同步条目键无效');
   const library = mapping.toLocal(match[1]!); return library === null ? null : `${library}/${match[2]}`;
@@ -72,9 +72,8 @@ export function createCloudRecordData(options: { backend: SyncRecordBackend; map
     }
     if (changedCarry) await state.write('carry', data);
     for (const kind of SYNC_RECORD_KINDS) for (const record of await backend.listRecords(kind,{compactCitations:true})) {
-      if (kind === 'keyword_index' && record.key === 'vocabulary') continue;
       let key = record.key;
-      if (['ai_note','keyword_index'].includes(kind)) {
+      if (kind === 'ai_note') {
         const match = /^(\d+)\/([A-Za-z0-9]{1,32})$/.exec(key);
         if (!match) throw new Error('本机条目索引键无效');
         const library = mapping.toCloud(Number(match[1]));

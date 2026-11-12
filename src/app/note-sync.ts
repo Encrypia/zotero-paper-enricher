@@ -8,7 +8,7 @@ import { planRestore, type MirroredRecord } from './note-restore.js';
 import { mergeSync, type SyncSnapshot } from './cloud-sync-model.js';
 
 /** 参与笔记同步的记录类型（与计划一致：条目的全部记录）。 */
-export const NOTE_RECORD_KINDS = ['affiliation', 'ai_note', 'keyword_index', 'abstract', 'citations', 'metrics'] as const;
+export const NOTE_RECORD_KINDS = ['affiliation', 'ai_note', 'abstract', 'citations', 'metrics'] as const;
 
 /** 设置快照的稳定比较：键排序后序列化。 */
 const stableSnapshot = (value: unknown): string => canonicalJson(value ?? null);
@@ -328,7 +328,7 @@ export function createNoteSync(options: {
       });
     };
     const itemKey = `${item.libraryID}/${item.key}`;
-    for (const kind of ['affiliation', 'ai_note', 'keyword_index']) await add(kind, itemKey);
+    for (const kind of ['affiliation', 'ai_note']) await add(kind, itemKey);
     const doi = normalizeDoi(item.getField('DOI'));
     if (doi) {
       const candidates = index.byDoi.get(doi) ?? [];

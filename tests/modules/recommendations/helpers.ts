@@ -16,11 +16,10 @@ import {
   type WorkIdentity,
 } from '../../../src/contracts/identity.js';
 import type { JobContext } from '../../../src/contracts/jobs.js';
-import type { KeywordHit, KeywordSearchResult } from '../../../src/contracts/keywords.js';
 import type { JournalMetric } from '../../../src/contracts/metrics.js';
 import { createMockJobContext, fixtureItemRef, fixtureProvenance, type MockJobContext } from '../../../src/contracts/mocks/index.js';
 import { failed, notFound, succeeded, type ProviderResult } from '../../../src/contracts/results.js';
-import type { CitationsService, KeywordsService, MetricsService } from '../../../src/contracts/services.js';
+import type { CitationsService, MetricsService } from '../../../src/contracts/services.js';
 import type {
   AbstractWriteRequest,
   HistoryEntry,
@@ -184,36 +183,6 @@ export function createFakeCitations(options: FakeCitationOptions): FakeCitations
     },
   };
   return citations;
-}
-
-export interface KeywordHitSpec {
-  title: string;
-  terms: string[];
-  itemKey?: string | null;
-  doi?: string | null;
-}
-
-export function createFakeKeywords(specs: KeywordHitSpec[] = [], options: { fail?: boolean } = {}): KeywordsService {
-  return {
-    async buildIndex() {
-      return notFound([], '测试不建索引');
-    },
-    async search(query, _collection, _ctx): Promise<KeywordSearchResult> {
-      if (options.fail) {
-        return failed(createProviderError({ message: '关键词索引损坏', provider: 'keywords' }));
-      }
-      const text = query.text ?? '';
-      const hits: KeywordHit[] = specs
-        .filter((spec) => spec.title === text)
-        .map((spec) => ({
-          identity: makeWork({ doi: spec.doi ?? null, title: spec.title, itemKey: spec.itemKey ?? null }),
-          matchedTerms: spec.terms,
-          evidenceRefs: [],
-          reason: '测试命中',
-        }));
-      return succeeded(hits, PROV);
-    },
-  };
 }
 
 export function metricOf(issn: string, patch: Partial<JournalMetric> = {}): JournalMetric {
@@ -435,7 +404,6 @@ export function recommendationByDoi<T extends { work: WorkIdentity }>(
 export interface TestWorld {
   service: RecommendationsServiceMethods;
   citations: FakeCitations;
-  keywords: KeywordsService;
   metrics: MetricsService & { calls: string[] };
   storage: FakeStorageBundle;
   collections: FakeCollectionsBundle | null;
@@ -453,8 +421,6 @@ export interface TestWorldConfig {
   budgetReached?: boolean;
   truncated?: boolean;
   metrics?: Record<string, JournalMetric[] | 'fail'>;
-  keywordHits?: KeywordHitSpec[];
-  keywordsFail?: boolean;
   collectionItems?: ItemRef[];
   collectionsFail?: boolean;
   /** 传 null 表示不注入收藏夹端口。 */
@@ -478,7 +444,6 @@ export function buildTestWorld(config: TestWorldConfig = {}): TestWorld {
     budgetReached: config.budgetReached,
     truncated: config.truncated,
   });
-  const keywords = createFakeKeywords(config.keywordHits ?? [], { fail: config.keywordsFail });
   const metrics = createFakeMetrics(config.metrics ?? {});
   const withCollections = config.withCollections ?? true;
   const collections = withCollections
@@ -493,7 +458,6 @@ export function buildTestWorld(config: TestWorldConfig = {}): TestWorld {
 
   const service = createRecommendationsService({
     citations,
-    keywords,
     metrics,
     storage: storage.storage,
     collections: collections?.collections,
@@ -506,7 +470,6 @@ export function buildTestWorld(config: TestWorldConfig = {}): TestWorld {
   return {
     service,
     citations,
-    keywords,
     metrics,
     storage,
     collections,

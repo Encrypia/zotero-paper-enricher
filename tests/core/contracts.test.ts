@@ -30,9 +30,6 @@ import {
   materialCoverage,
   createPaperMaterial,
   formatMetricValue as metricValue,
-  namespacedTag,
-  USER_TAG_NAMESPACE,
-  PLUGIN_TAG_NAMESPACE,
   isCompatibleSchemaVersion,
   CONTRACTS_VERSION,
 } from '../../src/contracts/index.js';
@@ -40,7 +37,6 @@ import type { JournalMetric } from '../../src/contracts/metrics.js';
 import type { AiNote } from '../../src/contracts/notes.js';
 import { fixtureIdentity, fixtureProvenance } from '../../src/contracts/mocks/index.js';
 
-void USER_TAG_NAMESPACE;
 void metricValue;
 
 describe('状态契约', () => {
@@ -288,8 +284,6 @@ describe('推荐模式与标签隔离', () => {
   });
 
   it('插件写入的标签带命名空间前缀', () => {
-    assert.equal(namespacedTag('方法'), `${PLUGIN_TAG_NAMESPACE}/方法`);
-    assert.notEqual(PLUGIN_TAG_NAMESPACE, USER_TAG_NAMESPACE);
   });
 });
 

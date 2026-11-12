@@ -1,6 +1,5 @@
 import type { AffiliationRecord } from '../contracts/affiliation.js';
 import {REFERENCE_ORDER_ICONS} from './reference-order.js';
-import { MAX_AI_TAGS, termKey } from './terms.js';
 import { formatCountryLabel, formatInstitutionLabel } from '../contracts/affiliation.js';
 import type { AbstractCandidate } from '../contracts/abstract.js';
 import type { CitationStatistics } from '../contracts/citations.js';
@@ -418,15 +417,6 @@ export function describeNoteText(note: AiNote | null | undefined): string | null
   if (note.limitations?.length) parts.push(`局限：${note.limitations.join('；')}`);
   if (note.readingValue) parts.push(`阅读价值：${note.readingValue}`);
   return parts.length ? parts.join('\n') : null;
-}
-
-/** AI 标签列只显示模型生成的术语，普通 Zotero 标签不属于此字段。 */
-export function aiTagTerms(index: import('../contracts/keywords.js').KeywordIndex): string[] {
-  const values = [index.topics, index.methods, index.tasks, index.objects, index.datasets, index.metrics, index.conclusions]
-    .flat().filter(term => term.source === 'model').map(term => term.term.trim()).filter(Boolean);
-  const unique = new Map<string, string>();
-  for (const value of values) if (!unique.has(termKey(value))) unique.set(termKey(value), value);
-  return [...unique.values()].slice(0, MAX_AI_TAGS);
 }
 
 /** 字数/页数这类计数列：0 也要显示，缺失显示「无」。 */

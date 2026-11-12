@@ -9,7 +9,7 @@ import {
   type RecommendationStatusFlag,
 } from '../../contracts/recommendations.js';
 import type { ProviderResult } from '../../contracts/results.js';
-import type { CitationsService, KeywordsService, MetricsService } from '../../contracts/services.js';
+import type { CitationsService, MetricsService } from '../../contracts/services.js';
 import type { ItemAddOutcome, StorageService } from '../../contracts/storage.js';
 
 /** 五项权重；键必须与契约 `DEFAULT_RECOMMENDATION_WEIGHTS` 完全一致。 */
@@ -53,7 +53,6 @@ export interface RecommendationStatePort {
 
 export interface RecommendationsServiceDeps {
   citations: CitationsService;
-  keywords: KeywordsService;
   metrics: MetricsService;
   storage: StorageService;
   collections?: CollectionItemSource;
@@ -66,7 +65,6 @@ export interface RecommendationsServiceDeps {
   maxNeighborExpansions?: number;
   maxCollectionItems?: number;
   maxSeedItems?: number;
-  keywordProbeLimit?: number;
   /** 候选元数据回填（年份/题目/期刊）；缺省不回填。 */
   workMetadata?: import('./metadata.js').WorkMetadataFetcher | null;
 }
@@ -81,7 +79,6 @@ export interface RecommendationSettings {
   maxNeighborExpansions: number;
   maxCollectionItems: number;
   maxSeedItems: number;
-  keywordProbeLimit: number;
 }
 
 export const DEFAULT_RECOMMENDATION_SETTINGS: Readonly<
@@ -92,7 +89,6 @@ export const DEFAULT_RECOMMENDATION_SETTINGS: Readonly<
   maxNeighborExpansions: 8,
   maxCollectionItems: 500,
   maxSeedItems: 20,
-  keywordProbeLimit: 5,
 };
 
 /** 单次推荐最多返回的候选数上限，避免异常请求拖垮界面。 */

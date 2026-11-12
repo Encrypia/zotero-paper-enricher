@@ -1,20 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { KeywordIndex } from '../../../src/contracts/keywords.js';
-import type { ExtraFieldStore, KeywordStore, StorageService } from '../../../src/contracts/storage.js';
-import { FieldOwnershipError } from '../../../src/modules/storage/guards.js';
-import { ITEM_KEY, LIBRARY, keywordIndexFixture, seedItem, setup } from './helpers.js';
+import type { ExtraFieldStore, StorageService } from '../../../src/contracts/storage.js';
+import { ITEM_KEY, LIBRARY, seedItem, setup } from './helpers.js';
 
 const ITEM = { libraryId: LIBRARY, itemKey: ITEM_KEY };
 
 function extraOf(storage: StorageService): ExtraFieldStore {
   assert.ok(storage.extra, '应提供 extra 能力');
   return storage.extra;
-}
-
-function keywordsOf(storage: StorageService): KeywordStore {
-  assert.ok(storage.keywords, '应提供 keywords 能力');
-  return storage.keywords;
 }
 
 describe('extra 行读写（v1.1.2）', () => {
@@ -107,77 +100,3 @@ describe('extra 行读写（v1.1.2）', () => {
   });
 });
 
-describe('关键词词库与索引（v1.1.2）', () => {
-  it('未保存时读取词库与索引都返回 notFound', async () => {
-    const { storage, ctx } = setup();
-    const keywords = keywordsOf(storage);
-    assert.equal((await keywords.readVocabulary(ctx)).status, 'not_found');
-    assert.equal((await keywords.readItemIndex(ITEM, ctx)).status, 'not_found');
-  });
-
-  it('写入并读回词库，撤销后回到未保存状态', async () => {
-    const { storage, backend, ctx } = setup();
-    const keywords = keywordsOf(storage);
-    const index = keywordIndexFixture();
-    const written = await keywords.writeVocabulary(index, ctx);
-    assert.equal(written.value?.status, 'written');
-
-    const read = await keywords.readVocabulary(ctx);
-    assert.equal(read.status, 'success');
-    assert.equal(read.value?.materialHash, index.materialHash);
-    assert.ok(await backend.getRecord('keyword_index', 'vocabulary'));
-
-    const undo = await storage.undo(written.value?.undoToken ?? '', ctx);
-    assert.equal(undo.value?.status, 'written');
-    assert.equal((await keywords.readVocabulary(ctx)).status, 'not_found');
-  });
-
-  it('按条目保存索引，只读文库也可写（插件存储）', async () => {
-    const { storage, zotero, backend, ctx } = setup({ readOnlyLibraryIds: [LIBRARY] });
-    const keywords = keywordsOf(storage);
-    const index = keywordIndexFixture({ materialHash: 'd'.repeat(64) });
-    const written = await keywords.writeItemIndex(ITEM, index, ctx);
-    assert.equal(written.value?.status, 'written');
-    assert.equal(zotero.writes.length, 0);
-
-    const read = await keywords.readItemIndex(ITEM, ctx);
-    assert.equal(read.status, 'success');
-    assert.equal(read.value?.materialHash, index.materialHash);
-    assert.ok(await backend.getRecord('keyword_index', `${LIBRARY}/${ITEM_KEY}`));
-
-    const history = await storage.history(ITEM, ctx);
-    assert.equal(history.value?.[history.value.length - 1]?.action, 'write_keyword_index');
-  });
-
-  it('条目不存在时索引读写返回 notFound', async () => {
-    const { storage, ctx } = setup();
-    const keywords = keywordsOf(storage);
-    const missing = { libraryId: LIBRARY, itemKey: 'MISSING' };
-    assert.equal((await keywords.readItemIndex(missing, ctx)).status, 'not_found');
-    assert.equal((await keywords.writeItemIndex(missing, keywordIndexFixture(), ctx)).status, 'not_found');
-  });
-
-  it('载荷含越界字段时直接报错', async () => {
-    const { storage, ctx } = setup();
-    const keywords = keywordsOf(storage);
-    const illegal = { ...keywordIndexFixture(), libraryCatalog: 'K1' } as unknown as KeywordIndex;
-    await assert.rejects(() => keywords.writeVocabulary(illegal, ctx), FieldOwnershipError);
-    await assert.rejects(() => keywords.writeItemIndex(ITEM, illegal, ctx), FieldOwnershipError);
-  });
-
-  it('缺少有效抓取时间时拒绝保存', async () => {
-    const { storage, ctx } = setup();
-    const keywords = keywordsOf(storage);
-    const bad = keywordIndexFixture({
-      provenance: {
-        provider: 'keywords',
-        sourceUrl: null,
-        fetchedAt: '2023',
-        schemaVersion: '1.1.2',
-        method: null,
-        note: null,
-      },
-    });
-    assert.equal((await keywords.writeVocabulary(bad, ctx)).status, 'failed');
-  });
-});

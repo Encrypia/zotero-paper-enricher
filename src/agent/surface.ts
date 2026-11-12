@@ -5,7 +5,6 @@ import type {
   AgentEnrichmentRequest,
   AgentJobItemResult,
   AgentJobView,
-  AgentKeywordView,
   AgentNoteView,
   AgentPage,
   AgentPermission,
@@ -99,7 +98,6 @@ const TOOL_REQUIRED_PERMISSIONS: Readonly<Record<string, AgentPermission[]>> = {
   search_items: ['read'],
   get_items: ['read'],
   get_note: ['read'],
-  get_keywords: ['read'],
   get_affiliations: ['read'],
   start_enrichment: ['read', 'fill_missing'],
   get_job: ['read'],
@@ -796,40 +794,6 @@ export function createAgentRuntime(options: AgentSurfaceOptions): AgentRuntime {
       return succeeded(page, provenance());
     },
 
-    /** 只读：已生成的关键词索引。 */
-    async getKeywords(client, refs, ctx): Promise<ProviderResult<AgentPage<AgentKeywordView>>> {
-      assertAgentAllowed(checkPermission(client, 'read'));
-      if (!Array.isArray(refs) || refs.length === 0) throw invalidRequest('refs 不能为空');
-      if (refs.length > limits.maxItemsPerLookup) {
-        throw invalidRequest(`refs 最多 ${limits.maxItemsPerLookup} 项`);
-      }
-      const content = options.content;
-      if (!content) {
-        return notFound([], '插件尚未提供关键词读取通道');
-      }
-      await auditSafely(client, {
-        kind: 'request_accepted',
-        summary: '工具调用：get_keywords',
-        details: { tool: 'get_keywords', requested: refs.length },
-      });
-
-      const rows: AgentKeywordView[] = [];
-      let failed = 0;
-      for (const ref of refs) {
-        try {
-          const index = await content.readKeywords(ref, ctx);
-          rows.push({ item: ref, index });
-        } catch {
-          failed += 1;
-        }
-      }
-      const page: AgentPage<AgentKeywordView> = { items: rows, nextCursor: null };
-      if (!rows.length && failed > 0) {
-        return notFound([], `${failed} 个条目读取关键词失败`);
-      }
-      if (failed > 0) return partial(page, provenance(), `${failed} 个条目读取关键词失败，已跳过`);
-      return succeeded(page, provenance());
-    },
 
     async startEnrichment(client, request, ctx): Promise<ProviderResult<AgentEnrichmentAccepted>> {
       try {

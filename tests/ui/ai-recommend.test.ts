@@ -4,7 +4,6 @@ import { describe, it } from 'node:test';
 import { CONTRACTS_VERSION } from '../../src/contracts/version.js';
 import { createJournalIdentity, createWorkIdentity } from '../../src/contracts/identity.js';
 import { join } from 'node:path';
-import { createKeywordIndex, type KeywordIndex } from '../../src/contracts/keywords.js';
 import type { AiNote } from '../../src/contracts/notes.js';
 import { createMockJobContext } from '../../src/contracts/mocks/job-context.js';
 import {
@@ -51,43 +50,15 @@ function aiNote(): AiNote {
   };
 }
 
-function keywordIndex(topics: string[]): KeywordIndex {
-  return createKeywordIndex({
-    provenance,
-    topics: topics.map((term) => ({
-      term,
-      normalized: term,
-      language: 'zh',
-      source: 'model',
-      evidenceRefs: [],
-    })),
-  });
-}
-
-function aiSetup(options: { topics?: string[]; capacity?: number; limit?: number | null; writeTags?: boolean } = {}) {
-  const topics = options.topics ?? ['主题一'];
+function aiSetup(options: { limit?: number | null } = {}) {
   const mock = createMockServices({
     notes: {
       buildNote: async () => succeeded(aiNote(), provenance),
     },
-    keywords: {
-      buildIndex: async () => succeeded(keywordIndex(topics), provenance),
-      search: async () => succeeded([], provenance),
-    },
   });
   const preferences = createMemoryPreferenceStore({
     usageLimitCharacters: options.limit ?? 100_000,
-    newTermCapacity: options.capacity ?? 20,
-    writeZoteroTags: options.writeTags ?? false,
   });
-  const savedIndexes = new Map<string, KeywordIndex>();
-  const saved = async () => succeeded({ status: 'written' as const, writtenFields: [], reason: null, conflictPreview: null, undoToken: null }, provenance);
-  mock.services.storage.keywords = {
-    readVocabulary: async () => succeeded(null, provenance),
-    writeVocabulary: saved,
-    readItemIndex: async item => succeeded(savedIndexes.get(itemKeyOf(item)) ?? null, provenance),
-    writeItemIndex: async (item, index) => { savedIndexes.set(itemKeyOf(item), index); return saved(); },
-  };
   const controller = createAiController({
     services: mock.services,
     preferences,
@@ -95,8 +66,6 @@ function aiSetup(options: { topics?: string[]; capacity?: number; limit?: number
     createContext: (jobId, signal, onProgress) =>
       createMockJobContext({ jobId, signal, reportProgress: onProgress }),
   });
-  // AI 标签列已从界面取消，默认关闭；这里显式打开，用于验证底层能力仍可用。
-  controller.setOutput('keywords', true);
   return { controller, mock, preferences };
 }
 
@@ -112,16 +81,6 @@ describe('AI 窗口：预览与确认闸门', () => {
     assert.equal(controller.state.results.length, 1);
     assert.equal(controller.state.items[0]!.noteFull, '一句话简记');
     assert.equal(controller.state.items[1]!.selected, false);
-  });
-
-  it('AI 标签保存失败时不能冒充已补全，重试仍可生成', async () => {
-    const { controller, mock } = aiSetup();
-    mock.services.storage.keywords!.writeItemIndex = async () => { throw new Error('write failed'); };
-    controller.setItems([{ item: fixtureItemRef(), material: fixtureMaterial() }]);
-    await controller.startSummary();
-    assert.equal(controller.state.results[0]!.keywordStatus, 'failed');
-    assert.equal(controller.state.items[0]!.needsKeywords, true);
-    assert.deepEqual(controller.state.items[0]!.keywords, []);
   });
 
   it('一键总结默认只使用摘要，并逐条更新已有简记状态', async () => {
@@ -217,8 +176,8 @@ describe('AI 窗口：预览与确认闸门', () => {
       controller,
       doc: doc.asDomDocument(),
       items: [
-        { item: fixtureItemRef({ itemKey: 'DONE1' }), material: fixtureMaterial(), hasNote: true, keywords: ['已有'] },
-        { item: fixtureItemRef({ itemKey: 'DONE2' }), material: fixtureMaterial(), hasNote: true, keywords: ['已有'] },
+        { item: fixtureItemRef({ itemKey: 'DONE1' }), material: fixtureMaterial(), hasNote: true },
+        { item: fixtureItemRef({ itemKey: 'DONE2' }), material: fixtureMaterial(), hasNote: true },
         { item: fixtureItemRef({ itemKey: 'TODO1' }), material: fixtureMaterial() },
         { item: fixtureItemRef({ itemKey: 'TODO2' }), material: fixtureMaterial() },
       ],
@@ -255,27 +214,6 @@ describe('AI 窗口：预览与确认闸门', () => {
     assert.equal(/id="progress-meter"/.test(toolbar), false, '进度条不再留在工具栏那一行');
   });
 
-  it('仅选简记时不生成标签，即使新词容器已满仍可完成简记', async () => {    const {controller,mock}=aiSetup({capacity:1});
-    controller.replaceNewTerms(['existing']); controller.setOutput('keywords',false);
-    controller.setItems([{item:fixtureItemRef(),material:fixtureMaterial()}]);
-    await controller.startSummary(false);
-    assert.equal(mock.recorder.countOf('notes','buildNote'),1);
-    assert.equal(mock.recorder.countOf('keywords','buildIndex'),0);
-    assert.equal(controller.state.results[0]!.keywordStatus,'not_requested');
-  });
-  it('仅选 AI 标签时不生成或写入简记；全取消时不预览或发送', async () => {
-    const {controller,mock}=aiSetup(); controller.setOutput('note',false);
-    controller.setItems([{item:fixtureItemRef(),material:fixtureMaterial()}]);
-    await controller.startSummary(false);
-    assert.equal(mock.recorder.countOf('notes','buildNote'),0);
-    assert.equal(mock.recorder.countOf('storage','writeNote'),0);
-    assert.equal(mock.recorder.countOf('keywords','buildIndex'),1);
-    const none=aiSetup(); none.controller.setOutput('note',false);none.controller.setOutput('keywords',false);
-    none.controller.setItems([{item:fixtureItemRef(),material:fixtureMaterial()}]);
-    await none.controller.startSummary(false);
-    assert.equal(none.mock.recorder.countOf('ai','previewMaterials'),0);
-    assert.equal(none.mock.recorder.countOf('notes','buildNote'),0);
-  });
   it('没有材料预览时不发起任何 AI 调用', async () => {
     const { controller, mock } = aiSetup();
     controller.setItems([{ item: fixtureItemRef({ itemKey: 'A1' }), material: fixtureMaterial() }]);
@@ -310,7 +248,6 @@ describe('AI 窗口：预览与确认闸门', () => {
     assert.equal(controller.state.phase, 'completed');
     assert.equal(controller.state.results.length, 2);
     assert.equal(mock.recorder.countOf('storage', 'writeTags'), 0, '默认不写 Zotero 标签');
-    assert.match(controller.state.results[0]?.tagPlan ?? '', /AI 标签已单独保存/);
   });
 
   it('材料超过用量上限时拒绝预览', async () => {
@@ -356,33 +293,6 @@ describe('AI 窗口：预览与确认闸门', () => {
     assert.match(message, /单篇材料/);
     assert.match(message, /逐篇发送/);
   });
-
-  it('新词容器满时暂停整批', async () => {
-    const { controller } = aiSetup({ topics: ['甲', '乙', '丙'], capacity: 2 });
-    controller.setItems([
-      { item: fixtureItemRef({ itemKey: 'A1' }), material: fixtureMaterial() },
-      { item: fixtureItemRef({ itemKey: 'A2' }), material: fixtureMaterial() },
-    ]);
-    await controller.previewMaterials();
-    controller.confirmSend();
-    await controller.run();
-    assert.equal(controller.state.newTerms.terms.length, 2);
-    assert.equal(controller.state.newTerms.full, true);
-    assert.equal(controller.state.results.length, 1, '第二篇在暂停前未处理');
-    assert.match(controller.state.messages.at(-1)?.text ?? '', /新词容器已满/);
-  });
-
-  it('AI 总结标签独立保存，即使旧设置开启写普通标签也不混入', async () => {
-    const { controller, mock } = aiSetup({ topics: ['遥感'], writeTags: true });
-    controller.setItems([{ item: fixtureItemRef({ itemKey: 'A1' }), material: fixtureMaterial() }]);
-    await controller.previewMaterials();
-    controller.confirmSend();
-    await controller.run();
-    assert.equal(mock.recorder.countOf('storage', 'writeTags'), 0);
-    assert.deepEqual(controller.state.items[0]?.keywords, ['遥感']);
-    assert.match(controller.state.results[0]?.tagPlan ?? '', /AI 标签已单独保存/);
-  });
-});
 
 describe('推荐窗口：请求构造与状态标注', () => {
   const collection = { libraryId: 1, collectionKey: 'COLL1' };
@@ -543,7 +453,7 @@ describe('AI 窗口：只补空缺', () => {
   it('没有勾选框，全部条目默认参与', () => {
     const { controller } = aiSetup();
     controller.setItems([
-      { item: fixtureItemRef({ itemKey: 'FULL' }), material: fixtureMaterial(), hasNote: true, keywords: ['甲'] },
+      { item: fixtureItemRef({ itemKey: 'FULL' }), material: fixtureMaterial(), hasNote: true },
       { item: fixtureItemRef({ itemKey: 'EMPTY' }), material: fixtureMaterial() },
       { item: fixtureItemRef({ itemKey: 'NOTEONLY' }), material: fixtureMaterial(), hasNote: true },
     ]);
@@ -555,11 +465,11 @@ describe('AI 窗口：只补空缺', () => {
     ]);
     // 是否需要补仍然逐条判断，供执行时跳过已齐备的条目。
     assert.deepEqual(
-      controller.state.items.map((entry) => [itemKeyOf(entry.item).split('/')[1], entry.needsNote, entry.needsKeywords]),
+      controller.state.items.map((entry) => [itemKeyOf(entry.item).split('/')[1], entry.needsNote]),
       [
-        ['FULL', false, false],
-        ['EMPTY', true, true],
-        ['NOTEONLY', false, true],
+        ['FULL', false],
+        ['EMPTY', true],
+        ['NOTEONLY', false],
       ],
     );
   });
@@ -573,20 +483,9 @@ describe('AI 窗口：只补空缺', () => {
     controller.confirmSend();
     await controller.run();
     assert.equal(mock.recorder.countOf('notes', 'buildNote'), 0, '已有简记不再生成');
-    assert.equal(mock.recorder.countOf('keywords', 'buildIndex'), 1, '缺标签仍要生成');
     assert.equal(mock.recorder.countOf('storage', 'writeNote'), 0);
   });
 
-  it('简记与标签都齐全时不发起任何生成', async () => {
-    const { controller, mock } = aiSetup();
-    const item = fixtureItemRef({ itemKey: 'N2' });
-    controller.setItems([{ item, material: fixtureMaterial(), hasNote: true, keywords: ['甲'] }]);
-    await controller.previewMaterials();
-    controller.confirmSend();
-    await controller.run();
-    assert.equal(mock.recorder.countOf('notes', 'buildNote'), 0);
-    assert.equal(mock.recorder.countOf('keywords', 'buildIndex'), 0);
-    assert.match(controller.state.messages.at(-1)?.text ?? '', /都已存在/);
-  });
-});
 
+});
+});

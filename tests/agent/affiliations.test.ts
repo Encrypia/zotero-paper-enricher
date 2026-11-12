@@ -14,7 +14,7 @@ const other = { libraryId: 1, itemKey: 'AUTHOR02' };
 const provenance = fixtureProvenance({ provider: 'openalex' });
 const affiliation = createWorkAffiliation({ institutions: [{ institutionName: 'Author Research Institute', rorId: 'https://ror.org/012345678', countryCode: 'US', countryName: 'United States', rawText: 'Private affiliation evidence text', isCorresponding: true, provenance }], countries: ['US'], manualEdited: true, provenance });
 function content(readAffiliation: NonNullable<AgentContentReader['readAffiliation']>): AgentContentReader {
-  return { readAffiliation, readNote: async () => null, readKeywords: async () => null };
+  return { readAffiliation, readNote: async () => null };
 }
 function library() { return createFakeLibrary({ entries: [libraryEntry({ itemKey: item.itemKey }), libraryEntry({ itemKey: other.itemKey })] }); }
 

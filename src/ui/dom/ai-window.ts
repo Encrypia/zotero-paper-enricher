@@ -26,11 +26,9 @@ export interface AiWindowItemInput {
   noteSnippet?: string | null;
   /** 完整简记（展开时显示）。 */
   noteFull?: string | null;
-  keywords?: string[];
 }
 
 export interface AiWindowOptions {
-  openTerms?: () => void;
   controller: AiController;
   items: readonly AiWindowItemInput[];
   doc?: DomDocument | null;
@@ -95,12 +93,9 @@ export function mountAiWindow(options: AiWindowOptions): () => void {
 
   const status = requireElement(doc, 'config-status');
   const list = requireElement(doc, 'items');
-  const newTerms = requireElement(doc, 'new-terms');
   const progress = requireElement(doc, 'progress');
   bindProgressItemLink(doc,'items',()=>controller.state.activeItemKey);
   const fulltextCheckbox = requireElement(doc, 'use-fulltext');
-  const autoAcceptCheckbox = doc.getElementById('auto-accept-terms');
-  autoAcceptCheckbox?.addEventListener('change', () => controller.setAutoAcceptTerms(autoAcceptCheckbox.checked));
   const abstractRadio = doc.getElementById('use-abstract');
   abstractRadio?.addEventListener('change', () => { if (abstractRadio.checked) controller.setUseFulltext(false); });
   fulltextCheckbox.addEventListener('change', () => controller.setUseFulltext(fulltextCheckbox.checked));
@@ -109,9 +104,6 @@ export function mountAiWindow(options: AiWindowOptions): () => void {
   for (const {field, input} of outputInputs) input?.addEventListener('change', () => controller.setOutput(field, input.checked));
   const runButton = requireElement(doc, 'btn-run');
   const cancelButton = requireElement(doc, 'btn-cancel');
-  const capacityInput = doc.getElementById('container-capacity');
-  const clearTerms = doc.getElementById('btn-clear-terms');
-  doc.getElementById('btn-terms')?.addEventListener('click', () => options.openTerms?.());
 
   const initialValues = new Map<string, string[]>();
   const render = (): void => {
@@ -133,14 +125,12 @@ export function mountAiWindow(options: AiWindowOptions): () => void {
     const meter = doc.getElementById('progress-meter');
     meter?.setAttribute('max', String(Math.max(1, state.progress.total)));
     meter?.setAttribute('value', String(state.progress.completed));
-    if (capacityInput) capacityInput.value = String(state.newTerms.capacity);
     const busy = state.phase === 'running' || state.phase === 'previewing';
     fulltextCheckbox.disabled = busy;
     fulltextCheckbox.checked = state.useFulltext;
     if (abstractRadio) { abstractRadio.checked = !state.useFulltext; abstractRadio.disabled = busy; }
-    if (autoAcceptCheckbox) { autoAcceptCheckbox.checked = state.autoAcceptTerms; autoAcceptCheckbox.disabled = busy; }
     for (const {field, input} of outputInputs) if (input) { input.checked = state.outputs[field]; input.disabled = busy; }
-    runButton.disabled = !state.items.length || busy || (!state.outputs.note && !state.outputs.keywords);
+    runButton.disabled = !state.items.length || busy || !state.outputs.note;
     cancelButton.disabled = !busy;
 
     list.replaceChildren();
@@ -213,24 +203,12 @@ export function mountAiWindow(options: AiWindowOptions): () => void {
     }
     const entry=state.items.find(entry=>itemKeyOf(entry.item)===state.activeItemKey);
     renderProgressItemLog(doc,'items',state.activeItemKey,entry?`${options.resolveTitle?.(entry.item)??entry.label}—简记\n${state.progress.currentLabel??''}`:null);
-
-    newTerms.replaceChildren();
-    newTerms.append(createElement(doc, 'span', { text: `待处理新词 ${state.newTerms.terms.length} 个；在子窗口编辑、加入词表或确认合并。`, className: 'muted' }));
-    if (state.newTerms.full) {
-      newTerms.append(
-        createElement(doc, 'p', { text: '容器已满：本批已暂停，请先处理容器内的新词。', className: 'message message-warning' }),
-      );
-    }
   };
 
   runButton.addEventListener('click', () => {
     void controller.startSummary(fulltextCheckbox.checked);
   });
   cancelButton.addEventListener('click', () => controller.cancel());
-  capacityInput?.addEventListener('change', () =>
-    controller.setContainerCapacity(Number.parseInt(capacityInput!.value, 10)),
-  );
-  clearTerms?.addEventListener('click', () => controller.clearNewTerms());
 
   const fitHeaders = () => fitHeaderColumns(doc, 'items');
   fitHeaders();

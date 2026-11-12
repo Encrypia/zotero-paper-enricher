@@ -10,13 +10,34 @@ import {
   renderCountryCell,
   renderInstitutionCell,
   renderImpactFactorCell,
-  renderKeywordsCell,
   renderNoteCell,
   renderQuartileCell,
   renderTopFromMetrics,
-  aiTagTerms,
 } from '../ui/display.js';
 import type { RuntimeItem, RuntimeMainWindow, RuntimeXulElement, RuntimeZotero } from './runtime.js';
+
+/** 插件写入的作者关键词标签前缀（storage 统一加 `pe/`）。 */
+const KEYWORD_TAG_PREFIX = 'pe/kw:';
+
+/**
+ * 从条目标签里取作者关键词。
+ *
+ * 只用同步内存数据（`getTags()`），所以列表滚动不会产生任何读取；
+ * 关键词来自 OpenAlex/EuropePMC，不再有 AI 推断词。
+ */
+function authorKeywordTags(item: RuntimeItem): string {
+  try {
+    const tags = typeof item.getTags === 'function' ? item.getTags() : [];
+    return tags
+      .map(entry => String(entry?.tag ?? ''))
+      .filter(tag => tag.startsWith(KEYWORD_TAG_PREFIX))
+      .map(tag => tag.slice(KEYWORD_TAG_PREFIX.length).trim())
+      .filter(Boolean)
+      .join('、');
+  } catch {
+    return '';
+  }
+}
 
 /**
  * 把插件的数据注册成 Zotero 条目列表的可选列。
@@ -42,6 +63,12 @@ export interface ItemTreeColumnHandle {
   /** 注册全部列；Zotero 没有该 API 时返回 false。 */
   register(): boolean;
   unregister(): void;
+  /**
+   * 只重画可见行（不清缓存）。
+   *
+   * 关键词列的值直接来自条目标签，标签变化后重画一次就能看到，不需要重读任何记录。
+   */
+  refresh(): void;
   /**
    * 让这些条目的列值失效。
    *
@@ -202,18 +229,6 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
     }
 
     try {
-      const keywordStore = services.storage.keywords;
-      if (keywordStore) {
-        const index = await keywordStore.readItemIndex(item, ctx);
-        const terms = index.status === 'success' && index.value ? aiTagTerms(index.value) : [];
-        const cell = renderKeywordsCell(terms);
-        values.keywords = cell.tone === 'value' ? terms.join('、') : '';
-      }
-    } catch (error) {
-      options.logger.warn('读取 AI 标签列失败', { error: error instanceof Error ? error.message : String(error) });
-    }
-
-    try {
       const metricsStore = services.storage.metrics;
       if (metricsStore) {
         const journal = await services.identity.resolveJournal(item, ctx);
@@ -329,6 +344,9 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
             dataProvider: (item: RuntimeItem) => {
               if (typeof item?.isRegularItem === 'function' && !item.isRegularItem()) return '';
               if (typeof item?.key !== 'string' || typeof item?.libraryID !== 'number') return '';
+              // 关键词列直接读条目上的作者关键词标签（`pe/kw:`）：标签已在内存里，
+              // 不需要任何记录读取，也不用等后台加载。
+              if (column.key === 'keywords') return authorKeywordTags(item);
               // 纯读缓存：dataProvider 必须同步返回，读不到就返回空并排队。
               // 只有真正被渲染出来的行才会走到这里，所以「按需计算」等价于「只看可见行」。
               const ref = { libraryId: item.libraryID, itemKey: item.key };
@@ -374,6 +392,9 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
       }
       registered.length = 0;
       // unregisterColumn 自己会通知列表重载；这里不再额外 refreshColumns（那会多一次滚动复位）。
+    },
+    refresh() {
+      scheduleRefresh();
     },
     invalidate(items) {
       if (!items?.length) {

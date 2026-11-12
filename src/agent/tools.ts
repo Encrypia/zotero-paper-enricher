@@ -141,21 +141,6 @@ export const AGENT_TOOL_DEFINITIONS: readonly AgentToolDefinition[] = [
     },
   },
   {
-    name: 'get_keywords',
-    implemented: true,
-    mutating: false,
-    description:
-      '只读：按 libraryId + itemKey 批量读取插件已生成的关键词索引（主题/方法/任务/对象等），未生成时 index 为 null。**不会触发生成**。',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        items: { type: 'array', minItems: 1, maxItems: 100, items: ITEM_REF_SCHEMA },
-      },
-      required: ['items'],
-      additionalProperties: false,
-    },
-  },
-  {
     name: 'get_affiliations',
     implemented: true,
     mutating: false,
@@ -407,10 +392,6 @@ export async function invokeAgentTool(
     case 'get_affiliations': {
       const refs = parseItemRefs(args.items, { max: limits.maxItemsPerLookup });
       return envelopeFromResult(await surface.getAffiliations(client, refs, jobContext));
-    }
-    case 'get_keywords': {
-      const refs = parseItemRefs(args.items, { max: limits.maxItemsPerLookup });
-      return envelopeFromResult(await surface.getKeywords(client, refs, jobContext));
     }
     case 'start_enrichment': {
       const request = parseEnrichmentRequest(args);

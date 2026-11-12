@@ -9,7 +9,6 @@ import { createPaperEnricherApp } from '../../src/app/composition.js';
 import { createFakeZotero, addMainWindow } from './helpers/fake-runtime.js';
 import { createMockJobContext } from '../../src/contracts/mocks/job-context.js';
 import { createFieldSettings, createProviderSetting } from '../../src/contracts/settings.js';
-import { createTermLibrary } from '../../src/app/term-library.js';
 import { encodeSyncDocument, parseSyncDocument, stable, MAX_SYNC_CHARS, uiFromSnapshot } from '../../src/app/cloud-sync-model.js';
 import { contentHash, textSize } from '../../src/app/cloud-sync-incremental.js';
 import { createDefaultPreferences } from '../../src/ui/settings-state.js';
@@ -73,42 +72,27 @@ test('云端切换 AI 供应商或接口地址时不复用本机旧凭据', () =
   const other = { ...local.aiConfig, providerId: 'other', baseUrl: 'https://other.invalid/' };
   assert.equal(uiFromSnapshot({ 'ui:aiConfig': other }, local).aiConfig.credentialRef, null);
 });
-test('词库恢复与手动编辑共用队列；排队中的本机新增不会丢失', async () => {
-  const app = createPaperEnricherApp({ zotero: createFakeZotero(), inMemory: true });
+test('真实设置适配器往返：界面偏好、开关与 AI 配置；密钥/全文/词条不导出', async () => {
   const prefs = createMemoryPrefAccess(), settings = createPrefsSettingsStore(prefs), preferences = createPrefsUiPreferenceStore(prefs), ctx = createMockJobContext();
-  const keywords = app.services.storage.keywords!, library = createTermLibrary(keywords, prefs);
-  const adapter = createCloudSyncData({ prefs, settings, preferences, keywords, context: () => ctx, onApplied() {}, exclusive: operation => library.withExclusive(operation) });
-  const before = await adapter.capture();
-  let release!: () => void; const blocker = new Promise<void>(resolve => { release = resolve; });
-  const locked = library.withExclusive(() => blocker); const added = library.add('Laser', ctx);
-  const restored = adapter.apply({ ...before, 'term:sers': { term: 'SERS', groups: ['topics'] } }, before);
-  release(); await locked; await added;
-  await assert.rejects(restored, /本机内容已改变/); assert.equal((await library.list(ctx))[0]!.term, 'Laser');
-});
-test('真实设置/词库适配器往返：词条别名、待处理新词、开关与 AI 配置；密钥/全文/索引不导出', async () => {
-  const app = createPaperEnricherApp({ zotero: createFakeZotero(), inMemory: true });
-  const prefs = createMemoryPrefAccess(), settings = createPrefsSettingsStore(prefs), preferences = createPrefsUiPreferenceStore(prefs), ctx = createMockJobContext();
-  const keywords = app.services.storage.keywords!, library = createTermLibrary(keywords, prefs);
-  await library.add('SERS', ctx); await library.merge('Surface Raman', 'SERS', ctx); library.savePending(['Laser']);
   await settings.writeModule({ moduleId: 'abstract', updatedAt: ctx.now(), fields: [createFieldSettings({ field: 'abstract', enabled: false, providers: [createProviderSetting({ id: 'openalex', label: 'OpenAlex', credentialRef: 'local-credential-reference' })] })] });
   const current = await preferences.read(); await preferences.write({ ...current, batchSize: 13, journalAliases: [{ from: 'Nat', to: 'Nature' }], aiConfig: { ...current.aiConfig, credentialRef: 'local-ai-reference' } });
   prefs.set('agent.clients', 'test-only-local-data'); prefs.set('sources.abstract', 'test-only-source-headers');
   let refreshed = 0;
-  const data = createCloudSyncData({ prefs, settings, preferences, keywords, context: () => ctx, onApplied: () => { refreshed++; } });
+  const data = createCloudSyncData({ settings, preferences, context: () => ctx, onApplied: () => { refreshed++; } });
   const captured = await data.capture(); const serialized = encodeSyncDocument(captured);
   for (const omitted of ['local-credential-reference', 'local-ai-reference', 'test-only-local-data', 'test-only-source-headers', 'evidenceRefs', 'materialHash']) assert.ok(!serialized.includes(omitted));
-  const next = parseSyncDocument(serialized); next['ui:batchSize'] = 7; delete next['term:sers'];
+  const next = parseSyncDocument(serialized); next['ui:batchSize'] = 7;
   await data.apply(next, captured);
   assert.equal((await preferences.read()).batchSize, 7); assert.equal((await preferences.read()).aiConfig.credentialRef, 'local-ai-reference');
   assert.equal((await settings.readModule('abstract'))!.fields[0]!.providers[0]!.credentialRef, 'local-credential-reference');
   assert.equal((await settings.readModule('abstract'))!.fields[0]!.enabled, false);
-  assert.equal((await library.list(ctx)).length, 0); assert.deepEqual(library.pending(), ['Laser']); assert.equal(refreshed, 1);
+  assert.equal(refreshed, 1);
   assert.equal(prefs.get('agent.clients'), 'test-only-local-data');
   assert.equal(stable(await data.capture()), stable(next));
 });
 test('应用在已打开主窗口、Zotero 初始化已完成后安装，注册 UI 前恢复云端，无任何 PUT', async () => {
   const { zotero } = webdavRuntime(); addMainWindow(zotero); const calls: string[] = [];
-  const snapshot = encodeSyncDocument({ 'ui:batchSize': 21, 'term:sers': { term: 'SERS', groups: ['topics'] } }, 2);
+  const snapshot = encodeSyncDocument({ 'ui:batchSize': 21 }, 2);
   const head = JSON.stringify({
     format: 'paper-enricher-sync-head', version: 3, revision: 1,
     snapshot: { file: 'snapshot-1-test.json', revision: 1, hash: contentHash(snapshot), size: textSize(snapshot) }, segments: [],
@@ -125,7 +109,6 @@ test('应用在已打开主窗口、Zotero 初始化已完成后安装，注册 
     assert.deepEqual(calls, ['GET', 'GET']);
     const handle = (zotero as unknown as { paperEnricherApp: { preferenceStore: { read(): Promise<{ batchSize: number }> } } }).paperEnricherApp;
     assert.equal((await handle.preferenceStore.read()).batchSize, 21);
-    assert.equal((await app.services.storage.keywords!.readVocabulary(createMockJobContext())).value!.topics[0]!.term, 'SERS');
     assert.equal(app.cloudSync!.status().kind, 'ok');
   } finally { await app.stop(); }
 });
