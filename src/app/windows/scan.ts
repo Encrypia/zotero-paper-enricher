@@ -16,7 +16,7 @@ import type { ItemRef } from '../../contracts/identity.js';interface ScanArgs {
   readPdfIssue?:(item:ItemRef)=>Promise<import('../../ui/types.js').PdfIdentityIssue|null>;
   resolvePdfIssue?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;createdItems?:ItemRef[]}>;
   verifyPdf?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;hasPdf:boolean;pending?:boolean;createdItems?:ItemRef[]}>;
-  refreshLocalFacts?: (item:ItemRef)=>Promise<{hasFulltext:boolean;fulltextPages?:number|null}>;
+  refreshLocalFacts?: (item:ItemRef)=>Promise<{hasFulltext:boolean;fulltextPages?:number|null;tags?:Array<{tag:string}>}>;
   headerSelections?: HeaderSelectionStore;
   supportsItem?: (item: ItemRef) => Promise<boolean>;
   services: ServiceMap;

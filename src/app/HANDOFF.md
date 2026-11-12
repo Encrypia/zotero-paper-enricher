@@ -1,5 +1,19 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-12：0.4.26 关键词写完立刻被清空（界面状态）
+
+- **现象**：关键词能查到，写入完成后列表一重画就变回空白/「尚未查询关键词」。
+- **根因**：`fillGaps()` 每列写完都会 `scanLocalItems` 重读本地状态并用 `{...row, ...fresh}` 覆盖当前行，
+  保留列表只有 abstract/fulltext/metrics/citations/affiliation，**漏了 `keywords`**；本地重读走
+  `blankItem()`，关键词是 `not_requested`，`existingKeywords` 又取打开窗口时的旧快照（写前为空），
+  于是刚写入的关键词立刻从列上消失。`update()` 与 `refreshLocal()` 有同样问题。
+- **修法**：`update()` 与 `refreshLocal()` 保留上一轮关键词结果；关键词写库成功后用
+  `refreshLocalFacts()` 重读 `tags`（`keywordTagsOf`）写回该行与 `localFacts.keywordTags`；
+  每篇开始的本地事实刷新也把 `tags` 折成 `keywordTags`。
+- 验证：新增 `tests/ui/scan-keyword-state.test.ts` 2 项；`tests/ui/*` 268（266 通过，2 项既有 xhtml
+  脚本顺序基线失败）、`storage/tags-items` 20/20、相关集成 4 文件 23/23；`tsc`（src/test）通过。
+- 未做：真实 Zotero 安装与「只勾关键词列」的实机复测（安装由用户发起）。
+
 ## 2026-11-12：0.4.25 关键词写入修好（命名空间前缀）
 
 - **根因**：`executeKeywords` 传 `kw:${keyword}`，而 `storage.writeTags` 校验 `pe/` 命名空间后**整批拒绝**，

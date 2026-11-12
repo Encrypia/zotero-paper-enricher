@@ -2,7 +2,7 @@ import type { HeaderSelectionStore } from './header-selection.js';
 import { SCAN_COLUMNS, columnEnabled, type ScanColumn, type ScanItemRoute } from './types.js';
 import { selectedMetrics, selectedAffiliation } from './scan-columns.js';
 import { CONTRACTS_VERSION } from '../contracts/version.js';
-import { keywordTagOf } from '../contracts/abstract.js';
+import { keywordTagOf, keywordTagsOf } from '../contracts/abstract.js';
 import type { CitationDirection, CitationBudget } from '../contracts/citations.js';
 import type { WorkIdentity } from '../contracts/identity.js';
 import type { JobContext, JobProgress } from '../contracts/jobs.js';
@@ -62,7 +62,8 @@ export interface ScanControllerOptions {
   resolvePdfIssue?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;createdItems?:ItemRef[]}>;
   importLocalPdf?:(item:ItemRef,signal:AbortSignal)=>Promise<{ok:boolean;message:string}>;
   verifyPdf?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;hasPdf:boolean;pending?:boolean;createdItems?:ItemRef[]}>;
-  refreshLocalFacts?: (item:ItemRef)=>Promise<{hasFulltext:boolean;fulltextPages?:number|null}>;
+  /** 重读条目的本地事实；`tags` 用于刷新关键词列（写标签后文案以库里为准）。 */
+  refreshLocalFacts?: (item:ItemRef)=>Promise<{hasFulltext:boolean;fulltextPages?:number|null;tags?:Array<{tag:string}>}>;
   headerSelections?: HeaderSelectionStore;
   supportsItem?: (item: ItemRef) => Promise<boolean>;
   services: ServiceMap;
@@ -77,6 +78,8 @@ export interface ScanControllerOptions {
     fulltextPages?:number|null;
     unsupportedReason?: string | null;
     journalTitle?: string | null;
+    /** 条目已有的关键词标签（已去掉 `pe/kw:` 前缀）。 */
+    keywordTags?: string[];
     /** 中文期刊/学位论文路线与说明。 */
     route?: ScanItemRoute | null;
     routeHint?: string | null;
@@ -878,7 +881,16 @@ export function createScanController(options: ScanControllerOptions): ScanContro
             const now = fresh.get(key);
             if (!now) return before;
             // identity 为 not_requested 说明这次没读到，用上次的数据而不是清空。
-            return before && now.identity.status === 'not_requested' ? before : now;
+            if (before && (now.identity.status === 'not_requested' || now.keywords.status === 'not_requested')) {
+              // 本地重读不查关键词：保留上一轮的结果，否则刷新一次关键词列就变空。
+              const keepKeywords = now.keywords.status === 'not_requested' ? before.keywords : now.keywords;
+              return {
+                ...(now.identity.status === 'not_requested' ? before : now),
+                keywords: keepKeywords,
+                existingKeywords: now.existingKeywords.length ? now.existingKeywords : before.existingKeywords,
+              };
+            }
+            return now;
           };
           const ordered = state.scope.items
             .map((item) => pick(item))
@@ -943,8 +955,13 @@ export function createScanController(options: ScanControllerOptions): ScanContro
           if(options.refreshLocalFacts){
             const local=await options.refreshLocalFacts(item);
             if(ctx.signal.aborted)break;
-            options.localFacts??={};options.localFacts[key]={...options.localFacts[key],...local};
-            if(knownRow){knownRow={...knownRow,localFulltext:local.hasFulltext,localFulltextPages:local.fulltextPages??null};dispatch({type:'item_updated',row:knownRow});}
+            const keywordTags=local.tags?keywordTagsOf(local.tags):null;
+            options.localFacts??={};
+            options.localFacts[key]={...options.localFacts[key],hasFulltext:local.hasFulltext,fulltextPages:local.fulltextPages??null,...(keywordTags?{keywordTags}:{})};
+            if(knownRow){
+              knownRow={...knownRow,localFulltext:local.hasFulltext,localFulltextPages:local.fulltextPages??null,...(keywordTags?{existingKeywords:keywordTags}:{})};
+              dispatch({type:'item_updated',row:knownRow});
+            }
           }
           dispatch({ type: 'item_started', key, label: labelOf(item) ?? key });
           try {
@@ -974,6 +991,15 @@ export function createScanController(options: ScanControllerOptions): ScanContro
                 citations: field === 'citations' ? incoming.citations : currentRow?.citations ?? incoming.citations,
                 metrics: field === 'metrics' ? incoming.metrics : currentRow?.metrics ?? incoming.metrics,
                 affiliation: field === 'affiliation' ? incoming.affiliation : currentRow?.affiliation ?? incoming.affiliation,
+                /**
+                 * 关键词结果和「已写入的标签」都不属于本次重扫的字段：
+                 * `scanOne` 只查被勾选的那一列，其余字段是 `not_requested`。
+                 * 不显式保留的话，刚写入（或刚查到）的关键词会立刻被空状态覆盖。
+                 */
+                keywords: field === 'keywords' ? incoming.keywords : currentRow?.keywords ?? incoming.keywords,
+                existingKeywords: incoming.existingKeywords.length
+                  ? incoming.existingKeywords
+                  : currentRow?.existingKeywords ?? incoming.existingKeywords,
                 fieldMessages: { ...currentRow?.fieldMessages },
                 /**
                  * PDF 核对结果不属于扫描字段：`scanItems` 不产出它们，直接展开会把已有的
@@ -1069,6 +1095,25 @@ export function createScanController(options: ScanControllerOptions): ScanContro
                 const result = await executeItem(row, plan.writes, itemCtx, only);
                 writes.push(...result.outcome.writes);
                 messages.push(...result.outcome.messages);
+                /**
+                 * 关键词写进库以后必须以库里的标签为准重读一次：
+                 * `localFacts.keywordTags` 是打开窗口时的快照，写之前是空的，
+                 * 直接拿它重画会让刚写好的关键词立刻变回「尚无关键词」。
+                 */
+                if (result.outcome.writes.some(write => write.kind === 'keywords' && write.status === 'written')) {
+                  const facts = await options.refreshLocalFacts?.(item);
+                  if (ctx.signal.aborted) break;
+                  const written = row.keywords.value?.keywords ?? [];
+                  const liveTags = facts?.tags ? keywordTagsOf(facts.tags) : [];
+                  if (liveTags.length) row.existingKeywords = liveTags;
+                  else if (written.length) row.existingKeywords = [...new Set([...row.existingKeywords, ...written])];
+                  options.localFacts ??= {};
+                  options.localFacts[key] = {
+                    ...options.localFacts[key],
+                    hasFulltext: facts?.hasFulltext ?? options.localFacts[key]?.hasFulltext ?? Boolean(row.localFulltext),
+                    keywordTags: row.existingKeywords,
+                  };
+                }
                 const source = row[field];
                 const explanation = result.outcome.messages.join('；') || source?.error?.message || row.identity.error?.message || source?.note;
                 const fieldNote = fieldMessageFor(field, explanation);
@@ -1082,6 +1127,9 @@ export function createScanController(options: ScanControllerOptions): ScanContro
                 const fresh = local.items[0];
                 currentRow = fresh && fresh.identity.status !== 'not_requested'
                   ? { ...row, ...fresh, stored: {...fresh.stored,metrics:fresh.stored.metrics.length ? fresh.stored.metrics : row.stored.metrics,affiliation:fresh.stored.affiliation ?? row.stored.affiliation}, abstract: row.abstract, fulltext: row.fulltext, metrics: row.metrics, citations: row.citations, affiliation: row.affiliation, fieldMessages: row.fieldMessages,
+                      // 本地重读不查关键词（`keywords` 是 not_requested），展开 fresh 会把它冲掉。
+                      keywords: row.keywords,
+                      existingKeywords: fresh.existingKeywords.length ? fresh.existingKeywords : row.existingKeywords,
                       // 本地事实可能是打开窗口时的旧快照：已知期刊名别被清空。
                       journalName: fresh.journalName ?? row.journalName ?? null,
                 route: fresh.route ?? row.route ?? null,
