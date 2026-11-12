@@ -215,11 +215,12 @@ export function createAgentCatalogPort(options: AgentCatalogOptions): AgentCatal
         .map((variant) => variant.note?.oneLine ?? null)
         .filter((value): value is string => Boolean(value))
         .at(-1) ?? null;
-    // 关键词就是作者关键词：插件写入时带 `pe/` 前缀，这里只读回不带前缀的形式。
+    // 关键词就是作者关键词：插件写入时用 `pe/kw:` 前缀（旧数据可能只有 `pe/`），读回不带前缀。
+    const KEYWORD_PREFIX = 'pe/kw:';
     const keywordTerms = tags
-      .filter((tag) => tag.toLowerCase().startsWith('pe/') && tag.toLowerCase() !== 'pe/placeholder')
-      .map((tag) => tag.slice(3))
-      .filter((term) => term.trim().length > 0);
+      .filter((tag) => tag.toLowerCase().startsWith(KEYWORD_PREFIX))
+      .map((tag) => tag.slice(KEYWORD_PREFIX.length).trim())
+      .filter((term) => term.length > 0);
     const institutions = affiliation?.value?.institutions ?? [];
 
     return {

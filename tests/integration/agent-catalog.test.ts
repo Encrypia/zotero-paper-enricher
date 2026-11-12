@@ -26,7 +26,7 @@ test('get_item_details 同时返回 Zotero 原始字段与插件附加信息', a
           abstractNote: '已有摘要正文。',
         },
         creators: [{ firstName: 'San', lastName: 'Zhang', creatorType: 'author' }],
-        tags: ['pe/sparse attention'],
+        tags: ['pe/kw:sparse attention', 'user-tag'],
         collections: ['COLL0001'],
       },
     ],
@@ -58,7 +58,7 @@ test('get_item_details 同时返回 Zotero 原始字段与插件附加信息', a
   assert.deepEqual(row.authors.map((author) => author.lastName), ['Zhang']);
   assert.equal(row.missing.abstract, false);
   assert.deepEqual(row.collections, [{ libraryId: 1, collectionKey: 'COLL0001' }]);
-  // 关键词以 pe/ 前缀写入，读回不带前缀；用户标签不进关键词。
+  // 关键词以 `pe/kw:` 前缀写入，读回不带前缀；用户标签不进关键词。
   assert.deepEqual(row.extras.keywords, ['sparse attention']);
   assert.equal(zotero.httpCalls.length, 0, '详情读取不得联网');
 });
