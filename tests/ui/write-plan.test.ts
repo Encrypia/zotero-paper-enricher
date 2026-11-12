@@ -143,6 +143,18 @@ describe('写入预览：只读扫描与写入分离', () => {
   });
 });
 
+it('只勾了「参考文献」时，不再为另一个方向的「+」规划空写入',()=>{
+ const row=scanned({citations:{status:'success',value:{statistics:null,cachedCiting:false,cachedReferenced:true},error:null,note:null}});
+ row.stored.citationCounts.referenced=5;row.stored.citationPending={citing:true,referenced:false};row.stored.referenceOrderConfirmed=true;
+ const selected=createFieldSelection({abstract:false,fulltext:false,metrics:false,affiliation:false,citations:true,columns:{referenced:true,citing:false}});
+ const plan=planWrites([row],{fields:selected});
+ assert.equal(plan.writes.length,0,'未勾选「被引」列时不该为它规划引文写入');
+ assert.match(plan.skipped[0]?.reason??'',/已抓完/);
+ // 勾上「被引」列就又要抓了：同一篇的「+」还在。
+ const both=createFieldSelection({abstract:false,fulltext:false,metrics:false,affiliation:false,citations:true,columns:{referenced:true,citing:true}});
+ assert.equal(planWrites([row],{fields:both}).writes.length,1);
+});
+
 it('抓完来源不等于完成排序：有PDF的*参考文献仍须进入执行计划',()=>{
  const row=scanned({localFulltext:true,citations:{status:'success',value:{statistics:null,cachedCiting:true,cachedReferenced:true},error:null,note:null}});
  row.stored.citationCounts.referenced=3;row.stored.referenceOrderConfirmed=false;

@@ -1,8 +1,7 @@
-import { needsReferenceOrder } from './scan-needs.js';
 import { MIN_ABSTRACT_CHARACTERS, shouldWriteAbstract } from '../contracts/abstract.js';
 import type { ItemRef } from '../contracts/identity.js';
 import type { FieldSelection, ScannedItem } from './types.js';
-import { itemKeyOf } from './types.js';
+import { columnEnabled, itemKeyOf } from './types.js';
 import { describeMetricDetail } from './display.js';
 
 /**
@@ -116,19 +115,38 @@ export function planWrites(items: readonly ScannedItem[], options: WritePlanOpti
 
     if (options.fields.citations) {
       const value = scanned.citations.value;
+      /**
+       * 只有「本轮确实有活要干」才规划引文写入。
+       *
+       * 之前用的是「两个方向都抓完了才跳过」，于是只勾了参考资料列、而另一方向还没抓完时，
+       * 仍会规划一次引文写入；执行阶段按列筛选方向后一个方向都选中，直接返回 `cancelled`，
+       * 这篇就被记成「已取消」，连后面的关键词/指标写入都变成「未执行」。
+       * 这里改成按**已勾选的列**判断，和执行阶段的选择保持一致。
+       */
+      const cached = (column: 'citing' | 'referenced'): boolean =>
+        column === 'citing' ? Boolean(value?.cachedCiting) : Boolean(value?.cachedReferenced);
+      const needsDirection = (column: 'citing' | 'referenced'): boolean =>
+        columnEnabled(options.fields, column) && !cached(column);
+      // 参考文献总数已知但原文编号未确认：仍要读本地 PDF 排一次序（来源抓完 ≠ 排序完成）。
+      const orderUnconfirmed = (columnEnabled(options.fields, 'referenced') || columnEnabled(options.fields, 'referenceOrder'))
+        && Boolean(scanned.localFulltext)
+        && (scanned.stored.citationCounts.referenced ?? 0) > 0
+        && scanned.stored.referenceOrderConfirmed === false;
+      const hasCitationWork = needsDirection('citing') || needsDirection('referenced') || orderUnconfirmed;
       if (scanned.citations.status === 'failed') {
         skipped.push({ kind: 'citations', item: scanned.item, key, label, reason: '引文查询失败' });
       } else if (!value) {
         skipped.push({ kind: 'citations', item: scanned.item, key, label, reason: '未获取引文数据' });
-      } else if (value.cachedCiting && value.cachedReferenced && !needsReferenceOrder(scanned, options.fields)) {
+      } else if (!hasCitationWork) {
         skipped.push({ kind: 'citations', item: scanned.item, key, label, reason: '所选方向引文来源已抓完，无需重复抓取' });
       } else {
+        const orderOnly = !needsDirection('citing') && !needsDirection('referenced') && orderUnconfirmed;
         writes.push({
           kind: 'citations',
           item: scanned.item,
           key,
           label,
-          summary: value.cachedReferenced && needsReferenceOrder(scanned, options.fields) ? '读取本地 PDF，按原文编号排序参考文献' : '从已保存游标继续抓取所选引文方向，逐页保存',
+          summary: orderOnly ? '读取本地 PDF，按原文编号排序参考文献' : '从已保存游标继续抓取所选引文方向，逐页保存',
           requiresReview: false,
           reviewReason: null,
         });

@@ -1,5 +1,22 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-12：0.4.23 引文「+」的抓取预算与跳过原因
+
+- **根因**：补全的引文预算 `maxEdges=MAX_SAFE_INTEGER` 且不限页数，一篇 800 条参考文献的文献会
+  在单篇里连着翻十几页（每页 1.1s 限流间隔），后面几十篇轮不到；用户停止后剩下的全成「未执行」。
+  现在 `contracts/citations.ts` 的 `CitationBudget` 新增可选 `maxPagesPerProvider`，
+  `modules/citations/resume.ts` 取 `min(预算, deps.maxPagesPerProvider)` 作为本次页数上限，
+  超限写 `truncatedReason='本次已翻 N 页，下次补全从游标继续'`；
+  `ui/scan-controller.ts` 的 `CITATION_BUDGET` 设为 5 页，排序用新常量 `CITATION_ORDER_BUDGET`（不限页）。
+- **写计划与执行对齐**：`ui/write-plan.ts` 原来只在「两个方向都抓完」才跳过引文写入，导致
+  只勾「参考文献」时仍为已抓完的方向规划空写入。现在按**已勾选的列**判断
+  （`needsDirection` + `orderUnconfirmed`），并补上「参考文献抓完但原文编号未确认 → 仍要排一次序」
+  （`参考文献`/`排序` 任一勾选 + 本地 PDF + 总数>0 + `referenceOrderConfirmed===false`）。
+- **跳过原因**：`executeCitations` 在没有方向可抓时返回明确 `skipped`（不再落到 `cancelled` 兜底），
+  限流时说明「引文来源本轮被限流，断点已保存，稍后再点补全会继续」。
+- 验证：`tsc` 通过；resume + write-plan **21/21**；相关 UI/集成 9 文件 **100/100**；
+  全量 **1616 项 / 1611 通过 / 5 失败**（原基线 6 条中的「抓完来源不等于完成排序」已修好）。
+
 ## 2026-11-12：0.4.22 插件按需运行（性能）
 
 - **根因**：`item-tree-columns` 的 `dataProvider` 原先「同步取，取不到就当场读」，而 `loadValues()`

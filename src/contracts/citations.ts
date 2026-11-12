@@ -87,6 +87,13 @@ export interface CitationBudget {
   /** 首版只做一跳。 */
   depth: 1;
   maxEdges: number;
+  /**
+   * 本次每个来源最多翻几页。
+   *
+   * 不设时按服务自身的 `maxPagesPerProvider`（缺省不限页）。补全需要「每篇都往前走一步」，
+   * 不能让一篇高被引文献把整轮跑完，所以由调用方传入较小的值；断点游标已落盘，下次接着抓。
+   */
+  maxPagesPerProvider?: number;
 }
 
 /** 被引/参考文献计数一旦跨来源相加就会误导用户，此处直接拒绝。 */

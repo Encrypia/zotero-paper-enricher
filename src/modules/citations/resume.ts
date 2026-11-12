@@ -35,6 +35,11 @@ export function createResumableCitationFetcher(options: Options) {
     });
     if (!selections.length) return notFound([], '没有启用支持该方向的引文来源');
     const maxEdges = Number.isFinite(budget.maxEdges) ? Math.max(0,Math.trunc(budget.maxEdges)) : Number.MAX_SAFE_INTEGER;
+    // 本次最多翻几页：调用方给的和服务默认取更小者。
+    const pageLimit = Math.min(
+      budget.maxPagesPerProvider === undefined ? Number.POSITIVE_INFINITY : Math.max(1, Math.trunc(budget.maxPagesPerProvider)),
+      options.deps.maxPagesPerProvider === undefined ? Number.POSITIVE_INFINITY : Math.max(1, Math.trunc(options.deps.maxPagesPerProvider)),
+    );
     if (!maxEdges) return notFound([], '边数预算为0');
     const delta = Boolean(budget.persistOnly && storage.readCitationSummary && storage.appendCitationPage);
     const saved = delta ? await storage.readCitationSummary!(identity,direction,ctx) : await storage.readCitationGraph(identity,direction,ctx);
@@ -95,7 +100,7 @@ export function createResumableCitationFetcher(options: Options) {
         return `${provider.label} 已保存 ${amount}`;
       };
       ctx.reportProgress({currentLabel:`${identity.title??identity.doi??'文献'} · ${direction==='references'?'参考文献':'被引文献'} · ${progressText()}`});
-      while (!coverage.exhausted && edgeCount() < maxEdges && !ctx.signal.aborted) {
+      while (!coverage.exhausted && edgeCount() < maxEdges && pages < pageLimit && !ctx.signal.aborted) {
         const cursor = coverage.cursor;
         const cursorKey = cursor ?? '<first>';
         if (visited.has(cursorKey)) {coverage.truncatedReason='来源返回循环游标，已保存进度并停止该来源';break;}
@@ -144,6 +149,7 @@ export function createResumableCitationFetcher(options: Options) {
         try { await sleepWithSignal(1,ctx.signal); } catch { break; }
         if (oversized || budgetReached) break;
         if (!coverage.exhausted && options.deps.maxPagesPerProvider !== undefined && pages>=options.deps.maxPagesPerProvider) {coverage.truncatedReason='达到调用方分页预算，可继续抓取';break;}
+        if (!coverage.exhausted && pages>=pageLimit) {coverage.truncatedReason=`本次已翻 ${pages} 页，下次补全从游标继续`;break;}
       }
       if (ctx.signal.aborted) break; // 最后一页与游标已经成对保存，停止时不重复重写全图。
       await checkpoint();

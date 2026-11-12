@@ -160,7 +160,15 @@ export function validateManualAbstract(text: string): string | null {
   return null;
 }
 
-const CITATION_BUDGET: CitationBudget = { depth: 1, maxEdges: Number.MAX_SAFE_INTEGER, persistOnly: true };
+/**
+ * 补全的引文预算。
+ *
+ * 只保留进度、不把整份关系图传回界面；每来源每次最多翻 5 页——补全要求「每篇都往前走一步」，
+ * 而不是让一篇高被引文献（上千条参考文献）把整轮跑完。游标已落盘，下次补全接着抓。
+ */
+const CITATION_BUDGET: CitationBudget = { depth: 1, maxEdges: Number.MAX_SAFE_INTEGER, persistOnly: true, maxPagesPerProvider: 5 };
+/** 按原文编号排序要看到完整的参考文献列表，不能被分页预算截断。 */
+const CITATION_ORDER_BUDGET: CitationBudget = { depth: 1, maxEdges: Number.MAX_SAFE_INTEGER, persistOnly: true };
 
 function tallyWrites(writes: { status: string }[]): { written: number; skipped: number; failed: number } {
   let written = 0;
@@ -377,13 +385,34 @@ export function createScanController(options: ScanControllerOptions): ScanContro
       const pending=summary?.pending??scanned.stored.citationPending?.referenced;
       if(pending||(summary?.count??scanned.stored.citationCounts.referenced)===null)return{outcome:{status:'skipped',writtenFields:[],reason:'参考文献尚未补齐，请先勾选文献继续抓取',conflictPreview:null,undoToken:null},used:0};
       if(!options.orderReferenceList)return{outcome:{status:'failed',writtenFields:[],reason:'参考文献排序通道未接入',conflictPreview:null,undoToken:null},used:0};
-      const result=await options.orderReferenceList(identity,'references',CITATION_BUDGET,ctx);
+      const result=await options.orderReferenceList(identity,'references',CITATION_ORDER_BUDGET,ctx);
       if(ctx.signal.aborted)return{outcome:'cancelled',used:1};
       return{outcome:{status:result.value?'written':'failed',writtenFields:[],reason:result.note??result.error?.message??null,conflictPreview:null,undoToken:null},used:1};
     }
     const statistics = scanned.citations.value?.statistics;
     const directions: CitationDirection[] = (['references', 'citations'] as const).filter(direction => direction === 'references'
       ? columnEnabled(fields, 'referenced') && (scanned.stored.citationCounts.referenced === null || scanned.stored.citationPending?.referenced) : columnEnabled(fields, 'citing') && (scanned.stored.citationCounts.citing === null || scanned.stored.citationPending?.citing));
+    /**
+     * 参考文献总数已知、但原文编号没确认：还要读一次本地 PDF 排序（来源抓完 ≠ 排序完成）。
+     * 「参考文献」列和「排序」列任一勾选都算，因为用户看的就是那一列的黄/绿方块。
+     */
+    const orderPending = (columnEnabled(fields, 'referenced') || columnEnabled(fields, 'referenceOrder'))
+      && Boolean(scanned.localFulltext)
+      && (scanned.stored.citationCounts.referenced ?? 0) > 0
+      && scanned.stored.referenceOrderConfirmed === false;
+    if (!directions.length && !orderPending) {
+      // 没有要做的事：明确「已跳过」，不能走下面的 last='cancelled' 兜底——
+      // 那会把原因说成「计数已由其他任务补齐」，也无法解释这篇明明还带着「+」。
+      const pendingSomewhere = scanned.stored.citationPending?.referenced || scanned.stored.citationPending?.citing;
+      return { outcome: { status: 'skipped', writtenFields: [], reason: pendingSomewhere ? '未勾选该方向对应的列，本次不抓这个方向' : '所选方向的引文来源已抓完，无需重复抓取', conflictPreview: null, undoToken: null }, used: 0 };
+    }
+    if (!directions.length && orderPending) {
+      // 只剩「按原文编号排序」这一步。
+      if (!options.orderReferenceList) return { outcome: { status: 'failed', writtenFields: [], reason: '参考文献排序通道未接入', conflictPreview: null, undoToken: null }, used: 0 };
+      const result = await options.orderReferenceList(identity, 'references', CITATION_ORDER_BUDGET, ctx);
+      if (ctx.signal.aborted) return { outcome: 'cancelled', used: 1 };
+      return { outcome: { status: result.value ? 'written' : 'failed', writtenFields: [], reason: result.note ?? result.error?.message ?? null, conflictPreview: null, undoToken: null }, used: 1 };
+    }
     let last: WriteOutcome | 'cancelled' = 'cancelled';
     let failure: WriteOutcome | null = null;
     let used = 0;
@@ -491,7 +520,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
       if (!['written','skipped'].includes(outcome.status)) failure = outcome;
       else last = outcome;
     }
-    return { outcome: failure ?? (last === 'cancelled' && !ctx.signal.aborted ? { status: 'skipped', writtenFields: [], reason: '计数已由其他任务补齐', conflictPreview: null, undoToken: null } : last), used };
+    return { outcome: failure ?? (last === 'cancelled' && !ctx.signal.aborted ? { status: 'skipped', writtenFields: [], reason: pausedCitationDirections.size ? '引文来源本轮被限流，断点已保存，稍后再点补全会继续' : '计数已由其他任务补齐', conflictPreview: null, undoToken: null } : last), used };
   }
 
   async function executeMetrics(scanned: ScannedItem, ctx: JobContext, fields: FieldSelection = state.fields): Promise<WriteOutcome | 'cancelled'> {

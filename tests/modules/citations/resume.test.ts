@@ -67,6 +67,21 @@ test('默认抓取超过20页直到来源结束；记录断点但不为每页复
   assert.equal(undo,0);
 });
 
+test('调用方给的分页预算生效：本次只翻 N 页，留游标下次继续',async()=>{
+  const fixture=setup();
+  const provider=createStubProvider({pages:r=>page(r,10)});
+  const service=createCitationsService({storage:fixture.storage,settings:settingsStore([{id:'stub'}]),providers:[provider],http:createFakeHttp(()=>({body:{}})).client,pageSize:1});
+  const capped={...budget,maxPagesPerProvider:3};
+  const first=await service.fetchEdges(seed,'references',capped,fixture.ctx);
+  assert.equal(provider.pageRequests.length,3,'只翻预算允许的页数，不能一篇吃满整轮');
+  assert.notEqual(first.status,'cancelled');
+  const afterFirst=await fixture.storage.readCitationGraph(seed,'references',fixture.ctx);
+  assert.equal(afterFirst.value?.coverage[0]?.exhausted,false,'还有页没抓完');
+  assert.match(String(afterFirst.value?.coverage[0]?.truncatedReason),/下次补全/);
+  await service.fetchEdges(seed,'references',capped,createMockJobContext());
+  assert.equal(provider.pageRequests.length,6,'下一次预算从保存的游标继续');
+});
+
 test('循环游标会停止该来源并保留进度，去重不会丢弃已有记录',async()=>{
   const fixture=setup();const provider=createStubProvider({pages:r=>({...page({...r,cursor:null}),nextCursor:'loop',exhausted:false})});
   const service=createCitationsService({storage:fixture.storage,settings:settingsStore([{id:'stub'}]),providers:[provider],http:createFakeHttp(()=>({body:{}})).client});
