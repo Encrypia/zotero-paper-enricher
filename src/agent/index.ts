@@ -166,4 +166,9 @@ export {
 
 export { hashText, itemKeyOf, randomId, randomSecret } from './ids.js';
 export { type AbstractView, type TextChunkQuery, type TextChunkView } from './material.js';
+export {
+  createAgentCatalogReader,
+  type AgentCatalogReader,
+  type AgentCatalogReaderOptions,
+} from './catalog.js';
 export { redactAuditDetails, redactAuditSummary } from './redact.js';

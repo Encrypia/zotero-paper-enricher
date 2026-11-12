@@ -39,6 +39,11 @@ export const AGENT_TOOL_NAMES = [
   'get_affiliations',
   'get_abstract',
   'get_text_chunks',
+  'get_item_details',
+  'list_collections',
+  'get_citation_network',
+  'recommend_items',
+  'add_to_collection',
   'start_enrichment',
   'get_job',
   'cancel_job',
@@ -102,6 +107,13 @@ export interface AgentContentReader {
 export const AGENT_PERMISSIONS = [
   'read',
   'fill_missing',
+  /**
+   * 把文献加入指定收藏夹（可新建条目）。
+   *
+   * 与 `override` / `delete` 相互独立：它不覆盖字段、不删除任何东西，
+   * 但确实改变文库结构，因此单独授权、单独审计，并返回撤销令牌。
+   */
+  'write_collection',
   'write_note',
   'external_material',
   'ai_budget',
@@ -112,7 +124,17 @@ export const AGENT_PERMISSIONS = [
 
 export type AgentPermission = (typeof AGENT_PERMISSIONS)[number];
 
-export const DEFAULT_AGENT_PERMISSIONS: readonly AgentPermission[] = ['read', 'fill_missing'];
+/**
+ * 默认授予 read + fill_missing + write_collection。
+ *
+ * `write_collection` 只新增收藏夹成员关系或新条目，不改写已有字段、不删除；
+ * 是否真的写入仍由调用方（外部 AI / 用户）决定，插件只提供能力与审计。
+ */
+export const DEFAULT_AGENT_PERMISSIONS: readonly AgentPermission[] = [
+  'read',
+  'fill_missing',
+  'write_collection',
+];
 
 /** 首版明确不开放的能力，用于文档与 get_capabilities 的说明。 */
 export const DISABLED_AGENT_PERMISSIONS: readonly AgentPermission[] = [
@@ -464,6 +486,39 @@ export interface AgentSurface {
     refs: ItemRef[],
     ctx: import('./jobs.js').JobContext,
   ): Promise<ProviderResult<AgentPage<AgentNoteView>>>;
+  /** 只读：完整条目字段 + 插件附加信息。 */
+  getItemDetails(
+    client: AgentClientIdentity,
+    refs: ItemRef[],
+    ctx: import('./jobs.js').JobContext,
+  ): Promise<ProviderResult<AgentPage<AgentItemDetail>>>;
+  /** 只读：列出文库中的收藏夹（含层级与成员数）。 */
+  listCollections(
+    client: AgentClientIdentity,
+    libraryId: number | null,
+    ctx: import('./jobs.js').JobContext,
+  ): Promise<ProviderResult<AgentPage<AgentCollectionView>>>;
+  /** 只读：已保存的引文网络；未缓存时返回 not_found，不自行抓取。 */
+  getCitationNetwork(
+    client: AgentClientIdentity,
+    item: ItemRef,
+    direction: AgentCitationDirection,
+    limit: number,
+    cursor: string | null,
+    ctx: import('./jobs.js').JobContext,
+  ): Promise<ProviderResult<AgentCitationNetworkView>>;
+  /** 只读：插件推荐服务的结果；不自动加入文库。 */
+  recommendItems(
+    client: AgentClientIdentity,
+    request: AgentRecommendationRequest,
+    ctx: import('./jobs.js').JobContext,
+  ): Promise<ProviderResult<AgentPage<AgentRecommendationView>>>;
+  /** 写入：把文献加入收藏夹（已有条目只加成员关系，新身份才建条目）。 */
+  addToCollection(
+    client: AgentClientIdentity,
+    request: AgentCollectionAddRequest,
+    ctx: import('./jobs.js').JobContext,
+  ): Promise<ProviderResult<AgentCollectionAddResult>>;
   startEnrichment(
     client: AgentClientIdentity,
     request: AgentEnrichmentRequest,
@@ -527,4 +582,162 @@ export function enrichmentRequestFingerprint(request: AgentEnrichmentRequest): s
     strategy: request.strategy,
     dryRun: request.dryRun,
   });
+}
+
+/* ------------------------------------------------------------------ *
+ * v1.6.0 增补：完整条目数据、收藏夹、引文网络、推荐与加入收藏夹
+ *
+ * 这些能力都读的是 Zotero 与插件的既有数据，不另建第二份真相：
+ * - 条目字段来自 Zotero 本身（libraryId + itemKey 定位）；
+ * - 插件附加信息（简记、关键词、机构、指标、引文计数）来自插件存储；
+ * - 引文网络与推荐复用插件已保存的图与推荐服务，未抓取时明确返回未缓存。
+ * ------------------------------------------------------------------ */
+
+/** 作者/编者等责任者；结构照抄 Zotero creators，不做姓名合并或猜测。 */
+export interface AgentCreator {
+  creatorType: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  /** 单字段姓名（如团体作者）；没有时用 firstName/lastName。 */
+  name: string | null;
+}
+
+/**
+ * 插件附加信息。
+ *
+ * 每个字段都带"有没有"的显式标记，避免外部 AI 把"插件没生成"误读成"论文没有"。
+ */
+export interface AgentItemExtras {
+  /** 摘要字符数；0 表示条目没有摘要。 */
+  abstractCharacters: number;
+  /** 简记一句话；没有简记或没有一句话时为 null。 */
+  note: string | null;
+  hasNote: boolean;
+  /** 作者关键词（插件不生成 AI 关键词）。 */
+  keywords: string[];
+  affiliationInstitutionCount: number;
+  affiliationCountryCount: number;
+  /** 期刊指标（来自插件缓存）；没有缓存记录时为 null。 */
+  metrics: {
+    impactFactor: number | null;
+    quartile: string | null;
+    top: boolean | null;
+    /** 缓存里最新一条指标的抓取时间。 */
+    updatedAt: string | null;
+  } | null;
+  /** 引文计数（参考文献 / 被引）；没有缓存时对应字段为 null。 */
+  citations: { citing: number | null; references: number | null } | null;
+}
+
+/** 完整条目视图：Zotero 原始字段 + 插件附加信息。 */
+export interface AgentItemDetail {
+  item: ItemRef;
+  itemType: string;
+  title: string | null;
+  doi: string | null;
+  year: number | null;
+  journal: { title: string | null; issn: string | null } | null;
+  authors: AgentCreator[];
+  /** 其余 Zotero 字段原样返回（含 publicationTitle、volume、pages 等）。 */
+  fields: Record<string, string | null>;
+  tags: string[];
+  collections: CollectionRef[];
+  missing: { abstract: boolean; fulltext: boolean };
+  extras: AgentItemExtras;
+}
+
+/** 收藏夹视图；`parentCollectionKey` 用于重建层级。 */
+export interface AgentCollectionView {
+  libraryId: number;
+  collectionKey: string;
+  name: string;
+  parentCollectionKey: string | null;
+  /** 直接成员数；无法统计时为 null（不写 0）。 */
+  itemCount: number | null;
+}
+
+export type AgentCitationDirection = 'references' | 'citations';
+
+/** 引文网络里的一个邻居；DOI 缺失时保留 unresolved，不编造标识。 */
+export interface AgentCitationNeighbor {
+  doi: string | null;
+  title: string | null;
+  year: number | null;
+  journalTitle: string | null;
+  unresolved: boolean;
+}
+
+/**
+ * 引文网络：计数与列表分开。
+ *
+ * `counts` 是来源报告的总数（用于展示），`neighbors` 是已保存、去重后的列表
+ * （用于推荐与后续加入收藏夹）；`coverage.exhausted=false` 表示列表尚未抓全。
+ */
+export interface AgentCitationNetworkView {
+  item: ItemRef;
+  direction: AgentCitationDirection;
+  counts: Array<{ provider: string; count: number | null; fetchedAt: string }>;
+  neighbors: AgentCitationNeighbor[];
+  nextCursor: string | null;
+  coverage: Array<{ provider: string; fetched: number; exhausted: boolean; truncatedReason: string | null }>;
+  /** 已保存图的更新时间；未缓存为 null。 */
+  updatedAt: string | null;
+}
+
+/** 推荐请求：只用「不在收藏夹内」模式；草稿未引用模式需要外部提供草稿清单，首版不开放。 */
+export interface AgentRecommendationRequest {
+  collection: CollectionRef | null;
+  includeSubcollections: boolean;
+  seedItems: ItemRef[];
+  maxCandidates: number;
+}
+
+export interface AgentRecommendationView {
+  work: { doi: string | null; title: string | null; year: number | null; journalTitle: string | null };
+  /** 已在库中时给出条目键；否则为 null。 */
+  item: ItemRef | null;
+  rank: number;
+  score: number | null;
+  reasons: string[];
+  statusFlags: string[];
+  missingData: string[];
+}
+
+/** 加入收藏夹：要么给已存在条目，要么给可解析的身份（DOI 优先）。 */
+export interface AgentCollectionAddRequest {
+  target: CollectionRef;
+  item: ItemRef | null;
+  doi: string | null;
+  title: string | null;
+}
+
+export interface AgentCollectionAddResult {
+  /** 与 storage 的 ItemAddStatus 对齐；`failed` 时 reason 必有。 */
+  status: 'created' | 'linked_existing' | 'already_present' | 'denied' | 'failed';
+  item: ItemRef | null;
+  reason: string | null;
+  undoToken: string | null;
+}
+
+/** 由 12 注入的目录读取端口；全部只读，不得写入文库。 */
+export interface AgentCatalogPort {
+  details(refs: ItemRef[], ctx: import('./jobs.js').JobContext): Promise<ProviderResult<AgentItemDetail[]>>;
+  collections(libraryId: number | null, ctx: import('./jobs.js').JobContext): Promise<ProviderResult<AgentCollectionView[]>>;
+  citationNetwork(
+    item: ItemRef,
+    direction: AgentCitationDirection,
+    ctx: import('./jobs.js').JobContext,
+  ): Promise<ProviderResult<Omit<AgentCitationNetworkView, 'nextCursor'>>>;
+  recommend(
+    request: AgentRecommendationRequest,
+    ctx: import('./jobs.js').JobContext,
+  ): Promise<ProviderResult<AgentRecommendationView[]>>;
+}
+
+/** 由 12 注入的收藏夹写入端口；必须走 storage 的统一写入与撤销。 */
+export interface AgentCollectionWritePort {
+  add(
+    request: AgentCollectionAddRequest,
+    ctx: import('./jobs.js').JobContext,
+  ): Promise<ProviderResult<AgentCollectionAddResult>>;
 }

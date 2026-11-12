@@ -17,8 +17,8 @@ import { startRequest } from './request-helpers.js';
 import { createNullLogger } from '../../src/contracts/logging.js';
 
 describe('权限与撤销', () => {
-  it('默认只授予 read + fill_missing，首版禁用权限被拒绝', async () => {
-    assert.deepEqual([...DEFAULT_AGENT_PERMISSIONS], ['read', 'fill_missing']);
+  it('默认授予 read + fill_missing + write_collection，首版禁用权限被拒绝', async () => {
+    assert.deepEqual([...DEFAULT_AGENT_PERMISSIONS], ['read', 'fill_missing', 'write_collection']);
     assert.deepEqual(validatePairingPermissions(DEFAULT_AGENT_PERMISSIONS), []);
     for (const disabled of ['override', 'delete', 'ai_budget', 'revert'] as const) {
       assert.equal(validatePairingPermissions([disabled]).length, 1);

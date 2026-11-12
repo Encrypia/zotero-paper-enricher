@@ -16,6 +16,7 @@ import type { AgentRuntimeSurface } from './surface.js';
 import type { AgentLimits } from './types.js';
 import {
   isRecord,
+  optionalBoolean,
   optionalString,
   parseActivityQuery,
   parseCollectionRef,
@@ -277,6 +278,84 @@ export const AGENT_TOOL_DEFINITIONS: readonly AgentToolDefinition[] = [
     inputSchema: { type: 'object', properties: { item: ITEM_REF_SCHEMA, maxPages: { type: 'integer', minimum: 1, maximum: 20, default: 5 }, startFragment: { type: 'integer', minimum: 0, default: 0 }, maxFragments: { type: 'integer', minimum: 1, maximum: 40, default: 10 }, maxCharacters: { type: 'integer', minimum: 1, maximum: 20000, default: 12000 } }, required: ['item'], additionalProperties: false },
   },
   {
+    name: 'get_item_details',
+    implemented: true,
+    mutating: false,
+    description:
+      '只读：按 libraryId + itemKey 批量返回 Zotero 原始字段（作者、年份、期刊、标签、所属收藏夹）与插件附加信息（简记、作者关键词、机构、期刊指标、引文计数）。不抓取、不调用 AI、不写入。',
+    inputSchema: {
+      type: 'object',
+      properties: { items: { type: 'array', minItems: 1, maxItems: 100, items: ITEM_REF_SCHEMA } },
+      required: ['items'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'list_collections',
+    implemented: true,
+    mutating: false,
+    description:
+      '只读：列出文库中的收藏夹（libraryId + collectionKey + 名称 + 上级收藏夹 + 成员数）。省略 libraryId 时使用主文库；成员数无法统计时为 null，不写 0。',
+    inputSchema: {
+      type: 'object',
+      properties: { libraryId: { type: 'integer', minimum: 1 } },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_citation_network',
+    implemented: true,
+    mutating: false,
+    description:
+      '只读：读取插件已保存的引文网络（references 或 citations），返回各来源报告的总计数、DOI 邻居列表与覆盖状态。未缓存时返回 not_found，不自行抓取。coverage.exhausted=false 表示列表尚未抓全，不能把列表长度当总计数。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        item: ITEM_REF_SCHEMA,
+        direction: { type: 'string', enum: ['references', 'citations'] },
+        limit: { type: 'integer', minimum: 1, maximum: 200, default: 50 },
+        cursor: { type: 'string' },
+      },
+      required: ['item', 'direction'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'recommend_items',
+    implemented: true,
+    mutating: false,
+    description:
+      '只读：按收藏夹（可含子收藏夹）或种子文献调用插件推荐服务，返回候选的 DOI、题名、年份、期刊、排序分与理由事实。不会自动加入文库；要加入请用 add_to_collection。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        collection: COLLECTION_REF_SCHEMA,
+        includeSubcollections: { type: 'boolean', default: false },
+        seeds: { type: 'array', maxItems: 50, items: ITEM_REF_SCHEMA },
+        maxCandidates: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'add_to_collection',
+    implemented: true,
+    mutating: true,
+    description:
+      '写入：把文献加入指定收藏夹。给 item 时只增加成员关系（已在夹内返回 already_present）；给 doi/title 时按身份查重，必要时新建条目。返回 status 与撤销令牌；拒绝或失败给出 reason。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        target: COLLECTION_REF_SCHEMA,
+        item: ITEM_REF_SCHEMA,
+        doi: { type: 'string' },
+        title: { type: 'string' },
+      },
+      required: ['target'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'revert_operation',
     implemented: false,
     mutating: true,
@@ -392,6 +471,67 @@ export async function invokeAgentTool(
     case 'get_affiliations': {
       const refs = parseItemRefs(args.items, { max: limits.maxItemsPerLookup });
       return envelopeFromResult(await surface.getAffiliations(client, refs, jobContext));
+    }
+    case 'get_item_details': {
+      const refs = parseItemRefs(args.items, { max: limits.maxItemsPerLookup });
+      return envelopeFromResult(await surface.getItemDetails(client, refs, jobContext));
+    }
+    case 'list_collections': {
+      const raw = args.libraryId;
+      if (raw !== null && raw !== undefined && (typeof raw !== 'number' || !Number.isInteger(raw) || raw <= 0)) {
+        throw invalidRequest('libraryId 必须是正整数');
+      }
+      return envelopeFromResult(
+        await surface.listCollections(client, typeof raw === 'number' ? raw : null, jobContext),
+      );
+    }
+    case 'get_citation_network': {
+      const direction = args.direction;
+      if (direction !== 'references' && direction !== 'citations') {
+        throw invalidRequest('direction 只支持 references 或 citations');
+      }
+      return envelopeFromResult(
+        await surface.getCitationNetwork(
+          client,
+          parseItemRef(args.item),
+          direction,
+          materialInteger(args.limit, 'limit', 50, 1, 200),
+          optionalString(args.cursor, 'cursor', 200),
+          jobContext,
+        ),
+      );
+    }
+    case 'recommend_items': {
+      const collection = parseCollectionRef(args.collection);
+      const seeds = args.seeds === null || args.seeds === undefined
+        ? []
+        : parseItemRefs(args.seeds, { max: 50 });
+      if (!collection && seeds.length === 0) {
+        throw invalidRequest('seeds 与 collection 至少要提供一项');
+      }
+      return envelopeFromResult(
+        await surface.recommendItems(
+          client,
+          {
+            collection,
+            includeSubcollections: optionalBoolean(args.includeSubcollections, 'includeSubcollections', false),
+            seedItems: seeds,
+            maxCandidates: materialInteger(args.maxCandidates, 'maxCandidates', 20, 1, 100),
+          },
+          jobContext,
+        ),
+      );
+    }
+    case 'add_to_collection': {
+      const target = parseCollectionRef(args.target);
+      if (!target) throw invalidRequest('target 必须是 libraryId + collectionKey');
+      const item = args.item === null || args.item === undefined ? null : parseItemRef(args.item);
+      const doi = optionalString(args.doi, 'doi', 300);
+      const title = optionalString(args.title, 'title', 500);
+      if (!item && !doi && !title) throw invalidRequest('item、doi、title 至少要提供一项');
+      return envelopeFromResult(
+        await surface.addToCollection(client, { target, item, doi, title }, jobContext),
+      );
     }
     case 'start_enrichment': {
       const request = parseEnrichmentRequest(args);

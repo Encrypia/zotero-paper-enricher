@@ -445,6 +445,10 @@ export interface HarnessOptions {
   enrichment?: AgentEnrichmentPort;
   /** 只读：简记与关键词（v1.3.0）。 */
   content?: import('../../src/contracts/agent.js').AgentContentReader;
+  /** 只读：完整条目、收藏夹、引文网络与推荐（v1.6.0）。 */
+  catalog?: import('../../src/contracts/agent.js').AgentCatalogPort;
+  /** 写入：加入收藏夹（v1.6.0）。 */
+  collectionWriter?: import('../../src/contracts/agent.js').AgentCollectionWritePort;
   activity?: AgentActivityStore;
   jobs?: AgentJobStore;
   clients?: AgentClientStore;
@@ -483,6 +487,8 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
     library: options.library,
     enrichment: options.enrichment,
     content: options.content,
+    catalog: options.catalog,
+    collectionWriter: options.collectionWriter,
     jobs,
     activity,
     clients,

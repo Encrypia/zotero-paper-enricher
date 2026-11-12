@@ -124,6 +124,11 @@ JSON-RPC `error.data` 是结构化 `AgentError`：
 | `get_affiliations` | `read` | `items: ItemRef[]`（≤100） | `AgentPage<AgentAffiliationView>`（`affiliation`、`hasAffiliation`） |
 | `get_abstract` | `read` | `item`、`maxCharacters?` | `AbstractView`（原摘要与来源、字符数、截断标记） |
 | `get_text_chunks` | `read` | `item`、`maxPages?`、`startFragment?`、`maxFragments?`、`maxCharacters?` | `TextChunkView`（片段与 locator、续读偏移、来源不完整标记） |
+| `get_item_details` | `read` | `items: ItemRef[]`（≤100） | `AgentPage<AgentItemDetail>`（Zotero 原始字段 + 插件附加信息） |
+| `list_collections` | `read` | `libraryId?` | `AgentPage<AgentCollectionView>`（收藏夹键、名称、上级、成员数） |
+| `get_citation_network` | `read` | `item`、`direction`、`limit?`、`cursor?` | `AgentCitationNetworkView`（来源计数、DOI 邻居、覆盖状态、`nextCursor`） |
+| `recommend_items` | `read` | `collection?` / `seeds?`、`includeSubcollections?`、`maxCandidates?` | `AgentPage<AgentRecommendationView>`（候选与理由事实） |
+| `add_to_collection` | `write_collection` | `target`、`item?` / `doi?` / `title?` | `AgentCollectionAddResult`（`status`、`item`、`reason`、`undoToken`） |
 | `start_enrichment` | `read` + `fill_missing` | `requestId`、`snapshotId`/`items`、`fields`、`dryRun?` | `AgentEnrichmentAccepted` |
 | `get_job` | `read` | `jobId` | `AgentJobView` |
 | `cancel_job` | `read` | `jobId` | `AgentJobView` |

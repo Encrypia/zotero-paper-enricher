@@ -17,6 +17,7 @@ import { readJsonPref, writeJsonPref, type PrefAccess } from '../adapters/prefs.
 import type { RuntimeMainWindow, RuntimeZotero } from '../runtime.js';
 import type { ExtraToolMenuItem } from '../ui.js';
 import { createAgentEnrichmentPort } from './enrichment.js';
+import { createAgentCatalogPort, createAgentCollectionWritePort } from './catalog.js';
 import { createAgentEndpoint, type AgentEndpoint, type AgentEndpointStatus } from './http-server.js';
 import { createGeckoPromptService, type PromptService } from '../adapters/prompt-service.js';
 import { normalizeLocalPath } from '../adapters/agent-socket.js';
@@ -180,6 +181,10 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
   const credentials = createAgentCredentialVault(options.credentialStore);
   const library = createAgentLibraryPort({ zotero, defaultLibraryId: zotero.Libraries?.userLibraryID ?? 1 });
   const enrichment = createAgentEnrichmentPort({ services, logger, now });
+  // 目录读取与收藏夹写入：读 Zotero + 插件存储，写只经 storage 的统一写入与撤销。
+  const catalogOptions = { zotero, services, defaultLibraryId: zotero.Libraries?.userLibraryID ?? 1 };
+  const catalog = createAgentCatalogPort(catalogOptions);
+  const collectionWriter = createAgentCollectionWritePort(catalogOptions);
 
   /**
    * 只读内容通道：简记与关键词。
@@ -216,6 +221,8 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
     library,
     enrichment,
     content,
+    catalog,
+    collectionWriter,
     jobs,
     activity,
     clients,

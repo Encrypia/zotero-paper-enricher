@@ -35,10 +35,21 @@ describe('能力发现', () => {
     assert.match(capabilities.protocolVersion, /^\d+\.\d+\.\d+$/);
     assert.equal(capabilities.contractsVersion, CONTRACTS_VERSION);
     assert.equal(capabilities.instanceId, 'instance-test-1');
-    assert.deepEqual(capabilities.permissions, ['read', 'fill_missing']);
+    assert.deepEqual(capabilities.permissions, ['read', 'fill_missing', 'write_collection']);
 
     const available = capabilities.tools.filter((tool) => tool.available).map((tool) => tool.name);
-    assert.deepEqual(new Set(available), new Set(AGENT_TOOL_NAMES.filter((name) => !['get_abstract', 'get_text_chunks', 'get_affiliations'].includes(name))));
+    // 未接线 content / catalog / collectionWriter 的工具必须显式不可用，其余照常可用。
+    assert.deepEqual(new Set(available), new Set(AGENT_TOOL_NAMES.filter((name) =>
+      ![
+        'get_abstract',
+        'get_text_chunks',
+        'get_affiliations',
+        'get_item_details',
+        'list_collections',
+        'get_citation_network',
+        'recommend_items',
+        'add_to_collection',
+      ].includes(name))));
 
     for (const name of AGENT_FUTURE_TOOL_NAMES) {
       const tool = capabilities.tools.find((entry) => entry.name === name);

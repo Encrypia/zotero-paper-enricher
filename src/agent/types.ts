@@ -239,6 +239,10 @@ export interface AgentSurfaceOptions {
   credentials: AgentCredentialVault;
   /** 只读：简记与关键词（v1.3.0）。缺省时两个读取工具返回 not_found。 */
   content?: import('../contracts/agent.js').AgentContentReader;
+  /** 只读：完整条目、收藏夹、引文网络与推荐（v1.6.0）。缺省时相关工具标为不可用。 */
+  catalog?: import('../contracts/agent.js').AgentCatalogPort;
+  /** 写入：加入收藏夹（v1.6.0）。缺省时 add_to_collection 标为不可用。 */
+  collectionWriter?: import('../contracts/agent.js').AgentCollectionWritePort;
   logger: JobLogger;
   now?: () => string;
   /** 复用 core 的队列（取消/限速/幂等）；缺省时本模块自建一个串行队列。 */

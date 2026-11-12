@@ -66,6 +66,7 @@ import {
 } from './types.js';
 import { createAgentUiContribution } from './ui.js';
 import { createMaterialReader } from './material.js';
+import { createAgentCatalogReader } from './catalog.js';
 import { createAffiliationReader } from './affiliations.js';
 import { cursorFilterHash, decodeCursor, encodeCursor } from './validation.js';
 
@@ -87,10 +88,17 @@ const READ_TOOLS: ReadonlySet<string> = new Set([
   'search_items',
   'get_items',
   'get_affiliations',
+  'get_item_details',
+  'list_collections',
+  'get_citation_network',
+  'recommend_items',
   'get_job',
   'query_activity',
   'get_changes',
 ]);
+
+/** 引文网络单页上限：再大也只是把整张图塞进上下文。 */
+const MAX_CITATION_NEIGHBORS = 200;
 
 const TOOL_REQUIRED_PERMISSIONS: Readonly<Record<string, AgentPermission[]>> = {
   get_capabilities: [],
@@ -99,6 +107,11 @@ const TOOL_REQUIRED_PERMISSIONS: Readonly<Record<string, AgentPermission[]>> = {
   get_items: ['read'],
   get_note: ['read'],
   get_affiliations: ['read'],
+  get_item_details: ['read'],
+  list_collections: ['read'],
+  get_citation_network: ['read'],
+  recommend_items: ['read'],
+  add_to_collection: ['write_collection'],
   start_enrichment: ['read', 'fill_missing'],
   get_job: ['read'],
   cancel_job: ['read'],
@@ -520,9 +533,17 @@ export function createAgentRuntime(options: AgentSurfaceOptions): AgentRuntime {
     maxItems: limits.maxItemsPerLookup,
     audit: async (client, requested) => { await auditSafely(client, { kind: 'request_accepted', summary: '工具调用：get_affiliations', details: { tool: 'get_affiliations', requested } }); },
   });
+  const catalog = createAgentCatalogReader({
+    catalog: options.catalog,
+    collectionWriter: options.collectionWriter,
+    maxItems: limits.maxItemsPerLookup,
+    maxNeighbors: MAX_CITATION_NEIGHBORS,
+    audit: async (client, details) => { await auditSafely(client, { kind: 'request_accepted', summary: `工具调用：${String(details.tool)}`, details }); },
+  });
   const surface: AgentRuntimeSurface = {
     ...material,
     ...affiliation,
+    ...catalog,
     async capabilities(client, _ctx): Promise<AgentCapabilities> {
       assertAgentAllowed(checkPermission(client, 'read'));
       const state = await readiness();
@@ -532,6 +553,13 @@ export function createAgentRuntime(options: AgentSurfaceOptions): AgentRuntime {
         if (tool.available && definition.name === 'get_affiliations' && !options.content?.readAffiliation) return { ...tool, available: false, unavailableReason: '未接线作者机构读取通道' };
         if (tool.available && ((definition.name === 'get_abstract' && !options.content?.readAbstract) || (definition.name === 'get_text_chunks' && !options.content?.readText))) {
           return { ...tool, available: false, unavailableReason: '未接线材料读取通道' };
+        }
+        // 目录类工具依赖 12 注入的端口；缺端口时明确标注，不让人以为"库里有但查不到"。
+        if (tool.available && ['get_item_details', 'list_collections', 'get_citation_network', 'recommend_items'].includes(definition.name) && !options.catalog) {
+          return { ...tool, available: false, unavailableReason: '未接线目录读取通道' };
+        }
+        if (tool.available && definition.name === 'add_to_collection' && !options.collectionWriter) {
+          return { ...tool, available: false, unavailableReason: '未接线收藏夹写入通道' };
         }
         return tool;
       });

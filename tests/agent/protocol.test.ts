@@ -197,7 +197,7 @@ describe('协议一致性（JSON-RPC / MCP）', () => {
 
   it('协议版本符合 semver，工具名稳定', async () => {
     assert.match(AGENT_PROTOCOL_VERSION, /^\d+\.\d+\.\d+$/);
-    assert.equal(AGENT_TOOL_NAMES.length, 14);
+    assert.equal(AGENT_TOOL_NAMES.length, 19);
     const harness = await createHarness();
     assert.equal(harness.runtime.config.protocolVersion, AGENT_PROTOCOL_VERSION);
   });
