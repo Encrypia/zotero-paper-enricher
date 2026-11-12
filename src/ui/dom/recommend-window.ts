@@ -28,7 +28,7 @@ export interface RecommendWindowArguments {
   /** 可写入的文献库列表（由接线层从 Zotero 读取）。 */
   libraries?: Array<{ libraryId: number; name: string }>;
   /** 可写入的收藏夹列表（含子收藏夹），供导入时选择。 */
-  collections?: Array<{ libraryId: number; collectionKey: string; name: string }>;
+  collections?: Array<{ libraryId: number; collectionKey: string; name: string; parentKey?: string | null }>;
   /** 当前文献库（下拉默认选中）。 */
   currentLibraryId?: number | null;
 }

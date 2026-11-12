@@ -1,5 +1,18 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-12：0.4.20 网络居中 + 收藏夹树 + 期刊二级窗口
+
+- **网络居中**：`layoutRecommendationNetwork(graph, width, height?)` 新增容器高度；
+  `offsetX/offsetY` 让中心格位落在画布正中（原来贴左上角）。视图传 `host.clientHeight`。
+- **收藏夹可折叠**：`RuntimeCollection` 加 `parentID`；`app/ui.ts` 换算 `parentKey` 传入窗口；
+  下拉按树渲染（缩进 + `▸/▾` 折叠），默认只展开当前目标路径。
+- **期刊二级窗口**：新增 `app/adapters/manual-journal-list.ts`、`ui/dom/journal-list.ts`、
+  `ui/content/journal-list.xhtml`、`app/windows/journal-list.ts`（已加入 `scripts/build.mjs`）。
+  期刊名称可搜索库内期刊（来自 `journalCatalog.list()`），分区/IF 只读并随选择自动填；
+  保存写条目 `pe-journal` 额外字段行。接线：composition → windows/scan → scan-controller.editJournals →
+  期刊名称单元格 `data-edit-kind="journal"`。
+- 验证：全量 1607 通过 / 6 失败（既有基线）；新增 journal-list 测试 5 项、recommend-network 2 项。
+
 ## 2026-11-11：0.4.19 修好国家下拉「看不见」
 
 - 根因：① 只靠 `element.hidden` 控制显隐，chrome 是 XHTML 文档，属性不总映射；

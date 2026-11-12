@@ -265,14 +265,21 @@ export function createUiBridge(options: UiBridgeOptions) {
       const fallback = libraryID ?? api?.userLibraryID;
       return typeof fallback === 'number' ? [{ libraryId: fallback, name: '我的文库' }] : [];
     };
-    /** 全部收藏夹（含子收藏夹），供「加入收藏夹」下拉使用。 */
-    const recommendCollections = (): Array<{ libraryId: number; collectionKey: string; name: string }> => {
+    /**
+     * 全部收藏夹（含子收藏夹），带父收藏夹键：下拉要按树状结构折叠。
+     */
+    const recommendCollections = (): Array<{ libraryId: number; collectionKey: string; name: string; parentKey: string | null }> => {
       const collectionsApi = options.zotero.Collections;
       const ids = libraryID !== null ? [libraryID] : (options.zotero.Libraries?.getAll?.() ?? []).map(library => library.libraryID);
-      const out: Array<{ libraryId: number; collectionKey: string; name: string }> = [];
+      const out: Array<{ libraryId: number; collectionKey: string; name: string; parentKey: string | null }> = [];
       for (const id of ids) {
-        for (const collection of collectionsApi?.getByLibrary?.(id, true, false) ?? []) {
-          out.push({ libraryId: id, collectionKey: collection.key, name: collection.name });
+        const all = collectionsApi?.getByLibrary?.(id, true, false) ?? [];
+        const keyById = new Map<number, string>();
+        for (const collection of all) keyById.set(collection.id, collection.key);
+        for (const collection of all) {
+          const parentId = collection.parentID;
+          const parentKey = typeof parentId === 'number' ? keyById.get(parentId) ?? null : null;
+          out.push({ libraryId: id, collectionKey: collection.key, name: collection.name, parentKey });
         }
       }
       return out;

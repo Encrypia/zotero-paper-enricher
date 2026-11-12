@@ -1,6 +1,7 @@
 import type { HeaderSelectionStore } from '../../ui/header-selection.js';
 import type { JobContext, JobProgress } from '../../contracts/jobs.js';
 import type { ServiceMap } from '../../contracts/services.js';
+import type { WorkIdentity } from '../../contracts/identity.js';
 import { createScanController } from '../../ui/scan-controller.js';
 import { mountScanWindow } from '../../ui/dom/scan-window.js';
 import { currentWindow } from '../../ui/dom/dom-types.js';
@@ -10,6 +11,7 @@ import type { ItemRef } from '../../contracts/identity.js';interface ScanArgs {
   orderReferenceList?:ServiceMap['citations']['fetchEdges'];
   sortReferences?:(item:ItemRef,ctx:JobContext,direction?:import('../../contracts/citations.js').CitationDirection,sorting?:boolean)=>Promise<{ok:boolean;message:string}>;
   editAffiliations?:(item:ItemRef,kind:'country'|'institution',ctx:JobContext)=>Promise<{ok:boolean;message:string}>;
+  editJournals?:(item:ItemRef,identity:WorkIdentity|null,ctx:JobContext)=>Promise<{ok:boolean;message:string}>;
   readPdfVerified?:(item:ItemRef)=>Promise<boolean>;
   readPdfIssue?:(item:ItemRef)=>Promise<import('../../ui/types.js').PdfIdentityIssue|null>;
   resolvePdfIssue?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;createdItems?:ItemRef[]}>;

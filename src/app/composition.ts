@@ -1,5 +1,6 @@
 import {createManualReferenceOrder} from './adapters/manual-reference-order.js';
 import {createManualAffiliationList} from './adapters/manual-affiliation-list.js';
+import {createManualJournalList} from './adapters/manual-journal-list.js';
 import {createPdfMismatchHandler,createPdfIdentityWorkflow} from './adapters/pdf-identity.js';
 import {createPdfIdentityPrompt} from './adapters/pdf-identity-dialog.js';
 import {createPdfConfirmationQueue} from './pdf-confirmation-queue.js';
@@ -658,6 +659,9 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     knownJournals: async () => readJsonPref<string[]>(prefs, 'journals.knownTitles', []),
     topJournals: async () => readJsonPref<Partial<UiPreferences>>(prefs, UI_PREFERENCES_KEY, {}).topJournalList ?? [],
   });
+  /** 期刊二级窗口：可搜索库内期刊，分区与 IF 只读。 */
+  const manualJournalList=createManualJournalList(storage,journalCatalog,zotero);
+
   /** 内置 Top 名单（生成期常量，随 bundle 内联，不读外部文件）。 */
   const topListCatalog = builtinTopLists();
   /**
@@ -928,6 +932,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       ({
         sortReferences:manualReferenceOrder,
         editAffiliations:manualAffiliationList,
+      editJournals:manualJournalList,
         fetchCitationEdges:citationSource.fetchEdges,
         orderReferenceList:citations.fetchEdges,
         readPdfIssue:pdfIdentity.readIssue,

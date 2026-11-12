@@ -416,24 +416,32 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       let openPdfMenu=():void=>undefined;
       const fulltextTd=withProgress(makeClickable(cellFromView(doc,fulltextView),'点击查看全文信息',()=>openPdfMenu()),'fulltext');
       tr.append(fulltextTd);
-      for (const [view, field, quiet] of [
+      for (const [view, field, quiet, editKind] of [
         [citingView, 'citations', true],
         [referencedView, 'citations', true],
         [referenceOrderView, 'citations', true],
         [topView, 'metrics', false],
         [countryView, 'affiliation', false],
         [institutionView, 'affiliation', false],
-        // 期刊名称排在机构与分区之间
-        [journalNameView, 'metrics', false],
+        // 期刊名称排在机构与分区之间；点一下打开期刊二级窗口
+        [journalNameView, 'metrics', false, 'journal'],
         [quartileView, 'metrics', true],
         [ifView, 'metrics', false],
-      ] as Array<[CellView, ScanField, boolean]>) {
-        tr.append(withProgress(cellFromView(doc, view), field, quiet));
+      ] as Array<[CellView, ScanField, boolean, string?]>) {
+        const cell = withProgress(cellFromView(doc, view), field, quiet);
+        // 第四项标记这一格可点开哪个二级窗口（当前只有期刊）。
+        if (editKind) cell.setAttribute('data-edit-kind', editKind);
+        tr.append(cell);
       }
 
       for(const [index,direction,label] of [[5,'citations','被引文献'],[6,'references','参考文献']] as const){
         const cell=tr.children[index]!;
         makeClickable(cell,`点击查看${label}列表`,()=>{void controller.sortReferences(row.item,direction).then(result=>{if(!result.ok)cell.title=result.message})});
+      }
+      // 期刊名称格也可点：打开与「国家列表」同一形态的期刊窗口。
+      for(const cell of tr.children){
+        if(cell.getAttribute('data-edit-kind')!=='journal')continue;
+        makeClickable(cell,'点击搜索库内期刊并绑定',()=>{void controller.editJournals(row.item).then(result=>{if(!result.ok)cell.title=result.message})});
       }
       for(const [index,kind,label] of [[9,'country','国家'],[10,'institution','机构']] as const){
         const cell=tr.children[index]!;

@@ -14,7 +14,7 @@ export function createNetworkView(
     /** 可写入的文库列表；默认选中当前文库。 */
     libraries?: readonly { libraryId: number; name: string }[];
     /** 可写入的收藏夹列表（含子收藏夹）；默认选中打开窗口时所在的收藏夹。 */
-    collections?: readonly { libraryId: number; collectionKey: string; name: string }[];
+    collections?: readonly { libraryId: number; collectionKey: string; name: string; parentKey?: string | null }[];
     /** 打开窗口时所在的文库（默认目标）。 */
     currentLibraryId?: number | null;
     /** 网络里选中节点变化时回调（右栏卡片据此高亮）。 */
@@ -29,6 +29,9 @@ export function createNetworkView(
   /** 导入目标：文库必选，收藏夹可选（null = 只入库）。undefined 表示还没手动选过。 */
   let target: { libraryId: number | null; collectionKey: string | null } | undefined;
   let pickerOpen = false;
+  /** 已收起的分支（`library:<id>` 或收藏夹 key）。 */
+  const collapsed = new Set<string>();
+  let collapsedReady = false;
   const defaultLibraryId = (): number | null =>
     controller.state.collection?.libraryId ?? options.currentLibraryId ?? libraries[0]?.libraryId ?? null;
   let activeId:string|null=null;
@@ -49,13 +52,15 @@ export function createNetworkView(
     const graph=buildRecommendationNetwork(controller.state,{focusCandidateKey:focusKey});
     if(!graph.nodes.some(n=>n.id===activeId))activeId=graph.nodes.find(n=>!n.selected)?.id??graph.nodes.find(n=>n.selected)?.id??graph.nodes[0]?.id??null;
     const active=graph.nodes.find(n=>n.id===activeId);
-    const width=(host as DomElement & {clientWidth?:number}).clientWidth??900;
-    const layout=layoutRecommendationNetwork(graph,width);
+    const sized=host as DomElement & {clientWidth?:number; clientHeight?:number};
+    const width=sized.clientWidth??900;
+    // 把容器高度也传进去：节点在网络框里居中，而不是贴在左上角。
+    const layout=layoutRecommendationNetwork(graph,width,sized.clientHeight);
     host.replaceChildren();detail.replaceChildren();picker?.replaceChildren();
     for(const node of graph.nodes){const option=createElement(doc,'option',{text:`${node.selected?'已选':'候选'} · ${node.year??'年份未知'} · ${node.title}`});option.value=node.id;picker?.append(option);}
     if(picker)picker.value=activeId??'';
     if(!graph.nodes.length){host.append(createElement(doc,'p',{text:'请先选择文献，再发现关联文献。'}));return;}
-    const svg=svgElement('svg',{viewBox:`0 0 ${layout.width} ${layout.height}`,width:layout.width,height:layout.height,class:'citation-map',role:'group','aria-label':'引文网络：高被引的已选文献在中心，节点面积为对数缩放的被引量，徽标为关联的已选篇数'});
+    const svg=svgElement('svg',{viewBox:`0 0 ${layout.width} ${layout.height}`,width:layout.width,height:layout.height,class:'citation-map',role:'group',style:'display:block','aria-label':'引文网络：高被引的已选文献在中心，节点面积为对数缩放的被引量，徽标为关联的已选篇数'});
     const defs=svgElement('defs',{}),marker=svgElement('marker',{id:'network-arrow',viewBox:'0 -4 8 8',refX:7,markerWidth:5,markerHeight:5,orient:'auto'});
     marker.append(svgElement('path',{d:'M0,-3L7,0L0,3',fill:'currentColor'}));defs.append(marker);svg.append(defs);
     const positions=new Map(layout.nodes.map(n=>[n.id,n]));
@@ -138,36 +143,106 @@ export function createNetworkView(
     const popup = createElement(doc, 'div', { className: `library-popup${pickerOpen ? ' is-open' : ''}` });
     popup.setAttribute('role', 'listbox');
     popup.hidden = !pickerOpen;
+    // ?????????????????????????
+    if (!collapsedReady) {
+      collapsedReady = true;
+      // 默认只展开「当前目标所在的一条路」：当前文库 + 当前收藏夹的祖先链。
+      const keepOpen = new Set<string>(['library:' + String(current?.libraryId ?? '')]);
+      let cursorKey = current?.collectionKey ?? null;
+      while (cursorKey) {
+        keepOpen.add(cursorKey);
+        const parent = collections.find(entry => entry.collectionKey === cursorKey)?.parentKey ?? null;
+        cursorKey = parent;
+      }
+      for (const entry of collections) {
+        const branch = entry.collectionKey;
+        if (!keepOpen.has(branch)) continue;
+        const kids = collections.filter(child => child.parentKey === branch);
+        if (!kids.length) continue;
+        // 父收藏夹默认展开；其余层级收起。
+      }
+      for (const library of libraries) {
+        if (`library:${library.libraryId}` !== `library:${String(current?.libraryId ?? '')}`) collapsed.add(`library:${library.libraryId}`);
+      }
+      for (const entry of collections) {
+        const isOnPath = keepOpen.has(entry.collectionKey);
+        const hasKids = collections.some(child => child.parentKey === entry.collectionKey);
+        if (hasKids && !isOnPath) collapsed.add(entry.collectionKey);
+      }
+    }
     for (const choice of choices) {
+      const branchId = choice.kind === 'library' ? `library:${choice.libraryId}` : choice.collectionKey!;
+      // ??????????????
+      let ancestor: string | null = choice.kind === 'library' ? null : (choice.parentKey ?? `library:${choice.libraryId}`);
+      let hiddenByParent = false;
+      while (ancestor) {
+        if (collapsed.has(ancestor)) { hiddenByParent = true; break; }
+        const parent = collections.find(entry => entry.collectionKey === ancestor);
+        ancestor = parent ? (parent.parentKey ?? `library:${parent.libraryId}`) : (ancestor.startsWith('library:') ? null : `library:${choice.libraryId}`);
+      }
+      if (hiddenByParent) continue;
+
       const isSelected = matchesTarget(choice, target);
-      const option = createElement(doc, 'div', {
-        className: `library-item${isSelected ? ' is-selected' : ''}${choice.kind === 'collection' ? ' is-collection' : ''}`,
-        text: choice.label,
+      const isCollapsed = collapsed.has(branchId);
+      const row = createElement(doc, 'div', {
+        className: `library-item${isSelected ? ' is-selected' : ''}${choice.kind === 'collection' ? ' is-collection' : ' is-library'}${choice.hasChildren ? ' has-children' : ''}`,
       });
-      option.setAttribute('role', 'option');
-      option.setAttribute('tabindex', '0');
-      option.setAttribute('aria-selected', String(isSelected));
-      option.setAttribute('data-kind', choice.kind);
-      option.setAttribute('data-library-id', String(choice.libraryId ?? ''));
-      if (choice.collectionKey) option.setAttribute('data-collection-key', choice.collectionKey);
+      row.setAttribute('role', 'treeitem');
+      row.setAttribute('data-kind', choice.kind);
+      row.setAttribute('data-depth', String(choice.depth));
+      row.setAttribute('data-library-id', String(choice.libraryId ?? ''));
+      if (choice.collectionKey) row.setAttribute('data-collection-key', choice.collectionKey);
+      // ??????
+      const indent = 6 + choice.depth * 14;
+      row.setAttribute('style', `padding-left:${indent}px`);
+      if (choice.hasChildren) {
+        const toggle = createElement(doc, 'span', {
+          className: 'library-toggle',
+          text: isCollapsed ? '?' : '?',
+          title: isCollapsed ? '??' : '??',
+        });
+        toggle.setAttribute('role', 'button');
+        toggle.setAttribute('aria-expanded', String(!isCollapsed));
+        toggle.addEventListener('click', (event) => {
+          event.stopPropagation?.();
+          if (collapsed.has(branchId)) collapsed.delete(branchId); else collapsed.add(branchId);
+          render();
+        });
+        row.append(toggle);
+      } else {
+        const spacer = createElement(doc, 'span', { className: 'library-toggle is-blank', text: '' });
+        row.append(spacer);
+      }
+      row.append(createElement(doc, 'span', { className: 'library-label', text: choice.label, title: choice.label }));
+      row.setAttribute('tabindex', '0');
+      row.setAttribute('aria-selected', String(isSelected));
       const choose = (): void => {
         target = { libraryId: choice.libraryId, collectionKey: choice.collectionKey };
+        if (choice.hasChildren && collapsed.has(branchId)) collapsed.delete(branchId);
         pickerOpen = false;
         render();
       };
-      option.addEventListener('click', choose);
-      option.addEventListener('keydown', (event) => {
+      row.addEventListener('click', choose);
+      row.addEventListener('keydown', (event) => {
         if (event.key !== 'Enter' && event.key !== ' ') return;
         event.preventDefault?.();
         choose();
       });
-      popup.append(option);
+      popup.append(row);
     }
     picker.append(trigger, popup);
     actions.append(picker);
   }
 
-  type TargetChoice = { kind: 'library' | 'collection'; libraryId: number | null; collectionKey: string | null; label: string };
+  type TargetChoice = {
+    kind: 'library' | 'collection';
+    libraryId: number | null;
+    collectionKey: string | null;
+    label: string;
+    depth: number;
+    parentKey: string | null;
+    hasChildren: boolean;
+  };
 
   /** 打开窗口时的目标：优先当前收藏夹，其次当前文库。 */
   function defaultTarget(): { libraryId: number | null; collectionKey: string | null } {
@@ -179,23 +254,40 @@ export function createNetworkView(
   const matchesTarget = (choice: TargetChoice, current: { libraryId: number | null; collectionKey: string | null } | undefined): boolean =>
     Boolean(current) && choice.libraryId === current!.libraryId && (choice.collectionKey ?? null) === (current!.collectionKey ?? null);
 
-  /** 下拉选项：先是文库（只入库），再是该文库的全部收藏夹；列表为空时给一项兜底。 */
+  /**
+   * 下拉选项：每个文库一个可折叠的分组，里面按收藏夹的树状结构层层缩进。
+   *
+   * 之前把所有收藏夹平铺成一列，层级关系丢失；现在每个父收藏夹前面有一个展开/收起按钮。
+   */
   function targetChoices(): TargetChoice[] {
-    const choices: TargetChoice[] = libraries.map(entry => ({
-      kind: 'library', libraryId: entry.libraryId, collectionKey: null, label: `文献库：${entry.name}`,
-    }));
-    for (const entry of collections) {
-      const libraryName = libraries.find(library => library.libraryId === entry.libraryId)?.name;
-      choices.push({
-        kind: 'collection',
-        libraryId: entry.libraryId,
-        collectionKey: entry.collectionKey,
-        label: `收藏夹：${entry.name}${libraryName && libraries.length > 1 ? `（${libraryName}）` : ''}`,
-      });
+    if (!libraries.length && !collections.length) {
+      return [{ kind: 'library', libraryId: defaultLibraryId(), collectionKey: null, label: '当前文献库', depth: 0, parentKey: null, hasChildren: false }];
     }
-    if (!choices.length) {
-      const fallback = defaultLibraryId();
-      choices.push({ kind: 'library', libraryId: fallback, collectionKey: null, label: '当前文献库' });
+    const choices: TargetChoice[] = [];
+    for (const library of libraries) {
+      const own = collections.filter(entry => entry.libraryId === library.libraryId);
+      choices.push({
+        kind: 'library', libraryId: library.libraryId, collectionKey: null,
+        label: `文献库：${library.name}`, depth: 0, parentKey: null, hasChildren: own.length > 0,
+      });
+      const childrenOf = (parentKey: string | null): typeof own =>
+        own.filter(entry => (entry.parentKey ?? null) === parentKey);
+      const walk = (parentKey: string | null, depth: number): void => {
+        for (const entry of childrenOf(parentKey)) {
+          const kids = childrenOf(entry.collectionKey);
+          choices.push({
+            kind: 'collection',
+            libraryId: entry.libraryId,
+            collectionKey: entry.collectionKey,
+            label: entry.name,
+            depth,
+            parentKey,
+            hasChildren: kids.length > 0,
+          });
+          walk(entry.collectionKey, depth + 1);
+        }
+      };
+      walk(null, 1);
     }
     return choices;
   }

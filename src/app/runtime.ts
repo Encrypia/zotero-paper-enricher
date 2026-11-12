@@ -55,6 +55,8 @@ export interface RuntimeCollection {
   key: string;
   libraryID: number;
   name: string;
+  /** ???????? false????????????????? */
+  parentID?: number | false;
   /** 已核对：`getChildItems(asIDs, includeTrashed)`；第二参数是“含回收站”，不是子收藏夹。 */
   getChildItems(asIDs?: boolean, includeTrashed?: boolean): Promise<number[]>;
   /** 已核对：`getChildCollections(asIDs, includeTrashed)`。 */

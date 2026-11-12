@@ -78,6 +78,59 @@ test('打开就选中第一篇推荐，文献库下拉总有选项',async()=>{
   controller.dispose();
 });
 
+test('网络内容在画布里居中，不贴左上角',()=>{
+  const graph=buildRecommendationNetwork({seeds:[seed('S1')],visibleCount:2,candidates:[
+    candidate({key:'A',work:createWorkIdentity({doi:'10.1000/a',title:'A',year:2022})}),
+    candidate({key:'B',work:createWorkIdentity({doi:'10.1000/b',title:'B',year:2022})}),
+  ]});
+  const layout=layoutRecommendationNetwork(graph,1000,600);
+  const center=layout.nodes.find(node=>node.selected)!;
+  assert.ok(Math.abs(center.x-500)<2,`中心节点应在水平中间，实际 ${center.x}`);
+  assert.ok(Math.abs(center.y-300)<2,`中心节点应在垂直中间，实际 ${center.y}`);
+  const minX=Math.min(...layout.nodes.map(node=>node.x-node.radius));
+  assert.ok(minX>200,`内容不应贴在左边，实际最小 x=${minX}`);
+  assert.equal(layout.height,600,'高度跟容器一致');
+});
+
+test('导入下拉按收藏夹树折叠，点箭头才展开子项',async()=>{
+  const doc=new FakeDocument();
+  for(const id of ['citation-network','network-detail','import-actions','network-selection'])doc.addElement(id);
+  const {services}=createMockServices();
+  services.recommendations.recommend=async()=>succeeded([{work:createWorkIdentity({doi:'10.1000/z',title:'Z',year:2024}),rank:1,totalScore:0,scoreParts:[{name:'cited_by',weight:1,rawValue:5,normalizedValue:1}],reasons:[],algorithmVersion:'test',missingData:[],coverageNotes:[],statusFlags:[]}],fixtureProvenance());
+  const controller=createRecommendController({services,preferences:createMemoryPreferenceStore()});
+  controller.setContext({collection:{libraryId:1,collectionKey:'ROOT'},seeds:[{item:seed('S1').item}]});
+  const view=createNetworkView(doc.asDomDocument(),controller,{
+    libraries:[{libraryId:1,name:'My Library'}],
+    collections:[
+      {libraryId:1,collectionKey:'ROOT',name:'根目录',parentKey:null},
+      {libraryId:1,collectionKey:'CHILD1',name:'子目录1',parentKey:'ROOT'},
+      {libraryId:1,collectionKey:'CHILD2',name:'子目录2',parentKey:'ROOT'},
+      {libraryId:1,collectionKey:'OTHER',name:'另一个顶层',parentKey:null},
+    ],
+    currentLibraryId:1,
+  });
+  await controller.run();view.render();
+  const actions=doc.getElementById('import-actions')!;
+  actions.findAll(node=>node.className==='library-trigger')[0]!.fire('click');
+  const rows=()=>actions.findAll(node=>node.className.includes('library-item'));
+  const labels=()=>rows().map(row=>row.findAll(node=>node.className==='library-label')[0]?.textContent);
+  // 默认展开当前收藏夹所在的分支，子项可见。
+  assert.ok(labels().includes('根目录'),'当前分支要显示');
+  assert.ok(labels().includes('子目录1'),'当前分支的子项要显示');
+  // 另一个顶层分支应收起（子项不出现）。
+  assert.ok(labels().includes('另一个顶层'));
+  // 点根目录的折叠箭头 → 子项隐藏。
+  const rootRow=rows().find(row=>String(row.getAttribute('data-collection-key'))==='ROOT')!;
+  const toggle=rootRow.findAll(node=>node.className.includes('library-toggle'))[0]!;
+  toggle.fire('click');
+  assert.equal(labels().includes('子目录1'),false,'收起后子项不显示');
+  // 再点一次展开。
+  const rootRow2=rows().find(row=>String(row.getAttribute('data-collection-key'))==='ROOT')!;
+  rootRow2.findAll(node=>node.className.includes('library-toggle'))[0]!.fire('click');
+  assert.ok(labels().includes('子目录1'),'展开后子项回来');
+  controller.dispose();
+});
+
 test('热门（Top）期刊候选标记 is-hot，其余候选为蓝色',()=>{
   const hot=candidate({key:'HOT',work:createWorkIdentity({doi:'10.1000/hot',title:'热门期刊',year:2022}),reasonFacts:[{kind:'top_journal',direction:null,count:null,relatedItemKeys:[]}]});
   const plain=candidate({key:'PLAIN',work:createWorkIdentity({doi:'10.1000/plain',title:'普通期刊',year:2022}),reasonFacts:[]});

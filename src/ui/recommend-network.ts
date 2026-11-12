@@ -164,8 +164,9 @@ function hexToPixel(slot: HexSlot, spacing: number): { x: number; y: number } {
  * 每个节点占一个蜂窝格位，所以任意两点的间距一致，形成等距的六边形蜂窝，
  * 不再出现「一篇在圆心、其余挤成一圈」的放射图。格位间距为「2×最大半径 + 8px」的 1.5 倍。
  */
-export function layoutRecommendationNetwork(graph:RecommendationNetwork, availableWidth:number):NetworkLayout {
+export function layoutRecommendationNetwork(graph:RecommendationNetwork, availableWidth:number, availableHeight?:number):NetworkLayout {
   const width=Math.max(320,availableWidth);
+  const boxHeight=Number.isFinite(availableHeight) && (availableHeight??0) > 0 ? Math.max(220, Math.floor(availableHeight!)) : null;
   const positioned = graph.nodes.map(node => ({
     node,
     heat: heatScore(node.citationCount),
@@ -213,8 +214,10 @@ export function layoutRecommendationNetwork(graph:RecommendationNetwork, availab
     spacing = Math.max(minSpacing, spacing - 2);
   }
   const box = fit(spacing);
-  const offsetX = margin - box.minX;
-  const offsetY = margin - box.minY;
+  const spanY = box.maxY - box.minY;
+  // 居中：让最重要的那个节点落在画布正中（包围盒不对称时不会偏）。
+  const offsetX = width / 2 - hexToPixel(slots[0]!, spacing).x;
+  const offsetY = (boxHeight ?? Math.max(220, spanY + margin * 2)) / 2 - hexToPixel(slots[0]!, spacing).y;
   const nodes: PositionedNode[] = ordered.map((entry, index) => {
     const slot = slots[index]!;
     const { x, y } = hexToPixel(slot, spacing);
@@ -228,7 +231,7 @@ export function layoutRecommendationNetwork(graph:RecommendationNetwork, availab
       ring: slot.ring,
     };
   });
-  const height = Math.max(220, box.maxY - box.minY + margin * 2);
+  const height = boxHeight ?? Math.max(220, spanY + margin * 2);
   const centerNode = nodes[0]!;
   return { nodes, width, height, center: { x: centerNode.x, y: centerNode.y } };
 }

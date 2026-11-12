@@ -1,0 +1,49 @@
+<?xml version="1.0"?>
+<html class="pe-plugin-window" xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<title>期刊列表</title>
+<link rel="stylesheet" href="chrome://paper-enricher/content/controls.css"/>
+<style>
+:root{color-scheme:light dark}
+html{height:100%;overflow:hidden}
+body{box-sizing:border-box;height:100%;display:flex;flex-direction:column;gap:8px;margin:0;padding:12px;font:message-box;background:Canvas;color:CanvasText}
+#title{margin:0;font-size:1em;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.toolbar{display:flex;gap:8px}
+.list{flex:1;min-height:0;overflow:auto}
+table{width:100%;table-layout:fixed;border-collapse:collapse}
+th{position:sticky;top:0;text-align:left}
+th:nth-child(1){width:44px}
+th:nth-child(4){width:60px}
+td{vertical-align:top}
+td input{box-sizing:border-box;width:100%;font:inherit;color:inherit;background:Canvas;border:1px solid ButtonBorder;padding:2px}
+.journal-cell{position:relative}
+.journal-suggest{position:absolute;left:0;right:0;top:100%;z-index:5;max-height:198px;overflow-y:auto;background:Canvas;border:1px solid ButtonBorder;border-radius:4px;box-shadow:0 2px 6px rgba(0,0,0,.25)}
+.journal-suggest[hidden]{display:none}
+.journal-option{padding:2px 6px;line-height:18px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.journal-option:hover,.journal-option.active{background:color-mix(in srgb,CanvasText 12%,Canvas)}
+.journal-option .journal-option-meta{color:GrayText;font-size:.85em;margin-left:6px}
+.journal-empty{padding:3px 6px;line-height:18px;color:GrayText;white-space:nowrap}
+.readonly{display:block;padding:2px 4px;color:CanvasText}
+.muted{color:GrayText}
+#status{margin:0;color:GrayText}
+#status:empty{display:none}
+</style>
+</head>
+<body>
+<div id="heading"></div>
+<h1 id="title"></h1>
+<div class="toolbar">
+<button id="save" type="button">保存</button>
+<button id="close" type="button">关闭</button>
+</div>
+<div class="list">
+<table>
+<thead id="head"></thead>
+<tbody id="rows"></tbody>
+</table>
+</div>
+<p id="status" role="status"></p>
+<script src="chrome://paper-enricher/content/journal-list-window.js"></script>
+</body>
+</html>

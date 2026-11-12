@@ -3,6 +3,7 @@ import { SCAN_COLUMNS, columnEnabled, type ScanColumn, type ScanItemRoute } from
 import { selectedMetrics, selectedAffiliation } from './scan-columns.js';
 import { CONTRACTS_VERSION } from '../contracts/version.js';
 import type { CitationDirection, CitationBudget } from '../contracts/citations.js';
+import type { WorkIdentity } from '../contracts/identity.js';
 import type { JobContext, JobProgress } from '../contracts/jobs.js';
 import type { ItemRef } from '../contracts/identity.js';
 import type { JobLogger } from '../contracts/logging.js';
@@ -54,6 +55,7 @@ export interface ScanControllerOptions {
   orderReferenceList?:ServiceMap['citations']['fetchEdges'];
   sortReferences?:(item:ItemRef,ctx:JobContext,direction?:CitationDirection,sorting?:boolean)=>Promise<{ok:boolean;message:string}>;
   editAffiliations?:(item:ItemRef,kind:'country'|'institution',ctx:JobContext)=>Promise<{ok:boolean;message:string}>;
+  editJournals?:(item:ItemRef,identity:WorkIdentity|null,ctx:JobContext)=>Promise<{ok:boolean;message:string}>;
   readPdfVerified?:(item:ItemRef)=>Promise<boolean>;
   readPdfIssue?:(item:ItemRef)=>Promise<import('./types.js').PdfIdentityIssue|null>;
   resolvePdfIssue?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;createdItems?:ItemRef[]}>;
@@ -93,6 +95,8 @@ export interface ScanControllerOptions {
 export interface ScanController {
   sortReferences(item:ItemRef,direction?:CitationDirection,sorting?:boolean):Promise<{ok:boolean;message:string}>;
   editAffiliations(item:ItemRef,kind:'country'|'institution'):Promise<{ok:boolean;message:string}>;
+  /** 打开期刊二级窗口：可搜索库内期刊，分区与 IF 只读。 */
+  editJournals(item:ItemRef):Promise<{ok:boolean;message:string}>;
   resolvePdfIssue(item:ItemRef):Promise<{ok:boolean;message:string;createdItems?:ItemRef[]}>;
   importLocalPdf(item:ItemRef):Promise<{ok:boolean;message:string}>;
   refreshFulltext(item:ItemRef,message:string):Promise<void>;
@@ -692,7 +696,20 @@ export function createScanController(options: ScanControllerOptions): ScanContro
       }catch(error){return{ok:false,message:sanitizeForUser(String(error))}}
       finally{controller=null;dispatch({type:'reference_sort_finished',phase,progress})}
     },
-    async sortReferences(item,direction='references',sorting=false){
+    async editJournals(item){
+   if(disposed||resolvingPdf||['running','scanning','cancelling'].includes(state.phase))return{ok:false,message:'?????????????'};
+   if(!options.editJournals)return{ok:false,message:'?????????'};
+   const phase=state.phase,progress=state.progress,key=itemKeyOf(item),row=state.rows.find(value=>itemKeyOf(value.item)===key);
+   controller=new AbortController();
+   const ctx=makeContext(`pe-journal-edit-${++jobCounter}`,controller.signal);
+   dispatch({type:'reference_sort_started',key,label:labelOf(item)??key,activity:'????'});
+   try{
+    const result=await options.editJournals(item,row?.identity?.value??null,ctx);
+    return result;
+   }catch(error){return{ok:false,message:sanitizeForUser(String(error))}}
+   finally{controller=null;dispatch({type:'reference_sort_finished',phase,progress})}
+   },
+   async sortReferences(item,direction='references',sorting=false){
       if(disposed||resolvingPdf||['running','scanning','cancelling'].includes(state.phase))return{ok:false,message:'请先停止当前任务再排序'};
       if(!options.sortReferences)return{ok:false,message:'手动排序入口不可用'};
       const phase=state.phase,progress=state.progress,key=itemKeyOf(item);
