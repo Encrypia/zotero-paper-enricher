@@ -104,7 +104,7 @@ export function createManualJournalList(
           try {
             const chosen = input.find(row => row.journalKey);
             if (!chosen) return { ok: false, message: '请从下拉列表里选择一个库内期刊' };
-            if (!storage.extra) return { ok: false, message: '???????????????????' };
+            if (!storage.extra) return { ok: false, message: '条目的额外字段不可用，无法记录期刊绑定' };
             const written = await storage.extra.writeExtraLine(item, 'pe-journal', chosen.journalKey!, 'overwrite', ctx);
             if (!written.value || !['written', 'skipped'].includes(written.value.status)) {
               return { ok: false, message: written.error?.message ?? written.value?.reason ?? '未能写入期刊绑定' };

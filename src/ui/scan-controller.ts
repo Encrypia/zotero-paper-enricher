@@ -697,12 +697,12 @@ export function createScanController(options: ScanControllerOptions): ScanContro
       finally{controller=null;dispatch({type:'reference_sort_finished',phase,progress})}
     },
     async editJournals(item){
-   if(disposed||resolvingPdf||['running','scanning','cancelling'].includes(state.phase))return{ok:false,message:'?????????????'};
-   if(!options.editJournals)return{ok:false,message:'?????????'};
+   if(disposed||resolvingPdf||['running','scanning','cancelling'].includes(state.phase))return{ok:false,message:'请先停止当前任务再编辑期刊'};
+   if(!options.editJournals)return{ok:false,message:'期刊编辑入口不可用'};
    const phase=state.phase,progress=state.progress,key=itemKeyOf(item),row=state.rows.find(value=>itemKeyOf(value.item)===key);
    controller=new AbortController();
    const ctx=makeContext(`pe-journal-edit-${++jobCounter}`,controller.signal);
-   dispatch({type:'reference_sort_started',key,label:labelOf(item)??key,activity:'????'});
+   dispatch({type:'reference_sort_started',key,label:labelOf(item)??key,activity:'期刊列表'});
    try{
     const result=await options.editJournals(item,row?.identity?.value??null,ctx);
     return result;

@@ -124,10 +124,27 @@ test('导入下拉按收藏夹树折叠，点箭头才展开子项',async()=>{
   const toggle=rootRow.findAll(node=>node.className.includes('library-toggle'))[0]!;
   toggle.fire('click');
   assert.equal(labels().includes('子目录1'),false,'收起后子项不显示');
+  // 折叠箭头不能是乱码问号：收起时是 ▸，展开时是 ▾（重画后重新取）。
+  const rootToggleAfter=()=>rows().find(row=>String(row.getAttribute('data-collection-key'))==='ROOT')!
+    .findAll(node=>node.className.includes('library-toggle'))[0]!;
+  assert.equal(rootToggleAfter().textContent, '▸', '收起时显示 ▸');
   // 再点一次展开。
   const rootRow2=rows().find(row=>String(row.getAttribute('data-collection-key'))==='ROOT')!;
-  rootRow2.findAll(node=>node.className.includes('library-toggle'))[0]!.fire('click');
+  const toggle2=rootRow2.findAll(node=>node.className.includes('library-toggle'))[0]!;
+  assert.equal(toggle2.textContent, '▸', '展开前仍是 ▸');
+  toggle2.fire('click');
+  assert.equal(rootToggleAfter().textContent, '▾', '展开后变 ▾');
   assert.ok(labels().includes('子目录1'),'展开后子项回来');
+
+  // 点有子项的分支行：选中它但不收起下拉。
+  const branchRow=rows().find(row=>String(row.getAttribute('data-collection-key'))==='ROOT')!;
+  branchRow.fire('click');
+  assert.ok(actions.findAll(node=>node.className.includes('library-popup'))[0]!.hidden===false,'点分支不收起下拉');
+  assert.ok(labels().includes('子目录1'),'子项仍然可见');
+  // 点叶子项才收起。
+  const leafRow=rows().find(row=>String(row.getAttribute('data-collection-key'))==='CHILD2')!;
+  leafRow.fire('click');
+  assert.equal(actions.findAll(node=>node.className.includes('library-popup'))[0]!.hidden,true,'点叶子后收起下拉');
   controller.dispose();
 });
 

@@ -1,5 +1,15 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-12：0.4.21 期刊窗口接线修复 + 折叠树 UX
+
+- **期刊窗口打不开**：`windows/scan.ts` 只加了 `editJournals` 的类型声明，漏了传进 `createScanController`，
+  于是点击只返回「期刊编辑入口不可用」写进 title。已补 `editJournals: args?.editJournals`；
+  该段被写坏的中文提示（编辑期刊相关）一并修正。
+- **折叠图标变问号**：`dom/recommend-network.ts` 的 `▸/▾` 曾被写成 `?`；已恢复（收起 ▸ / 展开 ▾）。
+- **点分支不再收起下拉**：`choose()` 里对 `hasChildren` 的行只选中 + 展开、保持 `pickerOpen`；
+  叶子行才收起下拉。箭头点击仍只切换折叠。
+- 验证：全量 1608 通过 / 6 失败（既有基线）；scan-window 新增期刊格点击用例，recommend-network 补图标与点击行为断言。
+
 ## 2026-11-12：0.4.20 网络居中 + 收藏夹树 + 期刊二级窗口
 
 - **网络居中**：`layoutRecommendationNetwork(graph, width, height?)` 新增容器高度；

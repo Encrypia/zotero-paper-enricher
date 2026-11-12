@@ -73,6 +73,7 @@ if (!services) {
     readPdfVerified:args?.readPdfVerified,
     sortReferences:args?.sortReferences,
     editAffiliations:args?.editAffiliations,
+    editJournals:args?.editJournals,
     readPdfIssue:args?.readPdfIssue,
     resolvePdfIssue:args?.resolvePdfIssue,
     refreshLocalFacts: args?.refreshLocalFacts,

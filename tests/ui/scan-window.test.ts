@@ -856,6 +856,19 @@ it('Connector保存通知只刷新原行的全文状态，不触发重新补全'
  assert.ok(node(doc,'rows').children[0]!.children[4]!.findAll(el=>el.textContent==='8 页*').length);assert.equal(controller.state.phase,phase);dispose();
 });
 
+it('期刊名称格也可点，打开期刊二级窗口',async()=>{
+ const opened:string[]=[];const {doc,controller,dispose}=setup({controller:{editJournals:async(_item)=>{opened.push('journal');return{ok:false,message:'closed'}}}});
+ await controller.refreshLocal();
+ const row=node(doc,'rows').children[0]!;
+ const cell=Array.from(row.children).find(child=>child.getAttribute('data-edit-kind')==='journal')!;
+ assert.ok(cell,'期刊名称格应带 data-edit-kind=journal');
+ assert.equal(cell.getAttribute('role'),'button','期刊名称格可点');
+ cell.fire('click');
+ for(let n=0;n<20&&controller.state.phase==='scanning';n++)await new Promise(r=>setTimeout(r,0));
+ assert.deepEqual(opened,['journal'],'点一下就打开期刊窗口');
+ dispose();
+});
+
 it('被引、文献、国家、机构格打开专用列表，不展开通用详情',async()=>{
  const opened:string[]=[];const {doc,controller,dispose}=setup({controller:{sortReferences:async(_item,_ctx,direction)=>{opened.push(direction??'references');return{ok:false,message:'closed'}},editAffiliations:async(_item,kind)=>{opened.push(kind);return{ok:false,message:'closed'}}}});await controller.refreshLocal();
  for(const index of [5,6,9,10]){const row=node(doc,'rows').children[0]!;assert.equal(row.children[index]!.getAttribute('role'),'button');row.children[index]!.fire('click');for(let n=0;n<20&&controller.state.phase==='scanning';n++)await new Promise(r=>setTimeout(r,0));assert.notEqual(node(doc,'rows').children[0]!.getAttribute('data-expanded'),'true')}

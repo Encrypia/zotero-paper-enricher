@@ -198,8 +198,8 @@ export function createNetworkView(
       if (choice.hasChildren) {
         const toggle = createElement(doc, 'span', {
           className: 'library-toggle',
-          text: isCollapsed ? '?' : '?',
-          title: isCollapsed ? '??' : '??',
+          text: isCollapsed ? '▸' : '▾',
+          title: isCollapsed ? '展开' : '收起',
         });
         toggle.setAttribute('role', 'button');
         toggle.setAttribute('aria-expanded', String(!isCollapsed));
@@ -218,7 +218,12 @@ export function createNetworkView(
       row.setAttribute('aria-selected', String(isSelected));
       const choose = (): void => {
         target = { libraryId: choice.libraryId, collectionKey: choice.collectionKey };
-        if (choice.hasChildren && collapsed.has(branchId)) collapsed.delete(branchId);
+        // 点有子项的分支：选中它、顺便展开，但**不收起下拉**，方便继续往里挑。
+        if (choice.hasChildren) {
+          collapsed.delete(branchId);
+          render();
+          return;
+        }
         pickerOpen = false;
         render();
       };
