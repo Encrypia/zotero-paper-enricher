@@ -365,6 +365,15 @@ function readWeights(prefs: PrefAccess): Partial<Record<RecommendationScoreName,
  */
 const STARTUP_SYNC_LIMIT_MS = 4000;
 
+/** 条目作用域记录的 key 就是 `库ID/条目键`；引文/期刊记录不属于单条条目，返回 null。 */
+function itemRefFromRecordKey(key: string): import('../contracts/identity.js').ItemRef | null {
+  const match = /^(\d+)\/([A-Za-z0-9]{1,32})$/.exec(key.trim());
+  if (!match) return null;
+  const libraryId = Number(match[1]);
+  if (!Number.isInteger(libraryId) || libraryId <= 0) return null;
+  return { libraryId, itemKey: match[2]! };
+}
+
 export function createPaperEnricherApp(options: CompositionOptions): PaperEnricherApp {
   const zotero = options.zotero;
   assertRuntimeCapabilities(zotero);
@@ -406,6 +415,9 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
           // 摘要正文写在 abstractNote 字段里（Zotero 自己同步），笔记里不存 → 变更后无需推送。
           // 其它记录把 {kind,key} 交给同步层：只重建受影响的那条笔记，不再全库重算。
           if (record.kind !== 'abstract') noteSyncRef?.schedule(undefined, { kind: record.kind, key: record.key });
+          // 只有插件真正写过数据的条目才重算列值（浏览文库不会触发任何读取）。
+          const ref = itemRefFromRecordKey(record.key);
+          if (ref) itemColumns.invalidate([ref]);
           return result;
         };
       }
@@ -1076,7 +1088,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
             if (prefs.get('noteSync.legacyStateCleared') !== true) {
               const removed = await cleanupLegacySyncState();
               prefs.set('noteSync.legacyStateCleared', true);
-              logger.info('???????????', { removed, ms: clock() - startedAt });
+              logger.info('已清理历史遗留的同步状态', { removed, ms: clock() - startedAt });
             }
             if (prefs.get('noteSync.orphansPurged') !== true) {
               const purged = await noteSync.purgeOrphans();
@@ -1120,12 +1132,28 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       // 条目被彻底删除（含"合并重复条目"）后，清理它留下的无归属记录。
       if (!options.inMemory) {
         const notifier = (zotero as unknown as {
-          Notifier?: { registerObserver?(observer: { notify(event: string, type: string): void }, types: string[]): unknown };
+          Notifier?: {
+        registerObserver?(
+          observer: { notify(event: string, type: string, ids?: unknown, extraData?: unknown): void },
+          types: string[],
+        ): unknown;
+      };
         }).Notifier;
         try {
           notifier?.registerObserver?.({
-            notify(event, type) {
+            notify(event, type, ids) {
               if (type !== 'item') return;
+              // 新增条目：先清掉它的列值缓存（不主动读取），等插件真正处理时再算。
+              if (event === 'add') {
+                const refs = [];
+                for (const id of Array.isArray(ids) ? ids : []) {
+                  const item = typeof id === 'number' ? zotero.Items?.get?.(id) : null;
+                  if (item && typeof item.libraryID === 'number') {
+                    refs.push({ libraryId: item.libraryID, itemKey: String(item.key) });
+                  }
+                }
+                if (refs.length) itemColumns.invalidate(refs);
+              }
               // 条目新增/删除/移入回收站都会让条目索引过期：先失效，再按需清理无归属记录。
               noteSyncRef?.invalidateIndex?.();
               // 回收站（trash）保留数据，只有彻底删除（delete / erase）才清理。
@@ -1149,6 +1177,11 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
       // 撤销快照/审计日志清理放到界面起来之后再做：它要整份读写 store，不能挤在启动路径上。
       if (typeof setTimeout === 'function') {
         setTimeout(() => {
+          // 只按天清理：整份 store 读写在启动阶段代价太高，一天一次足够。
+          const last = prefs.get('retention.lastPruned');
+          const lastAt = typeof last === 'string' ? Date.parse(last) : Number.NaN;
+          if (Number.isFinite(lastAt) && Date.now() - lastAt < 24 * 60 * 60 * 1000) return;
+          prefs.set('retention.lastPruned', now());
           void pruneExpiredHistory({ backend, now, logger: logger.child('retention') });
         }, 3000).unref?.();
         // 笔记同步同样放到界面之后：首次要写上千条笔记，不能挡启动。

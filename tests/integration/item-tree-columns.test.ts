@@ -65,7 +65,6 @@ function setup(withApi = true) {
     logger: createNullLogger(),
     pluginID: 'paper-enricher@local.research',
     createContext: (jobId) => createMockJobContext({ jobId }),
-    ttlMs: 60_000,
   });
   return { handle, columns, mock, counters };
 }
@@ -259,7 +258,6 @@ describe('条目列表自定义列', () => {
       logger: createNullLogger(),
       pluginID: 'paper-enricher@local.research',
       createContext: (jobId) => createMockJobContext({ jobId }),
-      ttlMs: 60_000,
     });
     handle.register();
     columns.get('peNote')!.dataProvider(item('NOVIEW'), 'peNote');

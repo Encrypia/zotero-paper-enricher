@@ -1,5 +1,21 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-12：0.4.22 插件按需运行（性能）
+
+- **根因**：`item-tree-columns` 的 `dataProvider` 原先「同步取，取不到就当场读」，而 `loadValues()`
+  一次读 8 类记录（机构/简记/额外字段/关键词/指标/设置/身份/两向引文）。Zotero 每个可见单元格问一次，
+  于是浏览几千条的文库 = 滚动中上万次记录读取，这是「Zotero 经常无响应」的主因。
+- **改法**：`dataProvider` 改为纯读缓存，未命中只 `enqueue`，永不读盘；新增 `pending`/`drain`/`queueDrain`，
+  每批 4 条、`setTimeout(0)` 让出，读完去抖重画可见行。`invalidate(items)` 传条目时入队加载，
+  不传时只清缓存（可见行下次渲染按需取数）。
+- **失效入口**：`putRecord` 钩子（`itemRefFromRecordKey`）、Notifier `item/add`（按 `ids` 解析条目）、
+  `onItemSaved`、关键词词库 `onChanged`、`invalidateMetricColumns()`、设置里的「完整推送」。
+- **去掉 `ttlMs`**：缓存只按事件失效，避免滚动时集体过期重算。
+- `composition.ts`：`pruneExpiredHistory` 加 `retention.lastPruned` 门槛，24 小时内最多跑一次
+  （它要整份读写 store）。顺带修好一处被写坏的日志文案。
+- 验证：`tsc --noEmit` 通过；item-tree-columns + column-picker **14/14**；全量 **1614 项 / 1608 通过 / 6 失败**
+  （6 条为既有基线失败）。
+
 ## 2026-11-12：0.4.21 期刊窗口接线修复 + 折叠树 UX
 
 - **期刊窗口打不开**：`windows/scan.ts` 只加了 `editJournals` 的类型声明，漏了传进 `createScanController`，

@@ -25,7 +25,8 @@ import type { RuntimeItem, RuntimeMainWindow, RuntimeXulElement, RuntimeZotero }
  * - 命中缓存直接返回；
  * - 未命中时先返回空串，并在后台读取 storage（机构/简记/标签/已保存指标），
  *   完成后调用 `refreshColumns()` 让列表重画；
- * - 缓存按条目键失效，超过 TTL 后下一次取用时重新读取，写入后无需跨窗口通知。
+ * - 缓存按条目键失效：只有插件写过数据、新建条目或用户显式刷新时才重读，
+ *   浏览文库本身不产生任何读取。
  */
 export interface ItemTreeColumnOptions {
   zotero: RuntimeZotero;
@@ -35,15 +36,18 @@ export interface ItemTreeColumnOptions {
   createContext: (jobId: string) => JobContext;
   /** 插件资源根（例如 `chrome://paper-enricher/`），用于列菜单图标。 */
   iconBase?: string;
-  /** 缓存有效期；缺省 30 秒。 */
-  ttlMs?: number;
 }
 
 export interface ItemTreeColumnHandle {
   /** 注册全部列；Zotero 没有该 API 时返回 false。 */
   register(): boolean;
   unregister(): void;
-  /** 让这些条目（或全部）下次取用时重新读取。 */
+  /**
+   * 让这些条目的列值失效。
+   *
+   * 传条目时只重算这几条（写入钩子、新建条目、手动完整推送用）；不传时只清缓存，
+   * 可见行会在下一次渲染时按需重新取数。
+   */
   invalidate(items?: readonly ItemRef[]): void;
   /** 给主窗口挂列选择器装饰（把本插件的列收进专属子菜单）；返回解绑函数。 */
   attachWindow(window: RuntimeMainWindow): () => void;
@@ -117,7 +121,6 @@ function metricText(metrics: readonly JournalMetric[], template?: string | null)
 }
 
 export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeColumnHandle {
-  const ttlMs = Math.max(1000, options.ttlMs ?? 30_000);
   const cache = new Map<string, CacheEntry>();
   const registered: string[] = [];
   let refreshTimer: ReturnType<typeof setTimeout> | null = null;
@@ -252,34 +255,47 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
     return values;
   }
 
-  function entryFor(item: ItemRef): CacheEntry {
-    const key = itemKeyOf(item);
-    const existing = cache.get(key);
-    if (existing && Date.now() - existing.loadedAt < ttlMs) return existing;
-    const entry: CacheEntry = existing ?? { values: { ...EMPTY_VALUES }, loadedAt: 0, loading: false };
-    cache.set(key, entry);
-    if (!entry.loading) {
-      entry.loading = true;
-      void loadValues(item)
-        .then((values) => {
-          const current = cache.get(key);
-          if (current) {
-            current.values = values;
-            current.loadedAt = Date.now();
-            current.loading = false;
-          }
-          scheduleRefresh();
-        })
-        .catch(() => {
-          const current = cache.get(key);
-          if (current) {
-            current.loading = false;
-            current.loadedAt = Date.now();
-          }
-        });
-    }
-    return entry;
-  }
+  /** 待加载的条目（去重）：只有插件真正写过数据、或新建条目时才会进队。 */
+  const pending = new Map<string, ItemRef>();
+  let drainTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /**
+   * 按批加载待刷新条目的列值。
+   *
+   * 每批只读 4 条并让出一次事件循环，避免一次性读几百条记录。
+   */
+  const drain = (): void => {
+    drainTimer = null;
+    if (disposed) return;
+    const batch = [...pending.values()].slice(0, 4);
+    for (const item of batch) pending.delete(itemKeyOf(item));
+    void (async () => {
+      let changed = false;
+      for (const item of batch) {
+        const key = itemKeyOf(item);
+        try {
+          const values = await loadValues(item);
+          cache.set(key, { values, loadedAt: Date.now(), loading: false });
+          changed = true;
+        } catch {
+          // 读不到就留空，不重试
+        }
+      }
+      if (changed) scheduleRefresh();
+      if (pending.size) queueDrain();
+    })();
+  };
+
+  const queueDrain = (): void => {
+    if (disposed || drainTimer) return;
+    // 0ms 只是让出当前渲染：同一行的多个单元格会在同一轮里一起入队，天然去重。
+    drainTimer = setTimeout(drain, 0);
+  };
+
+  const enqueue = (item: ItemRef): void => {
+    pending.set(itemKeyOf(item), item);
+    queueDrain();
+  };
 
   return {
     register() {
@@ -313,8 +329,12 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
             dataProvider: (item: RuntimeItem) => {
               if (typeof item?.isRegularItem === 'function' && !item.isRegularItem()) return '';
               if (typeof item?.key !== 'string' || typeof item?.libraryID !== 'number') return '';
-              const entry = entryFor({ libraryId: item.libraryID, itemKey: item.key });
-              return entry.values[column.key] ?? '';
+              // 纯读缓存：dataProvider 必须同步返回，读不到就返回空并排队。
+              // 只有真正被渲染出来的行才会走到这里，所以「按需计算」等价于「只看可见行」。
+              const ref = { libraryId: item.libraryID, itemKey: item.key };
+              const cached = cache.get(itemKeyOf(ref));
+              if (!cached) enqueue(ref);
+              return cached?.values[column.key] ?? '';
             },
           });
           if (typeof registeredKey === 'string' && registeredKey) {
@@ -337,6 +357,11 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
         clearTimeout(refreshTimer);
         refreshTimer = null;
       }
+      if (drainTimer) {
+        clearTimeout(drainTimer);
+        drainTimer = null;
+      }
+      pending.clear();
       cache.clear();
       const manager = options.zotero.ItemTreeManager;
       for (const dataKey of registered) {
@@ -352,11 +377,13 @@ export function createItemTreeColumns(options: ItemTreeColumnOptions): ItemTreeC
     },
     invalidate(items) {
       if (!items?.length) {
+        // 不知道哪些条目：只清缓存，不发起读取。
         cache.clear();
-      } else {
-        for (const item of items) cache.delete(itemKeyOf(item));
+        scheduleRefresh();
+        return;
       }
-      scheduleRefresh();
+      // 插件写过数据的条目：按批重算这一批就够了。
+      for (const item of items) enqueue(item);
     },
     /**
      * 把本插件的所有列收进「列（Paper Enricher）」子菜单，和 Zotero 自带的「更多列」同级。
