@@ -530,7 +530,14 @@ function createPersistentSections(
     options.applyAiConfig?.();
   };
 
-  const fetchModels = async (): Promise<void> => {
+  let modelRequest: Promise<void> | null = null;
+  const fetchModels = (): Promise<void> => {
+    if (modelRequest) return modelRequest;
+    modelRequest = loadModels().finally(() => { modelRequest = null; });
+    return modelRequest;
+  };
+  const loadModels = async (): Promise<void> => {
+    const providerId = providerSelect.value;
     const url = baseUrl.value.trim();
     if (!url) {
       modelHint.textContent = '先填写接口地址。';
@@ -545,7 +552,8 @@ function createPersistentSections(
         return;
       }
       modelHint.textContent = '正在保存密钥…';
-      const saved = await options.saveCredential(providerSelect.value, secret);
+      const saved = await options.saveCredential(providerId, secret);
+      if (providerSelect.value !== providerId) return;
       if (!saved.ok || !saved.credentialRef) {
         modelHint.textContent = saved.note ?? '保存密钥失败。';
         return;
@@ -554,8 +562,9 @@ function createPersistentSections(
       keyHint.textContent = '密钥已保存到系统凭据库。';
       // 保存后回填遮蔽文本，下次打开也能看出已有 Key。
       const masked = options.maskCredential
-        ? await options.maskCredential(providerSelect.value).catch(() => null)
+        ? await options.maskCredential(providerId).catch(() => null)
         : null;
+      if (providerSelect.value !== providerId) return;
       showKeyMask(masked);
     }
     if (!credentialRef) {
@@ -571,13 +580,14 @@ function createPersistentSections(
     modelHint.textContent = '正在获取模型列表…';
     try {
       const result = await options.listModels(url, credentialRef);
+      if (providerSelect.value !== providerId || baseUrl.value.trim() !== url) return;
       if (!result.ok) {
         models = [];
         modelHint.textContent = result.note ?? '没有取到模型列表，可直接手填模型名。';
         return;
       }
       models = [...result.models];
-      if (!modelInput.value.trim() && models[0]) modelInput.value = models[0];
+      if (models[0] && (!modelInput.value.trim() || (providerId === 'opencode-go' && !models.includes(modelInput.value.trim())))) modelInput.value = models[0];
       modelHint.textContent = `已获取 ${models.length} 个模型（点 ▾ 选择，或直接修改）。`;
       await persistAi();
     } catch (error) {
@@ -630,9 +640,11 @@ function createPersistentSections(
     apiKey.value = '';
   });
   apiKey.addEventListener('blur', () => {
+    if (apiKey.value.trim() && apiKey.value.trim() !== keyMask) { void fetchModels(); return; }
     if (apiKey.value.trim()) return;
     void syncCredentialState(providerSelect.value);
   });
+  onEnter(apiKey, () => { void fetchModels(); });
 
   providerSelect.addEventListener(nativeProvider ? 'command' : 'change', () => {
     const preset = aiProviderPreset(providerSelect.value);
@@ -643,6 +655,7 @@ function createPersistentSections(
     credentialRef = null;
     showKeyMask(null);
     models = [];
+    modelInput.value = '';
     void syncCredentialState(selectedProvider).then(() => {
       if (providerSelect.value === selectedProvider) void persistAi();
     });
@@ -675,6 +688,8 @@ function createPersistentSections(
       actions: [
         button(doc, '测试连接', () => {
           void (async () => {
+            if ((apiKey.value.trim() && apiKey.value.trim() !== keyMask) || !modelInput.value.trim()) await fetchModels();
+            else if (modelRequest) await modelRequest;
             await persistAi();
             await controller.testConnection();
           })();

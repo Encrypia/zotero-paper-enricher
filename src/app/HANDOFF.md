@@ -1991,3 +1991,7 @@ UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器�
 新增 app 内部 publisher-file-resolvers：mdpiPdfUrl、mdpiFileResolver、frontiersRetryHooks。无公共契约/依赖变更。findNativePdf 将 MDPI DOI canonical 跳转推导的 /pdf 候选交给原生下载；Frontiers 只对已识别的超时、网络失败、5xx 额外重试一次，退避支持取消。补全窗口增加 Frontiers 来源。四家禁用策略、已有附件保护、导入前 DOI 复查、文件头校验、暂存清理、正文索引隔离沿用。
 
 核对本机 Zotero 10.0.6 原生 attachments.js/http.js 接口；五文件23个不同直接相关测试通过，超时结构修正后10项复验通过，TypeScript编译/导入检查通过。新MDPI解析器两篇真实后台HTTP均产生正确PDF地址，但HTTP绑定由Node提供，不声称真实Zotero落库通过。包39条目，SHA256 d334d805157fd304b628519c98e30bd9b1e0af1dc34b72d9f5efe5601f908ce3。后台安装有旧XPI和启动元数据备份；实际激活及发布结果见release说明。全程未操作UI，未读取/导入真实PDF或修改文库；当前机构通道none、无CST凭据，机构认证仍待用户配置。
+
+## 0.5.8 OpenCode Go 设置修复
+
+新Key失焦/回车保存并获取模型，连接测试等待同一请求；服务商切换清空模型且忽略过期异步结果。Go改用官方Chat Completions地址，目录用独立models端点并按api.chat-completions过滤；异常Key脱敏。三个相关文件28项通过，TypeScript/导入/打包通过，公开目录实际筛选19个兼容模型，无用户Key读取/推理请求/UI操作。后台安装有备份，账号认证和真实推理仍未验证。见docs/release/0.5.8-opencode-go-settings.md。

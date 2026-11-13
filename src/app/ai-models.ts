@@ -26,12 +26,14 @@ export interface AiModelListResult {
 /** 只保留可读的模型 id，并限制数量，避免把网关的完整列表塞进下拉。 */
 const MAX_MODELS = 300;
 
-function parseModelIds(payload: unknown): string[] {
+function parseModelIds(payload: unknown, go = false): string[] {
   if (!payload || typeof payload !== 'object') return [];
   const data = (payload as { data?: unknown }).data;
   if (!Array.isArray(data)) return [];
   const ids: string[] = [];
   for (const entry of data) {
+    if (go && !(entry && typeof entry === 'object' &&
+      (entry as { api?: Record<string, unknown> }).api?.['chat-completions'])) continue;
     const id =
       entry && typeof entry === 'object'
         ? (entry as { id?: unknown; name?: unknown }).id ?? (entry as { name?: unknown }).name
@@ -62,7 +64,8 @@ export function createAiModelLister(options: AiModelListerOptions) {
     }
     if (!apiKey) return { ok: false, models: [], note: '系统凭据库里找不到该凭据引用' };
 
-    const url = `${base}/models`;
+    const go = /^https:\/\/opencode\.ai\/(?:zen\/go\/v1|inference\/go\/(?:openai\/)?v1)$/i.test(base);
+    const url = go ? 'https://opencode.ai/inference/go/v1/models' : `${base}/models`;
     try {
       const response = await options.http.request(url, {
         method: 'GET',
@@ -79,11 +82,11 @@ export function createAiModelLister(options: AiModelListerOptions) {
       } catch {
         return { ok: false, models: [], note: '返回内容不是 JSON' };
       }
-      const models = parseModelIds(payload);
+      const models = parseModelIds(payload, go);
       if (!models.length) return { ok: false, models: [], note: '该服务没有返回可用模型' };
       return { ok: true, models, note: null };
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = (error instanceof Error ? error.message : String(error)).split(apiKey).join('[已隐藏]');
       return { ok: false, models: [], note: `获取模型列表失败：${message}` };
     }
   };

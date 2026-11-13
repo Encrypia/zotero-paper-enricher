@@ -32,8 +32,8 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
   {
     id: 'opencode-go',
     label: 'OpenCode Go',
-    baseUrl: 'https://opencode.ai/zen/go/v1',
-    note: '模型列表按你的账号权限自动获取。',
+    baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+    note: '仅列出支持 Chat Completions 的模型；模型列表不代表账号订阅或额度已通过验证。',
   },
   {
     id: 'custom',
@@ -52,6 +52,7 @@ export function aiProviderPreset(id: string | null | undefined): AiProviderPrese
 export function guessProviderId(baseUrl: string): string {
   const value = baseUrl.trim().toLowerCase();
   if (!value) return 'custom';
+  if (/^https:\/\/opencode\.ai\/(?:zen\/go\/v1|inference\/go\/(?:openai\/)?v1)\/?$/.test(value)) return 'opencode-go';
   const matched = AI_PROVIDER_PRESETS.find(
     (preset) => preset.baseUrl && value.replace(/\/+$/, '') === preset.baseUrl.toLowerCase().replace(/\/+$/, ''),
   );
