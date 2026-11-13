@@ -1,4 +1,4 @@
-import type { AgentClientIdentity } from '../contracts/agent.js';
+import type { AgentClientIdentity, AgentPermission } from '../contracts/agent.js';
 import type { JobLogger } from '../contracts/logging.js';
 import { AGENT_SERVICE_ID } from './discovery.js';
 import { agentError, toAgentError } from './errors.js';
@@ -137,7 +137,28 @@ export interface AgentHttpHandlerOptions {
   logger: JobLogger;
   now(): string;
   security?: AgentHttpSecurityOptions;
+  /**
+   * 自助配对（可选）。
+   *
+   * 提供后开放 `POST /pair`：客户端不必先拿到密钥，而是请求本机用户确认。
+   * 由 12 决定弹确认框还是按设置直接放行；13 只负责路由、限流与响应形状。
+   */
+  pairingDecider?: AgentPairingDecider;
 }
+
+/** 申请配对时带上的信息，仅用于展示与审计。 */
+export interface AgentPairingRequest {
+  /** 客户端自报名称，不可作为认证依据。 */
+  clientName: string | null;
+  remoteAddress: string | null;
+  requestedAt: string;
+}
+
+export type AgentPairingOutcome =
+  | { granted: true; clientId: string; token: string; permissions: AgentPermission[] }
+  | { granted: false; reason: string };
+
+export type AgentPairingDecider = (request: AgentPairingRequest) => Promise<AgentPairingOutcome>;
 
 export type AgentHttpHandler = (request: AgentHttpRequest) => Promise<AgentHttpResponse>;
 
@@ -190,6 +211,70 @@ export function createAgentHttpHandler(options: AgentHttpHandlerOptions): AgentH
         pluginVersion: runtime.config.pluginVersion,
         protocolVersion: runtime.config.protocolVersion,
         mcpProtocolVersion: MCP_PROTOCOL_VERSION,
+      });
+    }
+
+    if (path === '/pair') {
+      if (request.method.toUpperCase() !== 'POST') {
+        return errorResponse(405, '/pair 只支持 POST', 'invalid_request');
+      }
+      if (!options.pairingDecider) {
+        return errorResponse(404, '本服务未开放自助配对，请在 Zotero 里生成配对码', 'not_found', { path });
+      }
+      const pairContentType = headers['content-type'] ?? '';
+      if (!pairContentType.toLowerCase().startsWith('application/json')) {
+        return errorResponse(415, 'Content-Type 必须是 application/json', 'invalid_request');
+      }
+      const pairBody = request.body ?? '';
+      if (pairBody.length > 4096) {
+        return errorResponse(413, '配对请求体过大', 'invalid_request', { limitBytes: 4096 });
+      }
+      // 自助配对没有 clientId 可用，按来源地址限流，避免被本机程序反复骚扰用户。
+      const pairLimited = limiter.take(`pair:${request.remoteAddress ?? 'unknown'}`);
+      if (!pairLimited.ok) {
+        return errorResponse(
+          429,
+          '配对请求过于频繁，请稍后再试',
+          'rate_limited',
+          { retryAfterMs: pairLimited.retryAfterMs },
+          { 'retry-after': String(Math.ceil(pairLimited.retryAfterMs / 1000)) },
+        );
+      }
+      let clientName: string | null = null;
+      if (pairBody.trim()) {
+        try {
+          const parsed = JSON.parse(pairBody) as { clientName?: unknown };
+          if (typeof parsed?.clientName === 'string') clientName = parsed.clientName.slice(0, 80);
+        } catch {
+          return errorResponse(400, '配对请求体不是合法 JSON', 'invalid_request');
+        }
+      }
+      let outcome: AgentPairingOutcome;
+      try {
+        outcome = await options.pairingDecider({
+          clientName,
+          remoteAddress: request.remoteAddress ?? null,
+          requestedAt: options.now(),
+        });
+      } catch (error) {
+        options.logger.error('自助配对异常', { reason: toAgentError(error).message });
+        return errorResponse(500, '配对处理失败', 'internal');
+      }
+      if (!outcome.granted) {
+        return errorResponse(403, outcome.reason || '用户拒绝了配对请求', 'unauthorized');
+      }
+      options.logger.info('自助配对已签发凭据', { clientId: outcome.clientId });
+      return jsonResponse(200, {
+        service: AGENT_SERVICE_ID,
+        ok: true,
+        clientId: outcome.clientId,
+        // 与界面配对一致：凭据只在此处返回一次，服务端只保存其哈希。
+        token: outcome.token,
+        permissions: outcome.permissions,
+        pluginVersion: runtime.config.pluginVersion,
+        protocolVersion: runtime.config.protocolVersion,
+        contractsVersion: runtime.config.contractsVersion,
+        instanceId: runtime.config.instanceId,
       });
     }
 

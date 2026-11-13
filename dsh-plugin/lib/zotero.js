@@ -7,9 +7,9 @@
  * - 只发 JSON-RPC 请求，不实现第二套 Zotero 读写逻辑。
  */
 
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 export const DISCOVERY_FILE = 'agent-endpoint.json';
 export const CREDENTIALS_FILE = 'credentials.json';
@@ -191,7 +191,11 @@ export function credentialCandidates(env = process.env) {
     }
   }
 
-  // 2) 凭据存储里像客户端 ID 的条目（prefs 还没落盘时的兜底）
+  // 2) 上次自助配对保存的凭据
+  const stored = readStoredToken(env);
+  if (stored) push(stored.token, stored.clientId ?? stored.token.split('.')[1], `store:${stored.path}`);
+
+  // 3) 凭据存储里像客户端 ID 的条目（prefs 还没落盘时的兜底）
   for (const [clientId, secret] of Object.entries(vault)) {
     if (!clientId.startsWith('client-')) continue;
     push(buildToken(clientId, secret), clientId, 'credentials');
@@ -323,6 +327,91 @@ export class ZoteroMcpClient {
   }
 }
 
+/** 自助配对拿到的凭据落盘位置：只在用户目录，权限 0600，不进仓库。 */
+export function tokenStorePath(env = process.env) {
+  // DSH_HOME 优先：既符合 DSH 的目录约定，也让测试能指向临时目录。
+  const base = env.DSH_HOME || homedir();
+  return join(base, 'storages', 'zotero-paper-enricher', 'token.json');
+}
+
+/** 读取上次自助配对保存的凭据；文件损坏或格式不对都当作"没有"。 */
+export function readStoredToken(env = process.env) {
+  try {
+    const path = tokenStorePath(env);
+    if (!existsSync(path)) return null;
+    const parsed = JSON.parse(readFileSync(path, 'utf8'));
+    const token = typeof parsed?.token === 'string' ? parsed.token.trim() : '';
+    return isWellFormedToken(token) ? { token, clientId: parsed.clientId ?? null, path } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 保存凭据（0600）。写失败不让连接失败，只是下次会再弹一次确认框。 */
+export function storeToken(token, clientId = null, env = process.env) {
+  try {
+    const path = tokenStorePath(env);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, JSON.stringify({ token, clientId, savedAt: new Date().toISOString() }, null, 2), {
+      mode: 0o600,
+    });
+    return path;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 自助配对：向端点 `POST /pair` 申请凭据。
+ *
+ * 端点会**在 Zotero 里弹确认框**（除非用户显式开启了自动放行），
+ * 用户点「允许」后凭据只返回这一次；本函数把它交给调用方保存。
+ * 端点未开放自助配对时返回失败原因，调用方回落到"请手动生成配对码"。
+ */
+export async function requestPairing({
+  env = process.env,
+  clientName = 'DeepSeek Harness',
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 120_000,
+} = {}) {
+  const discovery = readDiscovery(env);
+  if (!discovery.ok) return { ok: false, reason: discovery.reason };
+  if (typeof fetchImpl !== 'function') return { ok: false, reason: '当前运行时没有 fetch' };
+  const base = discovery.info.url.replace(/\/mcp$/, '');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let response;
+  try {
+    response = await fetchImpl(`${base}/pair`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ clientName }),
+      signal: controller.signal,
+    });
+  } catch (error) {
+    return { ok: false, reason: `配对请求失败：${error.message}` };
+  } finally {
+    clearTimeout(timer);
+  }
+  const text = await response.text();
+  let parsed = null;
+  try {
+    parsed = text ? JSON.parse(text) : null;
+  } catch {
+    parsed = null;
+  }
+  if (response.ok && parsed?.token) {
+    return {
+      ok: true,
+      token: parsed.token,
+      clientId: parsed.clientId ?? null,
+      permissions: parsed.permissions ?? [],
+    };
+  }
+  const message = parsed?.error?.message ?? `HTTP ${response.status}`;
+  return { ok: false, reason: `配对未获批准：${message}`, status: response.status };
+}
+
 /**
  * 把插件配置转成"环境变量覆盖"。
  *
@@ -349,39 +438,63 @@ export function buildEnv(config = {}, base = process.env) {
   return env;
 }
 
-/** 建好客户端并完成握手；逐个尝试候选凭据，只用端点鉴权确认有效。 */
-export async function connectZotero(env = process.env) {
+/**
+ * 建好客户端并完成握手。
+ *
+ * 顺序：逐个尝试已有候选凭据（env / 上次自助配对 / prefs 配对记录）→ 都被拒绝时
+ * 走自助配对（Zotero 弹确认框）→ 用新凭据再试一次。
+ * `autoPair: false` 可关闭最后一环（用于"只读诊断，不惊动用户"的场景）。
+ */
+export async function connectZotero(env = process.env, options = {}) {
   const discovery = readDiscovery(env);
   if (!discovery.ok) throw new Error(discovery.reason);
   const { candidates, reason } = credentialCandidates(env);
   if (reason) throw new Error(reason);
-  if (!candidates.length) {
-    throw new Error('没有可用的配对凭据；请在 Zotero 的「AI 接入」里生成配对码，或设置 DSH_ZOTERO_TOKEN');
-  }
   const url = env.DSH_ZOTERO_URL || discovery.info.url;
   const failures = [];
-  for (const candidate of candidates) {
+  const attempt = async (candidate) => {
     const client = new ZoteroMcpClient({ url, token: candidate.token });
+    const init = await client.initialize();
+    return {
+      client,
+      info: {
+        service: init?.serverInfo?.name ?? SERVICE_ID,
+        pluginVersion: discovery.info.pluginVersion ?? init?.serverInfo?.version ?? 'unknown',
+        protocolVersion: init?.agent?.protocolVersion ?? discovery.info.protocolVersion ?? 'unknown',
+        contractsVersion: init?.agent?.contractsVersion ?? 'unknown',
+        instanceId: discovery.info.instanceId ?? init?.agent?.instanceId ?? 'unknown',
+        clientId: candidate.clientId,
+        endpoint: discovery.path,
+        url,
+      },
+    };
+  };
+
+  for (const candidate of candidates) {
     try {
-      const init = await client.initialize();
-      return {
-        client,
-        info: {
-          service: init?.serverInfo?.name ?? SERVICE_ID,
-          pluginVersion: discovery.info.pluginVersion ?? init?.serverInfo?.version ?? 'unknown',
-          protocolVersion: init?.agent?.protocolVersion ?? discovery.info.protocolVersion ?? 'unknown',
-          contractsVersion: init?.agent?.contractsVersion ?? 'unknown',
-          instanceId: discovery.info.instanceId ?? init?.agent?.instanceId ?? 'unknown',
-          clientId: candidate.clientId,
-          endpoint: discovery.path,
-          url,
-        },
-      };
+      return await attempt(candidate);
     } catch (error) {
       failures.push(`${candidate.clientId}：${error.message}`);
     }
   }
+
+  if (options.autoPair !== false) {
+    const pairing = await requestPairing({ env, clientName: options.clientName ?? 'DeepSeek Harness' });
+    if (pairing.ok) {
+      storeToken(pairing.token, pairing.clientId, env);
+      try {
+        return await attempt({ token: pairing.token, clientId: pairing.clientId });
+      } catch (error) {
+        failures.push(`新配对客户端：${error.message}`);
+      }
+    } else {
+      failures.push(pairing.reason);
+    }
+  }
+
   throw new Error(
-    `所有候选凭据都被拒绝（${failures.join('；')}）。请在 Zotero 的「AI 接入」里重新生成配对码。`,
+    failures.length
+      ? `无法连接 Zotero 插件（${failures.join('；')}）`
+      : '没有可用的配对凭据；请在 Zotero 的「AI 接入」里生成配对码，或设置 DSH_ZOTERO_TOKEN',
   );
 }

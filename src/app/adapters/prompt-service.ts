@@ -17,6 +17,8 @@ export interface PromptService {
     message: string,
     initialValue?: string,
   ): string | null;
+  /** 二选一确认；用户在无法弹框或直接关窗时返回 false（默认拒绝）。 */
+  confirm(parent: RuntimeMainWindow | null, title: string, message: string): boolean;
 }
 
 interface NsIPromptServiceLike {
@@ -68,6 +70,32 @@ export function createGeckoPromptService(): PromptService {
       }
       const result = prompt.prompt(parent ?? null, title, message, initialValue, null, null);
       return result ? result.value : null;
+    },
+    confirm(parent, title, message) {
+      const services = getServices();
+      const prompt = services?.prompt as
+        | {
+            confirmEx?(
+              parent: unknown,
+              title: string,
+              text: string,
+              flags: number,
+              title0: string,
+              title1: string | null,
+              title2: string | null,
+              checkMessage: string | null,
+              checkState: { value: boolean } | null,
+            ): number;
+          }
+        | undefined;
+      if (!prompt?.confirmEx) {
+        (globalThis as { Zotero?: { logError?(value: unknown): void } }).Zotero?.logError?.(
+          `[paper-enricher] ${title}: ${message}（无法弹出确认框）`,
+        );
+        // 弹不出确认框时按"未同意"处理：自助配对不能被静默放行。
+        return false;
+      }
+      return prompt.confirmEx(parent ?? null, title, message, 0, '允许', '拒绝', null, null, null) === 0;
     },
   };
 }

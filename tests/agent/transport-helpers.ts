@@ -56,6 +56,8 @@ export interface HttpHarnessOptions {
   maxBodyBytes?: number;
   requestsPerMinute?: number;
   burst?: number;
+  /** 提供后开放 POST /pair（自助配对）。 */
+  pairingDecider?: import('../../src/agent/http.js').AgentPairingDecider;
 }
 
 export function createHttpHarness(harness: Harness, options: HttpHarnessOptions = {}): HttpHarness {
@@ -76,6 +78,7 @@ export function createHttpHarness(harness: Harness, options: HttpHarnessOptions 
     logger: createNullLogger(),
     now: () => harness.clock.now(),
     security,
+    ...(options.pairingDecider ? { pairingDecider: options.pairingDecider } : {}),
   });
 
   const baseHeaders = (token: string | null): Record<string, string> => ({

@@ -24,11 +24,20 @@ import { normalizeLocalPath } from '../adapters/agent-socket.js';
 import { joinLocalPath } from '../adapters/local-path.js';
 import type { AgentPanelActivity, AgentPanelApi, AgentPanelSnapshot } from './panel.js';
 import type { AgentContentReader } from '../../contracts/agent.js';
+import type { AgentPairingDecider } from '../../agent/index.js';
+import type { AgentPermission } from '../../contracts/agent.js';
 import { normalizeNoteVariants } from '../../contracts/storage.js';
 import { readRemarkLine } from '../adapters/remark.js';
 
 export const AGENT_SETTINGS_KEY = 'agent.settings';
 export const AGENT_INSTANCE_KEY = 'agent.instanceId';
+
+/**
+ * 自助配对签发的权限。
+ *
+ * 与界面配对一致：读、补缺、写收藏夹；覆盖/删除/付费 AI 仍然不开放。
+ */
+const PAIRING_PERMISSIONS: AgentPermission[] = ['read', 'fill_missing', 'write_collection'];
 
 export interface AgentSettings {
   /** 只控制外部 Agent 接入，不影响插件自身的 AI 调用。 */
@@ -40,6 +49,13 @@ export interface AgentSettings {
   decidedByUser: boolean;
   /** 审计写入失败时是否允许继续（默认阻止）。 */
   allowAuditSkip: boolean;
+  /**
+   * 自助配对时是否跳过确认框。
+   *
+   * 默认 false：外部程序请求接入必须由用户在 Zotero 弹框里点「允许」。
+   * 打开后等于允许任何本机进程自助接入，仅在你完全信任本机环境时开启。
+   */
+  autoApprovePairing: boolean;
   auditRetentionDays: number;
   maxItemsPerRequest: number;
   selectionSnapshotTtlMinutes: number;
@@ -52,6 +68,7 @@ export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
   enabled: false,
   decidedByUser: false,
   allowAuditSkip: false,
+  autoApprovePairing: false,
   auditRetentionDays: 90,
   maxItemsPerRequest: 200,
   selectionSnapshotTtlMinutes: 10,
@@ -75,6 +92,10 @@ export function readAgentSettings(prefs: PrefAccess): AgentSettings {
     decidedByUser,
     allowAuditSkip:
       typeof stored.allowAuditSkip === 'boolean' ? stored.allowAuditSkip : DEFAULT_AGENT_SETTINGS.allowAuditSkip,
+    autoApprovePairing:
+      typeof stored.autoApprovePairing === 'boolean'
+        ? stored.autoApprovePairing
+        : DEFAULT_AGENT_SETTINGS.autoApprovePairing,
     auditRetentionDays: clamp(
       typeof stored.auditRetentionDays === 'number' ? stored.auditRetentionDays : DEFAULT_AGENT_SETTINGS.auditRetentionDays,
       1,
@@ -284,9 +305,12 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
     pluginVersion: options.pluginVersion,
     settings: endpointSettings,
     diag,
+    // 前向引用：决策器在下面定义，只有收到请求时才会执行。
+    pairingDecider: (request) => decidePairing(request),
   });
 
-  const pairClient: AgentIntegration['pairClient'] = async (displayName) => {    const code = runtime.auth.createPairingCode();
+  const pairClient: AgentIntegration['pairClient'] = async (displayName) => {
+    const code = runtime.auth.createPairingCode({ permissions: PAIRING_PERMISSIONS });
     const result = await runtime.auth.pair({ code: code.code, displayName });
     return {
       ok: result.ok && Boolean(result.token),
@@ -295,6 +319,100 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
       code: code.code,
       expiresAt: code.expiresAt,
       error: result.error?.message ?? null,
+    };
+  };
+
+  /**
+   * 自助配对。
+   *
+   * 默认**必须由用户点确认框**：任何本机程序都能发起请求，只有用户点「允许」才签发凭据。
+   * 设置里显式开启 `autoApprovePairing` 后才跳过确认——那等于允许任何本机进程自助接入，
+   * 因此默认关闭并单独告警。
+   */
+  /**
+   * 自助配对前的审计写入。
+   *
+   * 此时还没有 clientId（还没配对），所以按"本机用户与外部程序之间的握手"记录；
+   * 写失败不影响配对本身，只记日志——审计中断不该让用户连不上。
+   */
+  const recordAudit = async (
+    kind: 'request_accepted' | 'request_rejected',
+    summary: string,
+    details: Record<string, unknown> | null,
+  ): Promise<void> => {
+    try {
+      await runtime.activity.appendEvent({
+        auditId: `audit-pair-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+        at: now(),
+        instanceId,
+        actor: 'agent',
+        clientId: null,
+        requestId: null,
+        jobId: null,
+        operationId: null,
+        kind,
+        libraryId: null,
+        itemKey: null,
+        summary,
+        details,
+      });
+    } catch (error) {
+      logger.warn('配对审计写入失败', { reason: error instanceof Error ? error.message : String(error) });
+    }
+  };
+
+  let lastPairPromptAt = 0;
+  const decidePairing: AgentPairingDecider = async (request) => {
+    const current = readAgentSettings(prefs);
+    if (!current.enabled) {
+      return { granted: false, reason: '用户未开启 AI 接入' };
+    }
+    const approved = current.autoApprovePairing
+      ? true
+      : (() => {
+          // 60 秒内只弹一次，避免本机程序反复骚扰。
+          if (Date.now() - lastPairPromptAt < 60_000) return false;
+          lastPairPromptAt = Date.now();
+          const shown = prompts.confirm(
+            null,
+            '允许外部 AI 接入 Zotero？',
+            `有本机程序请求接入 Zotero 文献库：\n\n` +
+              `名称：${request.clientName ?? '未提供'}\n` +
+              `地址：${request.remoteAddress ?? '未知'}\n\n` +
+              `允许后它可以读取该文库中的文献信息与插件附加数据；仅在需要时写入收藏夹。\n` +
+              `凭据只显示一次，可在「AI 接入」窗口随时撤销。`,
+          );
+          return shown;
+        })();
+    if (!approved) {
+      logger.warn('自助配对被拒绝', { clientName: request.clientName });
+      await recordAudit('request_rejected', '自助配对请求被拒绝', { clientName: request.clientName, remoteAddress: request.remoteAddress });
+      return {
+        granted: false,
+        reason: current.autoApprovePairing
+          ? '用户已关闭 AI 接入'
+          : '未获用户确认（或是 60 秒内重复请求），请在 Zotero 窗口点「允许」，或手动生成配对码',
+      };
+    }
+    const code = runtime.auth.createPairingCode({ permissions: PAIRING_PERMISSIONS });
+    const result = await runtime.auth.pair({
+      code: code.code,
+      displayName: request.clientName ?? 'AI 接入客户端',
+    });
+    if (!result.ok || !result.token || !result.client) {
+      return { granted: false, reason: result.error?.message ?? '配对失败' };
+    }
+    logger.info('自助配对成功', { clientId: result.client.clientId });
+    await recordAudit(
+      'request_accepted',
+      current.autoApprovePairing ? '自助配对（已按设置自动放行）' : '自助配对（用户已确认）',
+      { clientId: result.client.clientId, clientName: request.clientName },
+    );
+    return {
+      granted: true,
+      clientId: result.client.clientId,
+      token: result.token,
+      permissions: result.client.permissions,
     };
   };
 

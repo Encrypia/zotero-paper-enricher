@@ -53,6 +53,9 @@ export {
   type AgentHttpRequest,
   type AgentHttpResponse,
   type AgentHttpSecurityOptions,
+  type AgentPairingDecider,
+  type AgentPairingOutcome,
+  type AgentPairingRequest,
   type TokenBucket,
 } from './http.js';
 

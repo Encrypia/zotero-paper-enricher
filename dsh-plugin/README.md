@@ -26,17 +26,27 @@
 
 推荐 → 加入收藏夹的典型流程：`zotero_search_items` 或 `zotero_collections` 拿键 → `zotero_recommend_items` 拿候选 → 用户确认 → `zotero_add_to_collection` 逐条写入。
 
-## 安装（开发态）
+## 安装与首次连接（不需要手填识别码）
 
 ```powershell
-# 在 DSH profile 里链接本目录（示例：desktop profile）
 cd $env:USERPROFILE\.dsh\profiles\desktop
 pnpm add "file:E:\data\Zotero-paper-enricher\dsh-plugin"
 ```
 
-然后在 `cordis.patch.yml` 或 profile 的 `package.json` 的 `dsh.profile.bundles` 里加入 `dsh-zotero-paper-enricher`，重启 DSH 生效。
+再把 `dsh-zotero-paper-enricher` 加进 profile `package.json` 的 `dsh.profile.bundles`，重启 DSH。
 
-## 配置（通常不需要）
+**首次调用任意 `zotero_*` 工具时会自动配对**：
+
+1. 插件读 `agent-endpoint.json` 找到本机端口；
+2. 没有可用凭据时向端点 `POST /pair` 申请；
+3. **Zotero 里弹出确认框**，显示请求方名称与来源地址，你点「允许」；
+4. 凭据只返回一次，插件保存到 `<DSH_HOME>/storages/zotero-paper-enricher/token.json`（权限 0600），之后不再弹框。
+
+想在 Zotero 里**免确认自动放行**：设置 → 论文补全 → Agent 接入 → 打开「本机程序自助接入时不再弹框确认」。默认关闭；打开后任何本机程序都能自行接入，请只在你信任本机环境时使用。凭据可随时在「AI 接入」窗口撤销。
+
+同一个来源 60 秒内只弹一次确认框，避免被反复骚扰；`POST /pair` 还按来源地址限流。
+
+## 手动指定（可选）
 
 **默认零配置**：插件自己读 Zotero 的发现文件与配对记录，多客户端时优先用**有写权限、最近配对**的那个。装好插件 + Zotero 已配对即可用。
 

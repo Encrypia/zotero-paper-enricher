@@ -40,6 +40,8 @@ export interface AgentEndpointOptions {
   delay?: (ms: number) => Promise<void>;
   /** 连接级诊断；由 12 写入插件数据目录，用于定位"连接被断开"这类不可见故障。 */
   diag?: (message: string) => void;
+  /** 自助配对决策器；提供后开放 POST /pair。 */
+  pairingDecider?: import('../../agent/index.js').AgentPairingDecider;
 }
 
 export interface AgentEndpointStatus {
@@ -296,6 +298,7 @@ export function createAgentEndpoint(options: AgentEndpointOptions): AgentEndpoin
             maxBodyBytes,
             rateLimit: options.settings.rateLimit,
           },
+          pairingDecider: options.pairingDecider,
         });
         socket.listen({
           onConnection(connection, remoteAddress) {
