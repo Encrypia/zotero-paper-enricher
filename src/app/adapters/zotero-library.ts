@@ -170,7 +170,9 @@ export function createZoteroLibraryGateway(zotero: RuntimeZotero): ZoteroGateway
     },
 
     async listCollections(libraryId) {
-      const collections = collectionsApi.getByLibrary?.(libraryId, false, false) ?? [];
+      // recursive=true：子收藏夹（如“1.3.2 某小节”）也必须可见，
+      // 否则"把文献加入子收藏夹"会被 storage 误判成"目标收藏夹不存在"。
+      const collections = collectionsApi.getByLibrary?.(libraryId, true, false) ?? [];
       return collections.map(
         (collection): ZoteroCollection => ({
           libraryId,

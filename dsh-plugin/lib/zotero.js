@@ -453,7 +453,7 @@ export async function connectZotero(env = process.env, options = {}) {
   const url = env.DSH_ZOTERO_URL || discovery.info.url;
   const failures = [];
   const attempt = async (candidate) => {
-    const client = new ZoteroMcpClient({ url, token: candidate.token });
+    const client = new ZoteroMcpClient({ url, token: candidate.token, timeoutMs: options.timeoutMs ?? 30_000 });
     const init = await client.initialize();
     return {
       client,
