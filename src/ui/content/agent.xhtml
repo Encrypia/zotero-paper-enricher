@@ -25,7 +25,6 @@ button:focus-visible{outline:3px solid CanvasText;outline-offset:2px}
 .muted{color:GrayText}
 .feedback{margin:6px 0 0;min-height:1.2em;font-size:.92em;color:CanvasText}
 .feedback-error{color:CanvasText;font-weight:400}
-.warn{background:color-mix(in srgb, CanvasText 6%, Canvas);border:1px solid color-mix(in srgb, CanvasText 20%, Canvas);border-radius:6px;padding:8px 10px;margin:8px 0}
 code{font-family:ui-monospace,Consolas,monospace;background:color-mix(in srgb, CanvasText 6%, Canvas);padding:1px 5px;border-radius:3px;overflow-wrap:anywhere}
 h1,h2,h3,h4,strong,b,th,label,select,option{font-weight:400}
 a{color:inherit}
@@ -39,7 +38,6 @@ input{accent-color:auto}
 <p class="state" id="agent-state" role="status" aria-live="polite">正在读取状态…</p>
 <div class="toolbar">
 <button id="btn-toggle" type="button">开启接入</button>
-<button id="btn-pair" type="button">生成配对码</button>
 <button id="btn-refresh" type="button">刷新</button>
 </div>
 <p class="feedback" id="agent-feedback" role="status" aria-live="polite"></p>
@@ -60,23 +58,8 @@ input{accent-color:auto}
 <div class="log" id="agent-log" role="log" aria-live="polite">（暂无记录）</div>
 </div>
 
-<div class="section" id="agent-pairing" hidden="hidden">
-<h2>配对凭据</h2>
-<div class="warn">凭据只显示这一次。放进 MCP 客户端的 Authorization 头；不要写进仓库、命令历史或截图。</div>
-<dl class="kv">
-<dt>客户端 ID</dt><dd id="agent-pairing-client">—</dd>
-<dt>凭据</dt><dd id="agent-pairing-token">—</dd>
-<dt>有效期</dt><dd id="agent-pairing-expiry">—</dd>
-</dl>
-<div class="toolbar">
-<button id="btn-copy-token" type="button">复制凭据</button>
-<button id="btn-copy-config" type="button">复制接入配置</button>
-</div>
-<p class="muted">凭据以 <code>peagent1.</code> 开头，不是上面的客户端 ID；只有「凭据」这一行能用于认证。</p>
-</div>
-
 <p class="muted">这是本机 Agent 端点（随机端口），不是 Zotero 的 <code>23119</code>，也与 cookjohn/zotero-mcp 的 <code>8080</code> 无关。
-来自 localhost 不代表已授权：必须先用一次性配对码配对，并在请求头携带凭据。</p>
+外部程序申请接入时会在 Zotero 里弹窗确认；本窗口只显示状态与日志，不显示凭据、也不生成配对码。</p>
 <script src="chrome://paper-enricher/content/agent-window.js"></script>
 </body>
 </html>

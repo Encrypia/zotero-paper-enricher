@@ -19,6 +19,18 @@ export interface PromptService {
   ): string | null;
   /** 二选一确认；用户在无法弹框或直接关窗时返回 false（默认拒绝）。 */
   confirm(parent: RuntimeMainWindow | null, title: string, message: string): boolean;
+  /**
+   * 带勾选框的确认。
+   *
+   * `checked` 表示用户勾了"以后自动同意"；弹不出框时按"未确认、未勾选"处理。
+   */
+  confirmWithCheckbox(
+    parent: RuntimeMainWindow | null,
+    title: string,
+    message: string,
+    checkLabel: string,
+    checkDefault: boolean,
+  ): { confirmed: boolean; checked: boolean };
 }
 
 interface NsIPromptServiceLike {
@@ -96,6 +108,44 @@ export function createGeckoPromptService(): PromptService {
         return false;
       }
       return prompt.confirmEx(parent ?? null, title, message, 0, '允许', '拒绝', null, null, null) === 0;
+    },
+    confirmWithCheckbox(parent, title, message, checkLabel, checkDefault) {
+      const services = getServices();
+      const prompt = services?.prompt as
+        | {
+            confirmEx?(
+              parent: unknown,
+              title: string,
+              text: string,
+              flags: number,
+              title0: string,
+              title1: string | null,
+              title2: string | null,
+              checkMessage: string | null,
+              checkState: { value: boolean } | null,
+            ): number;
+          }
+        | undefined;
+      if (!prompt?.confirmEx) {
+        (globalThis as { Zotero?: { logError?(value: unknown): void } }).Zotero?.logError?.(
+          `[paper-enricher] ${title}: ${message}（无法弹出确认框）`,
+        );
+        return { confirmed: false, checked: false };
+      }
+      // nsIPromptService 用可变对象回写勾选状态，这是它唯一的返回通道。
+      const checkState = { value: checkDefault };
+      const button = prompt.confirmEx(
+        parent ?? null,
+        title,
+        message,
+        0,
+        '允许',
+        '拒绝',
+        null,
+        checkLabel,
+        checkState,
+      );
+      return { confirmed: button === 0, checked: checkState.value === true };
     },
   };
 }

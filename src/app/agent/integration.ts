@@ -56,6 +56,11 @@ export interface AgentSettings {
    * 打开后等于允许任何本机进程自助接入，仅在你完全信任本机环境时开启。
    */
   autoApprovePairing: boolean;
+  /**
+   * 一次性迁移标记：0.5.4 把默认值从"关闭"改成"开启"。
+   * 没有这个标记的旧设置会被当作"从未选择过"，按新默认开启。
+   */
+  pairingUpgraded?: boolean;
   auditRetentionDays: number;
   maxItemsPerRequest: number;
   selectionSnapshotTtlMinutes: number;
@@ -64,8 +69,11 @@ export interface AgentSettings {
 }
 
 export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
-  /** 默认关闭：外部 Agent 接入必须由用户显式开启。 */
-  enabled: false,
+  /**
+   * 默认开启：装好插件、开着 Zotero 就能被本机程序请求（每次仍需在弹窗里同意）。
+   * 用户仍可在设置里关掉，关掉后端点停止监听、发现文件删除。
+   */
+  enabled: true,
   decidedByUser: false,
   allowAuditSkip: false,
   autoApprovePairing: false,
@@ -85,8 +93,11 @@ export function readAgentSettings(prefs: PrefAccess): AgentSettings {
   // 只有用户在界面上明确选择过，才认可已保存的开关值；
   // 否则沿用新默认（关闭），避免旧版本留下的 enabled:true 让接入被动开启。
   const decidedByUser = stored.decidedByUser === true;
+  // 0.5.4 起默认开启。旧版本"默认关闭"留下的 enabled:false 不算用户选择，
+  // 用一次性迁移标记把它打开一次；用户之后主动关闭仍会被记住。
+  const migrated = stored.pairingUpgraded === true;
   const enabled =
-    decidedByUser && typeof stored.enabled === 'boolean' ? stored.enabled : DEFAULT_AGENT_SETTINGS.enabled;
+    migrated && typeof stored.enabled === 'boolean' ? stored.enabled : DEFAULT_AGENT_SETTINGS.enabled;
   return {
     enabled,
     decidedByUser,
@@ -186,6 +197,16 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
   const now = options.now ?? (() => new Date().toISOString());
   const logger = options.logger.child('agent');
   const settings = readAgentSettings(prefs);
+  // 一次性迁移：旧版本默认关闭留下的 enabled:false 不算用户选择，
+  // 升级到 0.5.4 后按新默认打开一次，并写下标记，之后用户的选择才会被记住。
+  if (readJsonPref<Partial<AgentSettings>>(prefs, AGENT_SETTINGS_KEY, {}).pairingUpgraded !== true) {
+    writeJsonPref(prefs, AGENT_SETTINGS_KEY, {
+      ...readJsonPref<Partial<AgentSettings>>(prefs, AGENT_SETTINGS_KEY, {}),
+      enabled: DEFAULT_AGENT_SETTINGS.enabled,
+      pairingUpgraded: true,
+    });
+    settings.enabled = DEFAULT_AGENT_SETTINGS.enabled;
+  }
   const prompts: PromptService = options.promptService ?? createGeckoPromptService();
   /** 延后执行的中断任务回收不能在 stop() 之后继续跑。 */
   let stopped = false;
@@ -367,13 +388,13 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
     if (!current.enabled) {
       return { granted: false, reason: '用户未开启 AI 接入' };
     }
-    const approved = current.autoApprovePairing
+  const approved = current.autoApprovePairing
       ? true
       : (() => {
           // 60 秒内只弹一次，避免本机程序反复骚扰。
           if (Date.now() - lastPairPromptAt < 60_000) return false;
           lastPairPromptAt = Date.now();
-          const shown = prompts.confirm(
+          const shown = prompts.confirmWithCheckbox(
             null,
             '允许外部 AI 接入 Zotero？',
             `有本机程序请求接入 Zotero 文献库：\n\n` +
@@ -381,8 +402,15 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
               `地址：${request.remoteAddress ?? '未知'}\n\n` +
               `允许后它可以读取该文库中的文献信息与插件附加数据；仅在需要时写入收藏夹。\n` +
               `凭据只显示一次，可在「AI 接入」窗口随时撤销。`,
+            '以后自动同意（可在 设置 → 论文补全 → Agent 接入 中关闭）',
+            false,
           );
-          return shown;
+          // 勾了"以后自动同意"就记住；关闭该设置后，下次重新走弹框。
+          if (shown.checked) {
+            writeAgentSettings(prefs, { autoApprovePairing: true });
+            logger.info('用户勾选“以后自动同意”，已开启自动配对');
+          }
+          return shown.confirmed;
         })();
     if (!approved) {
       logger.warn('自助配对被拒绝', { clientName: request.clientName });

@@ -142,7 +142,7 @@ test('Agent 菜单：放在「工具 → 开发者」下，且会清掉旧版本
   );
 });
 
-test('Agent 接入默认关闭，必须由用户手动开启', async (t) => {
+test('Agent 接入默认开启：装好插件、开着 Zotero 就能被本机程序申请（仍需弹窗同意）', async (t) => {
   // 不传 settings：走默认值。
   const { app } = buildAgentApp({ settings: {} });
   t.after(async () => {
@@ -153,16 +153,17 @@ test('Agent 接入默认关闭，必须由用户手动开启', async (t) => {
   const panel = app.agent?.panel;
   assert.ok(panel);
   const snapshot = await panel.readSnapshot();
-  assert.equal(snapshot.enabled, false, '默认应为关闭');
-  assert.equal(snapshot.running, false, '关闭时不应监听端口');
-  assert.match(snapshot.reason ?? '', /关闭/);
+  assert.equal(snapshot.enabled, true, '默认应为开启');
+  assert.equal(snapshot.running, true, '开启时应监听端口');
 
-  const enabled = await panel.setEnabled(true);
-  assert.equal(enabled.enabled, true);
-  assert.equal(enabled.running, true);
+  // 用户仍可主动关闭，关闭后端点停止监听。
+  const disabled = await panel.setEnabled(false);
+  assert.equal(disabled.enabled, false);
+  assert.equal(disabled.running, false);
+  assert.match(disabled.reason ?? '', /关闭|已停止/);
 });
 
-test('旧版本留下的 enabled:true 不算用户选择，升级后仍按默认关闭处理', () => {
+test('旧版本"默认关闭"留下的设置按新默认开启一次，之后尊重用户选择', () => {
   const store = new Map<string, unknown>();
   const prefs: PrefAccess = {
     get: (key) => store.get(key),
@@ -170,9 +171,10 @@ test('旧版本留下的 enabled:true 不算用户选择，升级后仍按默认
       store.set(key, value);
     },
   };
-  // 模拟 0.2.2 时代写下的设置：有 enabled:true，但没有 decidedByUser 标记。
+  // 模拟旧版本写下的设置：没有 pairingUpgraded 标记（哪怕 enabled:false 也不算用户选择）。
   writeJsonPref(prefs, AGENT_SETTINGS_KEY, {
-    enabled: true,
+    enabled: false,
+    decidedByUser: true,
     allowAuditSkip: false,
     auditRetentionDays: 90,
     maxItemsPerRequest: 200,
@@ -180,16 +182,15 @@ test('旧版本留下的 enabled:true 不算用户选择，升级后仍按默认
     allowedOrigins: [],
   });
 
-  assert.equal(readAgentSettings(prefs).enabled, false, '未标记用户选择时按默认关闭');
-  assert.equal(readAgentSettings(prefs).decidedByUser, false);
+  assert.equal(readAgentSettings(prefs).enabled, true, '未迁移时按新默认开启');
 
-  // 用户在界面上开启后，明确的选择才会被记住。
+  // 打上迁移标记后，用户的显式关闭才被记住。
+  writeAgentSettings(prefs, { enabled: false, pairingUpgraded: true });
+  assert.equal(readAgentSettings(prefs).enabled, false);
+
+  // 再显式开启，也应当被记住。
   writeAgentSettings(prefs, { enabled: true, decidedByUser: true });
   assert.equal(readAgentSettings(prefs).enabled, true);
-
-  // 再显式关闭，也应当被记住。
-  writeAgentSettings(prefs, { enabled: false, decidedByUser: true });
-  assert.equal(readAgentSettings(prefs).enabled, false);
 });
 
 test('Agent 菜单：点击「AI 接入」打开窗口，而不是弹对话框', async (t) => {

@@ -53,16 +53,6 @@ export function createAgentUiContribution(config: AgentRuntimeConfig): UiContrib
             help: '关闭后停止本机端点，已配对凭据保留但不可用。',
           },
           {
-            key: 'autoApprovePairing',
-            label: '本机程序自助接入时不再弹框确认',
-            type: 'boolean',
-            options: [],
-            defaultValue: false,
-            help:
-              '默认关闭：外部程序请求接入时会弹出确认框，只有你点「允许」才签发凭据。开启后任何本机程序都能自行接入，' +
-              '请只在你完全信任本机环境时打开；凭据仍可在「AI 接入」窗口随时撤销。',
-          },
-          {
             key: 'allowAuditSkip',
             label: '审计不可写时允许继续',
             type: 'boolean',
@@ -94,6 +84,16 @@ export function createAgentUiContribution(config: AgentRuntimeConfig): UiContrib
             options: [],
             defaultValue: Math.round(config.limits.selectionSnapshotTtlMs / 60_000),
             help: '过期后 Agent 必须重新获取选择，不会静默重读。',
+          },
+          {
+            key: 'autoApprovePairing',
+            label: '自动同意外部程序接入（不再弹框）',
+            type: 'boolean',
+            options: [],
+            defaultValue: false,
+            help:
+              '在确认框里勾选「以后自动同意」会自动打开此项。关掉后，下次外部程序申请接入时**重新弹框**让你手动同意；' +
+              '开着时任何本机程序都能自行接入，请只在你信任本机环境时保留。已签发的凭据可在「AI 接入」窗口撤销。',
           },
         ],
       },
