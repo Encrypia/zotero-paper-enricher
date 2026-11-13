@@ -666,3 +666,7 @@ writeItemField?(
 ## 0.5.8 OpenCode Go
 
 Key失焦/回车触发保存及模型获取，测试按钮等待进行中的请求；切换服务商清空模型并拒绝过期结果。Go仅显示现有Chat Completions协议可用模型；目录成功不代表账号权限成功。settings、ai-providers及app/ai-models共28项通过，settings微调后18项复验通过。不操作真实界面、不输出Key。详见release说明。
+
+## 0.5.9 连接测试先决条件
+
+模型获取返回成功状态，失败则停止测试，AI反馈区显示原始失败原因和未发送状态，不再用空model错误覆盖。新增失败路径回归，三文件27项通过（含app模型与诊断测试）。真实原生HTTP证书错误及代理路径见release说明；没有操作UI。

@@ -530,18 +530,18 @@ function createPersistentSections(
     options.applyAiConfig?.();
   };
 
-  let modelRequest: Promise<void> | null = null;
-  const fetchModels = (): Promise<void> => {
+  let modelRequest: Promise<boolean> | null = null;
+  const fetchModels = (): Promise<boolean> => {
     if (modelRequest) return modelRequest;
-    modelRequest = loadModels().finally(() => { modelRequest = null; });
+    modelRequest = loadModels().catch(() => { modelHint.textContent = '保存配置或获取模型失败，请检查连接后重试。'; return false; }).finally(() => { modelRequest = null; });
     return modelRequest;
   };
-  const loadModels = async (): Promise<void> => {
+  const loadModels = async (): Promise<boolean> => {
     const providerId = providerSelect.value;
     const url = baseUrl.value.trim();
     if (!url) {
       modelHint.textContent = '先填写接口地址。';
-      return;
+      return false;
     }
     // 输入框里可能是"已保存密钥的遮蔽文本"，那不是用户新输入的 Key。
     const typed = apiKey.value.trim();
@@ -549,14 +549,14 @@ function createPersistentSections(
     if (secret) {
       if (!options.saveCredential) {
         modelHint.textContent = '当前环境不支持保存密钥。';
-        return;
+        return false;
       }
       modelHint.textContent = '正在保存密钥…';
       const saved = await options.saveCredential(providerId, secret);
-      if (providerSelect.value !== providerId) return;
+      if (providerSelect.value !== providerId) return false;
       if (!saved.ok || !saved.credentialRef) {
         modelHint.textContent = saved.note ?? '保存密钥失败。';
-        return;
+        return false;
       }
       credentialRef = saved.credentialRef;
       keyHint.textContent = '密钥已保存到系统凭据库。';
@@ -564,34 +564,36 @@ function createPersistentSections(
       const masked = options.maskCredential
         ? await options.maskCredential(providerId).catch(() => null)
         : null;
-      if (providerSelect.value !== providerId) return;
+      if (providerSelect.value !== providerId) return false;
       showKeyMask(masked);
     }
     if (!credentialRef) {
       keyHint.textContent = '还没有可用的密钥：请粘贴 API Key 后再点一次。';
       modelHint.textContent = '';
-      return;
+      return false;
     }
     await persistAi();
     if (!options.listModels) {
       modelHint.textContent = '当前环境不支持自动获取模型，请直接手填模型名。';
-      return;
+      return false;
     }
     modelHint.textContent = '正在获取模型列表…';
     try {
       const result = await options.listModels(url, credentialRef);
-      if (providerSelect.value !== providerId || baseUrl.value.trim() !== url) return;
+      if (providerSelect.value !== providerId || baseUrl.value.trim() !== url) return false;
       if (!result.ok) {
         models = [];
         modelHint.textContent = result.note ?? '没有取到模型列表，可直接手填模型名。';
-        return;
+        return false;
       }
       models = [...result.models];
       if (models[0] && (!modelInput.value.trim() || (providerId === 'opencode-go' && !models.includes(modelInput.value.trim())))) modelInput.value = models[0];
       modelHint.textContent = `已获取 ${models.length} 个模型（点 ▾ 选择，或直接修改）。`;
       await persistAi();
+      return true;
     } catch (error) {
-      modelHint.textContent = `获取模型列表失败：${error instanceof Error ? error.message : String(error)}`;
+      modelHint.textContent = '获取模型列表失败，请检查网络或代理后重试。';
+      return false;
     }
   };
 
@@ -688,8 +690,14 @@ function createPersistentSections(
       actions: [
         button(doc, '测试连接', () => {
           void (async () => {
-            if ((apiKey.value.trim() && apiKey.value.trim() !== keyMask) || !modelInput.value.trim()) await fetchModels();
-            else if (modelRequest) await modelRequest;
+            const blocked = () => {
+              aiFeedback.replaceChildren(createElement(doc, 'p', {text:`未发送连接测试：${modelHint.textContent || keyHint.textContent || '请先获取或填写模型。'}`,className:'message message-error'}));
+              aiFeedback.hidden = false;
+            };
+            if ((apiKey.value.trim() && apiKey.value.trim() !== keyMask) || !modelInput.value.trim()) {
+              if (!await fetchModels()) { blocked(); return; }
+            } else if (modelRequest && !await modelRequest) { blocked(); return; }
+            if (!modelInput.value.trim()) { modelHint.textContent = '请先获取或填写模型，再测试连接。'; return; }
             await persistAi();
             await controller.testConnection();
           })();

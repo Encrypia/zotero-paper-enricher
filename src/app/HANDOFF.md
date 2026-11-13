@@ -1995,3 +1995,7 @@ UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器�
 ## 0.5.8 OpenCode Go 设置修复
 
 新Key失焦/回车保存并获取模型，连接测试等待同一请求；服务商切换清空模型且忽略过期异步结果。Go改用官方Chat Completions地址，目录用独立models端点并按api.chat-completions过滤；异常Key脱敏。三个相关文件28项通过，TypeScript/导入/打包通过，公开目录实际筛选19个兼容模型，无用户Key读取/推理请求/UI操作。后台安装有备份，账号认证和真实推理仍未验证。见docs/release/0.5.8-opencode-go-settings.md。
+
+## 0.5.9 原生Go网络诊断
+
+显式本地一次性标记触发Gecko原生代理解析和既有模型接口，不发送推理，不输出凭据。真实Zotero核验系统代理模式5、HTTP 127.0.0.1:7897；模型请求错误MOZILLA_PKIX_ERROR_INSUFFICIENT_CERTIFICATE_TRANSPARENCY。未改代理/证书设置。settings、go-network-diagnostic、ai-models共27个不同测试通过，宿主绑定修正后2项复验；TypeScript/导入/构建通过。后台安装0.5.9及原生诊断已执行，见docs/release/0.5.9-go-network-diagnostic.md。
