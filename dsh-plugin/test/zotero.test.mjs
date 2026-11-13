@@ -1,15 +1,53 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildEnv,
   buildToken,
   credentialCandidates,
   isWellFormedToken,
+  orderUsableClients,
   parseRpcBody,
   pickActiveClient,
   readPrefs,
   unwrapToolResult,
 } from '../lib/zotero.js';
 import { clampInt, splitItemKeys, summarize } from '../lib/format.js';
+
+test('配置只引用环境变量名，密钥本体不落在配置里', () => {
+  const base = { MY_ZOTERO_TOKEN: 'peagent1.client-AAA.bbbbbbbbbbbbbbbb' };
+
+  const fromEnvName = buildEnv({ tokenEnv: 'MY_ZOTERO_TOKEN' }, base);
+  assert.equal(fromEnvName.DSH_ZOTERO_TOKEN, 'peagent1.client-AAA.bbbbbbbbbbbbbbbb');
+
+  // 环境变量没设时不要编出一个空 token
+  const missing = buildEnv({ tokenEnv: 'NOT_SET_ANYWHERE' }, base);
+  assert.equal(missing.DSH_ZOTERO_TOKEN, undefined);
+
+  const overrides = buildEnv(
+    { url: 'http://127.0.0.1:1234/mcp', dataDirectory: 'D:/Zotero', profileDirectory: 'D:/profile' },
+    base,
+  );
+  assert.equal(overrides.DSH_ZOTERO_URL, 'http://127.0.0.1:1234/mcp');
+  assert.equal(overrides.DSH_ZOTERO_DATA, 'D:/Zotero');
+  assert.equal(overrides.DSH_ZOTERO_PROFILE, 'D:/profile');
+
+  // 空配置不能污染原有环境
+  const untouched = buildEnv({}, base);
+  assert.equal(untouched.DSH_ZOTERO_TOKEN, undefined);
+  assert.equal(untouched.DSH_ZOTERO_URL, undefined);
+});
+
+test('已配对客户端按"有写权限 > 最近配对"排序', () => {
+  const ordered = orderUsableClients([
+    { clientId: 'old-read', permissions: ['read'], pairedAt: '2026-10-24T06:12:15.436Z' },
+    { clientId: 'new-write', permissions: ['read', 'write_collection'], pairedAt: '2026-11-13T06:00:00.000Z' },
+    { clientId: 'older-write', permissions: ['read', 'write_collection'], pairedAt: '2026-11-01T00:00:00.000Z' },
+  ]);
+  assert.deepEqual(
+    ordered.map((entry) => entry.clientId),
+    ['new-write', 'older-write', 'old-read'],
+  );
+});
 
 test('prefs 解析剥离 Zotero 的字符串包一层 JSON', () => {
   const text = [

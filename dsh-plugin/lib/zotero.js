@@ -122,6 +122,20 @@ export function isWellFormedToken(value) {
 }
 
 /**
+ * 已配对客户端的尝试顺序：有写权限的优先，其次最近配对的。
+ *
+ * 不排序的后果：旧只读客户端排在前面先通过鉴权，"已重配写权限"看起来却没生效。
+ */
+export function orderUsableClients(clients = []) {
+  return [...clients].sort((left, right) => {
+    const writeDiff =
+      Number(right.permissions.includes('write_collection')) - Number(left.permissions.includes('write_collection'));
+    if (writeDiff !== 0) return writeDiff;
+    return String(right.pairedAt ?? '').localeCompare(String(left.pairedAt ?? ''));
+  });
+}
+
+/**
  * 列出候选凭据，按可信度排序后由调用方逐个尝试。
  *
  * 为什么不是"只读一个"：`prefs.js` 里的配对记录只在 Zotero 写偏好时落盘，
@@ -166,9 +180,13 @@ export function credentialCandidates(env = process.env) {
     const prefs = readPrefs(readFileSync(prefsPath, 'utf8'));
     const stored = prefs.get('extensions.zotero.paper-enricher.agent.clients');
     if (!Array.isArray(stored)) continue;
-    for (const client of stored) {
-      if (!client?.clientId || client.revokedAt) continue;
-      if (!Array.isArray(client.permissions) || !client.permissions.includes('read')) continue;
+    const usable = orderUsableClients(
+      stored.filter((client) => {
+        if (!client?.clientId || client.revokedAt) return false;
+        return Array.isArray(client.permissions) && client.permissions.includes('read');
+      }),
+    );
+    for (const client of usable) {
       push(buildToken(client.clientId, vault[client.clientId]), client.clientId, `prefs:${profile}`);
     }
   }
@@ -303,6 +321,32 @@ export class ZoteroMcpClient {
     if (!envelope) throw new Error(`${name} 没有返回结果`);
     return envelope;
   }
+}
+
+/**
+ * 把插件配置转成"环境变量覆盖"。
+ *
+ * 与 dsh-opencode-go 的 `apiKeyEnv` 同一套约定：**配置里只放环境变量名**，
+ * 密钥本体留在用户自己的环境里，不进入 profile 配置或仓库。
+ * 也接受直接给 token（不推荐，但排障时可用）。
+ */
+export function buildEnv(config = {}, base = process.env) {
+  const env = { ...base };
+  const direct = typeof config.token === 'string' ? config.token.trim() : '';
+  const envName = typeof config.tokenEnv === 'string' ? config.tokenEnv.trim() : '';
+  if (direct) {
+    env.DSH_ZOTERO_TOKEN = direct;
+  } else if (envName && base[envName]) {
+    env.DSH_ZOTERO_TOKEN = String(base[envName]).trim();
+  }
+  if (typeof config.url === 'string' && config.url.trim()) env.DSH_ZOTERO_URL = config.url.trim();
+  if (typeof config.dataDirectory === 'string' && config.dataDirectory.trim()) {
+    env.DSH_ZOTERO_DATA = config.dataDirectory.trim();
+  }
+  if (typeof config.profileDirectory === 'string' && config.profileDirectory.trim()) {
+    env.DSH_ZOTERO_PROFILE = config.profileDirectory.trim();
+  }
+  return env;
 }
 
 /** 建好客户端并完成握手；逐个尝试候选凭据，只用端点鉴权确认有效。 */

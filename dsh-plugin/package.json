@@ -1,6 +1,6 @@
 {
   "name": "dsh-zotero-paper-enricher",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "DSH 插件：读取 Zotero 原始数据与「论文摘要与全文补全」插件的附加信息，用引文网络发现相关文献并加入收藏夹。",
   "type": "module",

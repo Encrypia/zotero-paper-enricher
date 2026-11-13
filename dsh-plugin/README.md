@@ -36,16 +36,35 @@ pnpm add "file:E:\data\Zotero-paper-enricher\dsh-plugin"
 
 然后在 `cordis.patch.yml` 或 profile 的 `package.json` 的 `dsh.profile.bundles` 里加入 `dsh-zotero-paper-enricher`，重启 DSH 生效。
 
-## 配置（可选）
+## 配置（通常不需要）
+
+**默认零配置**：插件自己读 Zotero 的发现文件与配对记录，多客户端时优先用**有写权限、最近配对**的那个。装好插件 + Zotero 已配对即可用。
+
+只有自动发现失败（Zotero 装在非常规目录、或想固定某个客户端）时才需要配置。配置写在 profile 的 `cordis.patch.yml`，**像 `dsh-opencode-go` 的 `apiKeyEnv` 一样只引用环境变量名，不把密钥写进配置**：
+
+```yaml
+- id: dsh-zotero-paper-enricher
+  name: dsh-zotero-paper-enricher
+  config:
+    tokenEnv: DSH_ZOTERO_TOKEN   # 只写变量名；密钥放你自己的环境变量里
+    # 可选：
+    # url: http://127.0.0.1:61592/mcp
+    # dataDirectory: E:\Zotero
+    # profileDirectory: C:\Users\你\AppData\Roaming\Zotero\Zotero\Profiles\xxxx.default
+```
+
+然后在系统里设置该环境变量（Windows 用户级，设置后需重启 DSH）：
+
+```powershell
+setx DSH_ZOTERO_TOKEN "peagent1.<clientId>.<secret>"
+```
 
 | 环境变量 | 说明 |
 | --- | --- |
-| `DSH_ZOTERO_TOKEN` | 直接指定 `peagent1.<clientId>.<secret>`；给了就优先使用 |
+| `DSH_ZOTERO_TOKEN` | `peagent1.<clientId>.<secret>`；给了就优先使用 |
 | `DSH_ZOTERO_URL` | 覆盖端点地址（默认从发现文件读） |
 | `DSH_ZOTERO_DATA` | Zotero 数据目录（默认探测 `~/Zotero` 与各盘符 `X:\Zotero`） |
 | `DSH_ZOTERO_PROFILE` | Zotero 配置目录（默认扫 `%APPDATA%\Zotero\Zotero\Profiles`） |
-
-零配置即可用：只要 Zotero 里开启「AI 接入」并配对过至少一个客户端。
 
 ## 边界与已知限制
 

@@ -11,7 +11,7 @@
  */
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { connectZotero, resolveCredentials, readDiscovery } from './zotero.js'
+import { buildEnv, connectZotero, resolveCredentials, readDiscovery } from './zotero.js'
 import { clampInt, splitItemKeys, summarize, textBlock } from './format.js'
 
 export const name = 'dsh-zotero-paper-enricher'
@@ -46,7 +46,10 @@ const DETAILS_SCHEMA = {
   additionalProperties: true,
 }
 
-export function apply(ctx) {
+export function apply(ctx, raw) {
+  // 配置来自 profile 的 cordis.patch.yml（config:）。
+  // 与 dsh-opencode-go 的 apiKeyEnv 同一约定：配置里只放环境变量名，不放密钥本体。
+  const env = buildEnv(raw?.config ?? raw ?? {})
   // ---- 连接诊断 -------------------------------------------------------
   ctx.tools.register(
     defineTool({
@@ -57,8 +60,8 @@ export function apply(ctx) {
       parameters: {},
       output: { schema: DETAILS_SCHEMA, render: (_args, value) => textBlock(renderConnect(value)) },
       execute: async () => {
-        const discovery = readDiscovery()
-        const credentials = resolveCredentials()
+        const discovery = readDiscovery(env)
+        const credentials = resolveCredentials(env)
         const report = {
           endpointFile: discovery.path,
           endpointOk: discovery.ok,
@@ -69,7 +72,7 @@ export function apply(ctx) {
         }
         if (!discovery.ok) return report
         // 连接本身也验证凭据：候选里只有被端点接受的那一个会被用上。
-        const { client, info } = await connectZotero()
+        const { client, info } = await connectZotero(env)
         const capabilities = await client.callTool('get_capabilities')
         return {
           ...report,
@@ -101,7 +104,7 @@ export function apply(ctx) {
       },
       output: { schema: DETAILS_SCHEMA, render: (_args, value) => textBlock(renderSearch(value)) },
       execute: async (args) => {
-        const { client } = await connectZotero()
+        const { client } = await connectZotero(env)
         const payload = { limit: clampInt(args.limit, 20, 1, 200) }
         const text = typeof args.text === 'string' ? args.text.trim() : ''
         if (text) payload.text = text
@@ -128,7 +131,7 @@ export function apply(ctx) {
       output: { schema: DETAILS_SCHEMA, render: (_args, value) => textBlock(renderDetails(value)) },
       execute: async (args) => {
         const keys = requireKeys(args.itemKeys).slice(0, 100)
-        const { client } = await connectZotero()
+        const { client } = await connectZotero(env)
         return client.callTool('get_item_details', { items: itemRefs(args.libraryId, keys) })
       },
       timeoutMs: 60_000,
@@ -147,7 +150,7 @@ export function apply(ctx) {
       },
       output: { schema: DETAILS_SCHEMA, render: (_args, value) => textBlock(renderCollections(value)) },
       execute: async (args) => {
-        const { client } = await connectZotero()
+        const { client } = await connectZotero(env)
         const payload = Number.isInteger(args.libraryId) && args.libraryId > 0 ? { libraryId: args.libraryId } : {}
         return client.callTool('list_collections', payload)
       },
@@ -177,7 +180,7 @@ export function apply(ctx) {
         if (direction !== 'references' && direction !== 'citations') {
           throw new Error('direction 只能是 references 或 citations。')
         }
-        const { client } = await connectZotero()
+        const { client } = await connectZotero(env)
         const payload = {
           item: itemRefs(args.libraryId, [key])[0],
           direction,
@@ -214,7 +217,7 @@ export function apply(ctx) {
         if (!collection && seeds.length === 0) {
           throw new Error('collectionKey 与 seedItemKeys 至少要提供一个。')
         }
-        const { client } = await connectZotero()
+        const { client } = await connectZotero(env)
         const payload = { maxCandidates: clampInt(args.maxCandidates, 20, 1, 100) }
         if (collection) {
           payload.collection = collection
@@ -254,7 +257,7 @@ export function apply(ctx) {
         if (itemKey) payload.item = itemRefs(args.libraryId, [itemKey])[0]
         if (doi) payload.doi = doi
         if (title) payload.title = title
-        const { client } = await connectZotero()
+        const { client } = await connectZotero(env)
         return client.callTool('add_to_collection', payload)
       },
       timeoutMs: 120_000,
