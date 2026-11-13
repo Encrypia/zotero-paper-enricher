@@ -27,7 +27,11 @@ export interface PairingDialogResult {
 
 const DIALOG_URL = 'chrome://paper-enricher/content/pairing.xhtml';
 const DIALOG_NAME = 'pe-pairing';
-const FEATURES = 'chrome,modal,centerscreen,resizable=no,width=560,height=420';
+/**
+ * 尺寸按内容收紧：固定 420 高会留一大片空白。
+ * 560×330 刚好容纳标题 + 说明 + 三行信息 + 勾选框 + 按钮行。
+ */
+const FEATURES = 'chrome,modal,centerscreen,resizable=no,width=560,height=330';
 
 export type PairingDialog = (request: PairingDialogRequest) => PairingDialogResult;
 
