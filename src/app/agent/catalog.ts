@@ -288,7 +288,10 @@ export function createAgentCatalogPort(options: AgentCatalogOptions): AgentCatal
       const target = libraryId ?? options.defaultLibraryId ?? zotero.Libraries?.userLibraryID ?? 1;
       const api = zotero.Collections;
       if (!api?.getByLibrary) return notFound([], '当前 Zotero 无收藏夹接口');
-      const list = api.getByLibrary(target) ?? [];
+      // recursive=true：子收藏夹也要列出来，否则"论文下面的 1.3.2 小节"这类结构根本看不到。
+      const recursive = api.getByLibrary(target, true);
+      const flat = api.getByLibrary(target, false);
+      const list = recursive.length >= flat.length ? recursive : flat;
       const rows: AgentCollectionView[] = [];
       for (const collection of list as RuntimeCollection[]) {
         let itemCount: number | null = null;
