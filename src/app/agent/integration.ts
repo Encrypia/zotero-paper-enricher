@@ -25,6 +25,7 @@ import { joinLocalPath } from '../adapters/local-path.js';
 import type { AgentPanelActivity, AgentPanelApi, AgentPanelSnapshot } from './panel.js';
 import type { AgentContentReader } from '../../contracts/agent.js';
 import type { AgentPairingDecider } from '../../agent/index.js';
+import { createPairingDialog } from '../adapters/pairing-dialog.js';
 import type { AgentPermission } from '../../contracts/agent.js';
 import { normalizeNoteVariants } from '../../contracts/storage.js';
 import { readRemarkLine } from '../adapters/remark.js';
@@ -208,6 +209,8 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
     settings.enabled = DEFAULT_AGENT_SETTINGS.enabled;
   }
   const prompts: PromptService = options.promptService ?? createGeckoPromptService();
+  // 配对确认用插件自己的模态窗口：系统 confirmEx 在 Zotero 10 上会弹空框。
+  const pairingDialog = createPairingDialog({ zotero, logger });
   /** 延后执行的中断任务回收不能在 stop() 之后继续跑。 */
   let stopped = false;
 
@@ -394,19 +397,13 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
           // 60 秒内只弹一次，避免本机程序反复骚扰。
           if (Date.now() - lastPairPromptAt < 60_000) return false;
           lastPairPromptAt = Date.now();
-          const shown = prompts.confirmWithCheckbox(
-            null,
-            '允许外部 AI 接入 Zotero？',
-            `有本机程序请求接入 Zotero 文献库：\n\n` +
-              `名称：${request.clientName ?? '未提供'}\n` +
-              `地址：${request.remoteAddress ?? '未知'}\n\n` +
-              `允许后它可以读取该文库中的文献信息与插件附加数据；仅在需要时写入收藏夹。\n` +
-              `凭据只显示一次，可在「AI 接入」窗口随时撤销。`,
-            '以后自动同意（可在 设置 → 论文补全 → Agent 接入 中关闭）',
-            false,
-          );
-          // 勾了"以后自动同意"就记住；关闭该设置后，下次重新走弹框。
-          if (shown.checked) {
+          const shown = pairingDialog({
+            clientName: request.clientName,
+            remoteAddress: request.remoteAddress,
+            permissions: PAIRING_PERMISSIONS,
+          });
+          // 勾了"以后自动同意"就记住；关闭该设置后，下次重新走确认窗口。
+          if (shown.autoApprove) {
             writeAgentSettings(prefs, { autoApprovePairing: true });
             logger.info('用户勾选“以后自动同意”，已开启自动配对');
           }

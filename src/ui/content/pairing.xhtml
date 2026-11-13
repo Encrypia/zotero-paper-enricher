@@ -1,0 +1,44 @@
+<?xml version="1.0"?>
+<html class="pe-plugin-window" xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<title>允许外部 AI 接入？</title>
+<style>
+:root{color-scheme:light dark}
+body{font:message-box;line-height:1.5;margin:0;padding:16px 18px;color:CanvasText;background:Canvas}
+h1{font-size:1.25em;margin:0 0 10px}
+p{margin:6px 0}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:10px 0}
+.kv dt{color:GrayText}
+.kv dd{margin:0;overflow-wrap:anywhere;font-family:ui-monospace,Consolas,monospace}
+.note{color:GrayText;font-size:.92em}
+.check{display:flex;gap:8px;align-items:flex-start;margin:14px 0 6px}
+.check input{margin:3px 0 0}
+.toolbar{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
+button{font:inherit;padding:6px 16px;border:1px solid CanvasText;background:Canvas;color:CanvasText;border-radius:5px;cursor:pointer}
+button.primary{background:CanvasText;color:Canvas}
+button:focus-visible{outline:3px solid CanvasText;outline-offset:2px}
+#error{color:CanvasText;font-weight:400;min-height:1.2em}
+</style>
+<link rel="stylesheet" href="chrome://paper-enricher/content/controls.css"/>
+</head>
+<body>
+<h1>有本机程序请求接入 Zotero</h1>
+<p class="note">允许后它可以读取该文库中的文献信息与插件附加数据；仅在需要时写入收藏夹。凭据只签发一次，可在「AI 接入」窗口随时撤销。</p>
+<dl class="kv">
+<dt>请求方</dt><dd id="pair-client">—</dd>
+<dt>来源地址</dt><dd id="pair-address">—</dd>
+<dt>授予权限</dt><dd id="pair-permissions">—</dd>
+</dl>
+<label class="check" for="pair-auto">
+<input id="pair-auto" type="checkbox"/>
+<span>以后自动同意<small class="note">（可在 设置 → 论文补全 → Agent 接入 中关闭）</small></span>
+</label>
+<p id="error" role="status" aria-live="polite"></p>
+<div class="toolbar">
+<button id="btn-deny" type="button">拒绝</button>
+<button id="btn-allow" type="button" class="primary">允许</button>
+</div>
+<script src="chrome://paper-enricher/content/pairing-window.js"></script>
+</body>
+</html>
