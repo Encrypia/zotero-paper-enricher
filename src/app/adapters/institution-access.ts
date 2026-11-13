@@ -12,7 +12,7 @@ export const INSTITUTION_KEY='fulltext.institution';
 const defaults:InstitutionConfig={provider:'none',openDoi:true,loginUrl:'',proxyTemplate:''};
 const portals={cstcloud:'https://aai.cstcloud.net/',carsi:'https://www.carsi.edu.cn/'};
 // One successful PDF import has been verified for each of these publishers.
-const verifiedPdfPrefixes=new Set(['10.1007','10.1038','10.1140','10.1186','10.3390','10.1109','10.1088','10.1117']);
+const verifiedPdfPrefixes=new Set(['10.1007','10.1038','10.1140','10.1186','10.3390','10.3389','10.1109','10.1088','10.1117']);
 function httpsUrl(value:string):string {
  const url=new URL(value);if(url.protocol!=='https:'||url.username||url.password)throw Error('机构地址必须是无账号密码的 HTTPS 地址');return url.href;
 }

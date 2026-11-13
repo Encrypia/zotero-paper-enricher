@@ -1985,3 +1985,9 @@ UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器�
 - ui/reference-order 导出 REFERENCE_ORDER_ICONS，按用户确认映射为 🟨/🟩，供列表、scan、display 和 item-tree-columns 复用；自动排序提示同步。PDF 核验 *、机构/API Key 的 √ 及续抓 + 不变，Storage 布尔状态、DOI 数据与编号不变。
 - npx tsc -p tsconfig.test.json 通过。增量测试 reference-list 5、scan-window 单个排序状态 1、display/scan-columns 指定 2、reference-order/item-tree-columns 指定 2，共 10 项通过；未跑全套，也未读取真实 PDF 正文。
 - 本机 0.3.144 激活，真实 SPR 条目列表 79 行均直接显示编号；两按钮已删除，黄绿切换及原生窗口关闭取消正常，关闭后未改原确认状态，查询/PDF 正文读取 0。
+
+## 0.5.7 MDPI 解析及 Frontiers 重试（2026-11-13）
+
+新增 app 内部 publisher-file-resolvers：mdpiPdfUrl、mdpiFileResolver、frontiersRetryHooks。无公共契约/依赖变更。findNativePdf 将 MDPI DOI canonical 跳转推导的 /pdf 候选交给原生下载；Frontiers 只对已识别的超时、网络失败、5xx 额外重试一次，退避支持取消。补全窗口增加 Frontiers 来源。四家禁用策略、已有附件保护、导入前 DOI 复查、文件头校验、暂存清理、正文索引隔离沿用。
+
+核对本机 Zotero 10.0.6 原生 attachments.js/http.js 接口；五文件23个不同直接相关测试通过，超时结构修正后10项复验通过，TypeScript编译/导入检查通过。新MDPI解析器两篇真实后台HTTP均产生正确PDF地址，但HTTP绑定由Node提供，不声称真实Zotero落库通过。包39条目，SHA256 d334d805157fd304b628519c98e30bd9b1e0af1dc34b72d9f5efe5601f908ce3。后台安装有旧XPI和启动元数据备份；实际激活及发布结果见release说明。全程未操作UI，未读取/导入真实PDF或修改文库；当前机构通道none、无CST凭据，机构认证仍待用户配置。

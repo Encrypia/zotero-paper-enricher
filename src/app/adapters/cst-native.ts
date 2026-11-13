@@ -6,6 +6,7 @@ import {cstPublisher,publisherUrlAllowed,signedPdfExpired,automaticPdfDisabled,A
 import type {CstCipher,createCstVault} from './cst-vault.js';
 import type {CstGateway,CstAttempt} from './cst-batch.js';
 import {captureCstClickDownload,type CstClickCapture} from './cst-click-download.js';
+import {mdpiFileResolver,frontiersRetryHooks} from './publisher-file-resolvers.js';
 
 interface Actor {sendQuery(name:string,data?:unknown):Promise<unknown>}
 interface Browser {currentURI?:{spec:string};browsingContext?:{currentWindowGlobal?:{getActor(name:string):Actor}};stop?():void;addEventListener?(name:string,listener:()=>void):void}
@@ -103,13 +104,18 @@ export async function findNativePdf(z:RuntimeZotero,item:RuntimeItem,signal:Abor
   downloadFirstAvailableFile?(resolvers:unknown[],path:string,options:unknown):Promise<{url?:string}|false>;
  });
  if(!attachments?.getFileResolvers||!attachments.downloadFirstAvailableFile)return false;
- const resolvers=await attachments.getFileResolvers(item);if(!resolvers.length)return false;
+ abortCheck(signal);
+ if(await primaryLocalPdf(z,item))return false;
+ const resolvers=[...await attachments.getFileResolvers(item)];
+ const mdpi=mdpiFileResolver(z,item.getField('DOI'),signal);if(mdpi)resolvers.unshift(mdpi);
+ if(!resolvers.length)return false;
+ const retry=frontiersRetryHooks(signal);
  const host=nativeHost(z),native=z as NativeZotero,doi=normalizeDoi(item.getField('DOI'));
  const path=host.PathUtils.join(native.getTempDirectory().path,`paper-enricher-native-${item.id}-${Date.now()}.pdf`);
  try{
   abortCheck(signal);
   const result=await attachments.downloadFirstAvailableFile(resolvers,path,{
-   enforceFileType:true,shouldDisplayCaptcha:false,onBeforeRequest:()=>abortCheck(signal),
+   enforceFileType:true,shouldDisplayCaptcha:false,...retry,
   });
   abortCheck(signal);if(!result||!result.url)return false;
   const header=await host.IOUtils.read(path,{maxBytes:5});
