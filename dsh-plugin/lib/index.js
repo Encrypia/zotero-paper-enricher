@@ -22,33 +22,6 @@ const DEFAULT_ITEM_KEY_TIP =
 const WRITE_TIP =
   '本工具会真的改文库（新增条目或收藏夹成员关系）。用户没有明确要求写入时，先只读推荐、把候选列给用户确认。'
 
-/** 逗号或空白分隔的条目键列表 → 去重后的数组。 */
-export function splitItemKeys(value) {
-  if (typeof value !== 'string') return []
-  const seen = new Set()
-  const keys = []
-  for (const raw of value.split(/[,，\s]+/)) {
-    const key = raw.trim()
-    if (!key) continue
-    if (seen.has(key)) continue
-    seen.add(key)
-    keys.push(key)
-  }
-  return keys
-}
-
-/** 把库内统一的信封压成一句话结论，供模型直接引用。 */
-export function summarize(envelope) {
-  const status = envelope?.status ?? 'unknown'
-  const note = envelope?.note ? `（${envelope.note}）` : ''
-  const error = envelope?.error?.message ? `（${envelope.error.message}）` : ''
-  return `状态：${status}${note}${error}`
-}
-
-function textBlock(text) {
-  return [{ type: 'text', text }]
-}
-
 /** 组装 item 引用数组；所有工具共用。 */
 function itemRefs(libraryId, keys) {
   const library = Number.isInteger(libraryId) && libraryId > 0 ? libraryId : 1
@@ -287,12 +260,6 @@ export function apply(ctx) {
       timeoutMs: 120_000,
     }),
   )
-}
-
-function clampInt(value, fallback, min, max) {
-  const raw = Number(value)
-  if (!Number.isFinite(raw)) return fallback
-  return Math.min(Math.max(Math.trunc(raw), min), max)
 }
 
 /* ----------------------------- 渲染 ----------------------------- */
