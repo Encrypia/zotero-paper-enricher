@@ -2,6 +2,7 @@ import type {CollectionRef,ItemRef} from '../contracts/identity.js';
 export type CstPhase='idle'|'scanning'|'running'|'paused'|'stopped'|'completed';
 export interface CstProgress {phase:CstPhase;total:number;completed:number;saved:number;existing:number;failed:number;pending:number;currentLabel:string;provider:string;message:string}
 export interface CstAccess {
+ authenticationStatus?():{verified:boolean;checkedAt:number|null;message:string};
  ensureFulltext(item:ItemRef,signal:AbortSignal,position:{number:number;total:number},jobId:string):Promise<{ok:boolean;added:boolean;message:string}>;
  testAuthentication():Promise<string>;
  cancelAuthenticationTest():void;

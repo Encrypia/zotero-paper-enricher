@@ -37,7 +37,7 @@ export class PaperEnricherCstChild extends JSWindowActorChild {
    for(const selector of message.data?.pdfSelectors??[]){for(const a of doc.querySelectorAll(selector)){const link=a.href??a.src;if(link)candidates.push(link);if(candidates.length>=6)break;}}
    let doi=meta('citation_doi')||meta('dc.identifier');
    const password=!!doc.querySelector('input[type="password"]');
-   const authenticated=trustedCstIdp(url)&&!password&&[...doc.querySelectorAll('a,button')].some(a=>a.getClientRects?.().length>0&&win.getComputedStyle?.(a).visibility!=='hidden'&&/^(退出|退出登录|注销|sign out|log out)$/i.test(a.textContent?.trim()??''));
+   const authenticated=trustedCstIdp(url)&&!password&&[...doc.querySelectorAll('a,button')].some(a=>a.getClientRects?.().length>0&&win.getComputedStyle?.(a).visibility!=='hidden'&&/^(退出(?:登录|账号|账户|系统)?|注销|sign out|log out)$/i.test(a.textContent?.trim()??''));
    const visibleIopPdf=doc.location.origin==='https://iopscience.iop.org'&&[...doc.querySelectorAll('a[href]')].some(a=>a.getClientRects().length&&isIopArticlePdf(doc,a));
    return{url,title:doc.title,doi,pdfUrls:[...new Set(candidates)].slice(0,6),visibleIopPdf,challenge:challenge(doc)||/just a moment|verify.*human|access denied|attention required|请稍候|人机验证|正在验证|安全验证/i.test(doc.title),passwordForm:password,trustedIdp:trustedCstIdp(url),authenticated};
   }

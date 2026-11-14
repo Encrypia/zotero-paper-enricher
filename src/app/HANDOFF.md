@@ -1999,3 +1999,7 @@ UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器�
 ## 0.5.9 原生Go网络诊断
 
 显式本地一次性标记触发Gecko原生代理解析和既有模型接口，不发送推理，不输出凭据。真实Zotero核验系统代理模式5、HTTP 127.0.0.1:7897；模型请求错误MOZILLA_PKIX_ERROR_INSUFFICIENT_CERTIFICATE_TRANSPARENCY。未改代理/证书设置。settings、go-network-diagnostic、ai-models共27个不同测试通过，宿主绑定修正后2项复验；TypeScript/导入/构建通过。后台安装0.5.9及原生诊断已执行，见docs/release/0.5.9-go-network-diagnostic.md。
+
+## 0.5.10 CST会话监测
+
+内部CstAccess新增可选authenticationStatus，认证结果由运行时保存、订阅更新。已启用且保存自动登录凭据时60秒检查同会话IdP，普通失效有限重连；需人工时只被动检查，下载与监测串行，凭据变化撤销旧结果，dispose取消定时器与请求。IdP退出文案增加账号/账户/系统，保留可见性与可信来源校验。无公共contracts/依赖变化。五文件43项通过，竞态修正后cst-access13项复验，编译/导入/构建通过；真实认证未操作。详见docs/release/0.5.10-cst-session-ui.md。

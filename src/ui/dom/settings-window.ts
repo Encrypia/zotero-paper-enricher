@@ -7,7 +7,7 @@ import type { MessageScope, UiMessage } from '../messages.js';
 import { createElement, renderMessages, setStatusLine } from './shared.js';
 import { SOURCE_CREDENTIAL_FIELDS, type SourceCredentialAccess } from '../source-credentials.js';
 import type {InstitutionAccess} from '../institution-access.js';
-import {institutionSettings} from './institution-settings.js';
+import {institutionSettings,disposeInstitutionSettings} from './institution-settings.js';
 
 /**
  * 设置窗口 DOM 绑定（人工验收）。
@@ -290,6 +290,7 @@ export function mountSettingsWindow(options: SettingsWindowOptions): () => void 
   void controller.load();
   return () => {
     disposed=true;
+    disposeInstitutionSettings(options.institutionAccess);
     options.institutionAccess?.cst?.cancelAuthenticationTest();
     unsubscribe();
     controller.dispose();

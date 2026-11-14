@@ -187,6 +187,11 @@ export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof c
    read:path=>h.IOUtils.read(path),remove:path=>h.IOUtils.remove(path,{ignoreAbsent:true})},signal);
  };
  return{
+  async peekAuthentication(signal){
+   if(!viewer||viewer.closed)return null;
+   const page=await inspect(signal);
+   return page?.authenticated?'机构认证通过':page?.challenge?'需完成验证码':page?.passwordForm?'待完成机构登录':null;
+  },
   async providerForItem(ref){const item=await z.Items?.getByLibraryAndKeyAsync(ref.libraryId,ref.itemKey);return item?cstPublisher(normalizeDoi(item.getField('DOI'))??'')?.label??'':''},
   async attempt(ref,signal,_confirmed,position,authenticationRedirected=false):Promise<CstAttempt>{
    const item=await z.Items?.getByLibraryAndKeyAsync(ref.libraryId,ref.itemKey);abortCheck(signal);
@@ -286,12 +291,16 @@ export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof c
     const cancel=()=>finish(false,true),closed=()=>finish(false);next.addEventListener('command',()=>finish(true));skip.addEventListener('command',()=>finish(false));signal.addEventListener('abort',cancel,{once:true});win.addEventListener?.('unload',closed);if(signal.aborted)cancel();
    });
   },
-  async testAuthentication(signal){
-   init();const saved=vault.read();if(!saved)return'未保存账号密码';
-   let page=await inspect(signal);if(!page?.trustedIdp){viewer?.close();current=null;publisher=null;viewer=native.openInViewer('https://passport.escience.cn/',{allowJavaScript:true,userContextId:context!.id})}
+  async testAuthentication(signal,background=false){
+   init();const saved=vault.read();
+   const existing=await inspect(signal);if(!background&&existing?.authenticated)return'机构认证通过';
+   if(!saved)return'未保存账号密码';
+   if(background&&existing?.challenge)return'需完成验证码';
+   let page=await inspect(signal);if(background||!page?.trustedIdp){viewer?.close();current=null;publisher=null;viewer=native.openInViewer('https://passport.escience.cn/',{allowJavaScript:true,userContextId:context!.id})}
+   if(background&&viewer)setViewerVisible(viewer,false);
    let submitted=false,opened=false;
-   for(let step=0;step<25;step++){await delay(signal,700);page=await inspect(signal);if(page?.challenge){viewer?.focus();return'需完成验证码'}if(page?.authenticated)return'机构认证通过';if(page?.trustedIdp&&/uncaught exception/i.test(page.title))return'机构认证服务异常';if(page?.trustedIdp&&page.passwordForm&&!submitted){const filled=await query('fillCst',{account:saved.account,password:saved.password},signal) as {status:string}|null;submitted=filled?.status==='submitted';}else if(page?.trustedIdp&&!page.passwordForm&&!opened){const route=await query('openCstLogin',{},signal) as {status:string}|null;opened=route?.status==='opened';}}
-   viewer?.focus();return'待完成机构登录';
+   for(let step=0;step<25;step++){await delay(signal,700);page=await inspect(signal);if(page?.challenge){if(!background)viewer?.focus();return'需完成验证码'}if(page?.authenticated)return'机构认证通过';if(page?.trustedIdp&&/uncaught exception/i.test(page.title))return'机构认证服务异常';if(page?.trustedIdp&&page.passwordForm&&!submitted){if(background&&!saved.autoLogin)return'待完成机构登录';const filled=await query('fillCst',{account:saved.account,password:saved.password},signal) as {status:string}|null;submitted=filled?.status==='submitted';}else if(page?.trustedIdp&&!page.passwordForm&&!opened){const route=await query('openCstLogin',{},signal) as {status:string}|null;opened=route?.status==='opened';}}
+   if(!background)viewer?.focus();return'待完成机构登录';
   },
   dispose(){disposed=true;viewer?.close();context?.dispose();context=null;if(registered){host().ChromeUtils.unregisterWindowActor(ACTOR);registered=false}},
  };

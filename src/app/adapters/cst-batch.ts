@@ -8,7 +8,8 @@ export interface CstGateway {
  attempt(item:ItemRef,signal:AbortSignal,confirmed:boolean,position?:{number:number;total:number},authenticationRedirected?:boolean):Promise<CstAttempt>;
  openVerification():void; dispose():void;
  waitForVerification?(signal:AbortSignal):Promise<boolean>;
- testAuthentication?(signal:AbortSignal):Promise<string>;
+ testAuthentication?(signal:AbortSignal,background?:boolean):Promise<string>;
+ peekAuthentication?(signal:AbortSignal):Promise<string|null>;
  providerForItem?(item:ItemRef):Promise<string>;
 }
 const KEY='fulltext.cstcloud.queue';
@@ -22,9 +23,27 @@ export function createCstBatch(options:{prefs:PrefAccess;gateway:CstGateway;vaul
  const listeners=new Set<(state:CstProgress)=>void>();let controller:AbortController|null=null,active=false,disposed=false,epoch=0;
  let fieldJob='',fieldSignal:AbortSignal|null=null;const skippedProviders=new Set<string>();
  let testing=false;
+ let auth={verified:false,checkedAt:null as number|null,message:'未测试'};
+ const remember=(message:string)=>{auth={verified:message==='机构认证通过',checkedAt:Date.now(),message};emit({});return message};
+ let backgroundBusy=false,backgroundAbort:AbortController|null=null,backgroundTask:Promise<void>|null=null;
+ let needsHuman=false,authRevision=0;
+ const background=async()=>{
+  const config=readJsonPref<{provider?:string}>(prefs,'fulltext.institution',{});
+  const credentials=vault.status();
+  if(disposed||active||backgroundBusy||state.phase==='paused'||config.provider!=='cstcloud'||!credentials.saved||!credentials.autoLogin||!gateway.testAuthentication)return;
+  backgroundBusy=true;backgroundAbort=new AbortController();const revision=authRevision;
+  try{
+   const message=needsHuman?await gateway.peekAuthentication?.(backgroundAbort.signal):await gateway.testAuthentication(backgroundAbort.signal,true);
+   if(message&&revision===authRevision&&!backgroundAbort.signal.aborted){remember(message);needsHuman=message!=='机构认证通过'}
+  }catch{if(!backgroundAbort.signal.aborted)remember('后台认证检查失败')}
+  finally{backgroundBusy=false;backgroundAbort=null}
+ };
+ const monitor=setInterval(()=>{if(!backgroundTask)backgroundTask=background().finally(()=>{backgroundTask=null})},60000);
+ (monitor as unknown as {unref?:()=>void}).unref?.();
  const emit=(patch:Partial<CstProgress>)=>{state={...state,...patch};for(const listener of listeners)try{listener({...state})}catch{}};
  const save=()=>{if(job)writeJsonPref(prefs,KEY,job)};
  const run=async(confirmed=false)=>{
+  if(backgroundTask){backgroundAbort?.abort();await backgroundTask}
   if(disposed)throw Error('插件已停止');if(active)throw Error('机构下载正在运行');if(!job)return;
   active=true;controller=new AbortController();const signal=controller.signal,token=++epoch;
   try{
@@ -52,6 +71,7 @@ export function createCstBatch(options:{prefs:PrefAccess;gateway:CstGateway;vaul
  const startCollection=async(collection:CollectionRef)=>{if(active)throw Error('机构下载正在运行');emit({phase:'scanning',message:'正在读取收藏夹'});try{await startItems(await options.list(collection))}catch(e){emit({phase:'stopped'});throw e}};
  return{
   async ensureFulltext(item,external,position,jobId){
+   if(backgroundTask){backgroundAbort?.abort();await backgroundTask}
    if(active)throw Error('全文任务正在运行');if(disposed||external.aborted)throw Error('已停止');
    if(fieldJob!==jobId||fieldSignal!==external){fieldJob=jobId;fieldSignal=external;skippedProviders.clear()}
    active=true;controller=new AbortController();const abort=()=>controller?.abort();external.addEventListener('abort',abort,{once:true});const signal=controller.signal;
@@ -69,13 +89,14 @@ export function createCstBatch(options:{prefs:PrefAccess;gateway:CstGateway;vaul
     emit({phase:'idle',message:result.message});return{ok:result.status==='saved'||result.status==='existing',added:result.status==='saved',message:result.message};
    }finally{external.removeEventListener('abort',abort);controller=null;active=false}
   },
-  async testAuthentication(){if(active)throw Error('请先停止条目补全');if(!gateway.testAuthentication)throw Error('认证测试不可用');active=true;testing=true;controller=new AbortController();try{return await gateway.testAuthentication(controller.signal)}finally{active=false;testing=false;controller=null}},
+  authenticationStatus:()=>({...auth}),
+  async testAuthentication(){if(active||backgroundBusy)throw Error('认证检查或条目补全正在运行，请稍后重试');if(!gateway.testAuthentication)throw Error('认证测试不可用');active=true;testing=true;controller=new AbortController();try{const message=remember(await gateway.testAuthentication(controller.signal));needsHuman=message!=='机构认证通过';return message}finally{active=false;testing=false;controller=null}},
   cancelAuthenticationTest(){if(testing)controller?.abort()},
   status:()=>({...state}),subscribe(listener){listeners.add(listener);listener({...state});return()=>{listeners.delete(listener)}},
-  credentialStatus:()=>vault.status(),saveCredential:(a,p,auto)=>vault.save(a,p,auto),clearCredential:()=>vault.clear(),
+  credentialStatus:()=>vault.status(),saveCredential:(a,p,auto)=>{vault.save(a,p,auto);authRevision++;backgroundAbort?.abort();needsHuman=false;auth={verified:false,checkedAt:null,message:'凭据已更新，未测试'};emit({})},clearCredential:()=>{vault.clear();authRevision++;backgroundAbort?.abort();auth={verified:false,checkedAt:null,message:'未保存'};emit({})},
   startItems,startCollection,startSelected:()=>startItems(options.selected()),
   async startCurrentCollection(){const collection=options.currentCollection();if(!collection)throw Error('请先选择收藏夹');await startCollection(collection)},
   resume:()=>run(state.phase==='paused'),stop(){controller?.abort();if(!active)emit({phase:'stopped',message:'已停止，可继续上次任务'})},
-  openVerification:()=>gateway.openVerification(),dispose(){disposed=true;epoch++;controller?.abort();gateway.dispose();listeners.clear()},
+  openVerification:()=>gateway.openVerification(),dispose(){disposed=true;epoch++;clearInterval(monitor);backgroundAbort?.abort();controller?.abort();gateway.dispose();listeners.clear()},
  };
 }

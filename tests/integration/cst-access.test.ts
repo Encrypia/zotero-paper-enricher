@@ -9,6 +9,23 @@ import {createFakeZotero} from './helpers/fake-runtime.js';
 
 const item=(key:string)=>({libraryId:1,itemKey:key});
 const cipher={encryptString:(s:string)=>Buffer.from(s).toString('base64'),decryptString:(s:string)=>Buffer.from(s,'base64').toString()};
+
+test('后台每分钟检查，需人工验证后停止重复登录；完成登录可被动更新状态',async(t)=>{
+ t.mock.timers.enable({apis:['setInterval']});
+ const prefs=createMemoryPrefAccess(),vault=createCstVault(prefs,()=>cipher);vault.save('dummy','dummy',true);
+ prefs.set('fulltext.institution',JSON.stringify({provider:'cstcloud'}));let logins=0,peeks=0;
+ const batch=createCstBatch({prefs,vault,gateway:{attempt:async()=>{throw Error('No downloads')},openVerification(){},dispose(){},testAuthentication:async(_signal,background)=>{assert.equal(background,true);logins++;return'需完成验证码'},peekAuthentication:async()=>{peeks++;return'机构认证通过'}},selected:()=>[],currentCollection:()=>null,list:async()=>[]});
+ t.mock.timers.tick(60000);await new Promise(r=>setImmediate(r));assert.equal(logins,1);assert.equal(batch.authenticationStatus!().verified,false);
+ t.mock.timers.tick(60000);await new Promise(r=>setImmediate(r));assert.equal(logins,1);assert.equal(peeks,1);assert.equal(batch.authenticationStatus!().verified,true);
+ batch.dispose();t.mock.timers.tick(60000);assert.equal(logins,1);
+});
+
+test('未启用机构通道时后台不检查、不发认证请求',async(t)=>{
+ t.mock.timers.enable({apis:['setInterval']});const prefs=createMemoryPrefAccess(),vault=createCstVault(prefs,()=>cipher);let calls=0;
+ vault.save('dummy','dummy',true);
+ const batch=createCstBatch({prefs,vault,gateway:{attempt:async()=>{throw Error('No download')},openVerification(){},dispose(){},testAuthentication:async()=>{calls++;return'机构认证通过'}},selected:()=>[],currentCollection:()=>null,list:async()=>[]});
+ t.mock.timers.tick(120000);await new Promise(r=>setImmediate(r));assert.equal(calls,0);batch.dispose();
+});
 test('CST 密码仅交给本机加密后保存，不存在明文后备路径',()=>{
  const prefs=createMemoryPrefAccess(),vault=createCstVault(prefs,()=>cipher);
  vault.save('test@institution.example','dummy-only',true);
