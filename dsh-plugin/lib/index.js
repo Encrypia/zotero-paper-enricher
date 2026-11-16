@@ -14,6 +14,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { buildEnv, connectZotero, resolveCredentials, readDiscovery } from './zotero.js'
 import { clampInt, splitItemKeys, summarize, textBlock } from './format.js'
 import { TOOL_TIMEOUTS } from './timeouts.js'
+import { enrichCandidates } from './metadata.js'
 
 /** 连接并把 MCP 请求超时对齐到该工具的耗时预期（默认 30 秒会把推荐截断）。 */
 const connect = (env, timeoutMs) => connectZotero(env, { timeoutMs })
@@ -210,6 +211,12 @@ export function apply(ctx, raw) {
         seedItemKeys: { type: 'string', description: '以这些条目为种子，逗号分隔；与 collectionKey 至少给一个。' },
         includeSubcollections: { type: 'boolean', description: '收藏夹模式是否包含子收藏夹，默认 false。' },
         maxCandidates: { type: 'number', description: '候选数上限，默认 20，最大 100。' },
+        includeMetadata: {
+          type: 'boolean',
+          description:
+            '是否为每个候选按 DOI 抓公开摘要与主题概念（Crossref → OpenAlex）。**默认开启**；传 false 可关掉。' +
+            '开启时每个候选多 1–2 次请求、整体慢二十几秒，换来能判断相关性的摘要而不是只看标题。缺失项如实标 null，不猜。',
+        },
         libraryId: { type: 'number', description: '文库 ID，默认 1。' },
       },
       output: { schema: DETAILS_SCHEMA, render: (_args, value) => textBlock(renderRecommendations(value)) },
@@ -228,7 +235,27 @@ export function apply(ctx, raw) {
           payload.includeSubcollections = args.includeSubcollections === true
         }
         if (seeds.length) payload.seeds = itemRefs(args.libraryId, seeds)
-        return client.callTool('recommend_items', payload)
+        const envelope = await client.callTool('recommend_items', payload)
+        // 默认补公开元数据：只给标题时判不了相关性（高被引≠本节相关）。
+        if (args.includeMetadata === false) return envelope
+
+        // 只对候选补公开元数据：候选还没进文库，Zotero 端读不到它们的摘要。
+        const rows = envelope?.value?.items ?? []
+        const dois = rows.map((row) => row.work?.doi ?? null)
+        const enriched = await enrichCandidates(dois, { fetchImpl: env.__fetch })
+        rows.forEach((row, index) => {
+          const extra = enriched[index]
+          if (!extra) return
+          row.work = {
+            ...(row.work ?? {}),
+            abstractHead: extra.abstract,
+            topics: extra.topics,
+            citedBy: extra.citedBy ?? row.work?.citedBy ?? null,
+            metadataMissing: extra.missing,
+            metadataSources: extra.sources,
+          }
+        })
+        return envelope
       },
       timeoutMs: 300_000,
     }),
@@ -401,6 +428,10 @@ function renderRecommendations(value) {
       `- #${row.rank} ${work.doi ?? '（无 DOI）'} · ${work.title ?? '（无题名）'} · ${work.year ?? ''} ${work.journalTitle ?? ''}`.trim(),
     )
     lines.push(`  分数 ${row.score ?? '未计算'} · 理由 ${(row.reasons ?? []).join('、') || '无'}`)
+    if (work.citedBy !== null && work.citedBy !== undefined) lines.push(`  被引 ${work.citedBy}`)
+    if ((work.topics ?? []).length) lines.push(`  主题：${work.topics.join(' / ')}`)
+    if (work.abstractHead) lines.push(`  摘要：${String(work.abstractHead).slice(0, 320)}${work.abstractHead.length > 320 ? '…' : ''}`)
+    if ((work.metadataMissing ?? []).length) lines.push(`  元数据缺失：${work.metadataMissing.join('、')}`)
     if ((row.missingData ?? []).length) lines.push(`  缺失数据：${row.missingData.join('、')}`)
     if (row.item) lines.push(`  已在库：${row.item.itemKey}`)
   }
