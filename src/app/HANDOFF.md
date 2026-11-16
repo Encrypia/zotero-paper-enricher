@@ -1,5 +1,25 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-16：0.5.7 带「+」的引文条目被整轮跳过
+
+- **现象**：被引/文献列带「+」的条目，补全时有的一个请求都不发就被记成跳过；另一类反过来，
+  来源被本轮停用后条目丢掉「+」，实际那个来源一条都没抓到。
+- **根因 1**：`ui/scan-controller.ts` 把「本轮有来源被停用」(`pausedCitationDirections`) 当成
+  「这个方向没活可干」，在 `fillGaps` 列循环和 `executeCitations` 方向循环里直接 `continue`，
+  后面每一篇带「+」的条目都连请求都不发。
+- **根因 2**：`modules/citations/resume.ts` 停用来源统一写「来源本次任务已停用，已保留断点」，
+  而 `citationGraphPending()` 只认游标或「限流/超时」，于是条目被判成已抓完、「+」消失。
+- **修法**：去掉两处方向级跳过（限速仍由 `rateLimiter` 与 per-task `denied` 负责，被停用来源
+  不发网络请求）；`pausedCitationDirections` 只用于状态行提示。全部来源停用时该篇写
+  `skipped` 并注明「引文接口本次全部停用…」，汇总从「跳过」里减去、单列「引文待续抓」。
+  `denied` 改成记录原因：限流→「来源本轮已限流停用，保留断点」（可续抓），
+  `access_denied`→「来源本次任务已停用：access_denied」（不自愈，不算待续抓）。
+- 验证：新增 `tests/ui/citation-pending-skip.test.ts` 3 项（先红后绿）；更新
+  `tests/ui/citation-resume.test.ts` 的方向暂停用例（抓取次数 3→4）；`tests/ui/*`、
+  `tests/modules/citations/*`、`tests/core/*` 共 441 项，438 通过，3 项为既有基线
+  （两个 xhtml 脚本顺序、agent 默认权限含 `write_collection`）；`tsc` src/test 通过。
+- 未做：真实 Zotero 安装后对带「+」条目的实机复测（安装由用户发起）。
+
 ## 2026-11-12：0.4.26 关键词写完立刻被清空（界面状态）
 
 - **现象**：关键词能查到，写入完成后列表一重画就变回空白/「尚未查询关键词」。

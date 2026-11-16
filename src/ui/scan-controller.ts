@@ -16,7 +16,7 @@ import type { AbstractWriteRequest, StoredCitationGraph, WriteOutcome } from '..
 import { citationRecord } from '../contracts/storage.js';
 import { mergeJournalMetrics, missingJournalSystems } from '../contracts/journal-cache.js';
 import { scanItems, scanLocalItems } from './scan.js';
-import { missingInformation, needsReferenceOrder } from './scan-needs.js';
+import { missingInformation } from './scan-needs.js';
 import {
   canFill,
   canRetry,
@@ -422,7 +422,6 @@ export function createScanController(options: ScanControllerOptions): ScanContro
     let failure: WriteOutcome | null = null;
     let used = 0;
     for (const direction of directions) {
-      if(pausedCitationDirections.has(direction) && !(direction==='references'&&needsReferenceOrder(scanned,fields)&&!scanned.stored.citationPending?.referenced))continue;
       if (ctx.signal.aborted) return { outcome: 'cancelled', used };
       if (options.services.storage.readCitationSummary && options.services.storage.appendCitationPage) {
         const summary = await options.services.storage.readCitationSummary(identity,direction,ctx);
@@ -439,7 +438,16 @@ export function createScanController(options: ScanControllerOptions): ScanContro
         used++;
         if (ctx.signal.aborted) return {outcome:'cancelled',used};
         if (!fetched.value) { failure={status:'failed',writtenFields:[],reason:fetched.error?.message ?? fetched.note ?? '引文抓取未完成',conflictPreview:null,undoToken:null}; continue; }
-        if (fetched.value.sourcesPaused) pausedCitationDirections.add(direction);
+        if (fetched.value.sourcesPaused) {
+          /**
+           * 这个方向的**所有**来源本次都被停用：这一趟确实一页都没拿到。
+           * 记成跳过要带明确原因（不是「已抓完」），并且带 + 的条目会在汇总里
+           * 单列为「引文待续抓」，不混进跳过数。
+           */
+          pausedCitationDirections.add(direction);
+          last={status:'skipped',writtenFields:[],reason:'引文接口本次全部停用，这一篇的「+」还没补齐；稍后再点补全会从断点继续',conflictPreview:null,undoToken:null};
+          continue;
+        }
         if (fetched.value.provenance.method !== 'api+checkpoint') {
           const result = await options.services.storage.appendCitationPage({identity,direction,edges:fetched.value.edges,coverage:fetched.value.coverage,counts:summary.value?.counts ?? [],schemaVersion:CONTRACTS_VERSION},ctx);
           if (!result.value) throw Error(result.error?.message ?? '引文分页写入失败');
@@ -1064,17 +1072,15 @@ export function createScanController(options: ScanControllerOptions): ScanContro
                 }
               }
               if(column.key==='journalName')continue; // local publicationTitle is read-only
-              if(field==='citations'&&pausedCitationDirections.has(column.key==='referenced'||column.key==='referenceOrder'?'references':'citations')&&!(currentRow&&needsReferenceOrder(currentRow,only)&&!currentRow.stored.citationPending?.referenced)){
-                // 来源在本轮被限流后停用：不要静默跳过，明确告诉用户「+」为什么还在。
-                if(currentRow&&(column.key==='referenced'||column.key==='citing')){
-                  const message='引文来源本轮被限流，这篇的「+」没有补齐；稍后再点补全会从断点继续';
-                  if(currentRow.fieldMessages?.citations!==message){
-                    currentRow={...currentRow,fieldMessages:{...currentRow.fieldMessages,citations:message}};
-                    dispatch({type:'item_updated',row:currentRow});
-                  }
-                }
-                continue;
-              }
+              /**
+               * 引文不看 `pausedCitationDirections`。
+               *
+               * 那个集合只说明「本轮有来源被限流/拒绝」，不是「这篇没活可干」：被停用的可能只是
+               * Semantic Scholar，而 OpenAlex 还有游标。按方向整轮跳过会让后面的每一篇都
+               * 带着「+」被记成跳过，连能抓的来源也一起停掉。
+               * 真正的限速由服务层的 `rateLimiter` 与每任务 `denied` 集合负责：
+               * 被停用的来源不会再发网络请求，没被停用的来源照常续抓。
+               */
               currentColumnLabel=column.label;
               dispatch({ type: 'run_progress', progress: { currentLabel: `${labelOf(item) ?? currentRow?.label ?? key}—${column.label}` } });
               try {

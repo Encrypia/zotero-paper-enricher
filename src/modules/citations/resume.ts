@@ -23,7 +23,19 @@ interface Options {
 
 export function createResumableCitationFetcher(options: Options) {
   const active = new Map<string, Promise<CitationResult>>();
-  const denied = new WeakMap<AbortSignal, Set<string>>();
+  /**
+   * 本次任务里被停用的来源，以及**停用的原因**。
+   *
+   * 原因决定恢复方式：限流是临时的，下次补全还能接着抓，所以覆盖记录要留下
+   * 可续抓的说明；Key 无效/403 这类拒绝不会自己变好，不算待续抓，避免每次补全
+   * 都把它重抓一遍。
+   */
+  const denied = new WeakMap<AbortSignal, Map<string, 'transient' | 'permanent'>>();
+  const markDenied=(ctx:JobContext,providerId:string,cause:'transient'|'permanent')=>{
+    const sources=denied.get(ctx.signal)??new Map<string,'transient'|'permanent'>();
+    sources.set(providerId,cause);
+    denied.set(ctx.signal,sources);
+  };
   const storage = options.deps.storage!;
   async function run(identity: WorkIdentity, direction: CitationDirection, budget: CitationBudget, ctx: JobContext): Promise<CitationResult> {
     const settings = await readCitationSettings(options.deps.settings);
@@ -76,11 +88,18 @@ export function createResumableCitationFetcher(options: Options) {
       if (coverage.exhausted) continue;
       if (edgeCount() >= maxEdges) {budgetReached=true;break;}
       if (options.deps.rateLimiter?.isBlocked(provider.id)) {
-        const sources=denied.get(ctx.signal)??new Set<string>();sources.add(provider.id);denied.set(ctx.signal,sources);
+        markDenied(ctx,provider.id,'transient');
         coverage.truncatedReason='来源处于限流等待，保留断点';
         await checkpoint();continue;
       }
-      if(denied.get(ctx.signal)?.has(provider.id)){coverage.truncatedReason='来源本次任务已停用，已保留断点';await checkpoint();continue;}
+      const deniedCause = denied.get(ctx.signal)?.get(provider.id);
+      if(deniedCause){
+        // 限流只是本轮停用，下次还能补；被拒绝（Key 无效/403）不会自己变好。
+        coverage.truncatedReason = deniedCause==='transient'
+          ? '来源本轮已限流停用，保留断点'
+          : '来源本次任务已停用：access_denied，已保留断点';
+        await checkpoint();continue;
+      }
       const credential = await options.credentials(selection.credentialRef,provider.label,notes);
       const visited = new Set<string>();
       let resetExpired = false;
@@ -118,7 +137,7 @@ export function createResumableCitationFetcher(options: Options) {
             await checkpoint();continue;
           }
           if (failure.code==='rate_limited') options.deps.rateLimiter?.block(provider.id,Date.now()+(options.deps.blockDurationMs??300000));
-          if(failure.code==='access_denied'||failure.code==='rate_limited'){const sources=denied.get(ctx.signal)??new Set<string>();sources.add(provider.id);denied.set(ctx.signal,sources);}
+          if(failure.code==='access_denied'||failure.code==='rate_limited')markDenied(ctx,provider.id,failure.code==='rate_limited'?'transient':'permanent');
           coverage.truncatedReason=`来源暂未完成：${failure.code}${failure.httpStatus ? ` (${failure.httpStatus})` : ''}`;
           attempts.push({provider:provider.id,status:'failed',error:failure,durationMs:null});
           break;

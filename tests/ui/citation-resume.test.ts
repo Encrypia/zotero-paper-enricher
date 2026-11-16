@@ -195,10 +195,11 @@ test('某一方向限流后：其余方向照抓，带 + 的方向写明原因�
   controller.toggleField('metrics', false);
   await controller.refreshLocal();
   await controller.fillGaps();
-  // 第 1 篇：被引 + 参考文献各一次；第 2 篇：被引照抓，参考文献被限流跳过但仍写明原因。
-  assert.equal(counters.edges, 3, '限流只影响那一个方向，不能整篇或整批静默跳过');
+  // 第 1 篇：被引 + 参考文献各一次；第 2 篇：被引照抓，参考文献仍会重试一次并写明原因。
+  // 「某方向本轮停用」不能变成整批静默跳过：另一个方向、以及后面每一篇都要各自尝试。
+  assert.equal(counters.edges, 4, '限流只影响那一个方向，不能整篇或整批静默跳过');
   const message = controller.state.rows[1]!.fieldMessages?.citations ?? '';
-  assert.match(message, /限流|没有补齐/, '第二篇要写明 + 还在的原因');
+  assert.match(message, /停用|没有补齐/, '第二篇要写明 + 还在的原因');
   assert.equal(controller.state.summary?.citationsPending, 2, '两篇都记为待续抓');
   assert.match(statusLine(controller.state), /引文待续抓 2 篇/, '汇总里单列待续抓，不混进跳过');
 });
