@@ -453,7 +453,9 @@ export async function connectZotero(env = process.env, options = {}) {
   const url = env.DSH_ZOTERO_URL || discovery.info.url;
   const failures = [];
   const attempt = async (candidate) => {
-    const client = new ZoteroMcpClient({ url, token: candidate.token, timeoutMs: options.timeoutMs ?? 30_000 });
+    // 默认 5 分钟：本机请求通常秒回，但"推荐"要抓引文与指标，30 秒会被自己截断，
+    // 表现为客户端报"操作被中止"。个别更慢的工具在调用处显式给更长超时。
+    const client = new ZoteroMcpClient({ url, token: candidate.token, timeoutMs: options.timeoutMs ?? 300_000 });
     const init = await client.initialize();
     return {
       client,

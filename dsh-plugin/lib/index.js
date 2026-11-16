@@ -13,6 +13,10 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { buildEnv, connectZotero, resolveCredentials, readDiscovery } from './zotero.js'
 import { clampInt, splitItemKeys, summarize, textBlock } from './format.js'
+import { TOOL_TIMEOUTS } from './timeouts.js'
+
+/** 连接并把 MCP 请求超时对齐到该工具的耗时预期（默认 30 秒会把推荐截断）。 */
+const connect = (env, timeoutMs) => connectZotero(env, { timeoutMs })
 
 export const name = 'dsh-zotero-paper-enricher'
 export const inject = ['tools']
@@ -217,7 +221,7 @@ export function apply(ctx, raw) {
         if (!collection && seeds.length === 0) {
           throw new Error('collectionKey 与 seedItemKeys 至少要提供一个。')
         }
-        const { client } = await connectZotero(env)
+        const { client } = await connect(env, TOOL_TIMEOUTS.recommend)
         const payload = { maxCandidates: clampInt(args.maxCandidates, 20, 1, 100) }
         if (collection) {
           payload.collection = collection
