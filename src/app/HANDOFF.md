@@ -1,5 +1,24 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-11-17：0.5.12 停用的引文来源不再撑着「+」
+
+- **现象**：补全后个别条目仍带「+」，再点补全像被跳过。例：`5CBCZEQR`
+  （DOI `10.2528/pier04040901`）被引 83 条、OpenAlex 已抓完，只剩 Semantic Scholar
+  「来源处于限流等待，保留断点」（无游标、0 条）；本机只有 `pe-source.openalex`，
+  S2 没有 Key，匿名一直被 429。
+- **根因**：`citationGraphPending()` 按**缓存里的全部覆盖记录**算 pending。来源被停用后旧记录仍在，
+  于是「+」永远消不掉、每次补全还去重试一个不用的来源。0.5.11 已保证会真的尝试该条目
+  （见 `tests/ui/citation-real-record-repro.test.ts`），但没人能把它补完。
+- **修法**：`StorageService` 增加可选端口 `activeCitationProviders()`；`readCitationSummary`
+  返回前用「当前启用来源」过滤覆盖记录重算 `pending`（覆盖记录原样保留，重新启用即恢复；
+  未注入端口时行为不变）。装配层从 `settings.citations` 同步计算并按原始字符串缓存；
+  未保存过设置时用默认来源。
+- 验证：新增 `tests/modules/storage/citation-providers.test.ts` 3 项与
+  `tests/ui/citation-real-record-repro.test.ts` 1 项；`modules/storage` + `ui` + `integration`
+  共 843 项 838 通过，5 项失败在干净 HEAD 工作树上同样复现（2 个 PDF 抽取环境、2 个 xhtml
+  顺序、1 个编号格式基线）；`tsc` src/test 通过。
+- 未做：真实 Zotero 安装后目视确认停用 S2 时「+」消失（安装由用户发起）。
+
 ## 2026-11-16：0.5.11 带「+」的引文条目被整轮跳过
 
 - **现象**：被引/文献列带「+」的条目，补全时有的一个请求都不发就被记成跳过；另一类反过来，

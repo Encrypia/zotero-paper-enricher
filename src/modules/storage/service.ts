@@ -32,7 +32,7 @@ import {
 import type { JobContext } from '../../contracts/jobs.js';
 import type { WorkAffiliation } from '../../contracts/affiliation.js';
 import { mergeJournalMetrics, sameJournal } from '../../contracts/journal-cache.js';
-import type { AffiliationStore, StoredAffiliation } from '../../contracts/storage.js';
+import type { AffiliationStore, StoredAffiliation, StoredCitationSummary } from '../../contracts/storage.js';
 import type { NoteVariant } from '../../contracts/notes.js';
 import { createProvenance, type Provenance } from '../../contracts/provenance.js';
 import { cancelled, failed, notFound, partial, succeeded, type ProviderResult } from '../../contracts/results.js';
@@ -113,6 +113,13 @@ export interface StorageServiceOptions {
   tagNamespace?: string | null;
   /** 摘要写入的目标字段，只允许 abstractNote。 */
   abstractField?: string;
+  /**
+   * 当前启用的引文来源 id（同步读取设置，缺省表示不限制）。
+   *
+   * 待续抓（单元格的「+」）只按**现在还能用**的来源判断：用户停用某个来源后，
+   * 它留下的旧覆盖记录不该继续让条目显示「+」，更不该每次补全都去重试。
+   */
+  activeCitationProviders?: () => readonly string[] | null;
 }
 
 export interface IdentityServiceOptions {
@@ -354,6 +361,29 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
       clientId: audit.clientId,
       requestId: audit.requestId ?? ctx.jobId,
       operationId: `${ctx.jobId}#${String(operationSequence).padStart(4, '0')}`,
+    };
+  };
+
+  /**
+   * 按「当前启用的引文来源」重算待续抓（「+」）。
+   *
+   * 覆盖记录是历史：某个来源停用后仍留在记录里。若继续按它算 pending，
+   * 条目会永远显示「+」，每次补全还会去重试一个已经不用的来源。
+   * 未提供启用列表时保持原样，兼容旧调用方。
+   */
+  const withActiveCitationProviders = (summary: StoredCitationSummary): StoredCitationSummary => {
+    const providers = options.activeCitationProviders?.();
+    if (!providers) return summary;
+    const active = new Set(providers);
+    const coverage = (summary.coverage ?? []).filter(value => active.has(value.provider));
+    if (!coverage.length) return { ...summary, pending: false };
+    return {
+      ...summary,
+      pending: citationGraphPending({
+        counts: summary.counts,
+        coverage,
+        edges: new Array(summary.edgeCount ?? 0).fill(null) as readonly unknown[],
+      }),
     };
   };
 
@@ -757,13 +787,15 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
         if (!key) return notFound([], '身份不足');
         if (backend.getCitationSummary) {
           const summary = await backend.getCitationSummary(key);
-          return summary ? succeeded(summary, localProvenance(ctx, 'citation-summary')) : notFound([], '尚无引文缓存');
+          return summary
+            ? succeeded(withActiveCitationProviders(summary), localProvenance(ctx, 'citation-summary'))
+            : notFound([], '尚无引文缓存');
         }
         const record = await backend.getRecord('citations', key);
         if (!record) return notFound([], '尚无引文缓存');
-        if(isDoiCitationCache(record.payload))return succeeded(citationCacheSummary(record.payload),localProvenance(ctx,'citation-summary'));
+        if(isDoiCitationCache(record.payload))return succeeded(withActiveCitationProviders(citationCacheSummary(record.payload)),localProvenance(ctx,'citation-summary'));
         const {edges, ...graph} = record.payload as StoredCitationGraph;
-        return succeeded({...graph, count: graph.counts.find(value => value.count !== null)?.count ?? null, edgeCount: edges.length, pending: citationGraphPending({...graph, edges})}, localProvenance(ctx, 'citation-summary'));
+        return succeeded(withActiveCitationProviders({...graph, count: graph.counts.find(value => value.count !== null)?.count ?? null, edgeCount: edges.length, pending: citationGraphPending({...graph, edges})}), localProvenance(ctx, 'citation-summary'));
       });
     },
     ...(backend.appendCitationPage ? { async appendCitationPage(graph: StoredCitationGraph, ctx: JobContext) {

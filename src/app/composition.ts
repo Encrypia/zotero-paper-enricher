@@ -21,6 +21,8 @@ import type { JobLogger, LogLevel } from '../contracts/logging.js';
 import type { RecommendationScoreName } from '../contracts/recommendations.js';
 import { notFound, succeeded } from '../contracts/results.js';
 import type { SettingsStore } from '../contracts/settings.js';
+import { enabledProviders } from '../contracts/settings.js';
+import { DEFAULT_CITATION_PROVIDER_IDS } from '../modules/citations/settings.js';
 import type { StorageService } from '../contracts/storage.js';
 import {
   createEventBus,
@@ -418,7 +420,37 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     },
   });
 
-  const storageServices = createStorageServices({ reader, writer: reader, backend });
+  /**
+   * 当前启用的引文来源 id，供 storage 判断「待续抓」时排除已停用的来源。
+   *
+   * 直接读 prefs 而不是走异步 SettingsStore：条目的列值会逐条读取摘要，
+   * 这里必须同步且便宜。未保存过设置时按默认来源处理。
+   */
+  const activeCitationProviderIds = (() => {
+    let lastRaw = '';
+    let lastValue: readonly string[] = DEFAULT_CITATION_PROVIDER_IDS;
+    let initialized = false;
+    return (): readonly string[] => {
+      const stored = readJsonPref<{
+        fields?: Array<{ field: string; enabled?: boolean; providers?: Parameters<typeof enabledProviders>[0]['providers'] }>;
+      } | null>(prefs, 'settings.citations', null);
+      const raw = stored ? JSON.stringify(stored) : '';
+      if (initialized && raw === lastRaw) return lastValue;
+      initialized = true;
+      lastRaw = raw;
+      if (!stored) {
+        lastValue = DEFAULT_CITATION_PROVIDER_IDS;
+        return lastValue;
+      }
+      const field = stored.fields?.find(entry => entry.field === 'citations');
+      lastValue = !field || field.enabled === false
+        ? []
+        : enabledProviders({ ...(field as Parameters<typeof enabledProviders>[0]) }).map(provider => provider.id);
+      return lastValue;
+    };
+  })();
+
+  const storageServices = createStorageServices({ reader, writer: reader, backend, activeCitationProviders: activeCitationProviderIds });
   const identity = options.overrides?.identity ?? storageServices.identity;
   const storage = withStorageStores(options.overrides?.storage ?? storageServices.storage, {
     collections: createCollectionQuery(zotero),
