@@ -356,6 +356,22 @@ export const AGENT_TOOL_DEFINITIONS: readonly AgentToolDefinition[] = [
     },
   },
   {
+    name: 'refresh_item_metadata',
+    implemented: true,
+    mutating: true,
+    description:
+      '写入：回填条目的书目字段（题名/期刊/ISSN/年份/卷期页/作者），用于修复"按 DOI 新建时只有题名+DOI"的瘦条目。' +
+      '只写空值，已有内容一律跳过，可整批执行且幂等；逐条返回写了什么、跳过了什么。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        items: { type: 'array', items: ITEM_REF_SCHEMA, minItems: 1 },
+      },
+      required: ['items'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'revert_operation',
     implemented: false,
     mutating: true,
@@ -532,6 +548,16 @@ export async function invokeAgentTool(
       return envelopeFromResult(
         await surface.addToCollection(client, { target, item, doi, title }, jobContext),
       );
+    }
+    case 'refresh_item_metadata': {
+      const raw = args.items;
+      if (!Array.isArray(raw) || raw.length === 0) throw invalidRequest('items 至少要有一个条目');
+      const items = raw.map((entry) => {
+        const ref = parseItemRef(entry);
+        if (!ref) throw invalidRequest('items 里的每一项都必须是 libraryId + itemKey');
+        return ref;
+      });
+      return envelopeFromResult(await surface.refreshItemMetadata(client, items, jobContext));
     }
     case 'start_enrichment': {
       const request = parseEnrichmentRequest(args);

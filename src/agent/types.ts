@@ -243,6 +243,8 @@ export interface AgentSurfaceOptions {
   catalog?: import('../contracts/agent.js').AgentCatalogPort;
   /** 写入：加入收藏夹（v1.6.0）。缺省时 add_to_collection 标为不可用。 */
   collectionWriter?: import('../contracts/agent.js').AgentCollectionWritePort;
+  /** 书目字段回填（修复瘦条目）。缺省时 refresh_item_metadata 标为不可用。 */
+  metadataRepair?: import('../contracts/agent.js').AgentMetadataPort;
   logger: JobLogger;
   now?: () => string;
   /** 复用 core 的队列（取消/限速/幂等）；缺省时本模块自建一个串行队列。 */

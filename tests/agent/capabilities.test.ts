@@ -49,6 +49,7 @@ describe('能力发现', () => {
         'get_citation_network',
         'recommend_items',
         'add_to_collection',
+        'refresh_item_metadata',
       ].includes(name))));
 
     for (const name of AGENT_FUTURE_TOOL_NAMES) {

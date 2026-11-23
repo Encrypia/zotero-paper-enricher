@@ -4,7 +4,7 @@
  * 冻结后由基础任务集中修订：任何字段语义、可空性或错误语义的变化都必须提升版本，
  * 并同步更新 src/contracts/README.md。业务模块不得直接修改本文件。
  */
-export const CONTRACTS_VERSION = '1.5.0';
+export const CONTRACTS_VERSION = '1.6.0';
 
 /**
  * provenance.schemaVersion 使用的默认值。

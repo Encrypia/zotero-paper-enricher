@@ -32,7 +32,7 @@ import {
 import type { JobContext } from '../../contracts/jobs.js';
 import type { WorkAffiliation } from '../../contracts/affiliation.js';
 import { mergeJournalMetrics, sameJournal } from '../../contracts/journal-cache.js';
-import type { AffiliationStore, StoredAffiliation, StoredCitationSummary } from '../../contracts/storage.js';
+import type { AffiliationStore, MetadataFillOutcome, StoredAffiliation, StoredCitationSummary } from '../../contracts/storage.js';
 import type { NoteVariant } from '../../contracts/notes.js';
 import { createProvenance, type Provenance } from '../../contracts/provenance.js';
 import { cancelled, failed, notFound, partial, succeeded, type ProviderResult } from '../../contracts/results.js';
@@ -584,6 +584,68 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
           },
           localProvenance(ctx, 'zotero-item'),
         );
+      });
+    },
+
+    /**
+     * 回填书目字段：只写空值。
+     *
+     * 为什么需要：通过 DOI 新建条目时只写 `title + DOI`，得到"瘦条目"——
+     * 期刊/年份/作者全空，`resolveJournal()` 也就查不到刊，连期刊指标都缺。
+     * 这里逐字段重新读取比对，非空一律跳过，所以可以整批跑而不覆盖用户编辑。
+     */
+    async fillItemMetadata(request, ctx) {
+      return run('storage', ctx, async () => {
+        const record = await reader.getItem(request.item);
+        if (!record) return notFound<MetadataFillOutcome>([], '条目不在库中');
+        const provenance = localProvenance(ctx, 'fill-metadata');
+        if (await reader.isReadOnly(request.item.libraryId)) {
+          return succeeded<MetadataFillOutcome>(
+            { writtenFields: [], writtenCreators: 0, skippedFields: [] },
+            provenance,
+          );
+        }
+        const identity = auditFor(ctx);
+        const writtenFields: string[] = [];
+        const skippedFields: string[] = [];
+        for (const [field, raw] of Object.entries(request.fields ?? {})) {
+          const value = typeof raw === 'string' ? raw.trim() : '';
+          if (!value) continue;
+          const current = record.fields[field];
+          if (typeof current === 'string' && current.trim()) {
+            skippedFields.push(field);
+            continue;
+          }
+          await writer.setField(request.item, field, value);
+          const undoToken = newUndoToken();
+          const undoRecord = baseUndo(undoToken, 'field', identity, ctx.now());
+          undoRecord.item = { ...request.item };
+          undoRecord.field = field;
+          undoRecord.previousValue = typeof current === 'string' ? current : null;
+          undoRecord.nextValue = value;
+          await backend.putUndo(undoRecord);
+          await backend.appendHistory(
+            itemScope(request.item),
+            historyEntry(ctx, identity, 'fill_metadata', field, current ?? null, value, undoToken),
+          );
+          writtenFields.push(field);
+        }
+
+        let writtenCreators = 0;
+        if (request.creators?.length) {
+          // 只在条目原本没有作者时写入：有作者说明是用户或其它工具填过，不覆盖。
+          if (record.creators.length || !writer.setCreators) {
+            skippedFields.push('creators');
+          } else {
+            await writer.setCreators(
+              request.item,
+              request.creators.map((creator) => ({ ...creator, creatorType: 'author' })),
+            );
+            writtenCreators = request.creators.length;
+          }
+        }
+
+        return succeeded<MetadataFillOutcome>({ writtenFields, writtenCreators, skippedFields }, provenance);
       });
     },
 

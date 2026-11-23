@@ -58,6 +58,8 @@ export interface ZoteroWriter {
   splitPdfAttachment?(parent:ItemRef,attachment:ItemRef,title:string,doi:string|null,ctx?:JobContext):Promise<ItemRef>;
   /** value 为 null 时清除字段。 */
   setField(ref: ItemRef, field: string, value: string | null): Promise<void>;
+  /** 覆盖作者列表（回填元数据用）。可选：旧的假实现没有这个方法。 */
+  setCreators?(ref: ItemRef, creators: readonly ZoteroCreator[]): Promise<void>;
   addTags(ref: ItemRef, tags: readonly string[]): Promise<void>;
   replaceTags(ref: ItemRef, tags: readonly string[]): Promise<void>;
   removeTag(ref: ItemRef, tag: string): Promise<void>;

@@ -8,6 +8,8 @@ import type {
   AgentCollectionView,
   AgentCollectionWritePort,
   AgentItemDetail,
+  AgentMetadataPort,
+  AgentMetadataRepairEntry,
   AgentPage,
   AgentRecommendationRequest,
   AgentRecommendationView,
@@ -32,6 +34,8 @@ import { cursorFilterHash, decodeCursor, encodeCursor } from './validation.js';
 export interface AgentCatalogReaderOptions {
   catalog?: AgentCatalogPort;
   collectionWriter?: AgentCollectionWritePort;
+  /** 书目字段回填端口（修复瘦条目）。 */
+  metadataRepair?: AgentMetadataPort;
   /** 单次详情读取最多条目数。 */
   maxItems: number;
   /** 引文网络单页上限。 */
@@ -68,6 +72,12 @@ export interface AgentCatalogReader {
     request: AgentCollectionAddRequest,
     ctx: JobContext,
   ): Promise<ProviderResult<AgentCollectionAddResult>>;
+  /** 回填书目字段：只填空值，可整批执行。 */
+  refreshItemMetadata(
+    client: AgentClientIdentity,
+    items: ItemRef[],
+    ctx: JobContext,
+  ): Promise<ProviderResult<AgentMetadataRepairEntry[]>>;
 }
 
 export function createAgentCatalogReader(options: AgentCatalogReaderOptions): AgentCatalogReader {
@@ -223,6 +233,40 @@ export function createAgentCatalogReader(options: AgentCatalogReaderOptions): Ag
           createProviderError({
             provider: 'agent',
             message: result.error?.message ?? result.note ?? '收藏夹写入没有返回结果',
+          }),
+        );
+      }
+      return result;
+    },
+
+    /**
+     * 回填书目字段（修复"瘦条目"）。
+     *
+     * 只写空值；已修复过的条目再跑一次是幂等的（全部落在 skipped）。
+     */
+    async refreshItemMetadata(client, items, ctx) {
+      assertAgentAllowed(checkPermission(client, 'fill_missing'));
+      if (!items.length) throw invalidRequest('items 不能为空');
+      if (items.length > options.maxItems) {
+        throw invalidRequest(`单次最多 ${options.maxItems} 条`, { limit: options.maxItems });
+      }
+      if (ctx.signal.aborted) return cancelled();
+      if (!options.metadataRepair) {
+        throw notReady('未接线元数据回填通道，该能力暂不可用', { capability: 'refresh_item_metadata' });
+      }
+      const result = await options.metadataRepair.repair(items, ctx);
+      if (ctx.signal.aborted || result.status === 'cancelled') return cancelled();
+      await options.audit(client, {
+        tool: 'refresh_item_metadata',
+        items: items.length,
+        status: result.status,
+        written: (result.value ?? []).filter((entry) => entry.writtenFields.length || entry.writtenCreators).length,
+      });
+      if (!result.value) {
+        return failed(
+          createProviderError({
+            provider: 'agent',
+            message: result.error?.message ?? result.note ?? '元数据回填没有返回结果',
           }),
         );
       }

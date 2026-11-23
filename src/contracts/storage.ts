@@ -60,6 +60,28 @@ export interface AbstractWriteRequest {
   actor?: HistoryActor | null;
 }
 
+/**
+ * 书目字段回填请求。
+ *
+ * 只填空值：storage 会重新读取条目当前值，非空的字段一律跳过，
+ * 因此可以安全地整批跑（不会覆盖用户已编辑的题名/期刊/年份）。
+ */
+export interface MetadataFillRequest {
+  item: ItemRef;
+  /** 候选字段值（Zotero 字段名 → 值）；只写当前为空的。 */
+  fields: Record<string, string>;
+  /** 作者；仅当条目当前没有任何作者时写入。 */
+  creators?: Array<{ firstName: string | null; lastName: string | null; name: string | null }>;
+}
+
+export interface MetadataFillOutcome {
+  /** 实际写入的字段名。 */
+  writtenFields: string[];
+  /** 实际写入的作者数（0 表示保留原样）。 */
+  writtenCreators: number;
+  /** 因已存在值而跳过的字段名。 */
+  skippedFields: string[];
+}
 export type WriteStatus = 'written' | 'skipped' | 'conflict' | 'denied' | 'failed';
 
 export interface WriteOutcome {
@@ -303,6 +325,16 @@ export interface StorageService {
   resolveIdentity(ref: ItemRef, ctx: JobContext): Promise<ProviderResult<WorkIdentity>>;
   readAbstract(ref: ItemRef, ctx: JobContext): Promise<ProviderResult<StoredAbstract>>;
   writeAbstract(request: AbstractWriteRequest, ctx: JobContext): Promise<ProviderResult<WriteOutcome>>;
+  /**
+   * 回填书目字段（题名/期刊/年份/卷期页/作者）：只写空值，不覆盖已有内容。
+   *
+   * 用于修复通过 DOI 新建时只写了 `title + DOI` 的"瘦条目"——这类条目连
+   * `resolveJournal()` 都查不到刊，导致期刊指标也缺失。
+   */
+  fillItemMetadata?(
+    request: MetadataFillRequest,
+    ctx: JobContext,
+  ): Promise<ProviderResult<MetadataFillOutcome>>;
   writeNote(item: ItemRef, note: AiNote, ctx: JobContext): Promise<ProviderResult<WriteOutcome>>;
   readNotes(item: ItemRef, ctx: JobContext): Promise<ProviderResult<StoredNoteSet>>;
   writeTags(item: ItemRef, tags: string[], ctx: JobContext): Promise<ProviderResult<WriteOutcome>>;

@@ -44,6 +44,7 @@ export const AGENT_TOOL_NAMES = [
   'get_citation_network',
   'recommend_items',
   'add_to_collection',
+  'refresh_item_metadata',
   'start_enrichment',
   'get_job',
   'cancel_job',
@@ -519,6 +520,12 @@ export interface AgentSurface {
     request: AgentCollectionAddRequest,
     ctx: import('./jobs.js').JobContext,
   ): Promise<ProviderResult<AgentCollectionAddResult>>;
+  /** 写入：回填书目字段（只填空值，修复瘦条目）。 */
+  refreshItemMetadata(
+    client: AgentClientIdentity,
+    items: ItemRef[],
+    ctx: import('./jobs.js').JobContext,
+  ): Promise<ProviderResult<AgentMetadataRepairEntry[]>>;
   startEnrichment(
     client: AgentClientIdentity,
     request: AgentEnrichmentRequest,
@@ -732,6 +739,26 @@ export interface AgentCatalogPort {
     request: AgentRecommendationRequest,
     ctx: import('./jobs.js').JobContext,
   ): Promise<ProviderResult<AgentRecommendationView[]>>;
+}
+
+/** 回填结果：只填了哪些、跳过了哪些（跳过=原本已有值，不是失败）。 */
+export interface AgentMetadataRepairEntry {
+  item: ItemRef;
+  ok: boolean;
+  writtenFields: string[];
+  writtenCreators: number;
+  skippedFields: string[];
+  reason: string | null;
+}
+
+/**
+ * 书目字段回填端口。
+ *
+ * 用途：修复通过 DOI 新建时只写了 `title + DOI` 的"瘦条目"。
+ * 只写空值；已有内容一律跳过，因此可以整批安全执行。
+ */
+export interface AgentMetadataPort {
+  repair(items: ItemRef[], ctx: import('./jobs.js').JobContext): Promise<ProviderResult<AgentMetadataRepairEntry[]>>;
 }
 
 /** 由 12 注入的收藏夹写入端口；必须走 storage 的统一写入与撤销。 */

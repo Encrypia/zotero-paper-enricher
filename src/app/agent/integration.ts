@@ -26,6 +26,7 @@ import type { AgentPanelActivity, AgentPanelApi, AgentPanelSnapshot } from './pa
 import type { AgentContentReader } from '../../contracts/agent.js';
 import type { AgentPairingDecider } from '../../agent/index.js';
 import { createPairingDialog } from '../adapters/pairing-dialog.js';
+import { createAgentMetadataRepair } from './metadata.js';
 import type { AgentPermission } from '../../contracts/agent.js';
 import { normalizeNoteVariants } from '../../contracts/storage.js';
 import { readRemarkLine } from '../adapters/remark.js';
@@ -230,6 +231,12 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
   const catalogOptions = { zotero, services, defaultLibraryId: zotero.Libraries?.userLibraryID ?? 1 };
   const catalog = createAgentCatalogPort(catalogOptions);
   const collectionWriter = createAgentCollectionWritePort(catalogOptions);
+  // 书目字段回填：修复"按 DOI 新建只有题名+DOI"的瘦条目（只写空值）。
+  const metadataRepair = createAgentMetadataRepair({
+    zotero,
+    services,
+    maxItems: settings.maxItemsPerRequest,
+  });
 
   /**
    * 只读内容通道：简记与关键词。
@@ -268,6 +275,7 @@ export function createAgentIntegration(options: AgentIntegrationOptions): AgentI
     content,
     catalog,
     collectionWriter,
+    metadataRepair,
     jobs,
     activity,
     clients,

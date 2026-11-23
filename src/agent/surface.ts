@@ -112,6 +112,7 @@ const TOOL_REQUIRED_PERMISSIONS: Readonly<Record<string, AgentPermission[]>> = {
   get_citation_network: ['read'],
   recommend_items: ['read'],
   add_to_collection: ['write_collection'],
+  refresh_item_metadata: ['fill_missing'],
   start_enrichment: ['read', 'fill_missing'],
   get_job: ['read'],
   cancel_job: ['read'],
@@ -536,6 +537,7 @@ export function createAgentRuntime(options: AgentSurfaceOptions): AgentRuntime {
   const catalog = createAgentCatalogReader({
     catalog: options.catalog,
     collectionWriter: options.collectionWriter,
+    metadataRepair: options.metadataRepair,
     maxItems: limits.maxItemsPerLookup,
     maxNeighbors: MAX_CITATION_NEIGHBORS,
     audit: async (client, details) => { await auditSafely(client, { kind: 'request_accepted', summary: `工具调用：${String(details.tool)}`, details }); },
@@ -560,6 +562,9 @@ export function createAgentRuntime(options: AgentSurfaceOptions): AgentRuntime {
         }
         if (tool.available && definition.name === 'add_to_collection' && !options.collectionWriter) {
           return { ...tool, available: false, unavailableReason: '未接线收藏夹写入通道' };
+        }
+        if (tool.available && definition.name === 'refresh_item_metadata' && !options.metadataRepair) {
+          return { ...tool, available: false, unavailableReason: '未接线元数据回填通道' };
         }
         return tool;
       });

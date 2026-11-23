@@ -129,6 +129,7 @@ JSON-RPC `error.data` 是结构化 `AgentError`：
 | `get_citation_network` | `read` | `item`、`direction`、`limit?`、`cursor?` | `AgentCitationNetworkView`（来源计数、DOI 邻居、覆盖状态、`nextCursor`） |
 | `recommend_items` | `read` | `collection?` / `seeds?`、`includeSubcollections?`、`maxCandidates?` | `AgentPage<AgentRecommendationView>`（候选与理由事实） |
 | `add_to_collection` | `write_collection` | `target`、`item?` / `doi?` / `title?` | `AgentCollectionAddResult`（`status`、`item`、`reason`、`undoToken`） |
+| `refresh_item_metadata` | `fill_missing` | `items` | `AgentMetadataRepairEntry[]`（`writtenFields`、`writtenCreators`、`skippedFields`、`reason`）；只写空值 |
 | `start_enrichment` | `read` + `fill_missing` | `requestId`、`snapshotId`/`items`、`fields`、`dryRun?` | `AgentEnrichmentAccepted` |
 | `get_job` | `read` | `jobId` | `AgentJobView` |
 | `cancel_job` | `read` | `jobId` | `AgentJobView` |
