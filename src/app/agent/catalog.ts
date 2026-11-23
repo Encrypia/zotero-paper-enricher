@@ -11,7 +11,7 @@ import type {
   AgentRecommendationView,
 } from '../../contracts/agent.js';
 import type { CollectionRef, ItemRef, WorkIdentity } from '../../contracts/identity.js';
-import { createWorkIdentity, itemRefKey } from '../../contracts/identity.js';
+import { createJournalIdentity, createWorkIdentity, itemRefKey } from '../../contracts/identity.js';
 import type { JobContext } from '../../contracts/jobs.js';
 import type { JournalMetric } from '../../contracts/metrics.js';
 import { createProvenance } from '../../contracts/provenance.js';
@@ -20,6 +20,7 @@ import type { ServiceMap } from '../../contracts/services.js';
 import { createProviderError } from '../../contracts/errors.js';
 import { normalizeNoteVariants } from '../../contracts/storage.js';
 import type { RuntimeCollection, RuntimeItem, RuntimeZotero } from '../runtime.js';
+import { readPdfBibliography } from '../adapters/pdf-bibliography.js';
 
 /**
  * Agent 目录读取与收藏夹写入的真实实现（12 侧）。
@@ -406,7 +407,45 @@ export function createAgentCatalogPort(options: AgentCatalogOptions): AgentCatal
 }
 
 export function createAgentCollectionWritePort(options: AgentCatalogOptions): AgentCollectionWritePort {
-  const { services } = options;
+  const { services, zotero } = options;
+
+  /**
+   * 按 DOI 解析完整书目，供"新建条目"使用。
+   *
+   * 只给 title + DOI 建条目会得到一条"瘦条目"：期刊/年份/作者/卷期页全空，
+   * 之后连期刊指标都查不了（resolveJournal 需要 ISSN 或刊名）。
+   * 解析失败时退回最小身份，不阻断入库。
+   */
+  const enrichIdentity = async (
+    doi: string,
+    title: string | null,
+    ctx: import('../../contracts/jobs.js').JobContext,
+  ): Promise<WorkIdentity> => {
+    const minimal = createWorkIdentity({ doi: doi || null, title });
+    if (!doi) return minimal;
+    try {
+      const bib = await readPdfBibliography(zotero, title ?? '', doi, ctx);
+      const journalTitle = bib.fields.publicationTitle?.trim() || null;
+      const issn = bib.fields.ISSN?.trim() || null;
+      const year = parseYear(bib.fields.date);
+      const authors = bib.creators
+        .map((creator) =>
+          creator.name ?? [creator.firstName, creator.lastName].filter(Boolean).join(' ').trim(),
+        )
+        .filter((name): name is string => Boolean(name && name.trim()));
+      const resolvedTitle = bib.fields.title?.trim() || title;
+      if (!journalTitle && !issn && year === null && !authors.length && !resolvedTitle) return minimal;
+      return createWorkIdentity({
+        doi,
+        title: resolvedTitle,
+        year,
+        journal: createJournalIdentity({ title: journalTitle, issn }),
+        authors,
+      });
+    } catch {
+      return minimal;
+    }
+  };
 
   return {
     async add(request: AgentCollectionAddRequest, ctx) {
@@ -421,14 +460,20 @@ export function createAgentCollectionWritePort(options: AgentCatalogOptions): Ag
         );
       }
       // 仅题名不得自动入库：storage 会以 denied 拒绝，这里如实转述，不伪造成功。
-      const identity: WorkIdentity = createWorkIdentity({
-        doi: doi || null,
-        title: request.title,
-      });
+      // 有 DOI 时先解析书目，避免建出期刊/年份/作者全空的瘦条目。
+      const identity = await enrichIdentity(doi, request.title, ctx);
       const result = await services.storage.addItemFromIdentity(identity, request.target, ctx);
       return mapOutcome(result);
     },
   };
+}
+
+/** 从 Zotero 的 date 字段取四位年份；不合法返回 null，不猜。 */
+function parseYear(value: string | null | undefined): number | null {
+  const match = /\b(1[5-9]\d{2}|20\d{2}|21\d{2})\b/.exec(String(value ?? ''));
+  if (!match) return null;
+  const year = Number(match[1]);
+  return Number.isInteger(year) ? year : null;
 }
 
 function mapOutcome(

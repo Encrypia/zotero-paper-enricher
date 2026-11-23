@@ -72,6 +72,8 @@ export interface FakeZoteroOptions {
   http?: FakeHttpHandler;
   /** 附件 itemKey → PDF 文本；缺省表示没有文本层（模拟扫描件）。 */
   pdfText?: Record<string, string>;
+  /** DOI 翻译器返回的书目记录（供"按 DOI 建条目"的离线验证）。 */
+  translateRecords?: Array<Record<string, unknown>>;
   dataDirectory?: string;
 }
 
@@ -651,6 +653,40 @@ export function createFakeZotero(options: FakeZoteroOptions = {}): FakeZotero {
       return items.find((item) => item.key === key);
     },
   };
+
+  // `RuntimeZotero` 契约里没有 Translate（真实实现由 pdf-bibliography 按需探测），
+  // 这里在构造后补一个替身，让"按 DOI 建条目是否写入期刊/年份/作者"可离线验证。
+  if (options.translateRecords) {
+    const records = options.translateRecords;
+    (fake as unknown as { Translate: unknown }).Translate = {
+      Search: class {
+        #identifier: { DOI: string } | null = null;
+        #search: Record<string, string> | null = null;
+        setIdentifier(value: { DOI: string }): void {
+          this.#identifier = value;
+        }
+        setSearch(value: Record<string, string>): void {
+          this.#search = value;
+        }
+        async getTranslators(): Promise<unknown[]> {
+          return ['fake-doi-translator'];
+        }
+        setTranslator(): void {
+          // 只有一个替身翻译器，不需要选择。
+        }
+        async translate(): Promise<Array<Record<string, unknown>>> {
+          const doi = this.#identifier?.DOI?.toLowerCase() ?? null;
+          const title = this.#search?.title ?? null;
+          return records.filter((record) => {
+            const recordDoi = typeof record.DOI === 'string' ? record.DOI.toLowerCase() : null;
+            if (doi) return recordDoi === doi;
+            if (!title) return false;
+            return typeof record.title === 'string' && record.title === title;
+          });
+        }
+      },
+    };
+  }
 
   return fake;
 }
