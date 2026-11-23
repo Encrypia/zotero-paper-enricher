@@ -189,6 +189,15 @@ export function createZoteroLibraryGateway(zotero: RuntimeZotero): ZoteroGateway
       await save(item);
     },
 
+    /** 写入作者列表（回填元数据用；调用方负责只在原本无作者时调用）。 */
+    async setCreators(ref, creators) {
+      const item = await itemByRef(ref);
+      if (!item) throw new Error(`条目不存在：${itemRefKey(ref) ?? ''}`);
+      if (!item.setCreators) throw new Error('当前 Zotero 不支持写入作者');
+      item.setCreators(creators.map((creator) => ({ ...creator, creatorType: 'author' })));
+      await save(item);
+    },
+
     async addTags(ref, tags) {
       const item = await itemByRef(ref);
       if (!item) throw new Error(`条目不存在：${itemRefKey(ref) ?? ''}`);
