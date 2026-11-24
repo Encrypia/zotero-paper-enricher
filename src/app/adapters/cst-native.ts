@@ -339,6 +339,28 @@ export function createCstNativeGateway(z, vault, options = {}) {
             const challengeKey = '' + ref.libraryId + '/' + ref.itemKey;
             let alreadyChallenged = challengedOnce.has(challengeKey), showViewer = alreadyChallenged;
             let page = null, sawIdp = false, loginSubmittedAt = 0, reopenedExpiredSession = false, challengeSince = 0, challengeHits = 0;
+            const attemptStartedAt = Date.now();
+            // 兜底：识别不到验证页时，也不能无限等待。
+            const stuckHandoff = async (reason) => {
+                try { viewer?.close(); } catch { }
+                viewer = null; current = null;
+                try {
+                    const list = options.blocked?.load() ?? [];
+                    if (publisher && !list.includes(publisher.id)) options.blocked?.save([...list, publisher.id]);
+                } catch { }
+                try { if (doi) options.openExternal?.('https://doi.org/' + doi); } catch { }
+                try { await options.prepareHandoff?.(ref); } catch { }
+                try {
+                    options.showHandoffWindow?.({
+                        title: label, doi: doi || null, itemKey: ref.itemKey,
+                        openInBrowser: () => { try { if (doi) options.openExternal?.('https://doi.org/' + doi); } catch { } },
+                        pdfCount: () => pdfCount(ref),
+                    });
+                } catch { }
+                let outcome = 'skipped';
+                try { outcome = await (options.waitForHandoff?.(ref.itemKey) ?? Promise.resolve('skipped')); } catch { }
+                return result('handoff', reason + (outcome === 'saved' ? '（已确认导入）' : '（未找到，已跳过）'));
+            };
             for (let step = 0; step < 40; step++) {
                 if (viewer && !showViewer) {
                     setViewerVisible(viewer, false);
@@ -347,6 +369,9 @@ export function createCstNativeGateway(z, vault, options = {}) {
                     bindCstViewerTitle(viewer, position?.number ?? 1, label, viewerStage);
                 }
                 abortCheck(signal);
+                if (step > 5 && Date.now() - attemptStartedAt > 25000) {
+                    return await stuckHandoff('内置浏览器 25 秒未完成（可能是验证页未被识别），已转外部浏览器');
+                }
                 page = await inspect(signal);
                 if (page?.challenge) {
                     setViewerVisible(viewer, true);

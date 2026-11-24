@@ -1,6 +1,6 @@
 import {trustedCstIdp,matchesHost,cstInstitutionScore} from '../adapters/cst-policy.js';
 
-const challengeSelectors=['iframe[src*="recaptcha"]','iframe[src*="hcaptcha"]','iframe[src*="challenges.cloudflare.com"]','input[name*="captcha" i]','input[id*="captcha" i]','input[autocomplete="one-time-code"]','#challenge-running','#challenge-stage'];
+const challengeSelectors=['[class*="turnstile"]','iframe[src*="turnstile"]','#captcha','[id*="captcha" i]','[data-testid*="captcha" i]','[class*="captcha" i]','iframe[src*="recaptcha"]','iframe[src*="hcaptcha"]','iframe[src*="challenges.cloudflare.com"]','input[name*="captcha" i]','input[id*="captcha" i]','input[autocomplete="one-time-code"]','#challenge-running','#challenge-stage'];
 const challengeText=/(are you a robot|confirm you are a human|reference number|verify you are human|checking your browser|just a moment|unusual traffic|access denied|人机验证|安全验证|请完成验证|正在验证)/i;
 function challenge(doc){
  if(challengeSelectors.some(s=>[...doc.querySelectorAll(s)].some(e=>e.getClientRects().length)))return true;
