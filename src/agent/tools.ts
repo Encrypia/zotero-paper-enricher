@@ -165,7 +165,7 @@ export const AGENT_TOOL_DEFINITIONS: readonly AgentToolDefinition[] = [
         requestId: { type: 'string', description: '客户端生成的幂等标识' },
         snapshotId: { type: 'string' },
         items: { type: 'array', minItems: 1, maxItems: 200, items: ITEM_REF_SCHEMA },
-        fields: { type: 'array', minItems: 1, items: { type: 'string', enum: ['abstract', 'fulltext'] } },
+        fields: { type: 'array', minItems: 1, items: { type: 'string', enum: ['abstract', 'fulltext', 'metrics'] } },
         strategy: { type: 'string', enum: ['fill_missing'], default: 'fill_missing' },
         dryRun: { type: 'boolean', default: false },
       },

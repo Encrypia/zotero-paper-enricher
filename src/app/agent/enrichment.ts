@@ -1,5 +1,6 @@
 import type { AgentEnrichmentField, WorkIdentity } from '../../contracts/index.js';
-import { shouldWriteAbstract, createProviderError } from '../../contracts/index.js';
+import { shouldWriteAbstract, createProviderError, CONTRACTS_VERSION } from '../../contracts/index.js';
+import { mergeJournalMetrics } from '../../contracts/journal-cache.js';
 import type { JobContext } from '../../contracts/jobs.js';
 import type { JobLogger } from '../../contracts/logging.js';
 import type { ProviderError } from '../../contracts/errors.js';
@@ -23,7 +24,7 @@ export interface AgentEnrichmentPortOptions {
   operationIdPrefix?: string;
 }
 
-const SUPPORTED_FIELDS: readonly AgentEnrichmentField[] = ['abstract', 'fulltext'];
+const SUPPORTED_FIELDS: readonly AgentEnrichmentField[] = ['abstract', 'fulltext', 'metrics'];
 
 function combine(statuses: readonly OutcomeStatus[]): OutcomeStatus {
   if (!statuses.length) return 'not_requested';
@@ -208,6 +209,43 @@ export function createAgentEnrichmentPort(options: AgentEnrichmentPortOptions): 
             statuses.push('partial');
             notes.push('找到可用全文来源；附件由 Zotero 管理，未自动下载');
           }
+          continue;
+        }
+
+        if (field === 'metrics') {
+          // 指标依赖期刊身份：没有刊名/ISSN 时无法查询，如实跳过而不是猜。
+          const journal = work.journal;
+          if (!journal?.issn && !journal?.title) {
+            statuses.push('not_found');
+            notes.push('缺期刊身份（刊名/ISSN），无法查询期刊指标');
+            continue;
+          }
+          const years = work.year === null ? [] : [work.year];
+          const found = await services.metrics.lookupJournal(journal, years, ctx);
+          pushAttempts(attempts, found.attempts);
+          if (found.error) errors.push(found.error);
+          const metrics = found.value ?? [];
+          if (!metrics.length) {
+            statuses.push(found.status === 'failed' ? 'failed' : 'not_found');
+            notes.push(found.note ?? '未查到该刊的指标数据');
+            continue;
+          }
+          const journalKey = journal.issn ?? journal.issnL ?? journal.title ?? '';
+          const stored = await services.storage.metrics?.readMetrics(journalKey, ctx);
+          const existing = mergeJournalMetrics(stored?.value ?? [], []);
+          const merged = mergeJournalMetrics(existing, metrics);
+          const written = await services.storage.writeMetrics(
+            { journalKey, journal, metrics: merged, schemaVersion: CONTRACTS_VERSION },
+            ctx,
+          );
+          if (!written.value) {
+            statuses.push('failed');
+            notes.push(written.error?.message ?? '指标写入没有返回结果');
+            continue;
+          }
+          provider = 'metrics';
+          statuses.push('success');
+          notes.push(`已写入 ${journalKey} 的 ${metrics.length} 条指标`);
           continue;
         }
 

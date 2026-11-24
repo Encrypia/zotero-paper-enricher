@@ -194,7 +194,18 @@ export function createZoteroLibraryGateway(zotero: RuntimeZotero): ZoteroGateway
       const item = await itemByRef(ref);
       if (!item) throw new Error(`条目不存在：${itemRefKey(ref) ?? ''}`);
       if (!item.setCreators) throw new Error('当前 Zotero 不支持写入作者');
-      item.setCreators(creators.map((creator) => ({ ...creator, creatorType: 'author' })));
+      // Zotero 不允许同一条目同时给 name 与 firstName/lastName：按有无 name 二选一。
+      const normalized = creators.map((creator) => {
+        const name = 'name' in creator ? creator.name?.trim() : null;
+        const base = { creatorType: creator.creatorType ?? 'author' };
+        if (name) return { ...base, name };
+        return {
+          ...base,
+          firstName: creator.firstName?.trim() ?? '',
+          lastName: creator.lastName?.trim() ?? '',
+        };
+      });
+      item.setCreators(normalized);
       await save(item);
     },
 

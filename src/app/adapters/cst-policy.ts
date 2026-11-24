@@ -1,8 +1,9 @@
 export interface CstPublisher {id:string;label:string;prefixes:string[];hosts:string[];institutionNames:string[];pdfSelectors:string[]}
 const names=['CSTCloud ID','CSTCloud','China Science and Technology Network','China/CAS Access Federation'];
 export const CST_INSTITUTION_LABEL='中国科学院大学（CSTCloud）';
-// User disabled these automatic PDF routes after repeated verification loops.
-const disabledPdfPrefixes=new Set(['10.1364','10.1103','10.1063','10.1080']);
+// 用户要求：能自动下载就自动下载。此前为规避反复验证把这些出版社整条停用，
+// 现在改为全部尝试，失败时再走机构认证/人工兜底。
+const disabledPdfPrefixes=new Set<string>();
 export const AUTOMATIC_PDF_DISABLED_MESSAGE='此出版社已停用自动全文下载，请在浏览器中打开并用 Connector 保存 PDF';
 export function automaticPdfDisabled(doi:string|null|undefined):boolean{
  const clean=(doi??'').trim().replace(/^https?:\/\/(?:dx\.)?doi\.org\//i,'').replace(/^doi:\s*/i,'');

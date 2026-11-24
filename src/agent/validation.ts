@@ -14,7 +14,7 @@ import { invalidRequest } from './errors.js';
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
 const ITEM_KEY_PATTERN = /^[A-Za-z0-9]{1,32}$/;
 const MISSING_FIELDS = ['abstract', 'doi', 'title', 'year', 'fulltext'] as const;
-const ENRICHMENT_FIELDS: readonly AgentEnrichmentField[] = ['abstract', 'fulltext'];
+const ENRICHMENT_FIELDS: readonly AgentEnrichmentField[] = ['abstract', 'fulltext', 'metrics'];
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

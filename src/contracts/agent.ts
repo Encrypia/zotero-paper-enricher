@@ -225,7 +225,7 @@ export function isSnapshotExpired(snapshot: SelectionSnapshot, nowIso: string): 
 }
 
 /** 补缺字段。首版只支持摘要与全文。 */
-export type AgentEnrichmentField = 'abstract' | 'fulltext';
+export type AgentEnrichmentField = 'abstract' | 'fulltext' | 'metrics';
 
 /**
  * 补缺请求。

@@ -27,7 +27,9 @@ export async function readPdfBibliography(zotero:RuntimeZotero,title:string,doi:
    const record=records.find(record=>doi?typeof record.DOI==='string'&&normalizeDoi(record.DOI)===normalizeDoi(doi):typeof record.title==='string'&&similarTitle(title,record.title));
    if(!record)return fallback;
    const fields:Record<string,string>={};
-   for(const name of ['title','DOI','publicationTitle','date','volume','issue','pages','ISSN','abstractNote','url','language','shortTitle','journalAbbreviation','libraryCatalog','rights'])if(typeof record[name]==='string'&&record[name].trim())fields[name]=record[name];
+   // 会议论文/书章在 Zotero 里不用 publicationTitle：翻译器会给出 proceedingsTitle/bookTitle 等，
+   // 只取 publicationTitle 会让这类条目永远补不上"期刊"（实为会议名/书名）。
+   for(const name of ['title','DOI','publicationTitle','proceedingsTitle','bookTitle','conferenceName','publisher','place','ISBN','date','volume','issue','pages','ISSN','abstractNote','url','language','shortTitle','journalAbbreviation','libraryCatalog','rights'])if(typeof record[name]==='string'&&record[name].trim())fields[name]=record[name];
    const creators:RuntimeCreator[]=Array.isArray(record.creators)?record.creators.filter((value):value is RuntimeCreator=>!!value&&typeof value==='object'&&('lastName'in value||'name'in value)).map(value=>({firstName:typeof value.firstName==='string'?value.firstName:'',lastName:typeof value.lastName==='string'?value.lastName:'',...(typeof value.name==='string'?{name:value.name}:{}),creatorType:'author'})):[];
    return {fields:{...fallback.fields,...fields},creators};
   };

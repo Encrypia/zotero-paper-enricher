@@ -608,6 +608,8 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
         const identity = auditFor(ctx);
         const writtenFields: string[] = [];
         const skippedFields: string[] = [];
+        let creatorFailure: string | null = null;
+        const skippedReasons: string[] = [];
         for (const [field, raw] of Object.entries(request.fields ?? {})) {
           const value = typeof raw === 'string' ? raw.trim() : '';
           if (!value) continue;
@@ -616,7 +618,14 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
             skippedFields.push(field);
             continue;
           }
-          await writer.setField(request.item, field, value);
+          try {
+            await writer.setField(request.item, field, value);
+          } catch (error) {
+            // 字段对当前条目类型不合法（如把 publicationTitle 写给 book）：跳过，不影响其它字段。
+            skippedFields.push(field);
+            skippedReasons.push(`${field}: ${error instanceof Error ? error.message : String(error)}`);
+            continue;
+          }
           const undoToken = newUndoToken();
           const undoRecord = baseUndo(undoToken, 'field', identity, ctx.now());
           undoRecord.item = { ...request.item };
@@ -637,15 +646,25 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
           if (record.creators.length || !writer.setCreators) {
             skippedFields.push('creators');
           } else {
-            await writer.setCreators(
-              request.item,
-              request.creators.map((creator) => ({ ...creator, creatorType: 'author' })),
-            );
-            writtenCreators = request.creators.length;
+            try {
+              await writer.setCreators(
+                request.item,
+                request.creators.map((creator) => ({ ...creator, creatorType: 'author' })),
+              );
+              writtenCreators = request.creators.length;
+            } catch (error) {
+              // 字段已经写成功，不能因为作者失败就把整条判成失败。
+              skippedFields.push('creators');
+              creatorFailure = error instanceof Error ? error.message : String(error);
+            }
           }
         }
 
-        return succeeded<MetadataFillOutcome>({ writtenFields, writtenCreators, skippedFields }, provenance);
+        const notes = [creatorFailure, ...skippedReasons].filter((entry): entry is string => Boolean(entry));
+        return {
+          ...succeeded<MetadataFillOutcome>({ writtenFields, writtenCreators, skippedFields }, provenance),
+          note: notes.length ? notes.join('；') : null,
+        } as ReturnType<typeof succeeded<MetadataFillOutcome>>;
       });
     },
 

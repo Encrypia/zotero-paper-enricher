@@ -247,7 +247,13 @@ export function createAgentCatalogPort(options: AgentCatalogOptions): AgentCatal
           missing += 1;
           continue;
         }
-        const journalTitle = readField(item, 'publicationTitle').trim() || null;
+        // 会议论文用 proceedingsTitle、书章用 bookTitle：只认 publicationTitle 会让这类条目
+        // 在"期刊"栏永远为空，误以为没补全。
+        const journalTitle =
+          readField(item, 'publicationTitle').trim() ||
+          readField(item, 'proceedingsTitle').trim() ||
+          readField(item, 'bookTitle').trim() ||
+          null;
         const issn = readField(item, 'ISSN').trim() || null;
         const abstractText = readField(item, 'abstractNote');
         const tags = item.getTags().map((tag) => tag.tag);

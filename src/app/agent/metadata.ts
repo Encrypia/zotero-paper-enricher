@@ -22,19 +22,63 @@ import { readPdfBibliography } from '../adapters/pdf-bibliography.js';
  * 逐条独立：一条失败不影响其它条，最终状态如实反映（全成功才 success）。
  */
 
-/** 允许回填的字段白名单；不在其中的字段即使解析到也不写。 */
-const WRITABLE_FIELDS = [
-  'title',
-  'publicationTitle',
-  'ISSN',
-  'volume',
-  'issue',
-  'pages',
-  'language',
-  'url',
-  'shortTitle',
-  'journalAbbreviation',
-] as const;
+/**
+ * 允许回填的字段白名单；不在其中的字段即使解析到也不写。
+ *
+ * 含会议/书籍的容器字段：会议论文在 Zotero 里是 `proceedingsTitle`，
+ * 书章是 `bookTitle`；只写 `publicationTitle` 会让这类条目永远"补不上期刊"。
+ * 写错类型的字段由 storage 逐个 try/catch 跳过，不会整条失败。
+ */
+/**
+ * 按条目类型选字段名。
+ *
+ * Zotero 的字段集随类型变化：期刊是 `publicationTitle`，会议论文是 `proceedingsTitle`，
+ * 书章是 `bookTitle`，书只有 `publisher`。字段名不对时写入会被忽略，
+ * 结果就是"补过一遍但仍然没有期刊"。
+ */
+function fieldsForType(itemType: string, bib: Record<string, string>): Record<string, string> {
+  const pick = (...names: string[]): string | null => {
+    for (const name of names) {
+      const value = bib[name];
+      if (typeof value === 'string' && value.trim()) return value.trim();
+    }
+    return null;
+  };
+  const fields: Record<string, string> = {};
+  const set = (field: string, value: string | null): void => {
+    if (value) fields[field] = value;
+  };
+
+  set('title', pick('title'));
+  set('language', pick('language'));
+  set('url', pick('url'));
+  set('pages', pick('pages'));
+
+  if (itemType === 'conferencePaper') {
+    set('proceedingsTitle', pick('proceedingsTitle', 'publicationTitle'));
+    set('conferenceName', pick('conferenceName'));
+    set('publisher', pick('publisher'));
+    set('place', pick('place'));
+    set('ISBN', pick('ISBN'));
+  } else if (itemType === 'bookSection') {
+    set('bookTitle', pick('bookTitle', 'publicationTitle'));
+    set('publisher', pick('publisher'));
+    set('place', pick('place'));
+    set('ISBN', pick('ISBN'));
+  } else if (itemType === 'book') {
+    set('publisher', pick('publisher'));
+    set('place', pick('place'));
+    set('ISBN', pick('ISBN'));
+  } else {
+    set('publicationTitle', pick('publicationTitle'));
+    set('ISSN', pick('ISSN'));
+    set('volume', pick('volume'));
+    set('issue', pick('issue'));
+    set('shortTitle', pick('shortTitle'));
+    set('journalAbbreviation', pick('journalAbbreviation'));
+  }
+  return fields;
+}
 
 export interface AgentMetadataRepairOptions {
   zotero: RuntimeZotero;
@@ -56,14 +100,16 @@ function manifest(ctx: JobContext, note: string | null = null) {
 export function createAgentMetadataRepair(options: AgentMetadataRepairOptions): AgentMetadataPort {
   const { zotero, services } = options;
 
-  const readIdentity = async (ref: ItemRef): Promise<{ doi: string | null; title: string | null }> => {
+  const readIdentity = async (
+    ref: ItemRef,
+  ): Promise<{ doi: string | null; title: string | null; itemType: string }> => {
     const items = zotero.Items;
-    if (!items?.getByLibraryAndKeyAsync) return { doi: null, title: null };
+    if (!items?.getByLibraryAndKeyAsync) return { doi: null, title: null, itemType: 'journalArticle' };
     const item = await items.getByLibraryAndKeyAsync(ref.libraryId, ref.itemKey);
-    if (!item || Array.isArray(item)) return { doi: null, title: null };
+    if (!item || Array.isArray(item)) return { doi: null, title: null, itemType: 'journalArticle' };
     const doi = String(item.getField('DOI') ?? '').trim();
     const title = String(item.getField('title') ?? '').trim();
-    return { doi: doi || null, title: title || null };
+    return { doi: doi || null, title: title || null, itemType: item.itemType ?? 'journalArticle' };
   };
 
   return {
@@ -82,28 +128,31 @@ export function createAgentMetadataRepair(options: AgentMetadataRepairOptions): 
           reason: null,
         };
         try {
-          const { doi, title } = await readIdentity(ref);
+          const { doi, title, itemType } = await readIdentity(ref);
           if (!doi) {
             entries.push({ ...base, reason: '缺少 DOI，无法解析书目' });
             continue;
           }
           const bib = await readPdfBibliography(zotero, title ?? '', doi, ctx);
-          const fields: Record<string, string> = {};
-          for (const field of WRITABLE_FIELDS) {
-            const value = bib.fields[field];
-            if (typeof value === 'string' && value.trim()) fields[field] = value.trim();
-          }
+          const fields: Record<string, string> = fieldsForType(itemType, bib.fields);
           // 年份单独处理：Zotero 的 date 允许自由文本，这里只取四位年份，不猜。
           const year = /\b(1[5-9]\d{2}|20\d{2}|21\d{2})\b/.exec(String(bib.fields.date ?? ''));
           if (year?.[1]) fields.date = year[1];
 
-          const creators = bib.creators
-            .map((creator) => ({
-              firstName: creator.firstName?.trim() || null,
-              lastName: creator.lastName?.trim() || null,
-              name: creator.name?.trim() || null,
-            }))
-            .filter((creator) => creator.lastName || creator.name);
+          // Zotero 要求每条作者"要么 name，要么 firstName/lastName"，
+          // 同时带两者会直接抛错（"Creator data cannot contain both ..."）。
+          const creators: Array<{ firstName: string | null; lastName: string | null; name: string | null }> = [];
+          for (const creator of bib.creators) {
+            const name = creator.name?.trim();
+            if (name) {
+              creators.push({ firstName: null, lastName: null, name });
+              continue;
+            }
+            const lastName = creator.lastName?.trim() ?? '';
+            const firstName = creator.firstName?.trim() ?? '';
+            if (!lastName && !firstName) continue;
+            creators.push({ firstName: firstName || null, lastName: lastName || null, name: null });
+          }
 
           if (!Object.keys(fields).length && !creators.length) {
             entries.push({ ...base, reason: '没有解析到可回填的书目' });

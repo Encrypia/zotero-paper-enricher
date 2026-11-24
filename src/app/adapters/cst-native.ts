@@ -24,7 +24,7 @@ interface NativeHost {
  PathUtils:{join(...paths:string[]):string};
 }
 type NativeZotero=RuntimeZotero&{
- openInViewer(url:string,options:{allowJavaScript:boolean;userContextId:number}):Viewer;
+ openInViewer(url:string,options:{allowJavaScript:boolean;userContextId?:number}):Viewer;
  HTTP:{newCookieContext():{id:number;dispose():void}};
  getTempDirectory():{path:string};
  Attachments:{importFromFile(options:{file:string;parentItemID:number;title:string;contentType:string}):Promise<RuntimeItem>};
@@ -144,10 +144,10 @@ export async function pickLocalPdf(z:RuntimeZotero,item:RuntimeItem,signal:Abort
 }
 
 export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof createCstVault>):CstGateway{
- let context:{id:number;dispose():void}|null=null,viewer:Viewer|null=null,registered=false,current:ItemRef|null=null,publisher:CstPublisher|null=null,disposed=false;
+ let viewer:Viewer|null=null,registered=false,current:ItemRef|null=null,publisher:CstPublisher|null=null,disposed=false;
  const host=()=>nativeHost(z),native=z as NativeZotero;
  let viewerStage:'打开 DOI'|'下载 PDF'='打开 DOI';
- const init=()=>{if(disposed)throw Error('已停止');if(!registered){host().ChromeUtils.registerWindowActor(ACTOR,{child:{esModuleURI:'chrome://paper-enricher/content/cst-access-child.mjs?v=136.1'},allFrames:false,matches:['https://*/*']});registered=true}context??=native.HTTP.newCookieContext()};
+ const init=()=>{if(disposed)throw Error('已停止');if(!registered){host().ChromeUtils.registerWindowActor(ACTOR,{child:{esModuleURI:'chrome://paper-enricher/content/cst-access-child.mjs?v=136.1'},allFrames:false,matches:['https://*/*']});registered=true}};
  const actor=()=>{const b=viewer?.browser??viewer?.document.querySelector('browser');return b?.browsingContext?.currentWindowGlobal?.getActor(ACTOR)};
  const query=async(name:string,data:unknown,signal:AbortSignal)=>{try{return await cstActorRequest(actor(),name,data,signal)}catch{abortCheck(signal);return null}};
  const inspect=async(signal:AbortSignal):Promise<Page|null>=>await query('inspect',{pdfSelectors:publisher?.pdfSelectors??[]},signal) as Page|null;
@@ -155,7 +155,7 @@ export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof c
   init();
   if(viewer&&!viewer.closed){viewer.close();viewer=null;await delay(signal,150)}
   abortCheck(signal);
-  viewer=native.openInViewer('https://doi.org/'+doi,{allowJavaScript:true,userContextId:context!.id});
+  viewer=native.openInViewer('https://doi.org/'+doi,{allowJavaScript:true});
   setViewerVisible(viewer,false);
  };
  const clickDownload=async(pdf:string,signal:AbortSignal):Promise<Uint8Array|null>=>{
@@ -209,7 +209,7 @@ export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof c
      }
      sawIdp=true;let secret=null;try{secret=vault.read()}catch{}
      if(!page.passwordForm){await delay(signal,500);continue;}
-     if(secret?.autoLogin&&!loginSubmittedAt){
+     if(secret?.account&&secret.password&&!loginSubmittedAt){
       const filled=await query('fillCst',{account:secret.account,password:secret.password},signal) as {status:string}|null;
       if(filled?.status==='submitted'){loginSubmittedAt=Date.now();z.debug?.('[paper-enricher] CSTCloud: 已向官方登录页提交凭据')}
       else if(step>5)return result('paused','请在弹窗完成机构登录；当前登录表单尚未就绪');
@@ -238,7 +238,7 @@ export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof c
    if(!pdf)return result('paused','没有可用 PDF 链接，请重新打开该论文下载入口后继续');
    viewerStage='下载 PDF';
    if(viewer)bindCstViewerTitle(viewer,position?.number??1,label,viewerStage);
-   const response=await cstBinaryRequest(host(),pdf,context!.id,signal);abortCheck(signal);
+   const response=await cstBinaryRequest(host(),pdf,0,signal);abortCheck(signal);
    const authenticate=async(message:string):Promise<CstAttempt>=>{const oldUrl=page!.url;const route=await query('chooseCst',{allowedHosts:publisher!.hosts},signal) as {status:string}|null;if(!authenticationRedirected&&route&&['opened','selected'].includes(route.status)){for(let n=0;n<12;n++){await delay(signal,300);const arrived=await inspect(signal);if(arrived&&arrived.url!==oldUrl)break}return this.attempt(ref,signal,true,position,true)}return result('paused',message)};
    if(response.status===403||response.status===429||response.status===401)return authenticate(`PDF 返回 ${response.status}，请完成机构认证或跳过此出版商`);
    let bytes=response.bytes;
@@ -282,11 +282,11 @@ export function createCstNativeGateway(z:RuntimeZotero,vault:ReturnType<typeof c
   },
   async testAuthentication(signal){
    init();const saved=vault.read();if(!saved)return'未保存账号密码';
-   let page=await inspect(signal);if(!page?.trustedIdp){viewer?.close();current=null;publisher=null;viewer=native.openInViewer('https://passport.escience.cn/',{allowJavaScript:true,userContextId:context!.id})}
+   let page=await inspect(signal);if(!page?.trustedIdp){viewer?.close();current=null;publisher=null;viewer=native.openInViewer('https://passport.escience.cn/',{allowJavaScript:true})}
    let submitted=false,opened=false;
    for(let step=0;step<25;step++){await delay(signal,700);page=await inspect(signal);if(page?.challenge){viewer?.focus();return'需完成验证码'}if(page?.authenticated)return'机构认证通过';if(page?.trustedIdp&&/uncaught exception/i.test(page.title))return'机构认证服务异常';if(page?.trustedIdp&&page.passwordForm&&!submitted){const filled=await query('fillCst',{account:saved.account,password:saved.password},signal) as {status:string}|null;submitted=filled?.status==='submitted';}else if(page?.trustedIdp&&!page.passwordForm&&!opened){const route=await query('openCstLogin',{},signal) as {status:string}|null;opened=route?.status==='opened';}}
    viewer?.focus();return'待完成机构登录';
   },
-  dispose(){disposed=true;viewer?.close();context?.dispose();context=null;if(registered){host().ChromeUtils.unregisterWindowActor(ACTOR);registered=false}},
+  dispose(){disposed=true;viewer?.close();if(registered){host().ChromeUtils.unregisterWindowActor(ACTOR);registered=false}},
  };
 }
