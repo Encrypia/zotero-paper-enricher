@@ -190,13 +190,18 @@ const manualEscape = new Set<string>();
 const cstTraceLines: string[] = [];
 function cstTrace(z: unknown, message: string): void {
   try {
-    const host = z as { DataDirectory?: { dir?: string }; PathUtils?: { join(...p: string[]): string }; IOUtils?: { write(path: string, data: Uint8Array): Promise<unknown> } };
-    const dir = host.DataDirectory?.dir;
-    if (!dir || !host.PathUtils || !host.IOUtils) return;
+    const api = z as {
+      DataDirectory?: { dir?: string };
+      PathUtils?: { join(...p: string[]): string };
+      File?: { putContentsAsync?(path: string, contents: string): Promise<unknown> };
+    };
+    const dir = api.DataDirectory?.dir;
+    const put = api.File?.putContentsAsync;
+    if (!dir || !put) return;
     cstTraceLines.push(`${new Date().toISOString()} ${message}`);
     while (cstTraceLines.length > 300) cstTraceLines.shift();
-    const file = host.PathUtils.join(dir, 'paper-enricher', 'cst-trace.log');
-    void host.IOUtils.write(file, new TextEncoder().encode(cstTraceLines.join('\n'))).catch(() => undefined);
+    const join = api.PathUtils?.join ?? ((...p: string[]) => p.join('/'));
+    void put.call(api.File, join(dir, 'paper-enricher', 'cst-trace.log'), cstTraceLines.join('\n')).catch(() => undefined);
   } catch { }
 }
 

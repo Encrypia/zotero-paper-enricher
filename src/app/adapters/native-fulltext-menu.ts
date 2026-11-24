@@ -47,17 +47,19 @@ export function bindNativeFulltextMenu(
   const menuTraceLines: string[] = [];
   const menuTrace = (message: string): void => {
     try {
-      const host = z as unknown as {
+      const api = z as unknown as {
         DataDirectory?: { dir?: string };
         PathUtils?: { join(...parts: string[]): string };
-        IOUtils?: { write(path: string, data: Uint8Array): Promise<unknown> };
+        File?: { putContentsAsync?(path: string, contents: string): Promise<unknown> };
       };
-      const dir = host.DataDirectory?.dir;
-      if (!dir || !host.PathUtils || !host.IOUtils) return;
+      const dir = api.DataDirectory?.dir;
+      const put = api.File?.putContentsAsync;
+      if (!dir || !put) return;
       menuTraceLines.push(`${new Date().toISOString()} ${message}`);
       while (menuTraceLines.length > 400) menuTraceLines.shift();
-      const file = host.PathUtils.join(dir, 'paper-enricher', 'cst-trace.log');
-      void host.IOUtils.write(file, new TextEncoder().encode(menuTraceLines.join('\n'))).catch(() => undefined);
+      const join = api.PathUtils?.join ?? ((...parts: string[]) => parts.join('/'));
+      const file = join(dir, 'paper-enricher', 'cst-trace.log');
+      void put.call(api.File, file, menuTraceLines.join('\n')).catch(() => undefined);
     } catch {
       // 日志失败不影响流程。
     }
@@ -96,8 +98,11 @@ export function bindNativeFulltextMenu(
         if (!file) continue;
         try {
           const raw = await host.IOUtils!.readUTF8(file);
-          const parsed = JSON.parse(raw) as { download?: { default_directory?: string } };
-          const dir = parsed.download?.default_directory;
+          const parsed = JSON.parse(raw) as {
+            download?: { default_directory?: string };
+            savefile?: { default_directory?: string };
+          };
+          const dir = parsed.download?.default_directory ?? parsed.savefile?.default_directory;
           if (dir && !dirs.includes(dir)) dirs.push(dir);
         } catch {
           // 浏览器未安装或无权限。
