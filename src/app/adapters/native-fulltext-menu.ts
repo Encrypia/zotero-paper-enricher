@@ -31,7 +31,7 @@ export function bindNativeFulltextMenu(z:RuntimeZotero,access:InstitutionAccess,
     // 用户点了某行的 ×：跳过该条
     const cancelledId=dialog.takeCancelled();
     if(cancelledId!==null){
-     dialog.updateRow(cancelledId,'failed','');
+     dialog.updateRow(cancelledId,'failed','已取消');
      if(cancelledId===item.id)continue;
     }
     if(dialog.isCancelled()){run.abort();break}

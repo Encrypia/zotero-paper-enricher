@@ -58,6 +58,8 @@ function render(): void {
     cancel.textContent = '取消';
     cancel.addEventListener('click', () => {
       row.cancel = true;
+      row.status = 'failed';
+      row.text = '已取消';
       state.cancelledIds.push(row.id);
       try {
         args?.cancelRow?.(row.id);
