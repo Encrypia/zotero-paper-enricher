@@ -43,19 +43,53 @@ export function bindNativeFulltextMenu(
     }
   };
 
+  /** 候选下载目录：浏览器配置里的目录 + 常见默认目录。 */
+  const downloadDirs = async (): Promise<string[]> => {
+    try {
+      const host = z as unknown as {
+        PathUtils?: { join(...parts: string[]): string; homeDir?: string };
+        IOUtils?: { readUTF8(path: string): Promise<string>; exists(path: string): Promise<boolean> };
+      };
+      const join = host.PathUtils?.join?.bind(host.PathUtils);
+      const dirs: string[] = [];
+      const appData = (globalThis as unknown as { Services?: { dirsvc?: { get(key: string, iface: unknown): { path?: string } } } });
+      // 1) Chromium 系浏览器的默认下载目录
+      const localAppData = (appData.Services?.dirsvc?.get('UAppData', {}) as { path?: string })?.path ?? '';
+      const roots = [
+        join?.(localAppData, 'Microsoft', 'Edge', 'User Data', 'Default', 'Preferences') ?? '',
+        join?.(localAppData, 'Google', 'Chrome', 'User Data', 'Default', 'Preferences') ?? '',
+      ];
+      for (const file of roots) {
+        if (!file) continue;
+        try {
+          const raw = await host.IOUtils!.readUTF8(file);
+          const parsed = JSON.parse(raw) as { download?: { default_directory?: string } };
+          const dir = parsed.download?.default_directory;
+          if (dir && !dirs.includes(dir)) dirs.push(dir);
+        } catch {
+          // 浏览器未安装或无权限。
+        }
+      }
+      // 2) 兜底
+      const home = host.PathUtils?.homeDir ?? '';
+      for (const name of ['Downloads', '下载']) {
+        const dir = join?.(home, name) ?? '';
+        if (dir && !dirs.includes(dir)) dirs.push(dir);
+      }
+      return dirs;
+    } catch {
+      return [];
+    }
+  };
+
   /** 最近出现的下载 PDF（mtime 晚于 since）。 */
   const findNewDownload = async (since: number): Promise<string | null> => {
     try {
       const host = z as unknown as {
-        PathUtils?: { join(...parts: string[]): string; homeDir?: string };
         IOUtils?: { getChildren(path: string): Promise<string[]>; stat(path: string): Promise<{ lastModified?: number }> };
       };
-      const dirs = [
-        host.PathUtils?.join?.(host.PathUtils?.homeDir ?? '', 'Downloads') ?? '',
-        host.PathUtils?.join?.(host.PathUtils?.homeDir ?? '', '下载') ?? '',
-      ].filter(Boolean);
       let best: { file: string; time: number } | null = null;
-      for (const dir of dirs) {
+      for (const dir of await downloadDirs()) {
         try {
           for (const name of await host.IOUtils!.getChildren(dir)) {
             if (!/\.pdf$/i.test(name)) continue;
