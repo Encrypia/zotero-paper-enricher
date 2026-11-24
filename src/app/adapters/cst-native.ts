@@ -185,6 +185,8 @@ export async function pickLocalPdf(z, item, signal) {
     await cstImportWithoutIndex(z, item, path, signal);
     return true;
 }
+const manualEscape = new Set<string>();
+
 export function createCstNativeGateway(z, vault, options = {}) {
     const challengedOnce = new Set();
     let viewer = null, registered = false, current = null, publisher = null, disposed = false;
@@ -262,8 +264,34 @@ export function createCstNativeGateway(z, vault, options = {}) {
         abortCheck(signal);
         viewer = native.openInViewer('https://doi.org/' + doi, { allowJavaScript: true });
         setViewerVisible(viewer, false);
+        try { installEscapeButton(viewer, doi); } catch { }
     };
-    const clickDownload = async (pdf, signal) => {
+    /** 在内置窗口标题栏加一个「关掉并拉黑」按钮，作为人工逃生口。 */
+  const installEscapeButton = (target, doKey) => {
+    try {
+      const doc = target?.document;
+      if (!doc?.createXULElement) return;
+      const bar = doc.getElementById('pe-cst-escape') ?? doc.createXULElement('hbox');
+      if (bar.id !== 'pe-cst-escape') { bar.id = 'pe-cst-escape'; doc.documentElement?.appendChild(bar); }
+      if (bar.childElementCount > 0) return;
+      const button = doc.createXULElement('button');
+      button.setAttribute('label', '关掉并拉黑该出版社');
+      button.addEventListener('command', () => {
+        try {
+          const pub = doKey ? cstPublisher(doKey) : null;
+          if (pub) {
+            manualEscape.add(pub.id);
+            const list = options.blocked?.load() ?? [];
+            if (!list.includes(pub.id)) options.blocked?.save([...list, pub.id]);
+          }
+        } catch { }
+        try { closeViewerHardened(target); } catch { }
+      });
+      bar.appendChild(button);
+    } catch { }
+  };
+
+  const clickDownload = async (pdf, signal) => {
         const h = host(), browser = viewer?.browser ?? viewer?.document.querySelector('browser');
         if (!browser || !publisher)
             return null;
@@ -369,6 +397,9 @@ export function createCstNativeGateway(z, vault, options = {}) {
                     bindCstViewerTitle(viewer, position?.number ?? 1, label, viewerStage);
                 }
                 abortCheck(signal);
+                if (publisher && manualEscape.has(publisher.id)) {
+                    return result('handoff', '已手动关闭并拉黑该出版社，转外部浏览器处理');
+                }
                 if (step > 3 && Date.now() - attemptStartedAt > 10000) {
                     return await stuckHandoff('内置浏览器 10 秒未完成（可能是验证页未被识别），已转外部浏览器');
                 }
