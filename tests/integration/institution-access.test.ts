@@ -46,9 +46,10 @@ test('补全全文仅允许实测通过出版社，其他出版社不启动任�
  const access=createInstitutionAccess(createMemoryPrefAccess(),z,{ensureFulltext:async()=>{cst++;return{ok:true,added:true,message:'已保存'}}} as unknown as NonNullable<import('../../src/ui/institution-access.js').InstitutionAccess['cst']>);
  access.write({provider:'cstcloud',openDoi:true,loginUrl:'',proxyTemplate:''});
  const ctx={jobId:'allowlist',signal:new AbortController().signal} as import('../../src/contracts/jobs.js').JobContext;
- const blocked=await access.ensureScanFulltext!({libraryId:1,itemKey:'BLOCKED'},ctx,{number:1,total:2});
- assert.equal(blocked.added,false);assert.equal(native,0);assert.equal(cst,0);
+ await access.ensureScanFulltext!({libraryId:1,itemKey:'BLOCKED'},ctx,{number:1,total:2});
+ // 不再因出版社不在白名单而跳过：应进入统一流程（原生来源或 CST）。
+ assert.ok(native>0||cst>0,'有 DOI 时应尝试获取全文，而不是直接跳过');
  // Without a native downloader the approved publisher must still reach the shared CST route.
  const allowed=await access.ensureScanFulltext!({libraryId:1,itemKey:'ALLOWED'},ctx,{number:2,total:2});
- assert.equal(allowed.added,true);assert.equal(cst,1);
+ assert.equal(allowed.added,true);assert.equal(cst,2,'两个条目都进入统一流程');
 });

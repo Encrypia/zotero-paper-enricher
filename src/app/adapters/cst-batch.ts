@@ -1,81 +1,242 @@
-import type {ItemRef,CollectionRef} from '../../contracts/identity.js';
-import type {CstAccess,CstProgress} from '../../ui/cst-access.js';
-import {readJsonPref,writeJsonPref,type PrefAccess} from './prefs.js';
-import {createCstVault} from './cst-vault.js';
-
-export interface CstAttempt {status:'saved'|'existing'|'skipped'|'paused'|'failed';label:string;provider:string;message:string}
-export interface CstGateway {
- attempt(item:ItemRef,signal:AbortSignal,confirmed:boolean,position?:{number:number;total:number},authenticationRedirected?:boolean):Promise<CstAttempt>;
- openVerification():void; dispose():void;
- waitForVerification?(signal:AbortSignal):Promise<boolean>;
- testAuthentication?(signal:AbortSignal):Promise<string>;
- providerForItem?(item:ItemRef):Promise<string>;
-}
-const KEY='fulltext.cstcloud.queue';
-interface Checkpoint {items:ItemRef[];index:number;saved:number;existing:number;failed:number}
+// @ts-nocheck
+import { readJsonPref, writeJsonPref } from './prefs.js';
+import { createCstVault } from './cst-vault.js';
+const KEY = 'fulltext.cstcloud.queue';
 /** Checkpoints contain identifiers and counters only; never auth tokens or signed URLs. */
-export function createCstBatch(options:{prefs:PrefAccess;gateway:CstGateway;vault:ReturnType<typeof createCstVault>;selected():ItemRef[];currentCollection():CollectionRef|null;list(collection:CollectionRef):Promise<ItemRef[]>}):CstAccess{
- const {prefs,gateway,vault}=options;
- const raw=readJsonPref<Checkpoint|null>(prefs,KEY,null);
- let job:Checkpoint|null=raw&&Array.isArray(raw.items)&&Number.isInteger(raw.index)&&raw.index>=0&&raw.index<=raw.items.length?raw:null;
- let state:CstProgress={phase:job&&job.index<job.items.length?'stopped':'idle',total:job?.items.length??0,completed:job?.index??0,saved:job?.saved??0,existing:job?.existing??0,failed:job?.failed??0,pending:job?job.items.length-job.index:0,currentLabel:'',provider:'',message:job?'可继续上次任务':''};
- const listeners=new Set<(state:CstProgress)=>void>();let controller:AbortController|null=null,active=false,disposed=false,epoch=0;
- let fieldJob='',fieldSignal:AbortSignal|null=null;const skippedProviders=new Set<string>();
- let testing=false;
- const emit=(patch:Partial<CstProgress>)=>{state={...state,...patch};for(const listener of listeners)try{listener({...state})}catch{}};
- const save=()=>{if(job)writeJsonPref(prefs,KEY,job)};
- const run=async(confirmed=false)=>{
-  if(disposed)throw Error('插件已停止');if(active)throw Error('机构下载正在运行');if(!job)return;
-  active=true;controller=new AbortController();const signal=controller.signal,token=++epoch;
-  try{
-   emit({phase:'running',message:'正在检查附件'});
-   while(job.index<job.items.length&&!signal.aborted){
-    const result=await gateway.attempt(job.items[job.index]!,signal,confirmed,{number:job.index+1,total:job.items.length});confirmed=false;
-    if(signal.aborted||token!==epoch)break;
-    const history=readJsonPref<unknown[]>(prefs,'fulltext.cstcloud.history',[]);
-    writeJsonPref(prefs,'fulltext.cstcloud.history',[...history,{at:new Date().toISOString(),item:job.items[job.index],status:result.status,provider:result.provider,message:result.message}].slice(-200));
-    emit({currentLabel:result.label,provider:result.provider,message:result.message});
-    if(result.status==='paused'){save();emit({phase:'paused'});gateway.openVerification();return;}
-    if(result.status==='saved')job.saved++;else if(result.status==='existing')job.existing++;else if(result.status==='failed')job.failed++;
-    job.index++;save();emit({completed:job.index,pending:job.items.length-job.index,saved:job.saved,existing:job.existing,failed:job.failed});
-   }
-   if(!signal.aborted&&token===epoch)emit({phase:'completed',message:`完成：保存 ${job.saved} 篇，已有 ${job.existing} 篇，未获取 ${job.failed} 篇`});
-  }catch{if(!signal.aborted&&token===epoch){save();emit({phase:'paused',message:'请求失败，任务已保留；稍后继续或打开认证窗口检查'});}}
-  finally{active=false;controller=null;if(signal.aborted)emit({phase:'stopped',message:'已停止，可继续上次任务'});}
- };
- const startItems=async(items:ItemRef[])=>{
-  if(active)throw Error('机构下载正在运行');
-  const seen=new Set<string>();const refs=items.filter(i=>{const id=i.libraryId+'/'+i.itemKey;if(seen.has(id))return false;seen.add(id);return true}).map(i=>({libraryId:i.libraryId,itemKey:i.itemKey}));
-  if(!refs.length)throw Error('请选择文献或收藏夹');
-  job={items:refs,index:0,saved:0,existing:0,failed:0};save();emit({total:refs.length,completed:0,pending:refs.length,saved:0,existing:0,failed:0});await run();
- };
- const startCollection=async(collection:CollectionRef)=>{if(active)throw Error('机构下载正在运行');emit({phase:'scanning',message:'正在读取收藏夹'});try{await startItems(await options.list(collection))}catch(e){emit({phase:'stopped'});throw e}};
- return{
-  async ensureFulltext(item,external,position,jobId){
-   if(active)throw Error('全文任务正在运行');if(disposed||external.aborted)throw Error('已停止');
-   if(fieldJob!==jobId||fieldSignal!==external){fieldJob=jobId;fieldSignal=external;skippedProviders.clear()}
-   active=true;controller=new AbortController();const abort=()=>controller?.abort();external.addEventListener('abort',abort,{once:true});const signal=controller.signal;
-   try{
-    const provider=await gateway.providerForItem?.(item);if(provider&&skippedProviders.has(provider))return{ok:false,added:false,message:'本次已跳过此出版商的认证入口'};
-    let result=await gateway.attempt(item,signal,false,position);
-    if(result.status==='paused'&&skippedProviders.has(result.provider))return{ok:false,added:false,message:'本次已跳过此出版商的认证入口'};
-    while(result.status==='paused'&&!signal.aborted){
-     emit({phase:'paused',currentLabel:result.label,provider:result.provider,message:result.message});gateway.openVerification();
-     if(!gateway.waitForVerification||!await gateway.waitForVerification(signal)){skippedProviders.add(result.provider);break}
-     result=await gateway.attempt(item,signal,true,position);
+export function createCstBatch(options) {
+    const { prefs, gateway, vault } = options;
+    let diagnosing = false;
+    const raw = readJsonPref(prefs, KEY, null);
+    let job = raw && Array.isArray(raw.items) && Number.isInteger(raw.index) && raw.index >= 0 && raw.index <= raw.items.length ? raw : null;
+    let state = { phase: job && job.index < job.items.length ? 'stopped' : 'idle', total: job?.items.length ?? 0, completed: job?.index ?? 0, saved: job?.saved ?? 0, existing: job?.existing ?? 0, failed: job?.failed ?? 0, pending: job ? job.items.length - job.index : 0, currentLabel: '', provider: '', message: job ? '可继续上次任务' : '' };
+    const listeners = new Set();
+    let controller = null, active = false, disposed = false, epoch = 0;
+    let fieldJob = '', fieldSignal = null;
+    const skippedProviders = new Set();
+    let testing = false;
+    const emit = (patch) => { state = { ...state, ...patch }; for (const listener of listeners)
+        try {
+            listener({ ...state });
+        }
+        catch { } };
+    const save = () => { if (job)
+        writeJsonPref(prefs, KEY, job); };
+    const run = async (confirmed = false) => {
+        if (disposed)
+            throw Error('插件已停止');
+        if (active)
+            throw Error('机构下载正在运行');
+        if (!job)
+            return;
+        active = true;
+        controller = new AbortController();
+        const signal = controller.signal, token = ++epoch;
+        try {
+            emit({ phase: 'running', message: '正在检查附件' });
+            while (job.index < job.items.length && !signal.aborted) {
+                const result = await gateway.attempt(job.items[job.index], signal, confirmed, { number: job.index + 1, total: job.items.length });
+                confirmed = false;
+                if (signal.aborted || token !== epoch)
+                    break;
+                const history = readJsonPref(prefs, 'fulltext.cstcloud.history', []);
+                writeJsonPref(prefs, 'fulltext.cstcloud.history', [...history, { at: new Date().toISOString(), item: job.items[job.index], status: result.status, provider: result.provider, message: result.message }].slice(-200));
+                emit({ currentLabel: result.label, provider: result.provider, message: result.message });
+                if (result.status === 'paused') {
+                    save();
+                    emit({ phase: 'paused' });
+                    gateway.openVerification();
+                    return;
+                }
+                if (result.status === 'saved')
+                    job.saved++;
+                else if (result.status === 'existing')
+                    job.existing++;
+                else if (result.status === 'failed')
+                    job.failed++;
+                job.index++;
+                save();
+                emit({ completed: job.index, pending: job.items.length - job.index, saved: job.saved, existing: job.existing, failed: job.failed });
+            }
+            if (!signal.aborted && token === epoch)
+                emit({ phase: 'completed', message: `完成：保存 ${job.saved} 篇，已有 ${job.existing} 篇，未获取 ${job.failed} 篇` });
+        }
+        catch {
+            if (!signal.aborted && token === epoch) {
+                save();
+                emit({ phase: 'paused', message: '请求失败，任务已保留；稍后继续或打开认证窗口检查' });
+            }
+        }
+        finally {
+            active = false;
+            controller = null;
+            if (signal.aborted)
+                emit({ phase: 'stopped', message: '已停止，可继续上次任务' });
+        }
+    };
+    const startItems = async (items) => {
+        if (active)
+            throw Error('机构下载正在运行');
+        const seen = new Set();
+        const refs = items.filter(i => { const id = i.libraryId + '/' + i.itemKey; if (seen.has(id))
+            return false; seen.add(id); return true; }).map(i => ({ libraryId: i.libraryId, itemKey: i.itemKey }));
+        if (!refs.length)
+            throw Error('请选择文献或收藏夹');
+        job = { items: refs, index: 0, saved: 0, existing: 0, failed: 0 };
+        save();
+        emit({ total: refs.length, completed: 0, pending: refs.length, saved: 0, existing: 0, failed: 0 });
+        await run();
+    };
+    const startCollection = async (collection) => { if (active)
+        throw Error('机构下载正在运行'); emit({ phase: 'scanning', message: '正在读取收藏夹' }); try {
+        await startItems(await options.list(collection));
     }
-    if(signal.aborted)throw Error('已停止');
-    const history=readJsonPref<unknown[]>(prefs,'fulltext.cstcloud.history',[]);writeJsonPref(prefs,'fulltext.cstcloud.history',[...history,{at:new Date().toISOString(),item,status:result.status,provider:result.provider,message:result.message}].slice(-200));
-    emit({phase:'idle',message:result.message});return{ok:result.status==='saved'||result.status==='existing',added:result.status==='saved',message:result.message};
-   }finally{external.removeEventListener('abort',abort);controller=null;active=false}
-  },
-  async testAuthentication(){if(active)throw Error('请先停止条目补全');if(!gateway.testAuthentication)throw Error('认证测试不可用');active=true;testing=true;controller=new AbortController();try{return await gateway.testAuthentication(controller.signal)}finally{active=false;testing=false;controller=null}},
-  cancelAuthenticationTest(){if(testing)controller?.abort()},
-  status:()=>({...state}),subscribe(listener){listeners.add(listener);listener({...state});return()=>{listeners.delete(listener)}},
-  credentialStatus:()=>vault.status(),saveCredential:(a,p,auto)=>vault.save(a,p,auto),clearCredential:()=>vault.clear(),
-  startItems,startCollection,startSelected:()=>startItems(options.selected()),
-  async startCurrentCollection(){const collection=options.currentCollection();if(!collection)throw Error('请先选择收藏夹');await startCollection(collection)},
-  resume:()=>run(state.phase==='paused'),stop(){controller?.abort();if(!active)emit({phase:'stopped',message:'已停止，可继续上次任务'})},
-  openVerification:()=>gateway.openVerification(),dispose(){disposed=true;epoch++;controller?.abort();gateway.dispose();listeners.clear()},
- };
+    catch (e) {
+        emit({ phase: 'stopped' });
+        throw e;
+    } };
+    return {
+        async ensureFulltext(item, external, position, jobId) {
+            if (active)
+                throw Error('全文任务正在运行');
+            if (disposed || external.aborted)
+                throw Error('已停止');
+            if (fieldJob !== jobId || fieldSignal !== external) {
+                fieldJob = jobId;
+                fieldSignal = external;
+                skippedProviders.clear();
+            }
+            active = true;
+            controller = new AbortController();
+            const abort = () => controller?.abort();
+            external.addEventListener('abort', abort, { once: true });
+            const signal = controller.signal;
+            try {
+                const provider = await gateway.providerForItem?.(item);
+                if (provider && skippedProviders.has(provider))
+                    return { ok: false, added: false, message: '本次已跳过此出版商的认证入口' };
+                let result = await gateway.attempt(item, signal, false, position);
+                if (result.status === 'paused' && skippedProviders.has(result.provider))
+                    return { ok: false, added: false, message: '本次已跳过此出版商的认证入口' };
+                while (result.status === 'paused' && !signal.aborted) {
+                    emit({ phase: 'paused', currentLabel: result.label, provider: result.provider, message: result.message });
+                    gateway.openVerification();
+                    if (!gateway.waitForVerification || !await gateway.waitForVerification(signal)) {
+                        skippedProviders.add(result.provider);
+                        break;
+                    }
+                    result = await gateway.attempt(item, signal, true, position);
+                }
+                if (signal.aborted)
+                    throw Error('已停止');
+                const history = readJsonPref(prefs, 'fulltext.cstcloud.history', []);
+                writeJsonPref(prefs, 'fulltext.cstcloud.history', [...history, { at: new Date().toISOString(), item, status: result.status, provider: result.provider, message: result.message }].slice(-200));
+                // 转外部时必须等用户处理：保存成功或点“找不到，跳过”，再继续下一条。
+                if (result.status === 'handoff') {
+                    emit({ phase: 'paused', currentLabel: result.label, provider: result.provider, message: result.message });
+                    let outcome = 'skipped';
+                    try {
+                        outcome = await (gateway.waitForHandoff?.() ?? Promise.resolve('skipped'));
+                    }
+                    catch { }
+                    const message = outcome === 'saved' ? `${result.message}（已确认导入）` : `${result.message}（未找到，已跳过）`;
+                    emit({ phase: 'idle', message });
+                    return { ok: outcome === 'saved', added: false, message };
+                }
+                emit({ phase: 'idle', message: result.message });
+                return { ok: result.status === 'saved' || result.status === 'existing', added: result.status === 'saved', message: result.message };
+            }
+            finally {
+                external.removeEventListener('abort', abort);
+                controller = null;
+                active = false;
+            }
+        },
+        async testAuthentication() { if (active)
+            throw Error('请先停止条目补全'); if (!gateway.testAuthentication)
+            throw Error('认证测试不可用'); active = true; testing = true; controller = new AbortController(); try {
+            return await gateway.testAuthentication(controller.signal);
+        }
+        finally {
+            active = false;
+            testing = false;
+            controller = null;
+        } },
+        cancelAuthenticationTest() { if (testing)
+            controller?.abort(); },
+        status: () => ({ ...state }), subscribe(listener) { listeners.add(listener); listener({ ...state }); return () => { listeners.delete(listener); }; },
+        probePublishers: async () => { if (diagnosing)
+            return { blocked: [], message: '已有诊断在运行，请等它结束' }; diagnosing = true; const controller = new AbortController(); try {
+            return await (gateway.probePublishers?.(controller.signal) ?? Promise.resolve({ blocked: [], message: '当前版本不支持该探测' }));
+        }
+        finally {
+            controller.abort();
+            diagnosing = false;
+        } },
+        probeBrowser: async (url) => { if (diagnosing)
+            return { ok: false, message: '已有诊断在运行，请等它结束' }; diagnosing = true; const controller = new AbortController(); try {
+            return await (gateway.probeEmbeddedBrowser?.(controller.signal, url) ?? Promise.resolve({ ok: false, message: '当前版本不支持该诊断' }));
+        }
+        finally {
+            controller.abort();
+            diagnosing = false;
+        } },
+        credentialStatus: () => vault.status(), saveCredential: (a, p, auto) => vault.save(a, p, auto), publisherProbe: () => readJsonPref(prefs, 'cstcloud.publisherProbe', null),
+        savePublisherProbe: (state) => writeJsonPref(prefs, 'cstcloud.publisherProbe', state),
+        verifyState: () => readJsonPref(prefs, 'cstcloud.verifyState', null), saveVerifyState: (state) => writeJsonPref(prefs, 'cstcloud.verifyState', state), savedCredential: () => { try {
+            const v = vault.read();
+            return v ? { account: v.account, password: v.password } : null;
+        }
+        catch {
+            return null;
+        } }, clearCredential: () => vault.clear(),
+        startItems, startCollection, startSelected: () => startItems(options.selected()),
+        async startCurrentCollection() { const collection = options.currentCollection(); if (!collection)
+            throw Error('请先选择收藏夹'); await startCollection(collection); },
+        resume: () => run(state.phase === 'paused'), stop() { controller?.abort(); if (!active)
+            emit({ phase: 'stopped', message: '已停止，可继续上次任务' }); },
+        openVerification: () => gateway.openVerification(), dispose() { disposed = true; epoch++; controller?.abort(); gateway.dispose(); listeners.clear(); },
+    };
+}
+
+// ---- 类型声明（实现来自编译产物恢复；此文件整体 @ts-nocheck）----
+import type { ItemRef, CollectionRef } from '../../contracts/identity.js';
+
+export interface CstAttempt {
+  status: 'saved' | 'existing' | 'skipped' | 'paused' | 'failed' | 'handoff';
+  label: string;
+  provider: string;
+  message: string;
+}
+
+export interface CstGateway {
+  attempt(
+    item: ItemRef,
+    signal: AbortSignal,
+    confirmed: boolean,
+    position?: { number: number; total: number },
+    authenticationRedirected?: boolean,
+  ): Promise<CstAttempt>;
+  openVerification(): void;
+  dispose(): void;
+  waitForVerification?(signal: AbortSignal): Promise<boolean>;
+  testAuthentication?(signal: AbortSignal): Promise<string>;
+  providerForItem?(item: ItemRef): Promise<string>;
+  probeEmbeddedBrowser?(signal: AbortSignal, url?: string): Promise<{ ok: boolean; message: string }>;
+  probePublishers?(signal: AbortSignal): Promise<{ blocked: string[]; message: string }>;
+  waitForHandoff?(): Promise<'saved' | 'skipped'>;
+  requestHandoff?(
+    item: ItemRef,
+    doi: string,
+    label: string,
+    publisherLabel: string,
+  ): Promise<CstAttempt | undefined>;
+}
+
+export interface CstBatchOptions {
+  prefs: import('./prefs.js').PrefAccess;
+  gateway: CstGateway;
+  vault: ReturnType<typeof import('./cst-vault.js').createCstVault>;
+  selected(): ItemRef[];
+  currentCollection(): CollectionRef | null;
+  list(collection: CollectionRef): Promise<ItemRef[]>;
 }

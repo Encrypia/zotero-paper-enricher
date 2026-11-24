@@ -4,11 +4,19 @@ export interface CstProgress {phase:CstPhase;total:number;completed:number;saved
 export interface CstAccess {
  ensureFulltext(item:ItemRef,signal:AbortSignal,position:{number:number;total:number},jobId:string):Promise<{ok:boolean;added:boolean;message:string}>;
  testAuthentication():Promise<string>;
+ probeBrowser(url?:string):Promise<{ok:boolean;message:string}>;
+ probePublishers():Promise<{blocked:string[];message:string}>;
+ publisherProbe():{at:string;blocked:string[];message:string}|null;
+ savePublisherProbe(state:{at:string;blocked:string[];message:string}):void;
  cancelAuthenticationTest():void;
  status():CstProgress;
  subscribe(listener:(state:CstProgress)=>void):()=>void;
- credentialStatus():{available:boolean;saved:boolean;accountHint:string;autoLogin:boolean};
+ credentialStatus():{available:boolean;saved:boolean;accountHint:string;account:string;autoLogin:boolean};
  saveCredential(account:string,password:string,autoLogin:boolean):void;
+ savedCredential():{account:string;password:string}|null;
+ verifyState():{hash:string;result:'success'|'failure';at:string}|null;
+ saveVerifyState(state:{hash:string;result:'success'|'failure';at:string}):void;
+ savedCredential():{account:string;password:string}|null;
  clearCredential():void;
  startSelected():Promise<void>;
  startCurrentCollection():Promise<void>;

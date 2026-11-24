@@ -11,8 +11,6 @@ import {isSupportedItemType} from '../item-route.js';
 export const INSTITUTION_KEY='fulltext.institution';
 const defaults:InstitutionConfig={provider:'none',openDoi:true,loginUrl:'',proxyTemplate:''};
 const portals={cstcloud:'https://aai.cstcloud.net/',carsi:'https://www.carsi.edu.cn/'};
-// One successful PDF import has been verified for each of these publishers.
-const verifiedPdfPrefixes=new Set(['10.1007','10.1038','10.1140','10.1186','10.3390','10.1109','10.1088','10.1117']);
 function httpsUrl(value:string):string {
  const url=new URL(value);if(url.protocol!=='https:'||url.username||url.password)throw Error('机构地址必须是无账号密码的 HTTPS 地址');return url.href;
 }
@@ -64,9 +62,11 @@ export function createInstitutionAccess(prefs:PrefAccess,zotero:RuntimeZotero,cs
  ensureFulltext,
  async ensureScanFulltext(ref,ctx,position){
   const item=await zotero.Items?.getByLibraryAndKeyAsync(ref.libraryId,ref.itemKey);
-  const prefix=normalizeDoi(item?item.getField('DOI'):'')?.split('/')[0];
+  const doi=normalizeDoi(item?item.getField('DOI'):'');
   if(automaticPdfDisabled(item?item.getField('DOI'):''))return{ok:false,added:false,message:AUTOMATIC_PDF_DISABLED_MESSAGE};
-  if(!prefix||!verifiedPdfPrefixes.has(prefix))return{ok:false,added:false,message:'本条目需手动补充全文'};
+  // 不再用硬编码前缀白名单：没有 DOI 才判为无法自动处理，其余一律进入统一流程，
+  // 由 ensureFulltext 决定是内置下载、还是转外部浏览器 + 交接窗口。
+  if(!doi)return{ok:false,added:false,message:'缺少 DOI，无法自动获取全文'};
   return ensureFulltext(ref,ctx,position);
  },
  importLocalPdf(ref,signal){

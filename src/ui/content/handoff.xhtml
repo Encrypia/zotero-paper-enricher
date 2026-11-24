@@ -1,0 +1,40 @@
+<?xml version="1.0"?>
+<html class="pe-plugin-window" xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<title>需在外部浏览器完成</title>
+<style>
+:root{color-scheme:light dark}
+html,body{height:auto;min-height:0}
+body{font:message-box;line-height:1.5;margin:0;padding:14px 16px;color:CanvasText;background:Canvas}
+h1{font-size:1.15em;margin:0 0 8px}
+.warn{background:color-mix(in srgb, CanvasText 6%, Canvas);border:1px solid color-mix(in srgb, CanvasText 20%, Canvas);border-radius:6px;padding:8px 10px;margin:8px 0}
+.title{margin:10px 0;overflow-wrap:anywhere}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:10px 0}
+.kv dt{color:GrayText}
+.kv dd{margin:0;overflow-wrap:anywhere;font-family:ui-monospace,Consolas,monospace}
+.toolbar{display:flex;gap:10px;justify-content:flex-end;margin-top:14px}
+button{font:inherit;padding:6px 14px;border:1px solid CanvasText;background:Canvas;color:CanvasText;border-radius:5px;cursor:pointer}
+button.primary{background:CanvasText;color:Canvas}
+#status{min-height:1.6em;line-height:1.6em;user-select:text}
+.ok{color:#1a7f37}
+.hint{color:GrayText;font-size:.92em}
+</style>
+<link rel="stylesheet" href="chrome://paper-enricher/content/controls.css"/>
+</head>
+<body>
+<h1>需在外部浏览器完成</h1>
+<p class="warn">该出版社无法在 Zotero 内置浏览器完成验证。请在弹出的浏览器窗口里用 <strong>Zotero Connector</strong> 保存 PDF；检测到 PDF 后本窗口会自动关闭。</p>
+<p class="title" id="handoff-title">—</p>
+<dl class="kv">
+<dt>DOI</dt><dd id="handoff-doi">—</dd>
+</dl>
+<p id="status" role="status" aria-live="polite">等待浏览器导入 PDF…</p>
+<div class="toolbar">
+<button id="btn-open" type="button">在浏览器中打开</button>
+<button id="btn-skip" type="button">找不到，跳过</button>
+<button id="btn-done" type="button" class="primary">已完成</button>
+</div>
+<script src="chrome://paper-enricher/content/handoff-window.js"></script>
+</body>
+</html>

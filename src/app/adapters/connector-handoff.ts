@@ -32,7 +32,7 @@ export function createConnectorHandoff(z:RuntimeZotero,prefs:PrefAccess){
  const listeners=new Set<(event:ConnectorPdfEvent)=>void>(),sessions=new Map<string,{target:Target;parentKey:string}>();
  const targets=new Map<string,Target>();
  for(const target of readJsonPref<Target[]>(prefs,TARGETS,[]))if(target?.item&&typeof target.openedAt==='number'&&Date.now()-target.openedAt<TTL)targets.set(key(target.item),target);
- let enabled=false,disposed=false,serial=Promise.resolve<unknown>(undefined),counter=0;
+ let enabled=false,disposed=false,counter=0;
  const abort=new AbortController(),restores:Array<()=>void>=[];
  const persist=()=>writeJsonPref(prefs,TARGETS,[...targets.values()].slice(-20));
  const recent=()=>{for(const [id,target] of targets)if(Date.now()-target.openedAt>TTL)targets.delete(id);return [...targets.values()]};
@@ -89,7 +89,8 @@ export function createConnectorHandoff(z:RuntimeZotero,prefs:PrefAccess){
  function hook(name:string,handler:(request:Request,original:()=>Promise<Response>)=>Promise<Response>){
   const prototype=native.Server?.Endpoints['/connector/'+name]?.prototype;if(!prototype)return;
   const original=prototype.init;
-  const wrapped:Handler=function(request){const invoke=()=>handler(request,()=>original.call(this,request));const task=serial.then(invoke);serial=task.catch(()=>{});return task};
+  // 不再串行化：一个慢请求不应阻塞后续 Connector 操作。
+  const wrapped:Handler=function(request){return handler(request,()=>original.call(this,request))};
   prototype.init=wrapped;restores.push(()=>{if(prototype.init===wrapped)prototype.init=original});
  }
  const protect=(handler:(request:Request,original:()=>Promise<Response>)=>Promise<Response>)=>async(request:Request,original:()=>Promise<Response>)=>{
@@ -104,12 +105,14 @@ export function createConnectorHandoff(z:RuntimeZotero,prefs:PrefAccess){
     const data=request.data as Payload;if(data.items?.length!==1)return original();
     const candidate=data.items[0]!,target=match(candidate);if(!target)return original();
     const item=await parent(target);bindSession(data.sessionID??'',target,String(candidate.id??''),item,request,'saveItems');
-    await audit(target,'session_bound','Connector 保存会话已绑定原条目');return[201,'application/json'];
+    await audit(target,'session_bound','Connector 保存会话已绑定原条目');// 仍然执行原始保存：静默吞掉会让用户以为“点了没反应”。
+    return original();
    }));
    hook('saveSnapshot',protect(async(request,original)=>{
     const data=request.data as Payload,target=match(data);if(!target)return original();
     bindSession(data.sessionID??'',target,data.url??data.uri??'',await parent(target),request,'saveSnapshot');
-    await audit(target,'session_bound','Connector 页面会话已绑定原条目，等待 PDF');return[201,'application/json'];
+    await audit(target,'session_bound','Connector 页面会话已绑定原条目');
+    return original();
    }));
    hook('saveAttachment',protect(async(request,original)=>{
     const data=metadata(request);if(!data)return original();const binding=sessions.get(sessionId(request,data));if(!binding)return original();

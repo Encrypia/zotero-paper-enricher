@@ -36,8 +36,33 @@ export const CST_PUBLISHERS:CstPublisher[]=[
 export function cstPublisher(doi:string):CstPublisher|null{return CST_PUBLISHERS.find(p=>p.prefixes.includes(doi.toLowerCase().split('/')[0]!))??null;}
 export function matchesHost(host:string,allowed:readonly string[]):boolean{return allowed.some(h=>host===h||host.endsWith('.'+h));}
 export const CST_IDP_ORIGINS=['https://passport.escience.cn'];
-export function trustedCstIdp(url:string):boolean{try{return CST_IDP_ORIGINS.includes(new URL(url).origin)}catch{return false}}
+/** 认证证据可接受的域：CSTCloud 登录后常跳到 passport2 / 用户中心等子域。 */
+const CST_AUTH_HOSTS=['escience.cn','cstcloud.net'];
+export function trustedCstIdp(url:string):boolean{
+ try{
+  const u=new URL(url);
+  if(CST_IDP_ORIGINS.includes(u.origin))return true;
+  // 同一运营方的子域：passport2.escience.cn、uc.cstcloud.net 等。
+  return u.protocol==='https:'&&CST_AUTH_HOSTS.some(host=>u.hostname===host||u.hostname.endsWith('.'+host));
+ }catch{return false}
+}
 export function publisherUrlAllowed(url:string,publisher:CstPublisher):boolean{try{const u=new URL(url);return u.protocol==='https:'&&!u.username&&!u.password&&matchesHost(u.hostname,publisher.hosts)}catch{return false}}
 export function signedPdfExpired(url:string,now=Date.now()):boolean{
  try{const q=new URL(url).searchParams,raw=q.get('X-Amz-Date'),seconds=Number(q.get('X-Amz-Expires'));if(!raw||!seconds)return false;const m=/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(raw);if(!m)return true;return now+5000>=Date.UTC(+m[1]!,+m[2]!-1,+m[3]!,+m[4]!,+m[5]!,+m[6]!)+seconds*1000;}catch{return true}
 }
+
+/** 每个出版商一个样本 DOI，仅用于探测内置浏览器能否通过 Cloudflare。 */
+export const CST_PUBLISHER_SAMPLES:{publisherId:string;label:string;doi:string}[]=[
+ {publisherId:'elsevier',label:'Elsevier',doi:'10.1016/j.bios.2022.114084'},
+ {publisherId:'springer',label:'Springer Nature',doi:'10.1038/s41467-022-34196-7'},
+ {publisherId:'wiley',label:'Wiley',doi:'10.1002/anie.201908806'},
+ {publisherId:'acs',label:'ACS',doi:'10.1021/acs.analchem.0c04377'},
+ {publisherId:'ieee',label:'IEEE',doi:'10.1109/TNNLS.2020.2978756'},
+ {publisherId:'aip',label:'AIP',doi:'10.1063/5.0345482'},
+ {publisherId:'optica',label:'Optica',doi:'10.1364/OE.439869'},
+ {publisherId:'spie',label:'SPIE',doi:'10.1117/1.3497564'},
+ {publisherId:'science',label:'Science',doi:'10.1126/science.1186476'},
+ {publisherId:'taylor',label:'Taylor & Francis',doi:'10.1080/05704928.2023.2270035'},
+ {publisherId:'degruyter',label:'De Gruyter',doi:'10.1515/nanoph-2017-0022'},
+ {publisherId:'pnas',label:'PNAS',doi:'10.1073/pnas.1804548115'},
+];

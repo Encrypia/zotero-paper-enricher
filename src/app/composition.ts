@@ -100,6 +100,7 @@ import {createConnectorHandoff} from './adapters/connector-handoff.js';
 import {createCstVault} from './adapters/cst-vault.js';
 import {createCstBatch} from './adapters/cst-batch.js';
 import {createCstNativeGateway,cstNativeCipher} from './adapters/cst-native.js';
+import {openHandoffWindow,waitForHandoff} from './adapters/handoff-window.js';
 import { CONTRACTS_VERSION } from '../contracts/version.js';
 import { createCloudSync, type CloudSync } from './cloud-sync.js';
 import { createNoteSync } from './note-sync.js';
@@ -459,13 +460,13 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   });
 
   const cstVault=createCstVault(prefs,()=>cstNativeCipher(zotero));
-  const cst=createCstBatch({prefs,vault:cstVault,gateway:createCstNativeGateway(zotero,cstVault),
+  const cst=createCstBatch({prefs,vault:cstVault,gateway:createCstNativeGateway(zotero,cstVault,{openExternal:(url:string)=>institutionAccess.openUrl(url),prepareHandoff:async(ref:import('../contracts/identity.js').ItemRef)=>{try{await connectorHandoff.prepare(ref,{number:1})}catch{}},waitForHandoff:()=>waitForHandoff(),showHandoffWindow:(payload:{title:string;doi:string|null;itemKey?:string;openInBrowser:()=>void;pdfCount:()=>number})=>{try{openHandoffWindow(zotero,{...payload,subscribeImported:(onImported)=>connectorHandoff.subscribe((event)=>{try{if(event!.item&&payload.doi&&event.item.itemKey&&payload.itemKey&&payload.itemKey===event.item.itemKey)onImported()}catch{}})})}catch{}},blocked:{load:()=>readJsonPref<string[]>(prefs,'fulltext.cstcloud.blockedPublishers',[]),save:(list:string[])=>writeJsonPref(prefs,'fulltext.cstcloud.blockedPublishers',list)}}),
     selected:()=> (zotero.getMainWindow?.()?.ZoteroPane?.getSelectedItems?.()??[]).filter(i=>isSupportedItemType(i.itemType)&&!i.deleted).map(i=>({libraryId:i.libraryID,itemKey:i.key})),
     currentCollection:()=>{const c=zotero.getMainWindow?.()?.ZoteroPane?.getSelectedCollection?.();return c&&typeof c!=='number'?{libraryId:c.libraryID,collectionKey:c.key}:null},
-    list:async collection=>{const result=await storage.collections!.listCollectionItems(collection,{includeSubcollections:true},createJobContext('cst-collection',new AbortController().signal));if(result.error)throw Error('收藏夹读取失败');return result.value??[]},
+    list:async (collection:import('../contracts/identity.js').CollectionRef)=>{const result=await storage.collections!.listCollectionItems(collection,{includeSubcollections:true},createJobContext('cst-collection',new AbortController().signal));if(result.error)throw Error('收藏夹读取失败');return result.value??[]},
   });
   const connectorHandoff=createConnectorHandoff(zotero,prefs);
-  const institutionAccess=createInstitutionAccess(prefs,zotero,cst,connectorHandoff);
+  const institutionAccess=createInstitutionAccess(prefs,zotero,cst as unknown as import('../ui/cst-access.js').CstAccess,connectorHandoff);
   let unbindNativeFulltextMenu: (()=>void)|undefined;
   const gateway = createZoteroFulltextGateway(zotero);
   const pdfIssues=createPdfIssueStore(prefs);

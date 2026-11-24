@@ -1,7 +1,16 @@
 import {trustedCstIdp,matchesHost,cstInstitutionScore} from '../adapters/cst-policy.js';
 
 const challengeSelectors=['iframe[src*="recaptcha"]','iframe[src*="hcaptcha"]','iframe[src*="challenges.cloudflare.com"]','input[name*="captcha" i]','input[id*="captcha" i]','input[autocomplete="one-time-code"]','#challenge-running','#challenge-stage'];
-function challenge(doc){return challengeSelectors.some(s=>[...doc.querySelectorAll(s)].some(e=>e.getClientRects().length));}
+const challengeText=/(are you a robot|confirm you are a human|reference number|verify you are human|checking your browser|just a moment|unusual traffic|access denied|人机验证|安全验证|请完成验证|正在验证)/i;
+function challenge(doc){
+ if(challengeSelectors.some(s=>[...doc.querySelectorAll(s)].some(e=>e.getClientRects().length)))return true;
+ // 文本型验证页（如 ScienceDirect 的 Are you a robot?）：标题或正文命中即判定为挑战。
+ try{
+  const title=String(doc.title??'');
+  const body=String(doc.body?.textContent??'').slice(0,4000);
+  return challengeText.test(title)||challengeText.test(body);
+ }catch{return false}
+}
 function setValue(win,input,value){const setter=Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype,'value')?.set;if(setter)setter.call(input,value);else input.value=value;input.dispatchEvent(new win.Event('input',{bubbles:true}));input.dispatchEvent(new win.Event('change',{bubbles:true}));}
 const institutionEntry=/institution(?:al)?\s+(?:log|sign)|(?:log|sign)\s*in\s+(?:via|through|with).*institution|access\s+through\s+your\s+(?:institution|organi[sz]ation)|机构登录|机构访问|shibboleth/i;
 function destination(win,element){try{const raw=element.href;if(typeof raw!=='string'||!raw||raw.startsWith('javascript:'))return null;const u=new URL(raw,win.location.href),current=new URL(win.location.href);if(u.protocol!=='https:'||u.username||u.password)return null;if(u.origin===current.origin&&u.pathname===current.pathname&&u.search===current.search)return null;return u.href}catch{return null}}
@@ -37,7 +46,7 @@ export class PaperEnricherCstChild extends JSWindowActorChild {
    for(const selector of message.data?.pdfSelectors??[]){for(const a of doc.querySelectorAll(selector)){const link=a.href??a.src;if(link)candidates.push(link);if(candidates.length>=6)break;}}
    let doi=meta('citation_doi')||meta('dc.identifier');
    const password=!!doc.querySelector('input[type="password"]');
-   const authenticated=trustedCstIdp(url)&&!password&&[...doc.querySelectorAll('a,button')].some(a=>a.getClientRects?.().length>0&&win.getComputedStyle?.(a).visibility!=='hidden'&&/^(退出|退出登录|注销|sign out|log out)$/i.test(a.textContent?.trim()??''));
+   const visible=(el)=>{try{if(!el.getClientRects?.().length)return false;const style=win.getComputedStyle?.(el);return style?.visibility!=='hidden'&&style?.display!=='none';}catch{return false}};const logoutVisible=[...doc.querySelectorAll('a,button')].some(el=>{if(!visible(el))return false;const label=(el.textContent??'').trim();return label.length>0&&label.length<=16&&/(退出|注销|sign\s*out|log\s*out)/i.test(label);});const authenticated=trustedCstIdp(url)&&!password&&(logoutVisible||/\/(?:user|profile|dashboard|account|home)(?:\/|$)/i.test(new URL(url).pathname));
    const visibleIopPdf=doc.location.origin==='https://iopscience.iop.org'&&[...doc.querySelectorAll('a[href]')].some(a=>a.getClientRects().length&&isIopArticlePdf(doc,a));
    return{url,title:doc.title,doi,pdfUrls:[...new Set(candidates)].slice(0,6),visibleIopPdf,challenge:challenge(doc)||/just a moment|verify.*human|access denied|attention required|请稍候|人机验证|正在验证|安全验证/i.test(doc.title),passwordForm:password,trustedIdp:trustedCstIdp(url),authenticated};
   }
