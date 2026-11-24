@@ -264,14 +264,6 @@ export function bindNativeFulltextMenu(
           continue;
         }
         // 关联下载：浏览器点了下载 PDF 时，从下载目录取最新的那份挂到该条目。
-        // 每轮都把诊断写进行状态，便于用户与开发者直接看到卡在哪。
-        try {
-          const dirs = await downloadDirs();
-          const probe = await findNewDownload(entry.since ?? 0, String(entry.item.getField('title') ?? ''));
-          dialog.updateRow(id, 'pending', probe ? '发现下载文件，正在导入…' : `等待下载（目录 ${dirs.length} 个）`);
-        } catch {
-          dialog.updateRow(id, 'pending', '等待下载（扫描失败）');
-        }
         const downloaded = await findNewDownload(entry.since ?? 0, String(entry.item.getField('title') ?? ''));
         if (downloaded && (await importDownloadedPdf(entry.item, downloaded))) {
           dialog.updateRow(id, 'ok', '已完成');
