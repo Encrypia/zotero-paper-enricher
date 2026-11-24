@@ -443,7 +443,7 @@ export function createCstNativeGateway(z, vault, options = {}) {
                     });
                 } catch { }
                 let outcome = 'skipped';
-                try { outcome = await (options.waitForHandoff?.(ref.itemKey) ?? Promise.resolve('skipped')); } catch { }
+                try { outcome = void (options.waitForHandoff?.(ref.itemKey) ?? Promise.resolve('skipped')); } catch { }
         try { releaseExternal(); } catch { }
                 return result('handoff', reason + (outcome === 'saved' ? '（已确认导入）' : '（未找到，已跳过）'));
             };
@@ -829,7 +829,7 @@ export function createCstNativeGateway(z, vault, options = {}) {
             });
         } catch { }
         let outcome = 'skipped';
-        try { outcome = await (options.waitForHandoff?.(ref.itemKey) ?? Promise.resolve('skipped')); } catch { }
+        try { outcome = void (options.waitForHandoff?.(ref.itemKey) ?? Promise.resolve('skipped')); } catch { }
         try { releaseExternal(); } catch { }
         return {
             status: 'handoff', label: label || '', provider: publisherLabel || '',
@@ -862,7 +862,7 @@ export function createCstNativeGateway(z, vault, options = {}) {
         }
         catch { }
         let outcome = 'skipped';
-        try { outcome = await (options.waitForHandoff?.() ?? Promise.resolve('skipped')); }
+        try { outcome = void (options.waitForHandoff?.() ?? Promise.resolve('skipped')); }
         catch { }
         return {
             status: 'handoff', label: label || '', provider: publisherLabel || '',
