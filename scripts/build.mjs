@@ -59,6 +59,8 @@ const ENTRIES = [
   ['src/app/windows/top-journals.ts', 'content/top-journals-window.js', null],
   ['src/app/windows/agent.ts', 'content/agent-window.js', null],
   ['src/app/windows/pairing.ts', 'content/pairing-window.js', null],
+  ['src/app/windows/handoff.ts', 'content/handoff-window.js', null],
+  ['src/app/windows/progress.ts', 'content/progress-window.js', null],
   // 内置年度指标（6.5 MB 静态表）单独成包：只有第一次查指标时才由 scriptloader 加载，
   // 不进入 Zotero 启动时同步解析的 app.js。
   ['src/app/public-metrics-data.ts', 'content/public-metrics-data.js', 'PaperEnricherPublicMetrics'],
