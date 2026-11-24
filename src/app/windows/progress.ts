@@ -51,17 +51,17 @@ function render(): void {
     cancel.className = 'cancel';
     cancel.setAttribute('type', 'button');
     cancel.setAttribute('title', '取消这一条');
-    cancel.textContent = '×';
+    cancel.textContent = '取消';
     cancel.addEventListener('click', () => {
       if (row.status !== 'pending') return;
       row.cancel = true;
       state.cancelledIds.push(row.id);
       render();
     });
-    line.append(label, text, icon);
+    // 结构：状态图标 | 名称 | 状态说明 | 取消
     const cell = doc.createElement('span');
     cell.append(cancel);
-    line.append(cell);
+    line.append(icon, label, text, cell);
     list.append(line);
   }
   const done = state.rows.filter((row) => row.status !== 'pending').length;

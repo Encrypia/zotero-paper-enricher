@@ -14,14 +14,14 @@ body{font:message-box;font-size:13px;color:CanvasText;background:Canvas;display:
 button{font:inherit;padding:4px 12px;border:1px solid color-mix(in srgb, CanvasText 35%, Canvas);background:Canvas;color:CanvasText;border-radius:4px;cursor:pointer}
 button:disabled{opacity:.5;cursor:default}
 .list{flex:1;overflow:auto;margin:0;padding:0}
-.row{display:grid;grid-template-columns:minmax(0,1fr) auto 20px 26px;gap:10px;align-items:center;padding:6px 14px;border-bottom:1px solid color-mix(in srgb, CanvasText 10%, Canvas)}
+.row{display:grid;grid-template-columns:22px minmax(0,1fr) auto 72px;gap:10px;align-items:center;padding:6px 14px;border-bottom:1px solid color-mix(in srgb, CanvasText 10%, Canvas)}
 .row .label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row .text{color:GrayText}
 .row .icon{text-align:center;font-weight:600}
 .row[data-state="ok"] .icon{color:#2f7d32}
 .row[data-state="pending"] .icon{color:#0969da}
 .row[data-state="failed"] .icon{color:#cf222e}
-.row .cancel{width:22px;height:22px;line-height:1;padding:0;border-radius:50%}
+.row .cancel{padding:2px 10px;line-height:1.4;border-radius:4px;justify-self:end}
 .row.done .cancel{visibility:hidden}
 .foot{padding:8px 14px;border-top:1px solid color-mix(in srgb, CanvasText 20%, Canvas);display:flex;justify-content:flex-end}
 </style>
