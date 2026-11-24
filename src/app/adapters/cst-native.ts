@@ -369,8 +369,8 @@ export function createCstNativeGateway(z, vault, options = {}) {
                     bindCstViewerTitle(viewer, position?.number ?? 1, label, viewerStage);
                 }
                 abortCheck(signal);
-                if (step > 5 && Date.now() - attemptStartedAt > 25000) {
-                    return await stuckHandoff('内置浏览器 25 秒未完成（可能是验证页未被识别），已转外部浏览器');
+                if (step > 3 && Date.now() - attemptStartedAt > 10000) {
+                    return await stuckHandoff('内置浏览器 10 秒未完成（可能是验证页未被识别），已转外部浏览器');
                 }
                 page = await inspect(signal);
                 if (page?.challenge) {
