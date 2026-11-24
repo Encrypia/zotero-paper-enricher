@@ -67,12 +67,17 @@ function openOne(zotero: RuntimeZotero, payload: HandoffPayload): void {
   };
 
   active += 1;
-  win.openDialog(
+  const dialog = win.openDialog(
     'chrome://paper-enricher/content/handoff.xhtml',
     `pe-handoff-${key}`,
-    'chrome,centerscreen,resizable=no,width=560,height=300',
+    'chrome,centerscreen,resizable=no,alwaysRaised=yes,width=580,height=320',
     args,
-  );
+  ) as { focus?: () => void } | null | undefined;
+  try {
+    dialog?.focus?.();
+  } catch {
+    // 置顶失败不影响功能。
+  }
 }
 
 function pump(zotero: RuntimeZotero): void {
