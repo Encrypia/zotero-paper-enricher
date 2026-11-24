@@ -43,7 +43,7 @@ export function bindNativeFulltextMenu(z:RuntimeZotero,access:InstitutionAccess,
      const result=await ensure({libraryId:item.libraryID,itemKey:item.key},ctx,{number:index+1,total:journals.length});
      if(!run.signal.aborted){
       // 需要人工/外部浏览器处理的条目：标为 pending（转圈），不要显示红色失败。
-      const needsHuman=result.ok?false:/外部浏览器|系统浏览器|已拉黑|已实测|请在弹窗|需手动|待完成机构登录|未找到 PDF|Connector/.test(result.message);
+      const needsHuman=result.pending===true;
       const pending=native.ProgressQueue?.ROW_PENDING??native.ProgressQueue?.ROW_RUNNING??0;
       const status=result.ok?(native.ProgressQueue?.ROW_SUCCEEDED??4):needsHuman?pending:(native.ProgressQueue?.ROW_FAILED??3);
       queue?.updateRow(item.id,status,result.message);

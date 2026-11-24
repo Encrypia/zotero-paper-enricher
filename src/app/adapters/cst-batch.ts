@@ -180,10 +180,10 @@ export function createCstBatch(options) {
                     catch { }
                     const message = outcome === 'saved' ? `${result.message}（已确认导入）` : `${result.message}（未找到，已跳过）`;
                     emit({ phase: 'idle', message });
-                    return { ok: outcome === 'saved', added: false, message };
+                    return { ok: outcome === 'saved', added: false, message, pending: outcome !== 'saved' };
                 }
                 emit({ phase: 'idle', message: result.message });
-                return { ok: result.status === 'saved' || result.status === 'existing', added: result.status === 'saved', message: result.message };
+                return { ok: result.status === 'saved' || result.status === 'existing', added: result.status === 'saved', message: result.message, pending: result.status === 'handoff' };
             }
             finally {
                 external.removeEventListener('abort', abort);

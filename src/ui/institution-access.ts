@@ -1,7 +1,7 @@
 export type InstitutionProvider = 'none'|'cstcloud'|'carsi'|'proxy';
 export interface InstitutionConfig {provider:InstitutionProvider;openDoi:boolean;loginUrl:string;proxyTemplate:string}
 export interface InstitutionAccess {
- ensureFulltext?(item:import('../contracts/identity.js').ItemRef,ctx:import('../contracts/jobs.js').JobContext,position:{number:number;total:number}):Promise<{ok:boolean;added:boolean;message:string}>;
+ ensureFulltext?(item:import('../contracts/identity.js').ItemRef,ctx:import('../contracts/jobs.js').JobContext,position:{number:number;total:number}):Promise<{ok:boolean;added:boolean;message:string;pending?:boolean}>;
  ensureScanFulltext?:InstitutionAccess['ensureFulltext'];
  importLocalPdf?(item:import('../contracts/identity.js').ItemRef,signal:AbortSignal):Promise<{ok:boolean;message:string}>;
  openFulltext?(item:import('../contracts/identity.js').ItemRef,position:{number:number;total:number}):Promise<void>;
