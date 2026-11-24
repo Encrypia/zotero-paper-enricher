@@ -3,9 +3,9 @@ export type CstPhase='idle'|'scanning'|'running'|'paused'|'stopped'|'completed';
 export interface CstProgress {phase:CstPhase;total:number;completed:number;saved:number;existing:number;failed:number;pending:number;currentLabel:string;provider:string;message:string}
 export interface CstAccess {
  ensureFulltext(item:ItemRef,signal:AbortSignal,position:{number:number;total:number},jobId:string):Promise<{ok:boolean;added:boolean;message:string}>;
- testAuthentication():Promise<string>;
+ testAuthentication(onProgress?:(text:string)=>void):Promise<string>;
  probeBrowser(url?:string):Promise<{ok:boolean;message:string}>;
- probePublishers():Promise<{blocked:string[];message:string}>;
+ probePublishers(onProgress?:(text:string)=>void):Promise<{blocked:string[];message:string}>;
  publisherProbe():{at:string;blocked:string[];message:string}|null;
  savePublisherProbe(state:{at:string;blocked:string[];message:string}):void;
  cancelAuthenticationTest():void;

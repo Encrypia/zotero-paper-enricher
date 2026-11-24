@@ -2,75 +2,113 @@ import type { RuntimeZotero } from '../runtime.js';
 import type { HandoffWindowArgs } from '../windows/handoff.js';
 
 /**
- * 打开"需在外部浏览器完成"的交接窗口。
+ * 「需在外部浏览器完成」窗口的调度器。
  *
- * 一次只开一个：后来的请求排队，等前一个窗口关闭后再开，
- * 避免用户同时被多个确认窗口打断。
+ * - 每个窗口绑定一个条目（itemKey），结果只回传给该条目；
+ * - 可并行：上限由设置决定（1–3），默认 1（严格串行）；
+ * - 关闭/保存/跳过都会释放槽位并推进队列。
  */
 
 export interface HandoffPayload {
   title: string;
   itemKey?: string;
-  subscribeImported?: (onImported: () => void) => () => void;
   doi: string | null;
   openInBrowser: () => void;
   pdfCount: () => number;
+  subscribeImported?: (onImported: () => void) => () => void;
 }
+
+type Outcome = 'saved' | 'skipped';
 
 const queue: HandoffPayload[] = [];
-let active = false;
-let pending: { resolve: (result: 'saved' | 'skipped') => void } | null = null;
+const resolvers = new Map<string, (result: Outcome) => void>();
+let active = 0;
+let limit = 1;
 
-/** 等当前交接窗口给出结果（保存 / 跳过 / 关窗）。没有窗口时立刻返回 skipped。 */
-export async function waitForHandoff(): Promise<'saved' | 'skipped'> {
-  // 窗口可能还在队列里或正在创建：先等它出现，避免秒返回 skipped 导致
-  // 批次跳过本条并并行弹出多个窗口。
-  for (let i = 0; i < 30 && !pending; i += 1) {
-    if (!active && queue.length === 0) break;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  if (!pending) return 'skipped';
-  return new Promise((resolve) => {
-    const original = pending!.resolve;
-    pending = { resolve: (result) => { original(result); resolve(result); } };
-  });
+export function setHandoffConcurrency(value: number): void {
+  limit = Math.min(3, Math.max(1, Math.trunc(value) || 1));
 }
 
-function pump(zotero: RuntimeZotero): void {
-  if (active) return;
-  const next = queue.shift();
-  if (!next) return;
+export function handoffConcurrency(): number {
+  return limit;
+}
+
+function keyOf(payload: HandoffPayload): string {
+  return payload.itemKey ?? `${payload.title}|${payload.doi ?? ''}`;
+}
+
+function openOne(zotero: RuntimeZotero, payload: HandoffPayload): void {
   const win = zotero.getMainWindow?.() as
     | { openDialog?: (url: string, name: string, features: string, ...args: unknown[]) => unknown }
     | null;
   if (!win?.openDialog) return;
-  const args: HandoffWindowArgs = {
-    title: next.title,
-    doi: next.doi,
-    openInBrowser: next.openInBrowser,
-    pdfCount: next.pdfCount,
-    pollMs: 2000,
-    subscribeImported: next.subscribeImported,
-    onClose: () => {
-      active = false;
-      pending = null;
-      pump(zotero);
-    },
+
+  const key = keyOf(payload);
+  let finished = false;
+  const finish = (result: Outcome): void => {
+    if (finished) return;
+    finished = true;
+    active -= 1;
+    const resolve = resolvers.get(key);
+    resolvers.delete(key);
+    resolve?.(result);
+    pump(zotero);
   };
-  active = true;
-  const finished = new Promise<'saved' | 'skipped'>((resolve) => {
-    pending = { resolve };
-  });
-  void finished;
+
+  const args: HandoffWindowArgs = {
+    title: payload.title,
+    doi: payload.doi,
+    openInBrowser: payload.openInBrowser,
+    pdfCount: payload.pdfCount,
+    pollMs: 2000,
+    subscribeImported: payload.subscribeImported,
+    onResolve: finish,
+    onClose: () => finish('skipped'),
+  };
+
+  active += 1;
   win.openDialog(
     'chrome://paper-enricher/content/handoff.xhtml',
-    'pe-handoff',
+    `pe-handoff-${key}`,
     'chrome,centerscreen,resizable=no,width=560,height=300',
     args,
   );
 }
 
+function pump(zotero: RuntimeZotero): void {
+  while (active < limit && queue.length > 0) {
+    const next = queue.shift();
+    if (!next) break;
+    openOne(zotero, next);
+  }
+}
+
 export function openHandoffWindow(zotero: RuntimeZotero, payload: HandoffPayload): void {
   queue.push(payload);
   pump(zotero);
+}
+
+/** 等某一个条目的窗口给出结果；窗口尚未创建时先等它出现。 */
+export async function waitForHandoff(itemKey?: string): Promise<Outcome> {
+  const key = itemKey ?? '';
+  for (let i = 0; i < 30; i += 1) {
+    if (resolvers.has(key)) break;
+    if (active === 0 && queue.length === 0) break;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const keyed = itemKey !== undefined && resolvers.has(key);
+  return new Promise<Outcome>((resolve) => {
+    if (keyed) {
+      resolvers.set(key, resolve);
+      return;
+    }
+    // 没有 itemKey（或没等到）：退化为任意一个窗口的结果。
+    const first = resolvers.keys().next();
+    if (first.done) {
+      resolve('skipped');
+      return;
+    }
+    const fallbackKey = first.value;
+    resolvers.set(fallbackKey, resolve);
+  });
 }

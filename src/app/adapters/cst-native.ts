@@ -594,7 +594,7 @@ export function createCstNativeGateway(z, vault, options = {}) {
             return { ok: false, message: `${target} 未通过${sawChallenge ? '（Cloudflare 挑战未结束）' : ''}。最后状态：${seen.slice(-3).join(' → ') || '未知'}` };
         },
         /** 逐个出版商探测内置浏览器能否通过 Cloudflare；被拦的写入黑名单。 */
-        async probePublishers(signal) {
+        async probePublishers(signal, onProgress) {
             // 必须先 init()：窗口 Actor 注册后才 inspect 得到页面，否则全部是未判定。
             init();
             const blocked = [];
@@ -630,7 +630,8 @@ export function createCstNativeGateway(z, vault, options = {}) {
                 }
                 report.push(`内置浏览器基线 ${challenged && !loaded ? '✗ 被拦' : loaded ? '✓ 正常' : `? 未判定（读不到 ${unreadable}/20，标题：${baselineTitle || '—'}）`}`);
             }
-            for (const sample of CST_PUBLISHER_SAMPLES) {
+            for (const [sampleIndex, sample] of CST_PUBLISHER_SAMPLES.entries()) {
+                try { onProgress?.(`正在测试出版商 ${sampleIndex + 1}/${CST_PUBLISHER_SAMPLES.length}：${sample.label}…`); } catch { }
                 abortCheck(signal);
                 try {
                     viewer?.close();
@@ -709,7 +710,8 @@ export function createCstNativeGateway(z, vault, options = {}) {
                 : `${publisherLabel} 需在外部浏览器完成，未找到 PDF（已跳过）`,
         };
     },
-    async testAuthentication(signal) {
+    async testAuthentication(signal, onProgress) {
+        const step = (text) => { try { onProgress?.(text); } catch { } };
             const closeViewer = () => { try {
                 viewer?.close();
             }
@@ -730,6 +732,7 @@ export function createCstNativeGateway(z, vault, options = {}) {
                 viewer = native.openInViewer('https://passport.escience.cn/', { allowJavaScript: true });
             }
             let submitted = false, opened = false;
+        step('正在打开机构登录页…');
             for (let step = 0; step < 120; step++) {
                 await delay(signal, 1000);
                 if (hasCstSession()) {

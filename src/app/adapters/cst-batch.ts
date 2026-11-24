@@ -160,10 +160,10 @@ export function createCstBatch(options) {
                 active = false;
             }
         },
-        async testAuthentication() { if (active)
+        async testAuthentication(onProgress) { if (active)
             throw Error('请先停止条目补全'); if (!gateway.testAuthentication)
             throw Error('认证测试不可用'); active = true; testing = true; controller = new AbortController(); try {
-            return await gateway.testAuthentication(controller.signal);
+            return await gateway.testAuthentication(controller.signal, onProgress);
         }
         finally {
             active = false;
@@ -173,9 +173,9 @@ export function createCstBatch(options) {
         cancelAuthenticationTest() { if (testing)
             controller?.abort(); },
         status: () => ({ ...state }), subscribe(listener) { listeners.add(listener); listener({ ...state }); return () => { listeners.delete(listener); }; },
-        probePublishers: async () => { if (diagnosing)
+        probePublishers: async (onProgress) => { if (diagnosing)
             return { blocked: [], message: '已有诊断在运行，请等它结束' }; diagnosing = true; const controller = new AbortController(); try {
-            return await (gateway.probePublishers?.(controller.signal) ?? Promise.resolve({ blocked: [], message: '当前版本不支持该探测' }));
+            return await (gateway.probePublishers?.(controller.signal, onProgress) ?? Promise.resolve({ blocked: [], message: '当前版本不支持该探测' }));
         }
         finally {
             controller.abort();
@@ -228,10 +228,10 @@ export interface CstGateway {
   openVerification(): void;
   dispose(): void;
   waitForVerification?(signal: AbortSignal): Promise<boolean>;
-  testAuthentication?(signal: AbortSignal): Promise<string>;
+  testAuthentication?(signal: AbortSignal, onProgress?: (text: string) => void): Promise<string>;
   providerForItem?(item: ItemRef): Promise<string>;
   probeEmbeddedBrowser?(signal: AbortSignal, url?: string): Promise<{ ok: boolean; message: string }>;
-  probePublishers?(signal: AbortSignal): Promise<{ blocked: string[]; message: string }>;
+  probePublishers?(signal: AbortSignal, onProgress?: (text: string) => void): Promise<{ blocked: string[]; message: string }>;
   waitForHandoff?(): Promise<'saved' | 'skipped'>;
   requestHandoff?(
     item: ItemRef,

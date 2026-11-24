@@ -80,12 +80,12 @@ const sync=()=>{
  for(const input of [account,password])input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();persist()}});
 
 
- test.addEventListener('click',()=>{if(!access.cst||test.disabled)return;const current=revision;pending=true;test.disabled=true;mark(test,testMark,'unknown');status.textContent='正在认证';void access.cst.testAuthentication().then(async message=>{if(current!==revision)return;showStatus(message,message);
+ test.addEventListener('click',()=>{if(!access.cst||test.disabled)return;const current=revision;pending=true;test.disabled=true;mark(test,testMark,'unknown');status.textContent='正在认证';void access.cst.testAuthentication((text)=>{try{showStatus(text,text)}catch{}}).then(async message=>{if(current!==revision)return;showStatus(message,message);
    const pass=message.startsWith('机构认证通过');
    try{access.cst?.saveVerifyState?.({hash:credentialFingerprint(account.value,password.value),result:pass?'success':'failure',at:new Date().toISOString()})}catch{}
    // 验证通过后紧接着跑出版商测试（合并入口），失败则不测。
    if(message.startsWith('机构认证通过')){
-    try{status.textContent='认证通过，正在测试出版商…';const probe=await access.cst?.probePublishers();
+    try{status.textContent='认证通过，正在测试出版商…';const probe=await access.cst?.probePublishers((text)=>{try{showStatus(text,text)}catch{}});
      if(probe){access.cst?.savePublisherProbe?.({at:new Date().toISOString(),blocked:probe.blocked,message:probe.message});
       showStatus(`认证通过；${probe.blocked.length} 个出版商需外部打开`,probe.message.split('；').join('\n'))}}
     catch(e){showStatus(`认证通过；出版商测试失败：${(e as Error).message}`)}
