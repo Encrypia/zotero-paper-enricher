@@ -97,18 +97,25 @@ export async function waitForHandoff(itemKey?: string): Promise<Outcome> {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   const keyed = itemKey !== undefined && resolvers.has(key);
+  // 上限：用户可能一直不理会窗口，不能让批次永远挂住。
+  const TIMEOUT_MS = 5 * 60 * 1000;
   return new Promise<Outcome>((resolve) => {
+    const timer = setTimeout(() => resolve('skipped'), TIMEOUT_MS);
+    const done = (result: Outcome): void => {
+      clearTimeout(timer);
+      resolve(result);
+    };
     if (keyed) {
-      resolvers.set(key, resolve);
+      resolvers.set(key, done);
       return;
     }
     // 没有 itemKey（或没等到）：退化为任意一个窗口的结果。
     const first = resolvers.keys().next();
     if (first.done) {
-      resolve('skipped');
+      done('skipped');
       return;
     }
     const fallbackKey = first.value;
-    resolvers.set(fallbackKey, resolve);
+    resolvers.set(fallbackKey, done);
   });
 }

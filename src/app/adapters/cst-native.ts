@@ -355,6 +355,10 @@ export function createCstNativeGateway(z, vault, options = {}) {
                     if (!challengeSince)
                         challengeSince = Date.now(); // 零容忍：首次挑战即转外部，不再等待或重试。
                     if (challengeHits >= 1) {
+                        // 先关掉内置窗口：验证页在后台继续跑会拖住主进程。
+                        try { viewer?.close(); } catch { }
+                        viewer = null;
+                        current = null;
                         try {
                             const list = options.blocked?.load() ?? [];
                             if (publisher && !list.includes(publisher.id))
