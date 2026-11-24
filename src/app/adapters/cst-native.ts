@@ -372,15 +372,21 @@ export function createCstNativeGateway(z, vault, options = {}) {
                 if (step > 3 && Date.now() - attemptStartedAt > 10000) {
                     return await stuckHandoff('内置浏览器 10 秒未完成（可能是验证页未被识别），已转外部浏览器');
                 }
+                viewerStage = '识别页面';
+                if (viewer) { bindCstViewerTitle(viewer, position?.number ?? 1, label, viewerStage); }
                 page = await inspect(signal);
                 if (page?.challenge) {
                     setViewerVisible(viewer, true);
                     showViewer = true;
                     challengeHits += 1;
+                    viewerStage = '处理挑战';
+                    if (viewer) { bindCstViewerTitle(viewer, position?.number ?? 1, label, viewerStage); }
                     if (!challengeSince)
                         challengeSince = Date.now(); // 零容忍：首次挑战即转外部，不再等待或重试。
                     if (challengeHits >= 1) {
                         // 先关掉内置窗口：验证页在后台继续跑会拖住主进程。
+                        viewerStage = '转外部浏览器';
+                        try { if (viewer) { bindCstViewerTitle(viewer, position?.number ?? 1, label, viewerStage); } } catch { }
                         try { viewer?.close(); } catch { }
                         viewer = null;
                         current = null;
