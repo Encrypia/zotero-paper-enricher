@@ -157,7 +157,7 @@ export function bindNativeFulltextMenu(
         if (cancelled.has(item.id)) continue;
         if (run.signal.aborted) break;
         const baseline = await countPdfs(item);
-        dialog.updateRow(item.id, 'pending', '已在Zotero窗口打开');
+        dialog.updateRow(item.id, 'pending', '正在处理');
         try {
           const result = (await ensure(
             { libraryId: item.libraryID, itemKey: item.key },
