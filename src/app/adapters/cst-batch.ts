@@ -120,7 +120,13 @@ export function createCstBatch(options) {
                 while (result.status === 'paused' && !signal.aborted) {
                     emit({ phase: 'paused', currentLabel: result.label, provider: result.provider, message: result.message });
                     gateway.openVerification();
-                    const verified = gateway.waitForVerification ? await gateway.waitForVerification(signal) : false;
+                    // 15 秒内没完成认证就转外部，避免无限等待（内置验证页可能根本过不去）。
+                    const verified = gateway.waitForVerification
+                        ? await Promise.race([
+                            gateway.waitForVerification(signal),
+                            new Promise((resolve) => setTimeout(() => resolve(false), 15000)),
+                        ])
+                        : false;
                     if (!verified) {
                         // 机构登录无法完成：转外部浏览器 + 交接窗口，等用户应答后再决定。
                         const handoff = gateway.requestHandoff
