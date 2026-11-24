@@ -175,7 +175,7 @@ export function createCstBatch(options) {
                     emit({ phase: 'paused', currentLabel: result.label, provider: result.provider, message: result.message });
                     let outcome = 'skipped';
                     try {
-                        outcome = await (gateway.waitForHandoff?.() ?? Promise.resolve('skipped'));
+                        outcome = void ((gateway as unknown as { waitForHandoff?: (key?: string) => Promise<string> }).waitForHandoff?.(item.itemKey) ?? Promise.resolve('skipped'));
                     }
                     catch { }
                     const message = outcome === 'saved' ? `${result.message}（已确认导入）` : `${result.message}（未找到，已跳过）`;
