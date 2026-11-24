@@ -210,6 +210,25 @@ const externalUrl = (doi) => {
   return 'https://doi.org/' + doi;
 };
 
+/** 同时最多 3 个外部页签：超出排队。 */
+const MAX_EXTERNAL = 3;
+let externalActive = 0;
+const externalWaiters = [];
+function releaseExternal() {
+  const next = externalWaiters.shift();
+  if (next) next();
+  else externalActive -= 1;
+}
+async function openExternalLimited(url) {
+  if (externalActive >= MAX_EXTERNAL) {
+    await new Promise((resolve) => externalWaiters.push(resolve));
+  } else {
+    externalActive += 1;
+  }
+  try { return url; } catch { return url; }
+}
+
+
 export function createCstNativeGateway(z, vault, options = {}) {
     const challengedOnce = new Set();
     let viewer = null, registered = false, current = null, publisher = null, disposed = false;
@@ -401,17 +420,18 @@ export function createCstNativeGateway(z, vault, options = {}) {
                     const list = options.blocked?.load() ?? [];
                     if (publisher && !list.includes(publisher.id)) options.blocked?.save([...list, publisher.id]);
                 } catch { }
-                try { if (doi) options.openExternal?.(externalUrl(doi)); } catch { }
+                try { void openExternalLimited(externalUrl(doi)).then(() => options.openExternal?.(externalUrl(doi))); } catch { }
                 try { await options.prepareHandoff?.(ref); } catch { }
                 try {
                     options.showHandoffWindow?.({
                         title: label, doi: doi || null, itemKey: ref.itemKey,
-                        openInBrowser: () => { try { if (doi) options.openExternal?.(externalUrl(doi)); } catch { } },
+                        openInBrowser: () => { try { void openExternalLimited(externalUrl(doi)).then(() => options.openExternal?.(externalUrl(doi))); } catch { } },
                         pdfCount: () => pdfCount(ref),
                     });
                 } catch { }
                 let outcome = 'skipped';
                 try { outcome = await (options.waitForHandoff?.(ref.itemKey) ?? Promise.resolve('skipped')); } catch { }
+        try { releaseExternal(); } catch { }
                 return result('handoff', reason + (outcome === 'saved' ? '（已确认导入）' : '（未找到，已跳过）'));
             };
             for (let step = 0; step < 40; step++) {
@@ -780,17 +800,18 @@ export function createCstNativeGateway(z, vault, options = {}) {
         try { if (publisher) { const list = options.blocked?.load() ?? []; if (!list.includes(publisher.id)) options.blocked?.save([...list, publisher.id]); } } catch { }
         try { viewer?.close(); } catch { }
         viewer = null; current = null;
-        try { if (doi) options.openExternal?.(externalUrl(doi)); } catch { }
+        try { void openExternalLimited(externalUrl(doi)).then(() => options.openExternal?.(externalUrl(doi))); } catch { }
         try { await options.prepareHandoff?.(ref); } catch { }
         try {
             options.showHandoffWindow?.({
                 title: label || '', doi: doi || null, itemKey: ref.itemKey,
-                openInBrowser: () => { try { if (doi) options.openExternal?.(externalUrl(doi)); } catch { } },
+                openInBrowser: () => { try { void openExternalLimited(externalUrl(doi)).then(() => options.openExternal?.(externalUrl(doi))); } catch { } },
                 pdfCount: () => pdfCount(ref),
             });
         } catch { }
         let outcome = 'skipped';
         try { outcome = await (options.waitForHandoff?.(ref.itemKey) ?? Promise.resolve('skipped')); } catch { }
+        try { releaseExternal(); } catch { }
         return {
             status: 'handoff', label: label || '', provider: publisherLabel || '',
             message: outcome === 'saved' ? '已转外部浏览器并确认导入 PDF' : '已转外部浏览器，未找到 PDF（已跳过）',
