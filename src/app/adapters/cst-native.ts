@@ -202,9 +202,10 @@ function cstTrace(z: unknown, message: string): void {
 
 
 /** 转外部浏览器时优先直链 PDF，未覆盖则回落 doi.org。 */
-const externalUrl = (doi) => {
+const externalUrl = (doi, itemUrl) => {
   try {
-    const direct = pdfUrlForDoi(doi);
+    const url = itemUrl ?? itemUrlCache.get(doi) ?? '';
+    const direct = pdfUrlForDoi(doi, url);
     if (direct) return direct;
   } catch { }
   return 'https://doi.org/' + doi;
@@ -212,6 +213,8 @@ const externalUrl = (doi) => {
 
 /** 同时最多 3 个外部页签：超出排队。 */
 const MAX_EXTERNAL = 3;
+/** doi -> 条目保存的文章页 URL（用于拼 PII）。 */
+const itemUrlCache = new Map();
 let externalActive = 0;
 const externalWaiters = [];
 function releaseExternal() {
@@ -411,6 +414,11 @@ export function createCstNativeGateway(z, vault, options = {}) {
             let alreadyChallenged = challengedOnce.has(challengeKey), showViewer = alreadyChallenged;
             let page = null, sawIdp = false, loginSubmittedAt = 0, reopenedExpiredSession = false, challengeSince = 0, challengeHits = 0;
             cstTrace(z, `attempt start item=${ref.itemKey} doi=${doi ?? ''}`);
+            try {
+                const it = await z.Items?.getByLibraryAndKeyAsync?.(ref.libraryId, ref.itemKey);
+                const u = it && !Array.isArray(it) ? (it.getField?.('url') ?? '') : '';
+                if (u && doi) itemUrlCache.set(doi, u);
+            } catch { }
             const attemptStartedAt = Date.now();
             // 兜底：识别不到验证页时，也不能无限等待。
             const stuckHandoff = async (reason) => {

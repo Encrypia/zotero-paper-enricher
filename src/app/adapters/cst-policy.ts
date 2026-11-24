@@ -74,7 +74,7 @@ export const CST_PUBLISHER_SAMPLES:{publisherId:string;label:string;doi:string}[
  * 直达 PDF 的 URL 才能让 Connector 存成 PDF 附件。
  * 未覆盖的出版社返回 null，调用方回落到 doi.org。
  */
-export function pdfUrlForDoi(doi:string):string|null{
+export function pdfUrlForDoi(doi:string,itemUrl?:string):string|null{
  const clean=(doi??'').trim().toLowerCase().replace(/^https?:\/\/(?:dx\.)?doi\.org\//,'').replace(/^doi:\s*/,'');
  if(!clean)return null;
  if(clean.startsWith('10.1002/')||clean.startsWith('10.1111/'))return `https://onlinelibrary.wiley.com/doi/pdf/${clean}`;
@@ -84,6 +84,11 @@ export function pdfUrlForDoi(doi:string):string|null{
  if(clean.startsWith('10.1080/'))return `https://www.tandfonline.com/doi/pdf/${clean}`;
  if(clean.startsWith('10.1073/'))return `https://www.pnas.org/doi/pdf/${clean}`;
  if(clean.startsWith('10.1515/'))return `https://www.degruyter.com/document/doi/${clean}/pdf`;
- if(clean.startsWith('10.1364/'))return `https://opg.optica.org/oe/viewmedia.cfm?uri=oe-${clean.split('/')[1]}`;
+ // Elsevier：PII 只存在于文章页 URL 中，用它拼 pdfft 下载链接。
+ if(clean.startsWith('10.1016/')){
+  const pii=/\/pii\/([A-Za-z0-9]+)/.exec(itemUrl??'');
+  if(pii)return `https://www.sciencedirect.com/science/article/pii/${pii[1]}/pdfft?isDTMRedir=true&download=true`;
+  return null;
+ }
  return null;
 }
