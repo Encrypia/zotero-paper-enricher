@@ -43,6 +43,55 @@ export function bindNativeFulltextMenu(
     }
   };
 
+  /** 最近出现的下载 PDF（mtime 晚于 since）。 */
+  const findNewDownload = async (since: number): Promise<string | null> => {
+    try {
+      const host = z as unknown as {
+        PathUtils?: { join(...parts: string[]): string; homeDir?: string };
+        IOUtils?: { getChildren(path: string): Promise<string[]>; stat(path: string): Promise<{ lastModified?: number }> };
+      };
+      const dirs = [
+        host.PathUtils?.join?.(host.PathUtils?.homeDir ?? '', 'Downloads') ?? '',
+        host.PathUtils?.join?.(host.PathUtils?.homeDir ?? '', '下载') ?? '',
+      ].filter(Boolean);
+      let best: { file: string; time: number } | null = null;
+      for (const dir of dirs) {
+        try {
+          for (const name of await host.IOUtils!.getChildren(dir)) {
+            if (!/\.pdf$/i.test(name)) continue;
+            const info = await host.IOUtils!.stat(name);
+            const time = info.lastModified ?? 0;
+            if (time > since && (!best || time > best.time)) best = { file: name, time };
+          }
+        } catch {
+          // 目录不存在时跳过。
+        }
+      }
+      return best?.file ?? null;
+    } catch {
+      return null;
+    }
+  };
+
+  /** 把下载的 PDF 挂到条目上。 */
+  const importDownloadedPdf = async (item: RuntimeItem, file: string): Promise<boolean> => {
+    try {
+      const api = z as unknown as {
+        Attachments?: { importFromFile?(options: Record<string, unknown>): Promise<unknown> };
+        File?: { pathToFile?(path: string): unknown };
+      };
+      const target = api.File?.pathToFile?.(file) ?? file;
+      await api.Attachments?.importFromFile?.({
+        file: target,
+        parentItemID: item.id,
+        libraryID: item.libraryID,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   const wrapped = async function (this: unknown, items: RuntimeItem[], options?: unknown): Promise<unknown> {
     const journals = items.filter((item) => !item.deleted && isSupportedItemType(item.itemType));
     if (options !== undefined || !journals.length) return original.call(this, items, options);
@@ -57,7 +106,7 @@ export function bindNativeFulltextMenu(
     const ctx = context(`paper-enricher-find-file-${Date.now()}`, run.signal);
 
     // 等待外部浏览器的条目：id -> 基线与 ref
-    const pending = new Map<number, { item: RuntimeItem; baseline: number }>();
+    const pending = new Map<number, { item: RuntimeItem; baseline: number; since?: number }>();
     const cancelled = new Set<number>();
 
     const pollPending = async (): Promise<void> => {
@@ -71,6 +120,13 @@ export function bindNativeFulltextMenu(
         if (!entry) continue;
         const pdfs = await countPdfs(entry.item);
         if (pdfs > entry.baseline) {
+          dialog.updateRow(id, 'ok', '已完成');
+          pending.delete(id);
+          continue;
+        }
+        // 关联下载：浏览器点了下载 PDF 时，从下载目录取最新的那份挂到该条目。
+        const downloaded = await findNewDownload(entry.since ?? 0);
+        if (downloaded && (await importDownloadedPdf(entry.item, downloaded))) {
           dialog.updateRow(id, 'ok', '已完成');
           pending.delete(id);
         }
@@ -110,7 +166,7 @@ export function bindNativeFulltextMenu(
           )) as { ok?: boolean; pending?: boolean };
           if (result.pending === true) {
             dialog.updateRow(item.id, 'pending', '已在外部浏览器打开');
-            pending.set(item.id, { item, baseline });
+            pending.set(item.id, { item, baseline, since: Date.now() });
           } else if (result.ok === true) {
             dialog.updateRow(item.id, 'ok', '已完成');
           } else {
