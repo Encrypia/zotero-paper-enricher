@@ -110,6 +110,21 @@ export function createCstBatch(options) {
             const abort = () => controller?.abort();
             external.addEventListener('abort', abort, { once: true });
             const signal = controller.signal;
+            // 这个词条在「查找全文」那条路径上曾经没有任何超时保护：
+            // 内置浏览器卡死（验证页）时会一直等。这里统一加 20 秒看门狗。
+            const attemptWithWatchdog = async (confirmed) => {
+                const raced = await Promise.race([
+                    gateway.attempt(item, signal, confirmed, position),
+                    new Promise((resolve) => setTimeout(() => resolve({ status: 'timeout' }), 20000)),
+                ]);
+                if (raced && raced.status === 'timeout') {
+                    const forced = gateway.forceHandoff
+                        ? await gateway.forceHandoff(item, '', '')
+                        : undefined;
+                    return forced ?? { status: 'handoff', label: '', provider: '', message: '内置浏览器超时，已跳过' };
+                }
+                return raced;
+            };
             try {
                 const provider = await gateway.providerForItem?.(item);
                 if (provider && skippedProviders.has(provider))
@@ -149,7 +164,7 @@ export function createCstBatch(options) {
                         skippedProviders.add(result.provider);
                         break;
                     }
-                    result = await gateway.attempt(item, signal, true, position);
+                    result = await attemptWithWatchdog(true);
                 }
                 if (signal.aborted)
                     throw Error('已停止');
