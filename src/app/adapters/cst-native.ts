@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { normalizeDoi } from '../../modules/storage/index.js';
 import { primaryLocalPdf } from './primary-pdf.js';
-import { cstPublisher, publisherUrlAllowed, signedPdfExpired, automaticPdfDisabled, AUTOMATIC_PDF_DISABLED_MESSAGE } from './cst-policy.js';
+import { cstPublisher, publisherUrlAllowed, signedPdfExpired, automaticPdfDisabled, AUTOMATIC_PDF_DISABLED_MESSAGE, pdfUrlForDoi } from './cst-policy.js';
 import { CST_PUBLISHER_SAMPLES } from './cst-policy.js';
 import { captureCstClickDownload } from './cst-click-download.js';
 function setViewerVisible(viewer, visible) {
@@ -201,6 +201,15 @@ function cstTrace(z: unknown, message: string): void {
 }
 
 
+/** 转外部浏览器时优先直链 PDF，未覆盖则回落 doi.org。 */
+const externalUrl = (doi) => {
+  try {
+    const direct = pdfUrlForDoi(doi);
+    if (direct) return direct;
+  } catch { }
+  return 'https://doi.org/' + doi;
+};
+
 export function createCstNativeGateway(z, vault, options = {}) {
     const challengedOnce = new Set();
     let viewer = null, registered = false, current = null, publisher = null, disposed = false;
@@ -277,7 +286,7 @@ export function createCstNativeGateway(z, vault, options = {}) {
             await delay(signal, 150);
         }
         abortCheck(signal);
-        viewer = native.openInViewer('https://doi.org/' + doi, { allowJavaScript: true });
+        viewer = native.openInViewer(externalUrl(doi), { allowJavaScript: true });
         setViewerVisible(viewer, false);
         try { installEscapeButton(viewer, doi); } catch { }
     };
@@ -362,7 +371,7 @@ export function createCstNativeGateway(z, vault, options = {}) {
             // 该出版商实测过不去 Cloudflare：不打开内置窗口，直接转外部浏览器。
             if ((options.blocked?.load() ?? []).includes(publisher.id)) {
                 try {
-                    options.openExternal?.('https://doi.org/' + doi);
+                    options.openExternal?.(externalUrl(doi));
                 }
                 catch { }
                 try {
@@ -392,12 +401,12 @@ export function createCstNativeGateway(z, vault, options = {}) {
                     const list = options.blocked?.load() ?? [];
                     if (publisher && !list.includes(publisher.id)) options.blocked?.save([...list, publisher.id]);
                 } catch { }
-                try { if (doi) options.openExternal?.('https://doi.org/' + doi); } catch { }
+                try { if (doi) options.openExternal?.(externalUrl(doi)); } catch { }
                 try { await options.prepareHandoff?.(ref); } catch { }
                 try {
                     options.showHandoffWindow?.({
                         title: label, doi: doi || null, itemKey: ref.itemKey,
-                        openInBrowser: () => { try { if (doi) options.openExternal?.('https://doi.org/' + doi); } catch { } },
+                        openInBrowser: () => { try { if (doi) options.openExternal?.(externalUrl(doi)); } catch { } },
                         pdfCount: () => pdfCount(ref),
                     });
                 } catch { }
@@ -446,7 +455,7 @@ export function createCstNativeGateway(z, vault, options = {}) {
                         }
                         catch { }
                         try {
-                            options.openExternal?.('https://doi.org/' + doi);
+                            options.openExternal?.(externalUrl(doi));
                         }
                         catch { }
                         try {
@@ -455,7 +464,7 @@ export function createCstNativeGateway(z, vault, options = {}) {
                         catch { }
                         try {
                             options.showHandoffWindow?.({ title: label, doi, itemKey: ref.itemKey, openInBrowser: () => { try {
-                                    options.openExternal?.('https://doi.org/' + doi);
+                                    options.openExternal?.(externalUrl(doi));
                                 }
                                 catch { } }, pdfCount: () => pdfCount(ref) });
                         }
@@ -603,7 +612,7 @@ export function createCstNativeGateway(z, vault, options = {}) {
                             const item = await z.Items?.getByLibraryAndKeyAsync(ref.libraryId, ref.itemKey);
                             const doi = item && !item.deleted ? normalizeDoi(item.getField('DOI')) : null;
                             if (doi && !signal.aborted && !win.closed)
-                                z.launchURL?.('https://doi.org/' + doi);
+                                z.launchURL?.(externalUrl(doi));
                         })().catch(() => { });
                     });
                     bar.appendChild(external);
@@ -642,7 +651,7 @@ export function createCstNativeGateway(z, vault, options = {}) {
             const selectedDoiUrl = () => { try {
                 const pane = z.getMainWindow?.()?.ZoteroPane;
                 const doi = String(pane?.getSelectedItems?.()?.[0]?.getField?.('DOI') ?? '').trim();
-                return doi ? 'https://doi.org/' + doi : null;
+                return doi ? externalUrl(doi) : null;
             }
             catch {
                 return null;
@@ -771,12 +780,12 @@ export function createCstNativeGateway(z, vault, options = {}) {
         try { if (publisher) { const list = options.blocked?.load() ?? []; if (!list.includes(publisher.id)) options.blocked?.save([...list, publisher.id]); } } catch { }
         try { viewer?.close(); } catch { }
         viewer = null; current = null;
-        try { if (doi) options.openExternal?.('https://doi.org/' + doi); } catch { }
+        try { if (doi) options.openExternal?.(externalUrl(doi)); } catch { }
         try { await options.prepareHandoff?.(ref); } catch { }
         try {
             options.showHandoffWindow?.({
                 title: label || '', doi: doi || null, itemKey: ref.itemKey,
-                openInBrowser: () => { try { if (doi) options.openExternal?.('https://doi.org/' + doi); } catch { } },
+                openInBrowser: () => { try { if (doi) options.openExternal?.(externalUrl(doi)); } catch { } },
                 pdfCount: () => pdfCount(ref),
             });
         } catch { }
@@ -796,7 +805,7 @@ export function createCstNativeGateway(z, vault, options = {}) {
             }
             catch { }
         }
-        const url = doi ? 'https://doi.org/' + doi : null;
+        const url = doi ? externalUrl(doi) : null;
         try { if (url)
             options.openExternal?.(url); }
         catch { }

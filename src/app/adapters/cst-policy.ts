@@ -66,3 +66,24 @@ export const CST_PUBLISHER_SAMPLES:{publisherId:string;label:string;doi:string}[
  {publisherId:'degruyter',label:'De Gruyter',doi:'10.1515/nanoph-2017-0022'},
  {publisherId:'pnas',label:'PNAS',doi:'10.1073/pnas.1804548115'},
 ];
+
+/**
+ * 已知出版社的直链 PDF 地址。
+ *
+ * 为什么需要：doi.org 落到的是文章页（HTML 阅读器），Connector 只能保存网页快照；
+ * 直达 PDF 的 URL 才能让 Connector 存成 PDF 附件。
+ * 未覆盖的出版社返回 null，调用方回落到 doi.org。
+ */
+export function pdfUrlForDoi(doi:string):string|null{
+ const clean=(doi??'').trim().toLowerCase().replace(/^https?:\/\/(?:dx\.)?doi\.org\//,'').replace(/^doi:\s*/,'');
+ if(!clean)return null;
+ if(clean.startsWith('10.1002/')||clean.startsWith('10.1111/'))return `https://onlinelibrary.wiley.com/doi/pdf/${clean}`;
+ if(clean.startsWith('10.1007/')||clean.startsWith('10.1038/')||clean.startsWith('10.1140/')||clean.startsWith('10.1186/'))return `https://link.springer.com/content/pdf/${clean}.pdf`;
+ if(clean.startsWith('10.1021/'))return `https://pubs.acs.org/doi/pdf/${clean}`;
+ if(clean.startsWith('10.1126/'))return `https://www.science.org/doi/pdf/${clean}`;
+ if(clean.startsWith('10.1080/'))return `https://www.tandfonline.com/doi/pdf/${clean}`;
+ if(clean.startsWith('10.1073/'))return `https://www.pnas.org/doi/pdf/${clean}`;
+ if(clean.startsWith('10.1515/'))return `https://www.degruyter.com/document/doi/${clean}/pdf`;
+ if(clean.startsWith('10.1364/'))return `https://opg.optica.org/oe/viewmedia.cfm?uri=oe-${clean.split('/')[1]}`;
+ return null;
+}
