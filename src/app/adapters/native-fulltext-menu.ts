@@ -43,6 +43,26 @@ export function bindNativeFulltextMenu(
     }
   };
 
+  /** 诊断日志：写 <dataDir>/paper-enricher/cst-trace.log。 */
+  const menuTraceLines: string[] = [];
+  const menuTrace = (message: string): void => {
+    try {
+      const host = z as unknown as {
+        DataDirectory?: { dir?: string };
+        PathUtils?: { join(...parts: string[]): string };
+        IOUtils?: { write(path: string, data: Uint8Array): Promise<unknown> };
+      };
+      const dir = host.DataDirectory?.dir;
+      if (!dir || !host.PathUtils || !host.IOUtils) return;
+      menuTraceLines.push(`${new Date().toISOString()} ${message}`);
+      while (menuTraceLines.length > 400) menuTraceLines.shift();
+      const file = host.PathUtils.join(dir, 'paper-enricher', 'cst-trace.log');
+      void host.IOUtils.write(file, new TextEncoder().encode(menuTraceLines.join('\n'))).catch(() => undefined);
+    } catch {
+      // 日志失败不影响流程。
+    }
+  };
+
   /** 候选下载目录：浏览器配置里的目录 + 常见默认目录。 */
   const downloadDirs = async (): Promise<string[]> => {
     try {
@@ -101,6 +121,7 @@ export function bindNativeFulltextMenu(
       const host = z as unknown as {
         IOUtils?: { getChildren(path: string): Promise<string[]>; stat(path: string): Promise<{ lastModified?: number }> };
       };
+      menuTrace(`scan dirs=${JSON.stringify(await downloadDirs())} title=${String(title ?? '').slice(0, 40)}`);
       const tokens = String(title ?? '')
         .toLowerCase()
         .replace(/[^a-z0-9\u4e00-\u9fff]+/g, ' ')
@@ -128,6 +149,7 @@ export function bindNativeFulltextMenu(
           // 目录不存在时跳过。
         }
       }
+      menuTrace(`pick=${(byTitle ?? best)?.file ?? 'none'}`);
       return (byTitle ?? best)?.file ?? null;
     } catch {
       return null;
@@ -147,8 +169,10 @@ export function bindNativeFulltextMenu(
         parentItemID: item.id,
         libraryID: item.libraryID,
       });
+      menuTrace(`import ok file=${file}`);
       return true;
-    } catch {
+    } catch (error) {
+      menuTrace(`import failed file=${file} error=${String((error as Error)?.message ?? error)}`);
       return false;
     }
   };
