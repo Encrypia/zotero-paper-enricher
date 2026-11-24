@@ -223,6 +223,13 @@ export function bindNativeFulltextMenu(
 
     const pollPending = async (): Promise<void> => {
       for (const id of [...pending.keys()]) {
+        // 等待上限 90 秒：超时判失败并释放名额。
+        const waited = pending.get(id);
+        if (waited && waited.since && Date.now() - waited.since > 90000) {
+          dialog.updateRow(id, 'failed', '');
+          pending.delete(id);
+          continue;
+        }
         if (cancelled.has(id)) {
           dialog.updateRow(id, 'failed', '已取消');
           pending.delete(id);
@@ -284,13 +291,18 @@ export function bindNativeFulltextMenu(
               ctx,
               { number: index + 1, total: journals.length },
             ),
-            new Promise((resolve) => setTimeout(() => resolve({ ok: false, pending: true }), 15000)),
+            new Promise((resolve) => setTimeout(() => resolve({ ok: false, pending: true, __timeout: true }), 15000)),
           ])) as { ok?: boolean; pending?: boolean };
           if (result.ok === true) {
             dialog.updateRow(item.id, 'ok', '已完成');
           } else {
-            // 没拿到 PDF 的条目继续等待：可能是你在浏览器里手动下载了。
-            dialog.updateRow(item.id, 'pending', result.pending === true ? '已在外部浏览器打开' : '正在处理');
+            // 没拿到 PDF 的条目继续等待；文字按“实际发生在哪里”区分。
+            const label = (result as { __timeout?: boolean }).__timeout
+              ? '已在Zotero窗口打开'
+              : result.pending === true
+                ? '已在外部浏览器打开'
+                : '正在处理';
+            dialog.updateRow(item.id, 'pending', label);
             pending.set(item.id, { item, baseline, since: Date.now() });
           }
         } catch {
