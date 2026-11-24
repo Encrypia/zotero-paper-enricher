@@ -114,7 +114,17 @@ export function createCstBatch(options) {
                 const provider = await gateway.providerForItem?.(item);
                 if (provider && skippedProviders.has(provider))
                     return { ok: false, added: false, message: '本次已跳过此出版商的认证入口' };
-                let result = await gateway.attempt(item, signal, false, position);
+                // 硬看门狗：attempt 卡住（验证页无响应等）时 20 秒强制转外部。
+                let result = await Promise.race([
+                    gateway.attempt(item, signal, false, position),
+                    new Promise((resolve) => setTimeout(() => resolve({ status: 'timeout' }), 20000)),
+                ]);
+                if (result && result.status === 'timeout') {
+                    const forced = gateway.forceHandoff
+                        ? await gateway.forceHandoff(item, '', '')
+                        : undefined;
+                    result = forced ?? { status: 'handoff', label: '', provider: '', message: '内置浏览器超时，已跳过' };
+                }
                 if (result.status === 'paused' && skippedProviders.has(result.provider))
                     return { ok: false, added: false, message: '本次已跳过此出版商的认证入口' };
                 while (result.status === 'paused' && !signal.aborted) {
@@ -239,6 +249,7 @@ export interface CstGateway {
   probeEmbeddedBrowser?(signal: AbortSignal, url?: string): Promise<{ ok: boolean; message: string }>;
   probePublishers?(signal: AbortSignal, onProgress?: (text: string) => void): Promise<{ blocked: string[]; message: string }>;
   waitForHandoff?(): Promise<'saved' | 'skipped'>;
+  forceHandoff?(item: ItemRef, label: string, publisherLabel: string): Promise<CstAttempt | undefined>;
   requestHandoff?(
     item: ItemRef,
     doi: string,

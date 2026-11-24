@@ -710,6 +710,34 @@ export function createCstNativeGateway(z, vault, options = {}) {
             return { blocked, message: report.join('；') };
         },
         /** 机构登录无法完成时的兜底：打开浏览器 + 交接窗口，并等用户应答。 */
+    /** 硬看门狗：attempt 卡住时由批次层调用，强制转外部浏览器。 */
+    async forceHandoff(ref, label, publisherLabel) {
+        let doi = '';
+        try {
+            const item = await z.Items?.getByLibraryAndKeyAsync(ref.libraryId, ref.itemKey);
+            doi = normalizeDoi(item?.getField('DOI') ?? '') ?? '';
+        } catch { }
+        let publisher = null;
+        try { publisher = doi ? cstPublisher(doi) : null; } catch { }
+        try { if (publisher) { const list = options.blocked?.load() ?? []; if (!list.includes(publisher.id)) options.blocked?.save([...list, publisher.id]); } } catch { }
+        try { viewer?.close(); } catch { }
+        viewer = null; current = null;
+        try { if (doi) options.openExternal?.('https://doi.org/' + doi); } catch { }
+        try { await options.prepareHandoff?.(ref); } catch { }
+        try {
+            options.showHandoffWindow?.({
+                title: label || '', doi: doi || null, itemKey: ref.itemKey,
+                openInBrowser: () => { try { if (doi) options.openExternal?.('https://doi.org/' + doi); } catch { } },
+                pdfCount: () => pdfCount(ref),
+            });
+        } catch { }
+        let outcome = 'skipped';
+        try { outcome = await (options.waitForHandoff?.(ref.itemKey) ?? Promise.resolve('skipped')); } catch { }
+        return {
+            status: 'handoff', label: label || '', provider: publisherLabel || '',
+            message: outcome === 'saved' ? '已转外部浏览器并确认导入 PDF' : '已转外部浏览器，未找到 PDF（已跳过）',
+        };
+        },
     async requestHandoff(ref, doiHint, label, publisherLabel) {
         let doi = doiHint || '';
         if (!doi) {
