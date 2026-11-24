@@ -43,6 +43,36 @@ export function bindNativeFulltextMenu(
     }
   };
 
+  /** 取 PathUtils / IOUtils / Services（Zotero 7+ 的 ES module 形式）。 */
+  const loadFsModules = (): {
+    PU: { join(...p: string[]): string; homeDir?: string } | null;
+    IO: { getChildren(p: string): Promise<string[]>; stat(p: string): Promise<{ lastModified?: number }>; readUTF8(p: string): Promise<string> } | null;
+    ENV: { get(name: string): string | null } | null;
+  } => {
+    const g = globalThis as unknown as {
+      PathUtils?: { join(...p: string[]): string; homeDir?: string };
+      IOUtils?: { getChildren(p: string): Promise<string[]>; stat(p: string): Promise<{ lastModified?: number }>; readUTF8(p: string): Promise<string> };
+      Services?: { env?: { get(name: string): string | null } };
+      ChromeUtils?: { importESModule?(url: string): Record<string, unknown> };
+    };
+    const load = (url: string): Record<string, unknown> => {
+      try {
+        return g.ChromeUtils?.importESModule?.(url) ?? {};
+      } catch {
+        return {};
+      }
+    };
+    const puModule = load('resource://gre/modules/PathUtils.sys.mjs');
+    const ioModule = load('resource://gre/modules/IOUtils.sys.mjs');
+    const PU = (g.PathUtils ?? (puModule as { PathUtils?: never }).PathUtils ?? null) as
+      | { join(...p: string[]): string; homeDir?: string }
+      | null;
+    const IO = (g.IOUtils ?? (ioModule as { IOUtils?: never }).IOUtils ?? null) as
+      | { getChildren(p: string): Promise<string[]>; stat(p: string): Promise<{ lastModified?: number }>; readUTF8(p: string): Promise<string> }
+      | null;
+    return { PU, IO, ENV: g.Services?.env ?? null };
+  };
+
   /** 诊断日志：写 <dataDir>/paper-enricher/cst-trace.log。 */
   const menuTraceLines: string[] = [];
   const menuTrace = (message: string): void => {
@@ -68,20 +98,13 @@ export function bindNativeFulltextMenu(
   /** 候选下载目录：浏览器配置里的目录 + 常见默认目录。 */
   const downloadDirs = async (): Promise<string[]> => {
     try {
-      const host = z as unknown as {
-        PathUtils?: { join(...parts: string[]): string; homeDir?: string };
-        IOUtils?: { readUTF8(path: string): Promise<string>; exists(path: string): Promise<boolean> };
-      };
-      const join = host.PathUtils?.join?.bind(host.PathUtils);
+      const { PU, IO, ENV } = loadFsModules();
+      if (!IO) return [];
+      const sep = '\\';
+      const join = PU?.join?.bind(PU) ?? ((...parts: string[]) => parts.filter(Boolean).join(sep));
+      const localAppData = ENV?.get?.('LOCALAPPDATA') ?? '';
+      const userProfile = ENV?.get?.('USERPROFILE') ?? PU?.homeDir ?? '';
       const dirs: string[] = [];
-      const appData = (globalThis as unknown as { Services?: { dirsvc?: { get(key: string, iface: unknown): { path?: string } } } });
-      // 1) Chromium 系浏览器的默认下载目录
-      const env = (globalThis as unknown as { Services?: { env?: { get(name: string): string | null } } }).Services?.env;
-      const localAppData =
-        env?.get?.('LOCALAPPDATA') ??
-        (appData.Services?.dirsvc?.get('LocalAppData', {}) as { path?: string })?.path ??
-        (appData.Services?.dirsvc?.get('UAppData', {}) as { path?: string })?.path ??
-        '';
       const profiles = [
         ['Microsoft', 'Edge', 'User Data'],
         ['Google', 'Chrome', 'User Data'],
@@ -97,7 +120,7 @@ export function bindNativeFulltextMenu(
       for (const file of roots) {
         if (!file) continue;
         try {
-          const raw = await host.IOUtils!.readUTF8(file);
+          const raw = await IO.readUTF8(file);
           const parsed = JSON.parse(raw) as {
             download?: { default_directory?: string };
             savefile?: { default_directory?: string };
@@ -109,7 +132,7 @@ export function bindNativeFulltextMenu(
         }
       }
       // 2) 兜底
-      const home = host.PathUtils?.homeDir ?? '';
+      const home = userProfile;
       for (const name of ['Downloads', '下载']) {
         const dir = join?.(home, name) ?? '';
         if (dir && !dirs.includes(dir)) dirs.push(dir);
@@ -123,9 +146,8 @@ export function bindNativeFulltextMenu(
   /** 最近出现的下载 PDF（mtime 晚于 since）。 */
   const findNewDownload = async (since: number, title: string): Promise<string | null> => {
     try {
-      const host = z as unknown as {
-        IOUtils?: { getChildren(path: string): Promise<string[]>; stat(path: string): Promise<{ lastModified?: number }> };
-      };
+      const { IO } = loadFsModules();
+      if (!IO) return null;
       menuTrace(`scan dirs=${JSON.stringify(await downloadDirs())} title=${String(title ?? '').slice(0, 40)}`);
       const tokens = String(title ?? '')
         .toLowerCase()
@@ -137,9 +159,9 @@ export function bindNativeFulltextMenu(
       let best: { file: string; time: number } | null = null;
       for (const dir of await downloadDirs()) {
         try {
-          for (const name of await host.IOUtils!.getChildren(dir)) {
+          for (const name of await IO.getChildren(dir)) {
             if (!/\.pdf$/i.test(name)) continue;
-            const info = await host.IOUtils!.stat(name);
+            const info = await IO.stat(name);
             const time = info.lastModified ?? 0;
             const base = String(name).split(/[\\/]/).pop() ?? '';
             const lower = base.toLowerCase();
