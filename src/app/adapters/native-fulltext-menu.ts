@@ -46,7 +46,9 @@ export function bindNativeFulltextMenu(z:RuntimeZotero,access:InstitutionAccess,
       const needsHuman=result.pending===true;
       const pending=native.ProgressQueue?.ROW_PENDING??native.ProgressQueue?.ROW_RUNNING??0;
       const status=result.ok?(native.ProgressQueue?.ROW_SUCCEEDED??4):needsHuman?pending:(native.ProgressQueue?.ROW_FAILED??3);
-      queue?.updateRow(item.id,status,result.message);
+      // 只保留两条有意义的文案，其它留空（Zotero 自己的提示不受影响）。
+      const text=needsHuman?'已在外部浏览器打开':result.ok?'已在Zotero窗口打开':'';
+      queue?.updateRow(item.id,status,text);
      }
     }catch{
      if(!run.signal.aborted)queue?.updateRow(item.id,native.ProgressQueue?.ROW_FAILED??3,'全文下载失败');
