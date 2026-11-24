@@ -186,6 +186,20 @@ export async function pickLocalPdf(z, item, signal) {
     return true;
 }
 const manualEscape = new Set<string>();
+/** 文件级追踪：<dataDir>/paper-enricher/cst-trace.log，用于定位卡点。 */
+const cstTraceLines: string[] = [];
+function cstTrace(z: unknown, message: string): void {
+  try {
+    const host = z as { DataDirectory?: { dir?: string }; PathUtils?: { join(...p: string[]): string }; IOUtils?: { write(path: string, data: Uint8Array): Promise<unknown> } };
+    const dir = host.DataDirectory?.dir;
+    if (!dir || !host.PathUtils || !host.IOUtils) return;
+    cstTraceLines.push(`${new Date().toISOString()} ${message}`);
+    while (cstTraceLines.length > 300) cstTraceLines.shift();
+    const file = host.PathUtils.join(dir, 'paper-enricher', 'cst-trace.log');
+    void host.IOUtils.write(file, new TextEncoder().encode(cstTraceLines.join('\n'))).catch(() => undefined);
+  } catch { }
+}
+
 
 export function createCstNativeGateway(z, vault, options = {}) {
     const challengedOnce = new Set();
@@ -367,6 +381,7 @@ export function createCstNativeGateway(z, vault, options = {}) {
             const challengeKey = '' + ref.libraryId + '/' + ref.itemKey;
             let alreadyChallenged = challengedOnce.has(challengeKey), showViewer = alreadyChallenged;
             let page = null, sawIdp = false, loginSubmittedAt = 0, reopenedExpiredSession = false, challengeSince = 0, challengeHits = 0;
+            cstTrace(z, `attempt start item=${ref.itemKey} doi=${doi ?? ''}`);
             const attemptStartedAt = Date.now();
             // 兜底：识别不到验证页时，也不能无限等待。
             const stuckHandoff = async (reason) => {
@@ -401,11 +416,13 @@ export function createCstNativeGateway(z, vault, options = {}) {
                     return result('handoff', '已手动关闭并拉黑该出版社，转外部浏览器处理');
                 }
                 if (step > 3 && Date.now() - attemptStartedAt > 10000) {
+                    cstTrace(z, 'stuck timeout -> handoff');
                     return await stuckHandoff('内置浏览器 10 秒未完成（可能是验证页未被识别），已转外部浏览器');
                 }
                 viewerStage = '识别页面';
                 if (viewer) { bindCstViewerTitle(viewer, position?.number ?? 1, label, viewerStage); }
                 page = await inspect(signal);
+                cstTrace(z, `step=${step} page=${page ? 'ok' : 'null'} challenge=${page?.challenge ? 1 : 0} title=${(page?.title || browserTitle() || '').slice(0, 40)}`);
                 if (page?.challenge) {
                     setViewerVisible(viewer, true);
                     showViewer = true;
