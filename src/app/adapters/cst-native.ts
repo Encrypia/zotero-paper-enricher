@@ -253,21 +253,23 @@ export function createCstNativeGateway(z, vault, options = {}) {
         return '';
     } };
     /** 统计条目下的 PDF 附件数，供交接窗口判断是否已导入。 */
-    const pdfCount = (ref) => { try {
-        const items = z.Items;
-        const parent = items?.getByLibraryAndKey?.(ref.libraryId, ref.itemKey);
-        const ids = parent?.getAttachments?.() ?? [];
-        let count = 0;
-        for (const id of ids) {
-            const child = items?.get?.(id);
-            if (child && !child.deleted && child.attachmentContentType === 'application/pdf')
-                count++;
+    const pdfCount = async (ref) => {
+        try {
+            const items = z.Items;
+            const parent = await items?.getByLibraryAndKeyAsync?.(ref.libraryId, ref.itemKey);
+            if (!parent || Array.isArray(parent)) return 0;
+            await parent.loadDataType?.('childItems');
+            const ids = parent.getAttachments?.() ?? [];
+            let count = 0;
+            for (const id of ids) {
+                const child = await items?.getAsync?.(id).catch?.(() => null) ?? items?.get?.(id);
+                const resolved = child && !Array.isArray(child) ? child : null;
+                if (resolved && !resolved.deleted && resolved.attachmentContentType === 'application/pdf') count++;
+            }
+            return count;
         }
-        return count;
-    }
-    catch {
-        return 0;
-    } };
+        catch { return 0; }
+    };
     const open = async (doi, signal) => {
         init();
         if (viewer && !viewer.closed) {

@@ -13,7 +13,7 @@ export interface HandoffWindowArgs {
   /** 在系统浏览器里打开该文献（由打开方注入，避免本窗口直接依赖 Zotero 全局）。 */
   openInBrowser?: () => void;
   /** 当前条目已有多少个 PDF 附件（用于判断是否导入了新的）。 */
-  pdfCount?: () => number;
+  pdfCount?: () => number | Promise<number>;
   /** 轮询间隔，默认 2000ms。 */
   pollMs?: number;
   /** 窗口关闭时通知打开方（排队用），只会调用一次。 */
@@ -107,10 +107,16 @@ const baseline = (() => {
 
 let ticks = 0;
 const timer = setInterval(() => {
+  void (async () => {
   ticks += 1;
   let count = baseline;
   try {
-    count = args?.pdfCount?.() ?? baseline;
+    const raw = args?.pdfCount?.();
+    const asPromise = raw as unknown as Promise<number> | undefined;
+    const resolved = raw !== undefined && typeof (asPromise as { then?: unknown })?.then === 'function'
+      ? await (asPromise as Promise<number>)
+      : (raw as number | undefined);
+    count = resolved ?? baseline;
   } catch {
     // 读取失败时继续等，不误报成功。
   }
@@ -130,4 +136,5 @@ const timer = setInterval(() => {
     clearInterval(timer);
     setText('status', '仍未检测到 PDF。若已保存，请点「已完成」；若失败，可在浏览器里重试。');
   }
+  })();
 }, Math.max(1000, args?.pollMs ?? 2000));
