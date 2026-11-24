@@ -54,11 +54,24 @@ export function bindNativeFulltextMenu(
       const dirs: string[] = [];
       const appData = (globalThis as unknown as { Services?: { dirsvc?: { get(key: string, iface: unknown): { path?: string } } } });
       // 1) Chromium 系浏览器的默认下载目录
-      const localAppData = (appData.Services?.dirsvc?.get('UAppData', {}) as { path?: string })?.path ?? '';
-      const roots = [
-        join?.(localAppData, 'Microsoft', 'Edge', 'User Data', 'Default', 'Preferences') ?? '',
-        join?.(localAppData, 'Google', 'Chrome', 'User Data', 'Default', 'Preferences') ?? '',
+      const env = (globalThis as unknown as { Services?: { env?: { get(name: string): string | null } } }).Services?.env;
+      const localAppData =
+        env?.get?.('LOCALAPPDATA') ??
+        (appData.Services?.dirsvc?.get('LocalAppData', {}) as { path?: string })?.path ??
+        (appData.Services?.dirsvc?.get('UAppData', {}) as { path?: string })?.path ??
+        '';
+      const profiles = [
+        ['Microsoft', 'Edge', 'User Data'],
+        ['Google', 'Chrome', 'User Data'],
+        ['BraveSoftware', 'Brave-Browser', 'User Data'],
+        ['Vivaldi', 'User Data'],
       ];
+      const roots: string[] = [];
+      for (const parts of profiles) {
+        for (const profile of ['Default', 'Profile 1', 'Profile 2']) {
+          roots.push(join?.(localAppData, ...parts, profile, 'Preferences') ?? '');
+        }
+      }
       for (const file of roots) {
         if (!file) continue;
         try {
