@@ -120,7 +120,16 @@ export function createCstBatch(options) {
                 while (result.status === 'paused' && !signal.aborted) {
                     emit({ phase: 'paused', currentLabel: result.label, provider: result.provider, message: result.message });
                     gateway.openVerification();
-                    if (!gateway.waitForVerification || !await gateway.waitForVerification(signal)) {
+                    const verified = gateway.waitForVerification ? await gateway.waitForVerification(signal) : false;
+                    if (!verified) {
+                        // 机构登录无法完成：转外部浏览器 + 交接窗口，等用户应答后再决定。
+                        const handoff = gateway.requestHandoff
+                            ? await gateway.requestHandoff(item, '', result.label, result.provider || '该出版社')
+                            : undefined;
+                        if (handoff) {
+                            result = handoff;
+                            break;
+                        }
                         skippedProviders.add(result.provider);
                         break;
                     }

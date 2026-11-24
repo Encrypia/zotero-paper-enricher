@@ -673,7 +673,43 @@ export function createCstNativeGateway(z, vault, options = {}) {
             options.blocked?.save(blocked);
             return { blocked, message: report.join('；') };
         },
-        async testAuthentication(signal) {
+        /** 机构登录无法完成时的兜底：打开浏览器 + 交接窗口，并等用户应答。 */
+    async requestHandoff(ref, doiHint, label, publisherLabel) {
+        let doi = doiHint || '';
+        if (!doi) {
+            try {
+                const item = await z.Items?.getByLibraryAndKeyAsync(ref.libraryId, ref.itemKey);
+                doi = normalizeDoi(item?.getField('DOI') ?? '') ?? '';
+            }
+            catch { }
+        }
+        const url = doi ? 'https://doi.org/' + doi : null;
+        try { if (url)
+            options.openExternal?.(url); }
+        catch { }
+        try { await options.prepareHandoff?.(ref); }
+        catch { }
+        try {
+            options.showHandoffWindow?.({
+                title: label || '', doi: doi || null, itemKey: ref.itemKey,
+                openInBrowser: () => { try { if (url)
+                    options.openExternal?.(url); }
+                catch { } },
+                pdfCount: () => 0,
+            });
+        }
+        catch { }
+        let outcome = 'skipped';
+        try { outcome = await (options.waitForHandoff?.() ?? Promise.resolve('skipped')); }
+        catch { }
+        return {
+            status: 'handoff', label: label || '', provider: publisherLabel || '',
+            message: outcome === 'saved'
+                ? `${publisherLabel} 需在外部浏览器完成，已确认导入 PDF`
+                : `${publisherLabel} 需在外部浏览器完成，未找到 PDF（已跳过）`,
+        };
+    },
+    async testAuthentication(signal) {
             const closeViewer = () => { try {
                 viewer?.close();
             }

@@ -22,8 +22,14 @@ let active = false;
 let pending: { resolve: (result: 'saved' | 'skipped') => void } | null = null;
 
 /** 等当前交接窗口给出结果（保存 / 跳过 / 关窗）。没有窗口时立刻返回 skipped。 */
-export function waitForHandoff(): Promise<'saved' | 'skipped'> {
-  if (!pending) return Promise.resolve('skipped');
+export async function waitForHandoff(): Promise<'saved' | 'skipped'> {
+  // 窗口可能还在队列里或正在创建：先等它出现，避免秒返回 skipped 导致
+  // 批次跳过本条并并行弹出多个窗口。
+  for (let i = 0; i < 30 && !pending; i += 1) {
+    if (!active && queue.length === 0) break;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  if (!pending) return 'skipped';
   return new Promise((resolve) => {
     const original = pending!.resolve;
     pending = { resolve: (result) => { original(result); resolve(result); } };
