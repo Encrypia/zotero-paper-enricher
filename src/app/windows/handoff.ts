@@ -132,7 +132,7 @@ const timer = setInterval(() => {
     return;
   }
   // 90 秒仍未检测到就停下轮询，窗口留着让用户决定。
-  if (ticks >= 45) {
+  if (ticks >= 90) {
     clearInterval(timer);
     setText('status', '仍未检测到 PDF。若已保存，请点「已完成」；若失败，可在浏览器里重试。');
   }

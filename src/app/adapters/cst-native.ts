@@ -262,9 +262,8 @@ export function createCstNativeGateway(z, vault, options = {}) {
             const ids = parent.getAttachments?.() ?? [];
             let count = 0;
             for (const id of ids) {
-                const child = await items?.getAsync?.(id).catch?.(() => null) ?? items?.get?.(id);
-                const resolved = child && !Array.isArray(child) ? child : null;
-                if (resolved && !resolved.deleted && resolved.attachmentContentType === 'application/pdf') count++;
+                const child = items?.getAsync ? await items.getAsync(id) : items?.get?.(id);
+                if (child && !Array.isArray(child) && !child.deleted && child.attachmentContentType === 'application/pdf') count++;
             }
             return count;
         }
