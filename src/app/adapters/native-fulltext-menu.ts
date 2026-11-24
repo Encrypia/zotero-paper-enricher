@@ -2,6 +2,7 @@ import type { JobContext } from '../../contracts/jobs.js';
 import type { InstitutionAccess } from '../../ui/institution-access.js';
 import type { RuntimeItem, RuntimeZotero } from '../runtime.js';
 import { isSupportedItemType } from '../item-route.js';
+import { cnSearchTargets } from '../cn-library.js';
 import { openProgressWindow, type ProgressHandle } from './progress-dialog.js';
 
 /**
@@ -276,10 +277,29 @@ export function bindNativeFulltextMenu(
         }
         if (cancelled.has(item.id)) continue;
         if (run.signal.aborted) break;
-        // 没有 DOI 的条目无法自动获取：直接失败，不打开浏览器、不占名额。
+        // 没有 DOI：中文文献改走 CNKI/万方检索页，其它直接失败。
         const doi = String(item.getField('DOI') ?? '').trim();
         if (!doi) {
-          dialog.updateRow(item.id, 'failed', '');
+          const title = String(item.getField('title') ?? '').trim();
+          const targets = /[\u4e00-\u9fff]/.test(title)
+            ? cnSearchTargets({
+                title,
+                journalTitle: String(item.getField('publicationTitle') ?? ''),
+                year: Number(item.getField('date')?.slice(0, 4)) || null,
+              })
+            : [];
+          if (targets.length === 0) {
+            dialog.updateRow(item.id, 'failed', '');
+            continue;
+          }
+          try {
+            (z as unknown as { launchURL?: (url: string) => void }).launchURL?.(targets[0]!.url);
+          } catch {
+            dialog.updateRow(item.id, 'failed', '');
+            continue;
+          }
+          dialog.updateRow(item.id, 'pending', '已在外部浏览器打开');
+          pending.set(item.id, { item, baseline: await countPdfs(item), since: Date.now() });
           continue;
         }
         const baseline = await countPdfs(item);
