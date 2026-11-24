@@ -254,13 +254,12 @@ export function bindNativeFulltextMenu(
             ctx,
             { number: index + 1, total: journals.length },
           )) as { ok?: boolean; pending?: boolean };
-          if (result.pending === true) {
-            dialog.updateRow(item.id, 'pending', '已在外部浏览器打开');
-            pending.set(item.id, { item, baseline, since: Date.now() });
-          } else if (result.ok === true) {
+          if (result.ok === true) {
             dialog.updateRow(item.id, 'ok', '已完成');
           } else {
-            dialog.updateRow(item.id, 'failed', '');
+            // 没拿到 PDF 的条目继续等待：可能是你在浏览器里手动下载了。
+            dialog.updateRow(item.id, 'pending', result.pending === true ? '已在外部浏览器打开' : '正在处理');
+            pending.set(item.id, { item, baseline, since: Date.now() });
           }
         } catch {
           if (!run.signal.aborted) dialog.updateRow(item.id, 'failed', '');
