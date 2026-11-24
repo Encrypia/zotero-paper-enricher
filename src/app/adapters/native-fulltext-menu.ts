@@ -14,7 +14,7 @@ interface ProgressQueue {
 export function bindNativeFulltextMenu(z:RuntimeZotero,access:InstitutionAccess,context:(id:string,signal:AbortSignal)=>JobContext):()=>void {
  const native=z as RuntimeZotero&{
   ProgressQueues?:{get(id:string):ProgressQueue|undefined;create(options:{id:string;title:string;columns:string[]}):ProgressQueue};
-  ProgressQueue?:{ROW_SUCCEEDED:number;ROW_FAILED:number};
+  ProgressQueue?:{ROW_SUCCEEDED:number;ROW_FAILED:number;ROW_PENDING?:number;ROW_RUNNING?:number};
  };
  const attachments=z.Attachments as {addAvailableFiles?(items:RuntimeItem[],options?:unknown):Promise<unknown>}|undefined;
  const original=attachments?.addAvailableFiles;
@@ -41,7 +41,13 @@ export function bindNativeFulltextMenu(z:RuntimeZotero,access:InstitutionAccess,
     if(run.signal.aborted)break;
     try{
      const result=await ensure({libraryId:item.libraryID,itemKey:item.key},ctx,{number:index+1,total:journals.length});
-     if(!run.signal.aborted)queue?.updateRow(item.id,result.ok?(native.ProgressQueue?.ROW_SUCCEEDED??4):(native.ProgressQueue?.ROW_FAILED??3),result.message);
+     if(!run.signal.aborted){
+      // 需要人工/外部浏览器处理的条目：标为 pending（转圈），不要显示红色失败。
+      const needsHuman=/需在外部浏览器|需手动|请在弹窗|待完成机构登录/.test(result.message);
+      const pending=native.ProgressQueue?.ROW_PENDING??native.ProgressQueue?.ROW_RUNNING??0;
+      const status=result.ok?(native.ProgressQueue?.ROW_SUCCEEDED??4):needsHuman?pending:(native.ProgressQueue?.ROW_FAILED??3);
+      queue?.updateRow(item.id,status,result.message);
+     }
     }catch{
      if(!run.signal.aborted)queue?.updateRow(item.id,native.ProgressQueue?.ROW_FAILED??3,'全文下载失败');
     }
