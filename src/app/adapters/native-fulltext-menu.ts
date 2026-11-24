@@ -44,6 +44,32 @@ export function bindNativeFulltextMenu(
     }
   };
 
+  /** 打开系统浏览器（多通道，返回是否成功）。 */
+  const openExternalUrl = (url: string): boolean => {
+    try {
+      (access as unknown as { openUrl?: (value: string) => void }).openUrl?.(url);
+      return true;
+    } catch {
+      // 继续尝试下一条通道。
+    }
+    try {
+      const launch = (z as unknown as { launchURL?: (value: string) => void }).launchURL;
+      if (launch) {
+        launch.call(z, url);
+        return true;
+      }
+    } catch {
+      // 继续。
+    }
+    try {
+      const win = (z as unknown as { getMainWindow?: () => { openLinkIn?: (u: string) => void } | null }).getMainWindow?.();
+      win?.openLinkIn?.(url);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   /** 取 PathUtils / IOUtils / Services（Zotero 7+ 的 ES module 形式）。 */
   const loadFsModules = (): {
     PU: { join(...p: string[]): string; homeDir?: string } | null;
@@ -292,9 +318,7 @@ export function bindNativeFulltextMenu(
             dialog.updateRow(item.id, 'failed', '');
             continue;
           }
-          try {
-            (z as unknown as { launchURL?: (url: string) => void }).launchURL?.(targets[0]!.url);
-          } catch {
+          if (!openExternalUrl(targets[0]!.url)) {
             dialog.updateRow(item.id, 'failed', '');
             continue;
           }
