@@ -96,11 +96,18 @@ export function bindNativeFulltextMenu(
   };
 
   /** 最近出现的下载 PDF（mtime 晚于 since）。 */
-  const findNewDownload = async (since: number): Promise<string | null> => {
+  const findNewDownload = async (since: number, title: string): Promise<string | null> => {
     try {
       const host = z as unknown as {
         IOUtils?: { getChildren(path: string): Promise<string[]>; stat(path: string): Promise<{ lastModified?: number }> };
       };
+      const tokens = String(title ?? '')
+        .toLowerCase()
+        .replace(/[^a-z0-9\u4e00-\u9fff]+/g, ' ')
+        .split(' ')
+        .filter((word) => word.length >= 4)
+        .slice(0, 6);
+      let byTitle: { file: string; time: number } | null = null;
       let best: { file: string; time: number } | null = null;
       for (const dir of await downloadDirs()) {
         try {
@@ -108,13 +115,20 @@ export function bindNativeFulltextMenu(
             if (!/\.pdf$/i.test(name)) continue;
             const info = await host.IOUtils!.stat(name);
             const time = info.lastModified ?? 0;
+            const base = String(name).split(/[\\/]/).pop() ?? '';
+            const lower = base.toLowerCase();
+            const hits = tokens.filter((token) => lower.includes(token)).length;
+            // 标题词命中一半以上即认为就是这篇（允许早就下载好的文件）。
+            if (tokens.length > 0 && hits >= Math.ceil(tokens.length / 2)) {
+              if (!byTitle || time > byTitle.time) byTitle = { file: name, time };
+            }
             if (time > since && (!best || time > best.time)) best = { file: name, time };
           }
         } catch {
           // 目录不存在时跳过。
         }
       }
-      return best?.file ?? null;
+      return (byTitle ?? best)?.file ?? null;
     } catch {
       return null;
     }
@@ -172,7 +186,7 @@ export function bindNativeFulltextMenu(
           continue;
         }
         // 关联下载：浏览器点了下载 PDF 时，从下载目录取最新的那份挂到该条目。
-        const downloaded = await findNewDownload(entry.since ?? 0);
+        const downloaded = await findNewDownload(entry.since ?? 0, String(entry.item.getField('title') ?? ''));
         if (downloaded && (await importDownloadedPdf(entry.item, downloaded))) {
           dialog.updateRow(id, 'ok', '已完成');
           pending.delete(id);
