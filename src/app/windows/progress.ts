@@ -21,6 +21,10 @@ export interface ProgressRow {
 export interface ProgressArgs {
   title?: string;
   state: { rows: ProgressRow[]; cancelled: boolean; cancelledIds: number[]; done: boolean };
+  /** 行内取消：直接通知打开方（同进程调用，立即生效）。 */
+  cancelRow?: (id: number) => void;
+  /** 整体取消。 */
+  cancelAll?: () => void;
 }
 
 const win = currentWindow();
@@ -53,9 +57,13 @@ function render(): void {
     cancel.setAttribute('title', '取消这一条');
     cancel.textContent = '取消';
     cancel.addEventListener('click', () => {
-      if (row.status !== 'pending') return;
       row.cancel = true;
       state.cancelledIds.push(row.id);
+      try {
+        args?.cancelRow?.(row.id);
+      } catch {
+        // 回调失败时仍靠轮询兜底。
+      }
       render();
     });
     // 结构：状态图标 | 名称 | 状态说明 | 取消
@@ -79,6 +87,11 @@ function render(): void {
 el('cancel-all')?.addEventListener('click', () => {
   if (!args) return;
   args.state.cancelled = true;
+  try {
+    args.cancelAll?.();
+  } catch {
+    // 同上。
+  }
   render();
 });
 el('close')?.addEventListener('click', () => win?.close?.());

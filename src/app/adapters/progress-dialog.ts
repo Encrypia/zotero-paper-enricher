@@ -20,7 +20,16 @@ export interface ProgressHandle {
 
 export function openProgressWindow(zotero: RuntimeZotero, title = '查找全文'): ProgressHandle {
   const state: ProgressArgs['state'] = { rows: [], cancelled: false, cancelledIds: [], done: false };
-  const args: ProgressArgs = { title, state };
+  const args: ProgressArgs = {
+    title,
+    state,
+    cancelRow: (id) => {
+      if (!state.cancelledIds.includes(id)) state.cancelledIds.push(id);
+    },
+    cancelAll: () => {
+      state.cancelled = true;
+    },
+  };
   const win = zotero.getMainWindow?.() as
     | { openDialog?: (url: string, name: string, features: string, ...a: unknown[]) => unknown }
     | null;
