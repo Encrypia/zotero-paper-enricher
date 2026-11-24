@@ -276,6 +276,12 @@ export function bindNativeFulltextMenu(
         }
         if (cancelled.has(item.id)) continue;
         if (run.signal.aborted) break;
+        // 没有 DOI 的条目无法自动获取：直接失败，不打开浏览器、不占名额。
+        const doi = String(item.getField('DOI') ?? '').trim();
+        if (!doi) {
+          dialog.updateRow(item.id, 'failed', '');
+          continue;
+        }
         const baseline = await countPdfs(item);
         dialog.updateRow(item.id, 'pending', '正在处理');
         try {
