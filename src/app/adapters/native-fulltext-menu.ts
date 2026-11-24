@@ -2,7 +2,6 @@ import type { JobContext } from '../../contracts/jobs.js';
 import type { InstitutionAccess } from '../../ui/institution-access.js';
 import type { RuntimeItem, RuntimeZotero } from '../runtime.js';
 import { isSupportedItemType } from '../item-route.js';
-import { cnSearchTargets } from '../cn-library.js';
 import { openProgressWindow, type ProgressHandle } from './progress-dialog.js';
 
 /**
@@ -41,32 +40,6 @@ export function bindNativeFulltextMenu(
       return count;
     } catch {
       return 0;
-    }
-  };
-
-  /** 打开系统浏览器（多通道，返回是否成功）。 */
-  const openExternalUrl = (url: string): boolean => {
-    try {
-      (access as unknown as { openUrl?: (value: string) => void }).openUrl?.(url);
-      return true;
-    } catch {
-      // 继续尝试下一条通道。
-    }
-    try {
-      const launch = (z as unknown as { launchURL?: (value: string) => void }).launchURL;
-      if (launch) {
-        launch.call(z, url);
-        return true;
-      }
-    } catch {
-      // 继续。
-    }
-    try {
-      const win = (z as unknown as { getMainWindow?: () => { openLinkIn?: (u: string) => void } | null }).getMainWindow?.();
-      win?.openLinkIn?.(url);
-      return true;
-    } catch {
-      return false;
     }
   };
 
@@ -295,27 +268,10 @@ export function bindNativeFulltextMenu(
         }
         if (cancelled.has(item.id)) continue;
         if (run.signal.aborted) break;
-        // 没有 DOI：中文文献改走 CNKI/万方检索页，其它直接失败。
+        // 没有 DOI：直接判失败，不打开浏览器、不占外部名额（中文文献需手动检索）。
         const doi = String(item.getField('DOI') ?? '').trim();
         if (!doi) {
-          const title = String(item.getField('title') ?? '').trim();
-          const targets = /[\u4e00-\u9fff]/.test(title)
-            ? cnSearchTargets({
-                title,
-                journalTitle: String(item.getField('publicationTitle') ?? ''),
-                year: Number(item.getField('date')?.slice(0, 4)) || null,
-              })
-            : [];
-          if (targets.length === 0) {
-            dialog.updateRow(item.id, 'failed', '');
-            continue;
-          }
-          if (!openExternalUrl(targets[0]!.url)) {
-            dialog.updateRow(item.id, 'failed', '');
-            continue;
-          }
-          dialog.updateRow(item.id, 'pending', '已在外部浏览器打开');
-          pending.set(item.id, { item, baseline: await countPdfs(item), since: Date.now() });
+          dialog.updateRow(item.id, 'failed', '');
           continue;
         }
         const baseline = await countPdfs(item);
