@@ -1,6 +1,7 @@
 import {trustedCstIdp,matchesHost,cstInstitutionScore} from '../adapters/cst-policy.js';
 
 const challengeSelectors=['[class*="turnstile"]','iframe[src*="turnstile"]','#captcha','[id*="captcha" i]','[data-testid*="captcha" i]','[class*="captcha" i]','iframe[src*="recaptcha"]','iframe[src*="hcaptcha"]','iframe[src*="challenges.cloudflare.com"]','input[name*="captcha" i]','input[id*="captcha" i]','input[autocomplete="one-time-code"]','#challenge-running','#challenge-stage'];
+const deniedText=/(not accessible|access denied|no access|purchase this article|sign in to access|无全文权限|无权访问|无法访问全文)/i;
 const challengeText=/(are you a robot|confirm you are a human|reference number|verify you are human|checking your browser|just a moment|unusual traffic|access denied|人机验证|安全验证|请完成验证|正在验证)/i;
 function challenge(doc){
  if(challengeSelectors.some(s=>[...doc.querySelectorAll(s)].some(e=>e.getClientRects().length)))return true;
@@ -48,7 +49,7 @@ export class PaperEnricherCstChild extends JSWindowActorChild {
    const password=!!doc.querySelector('input[type="password"]');
    const visible=(el)=>{try{if(!el.getClientRects?.().length)return false;const style=win.getComputedStyle?.(el);return style?.visibility!=='hidden'&&style?.display!=='none';}catch{return false}};const logoutVisible=[...doc.querySelectorAll('a,button')].some(el=>{if(!visible(el))return false;const label=(el.textContent??'').trim();return label.length>0&&label.length<=16&&/(退出|注销|sign\s*out|log\s*out)/i.test(label);});const authenticated=trustedCstIdp(url)&&!password&&(logoutVisible||/\/(?:user|profile|dashboard|account|home)(?:\/|$)/i.test(new URL(url).pathname));
    const visibleIopPdf=doc.location.origin==='https://iopscience.iop.org'&&[...doc.querySelectorAll('a[href]')].some(a=>a.getClientRects().length&&isIopArticlePdf(doc,a));
-   return{url,title:doc.title,doi,pdfUrls:[...new Set(candidates)].slice(0,6),visibleIopPdf,challenge:challenge(doc)||/just a moment|verify.*human|access denied|attention required|请稍候|人机验证|正在验证|安全验证/i.test(doc.title),passwordForm:password,trustedIdp:trustedCstIdp(url),authenticated};
+   return{url,title:doc.title,doi,pdfUrls:[...new Set(candidates)].slice(0,6),visibleIopPdf,challenge:challenge(doc)||/just a moment|verify.*human|access denied|attention required|请稍候|人机验证|正在验证|安全验证/i.test(doc.title),passwordForm:password,trustedIdp:trustedCstIdp(url),authenticated,denied:deniedText.test(String(doc.title ?? ''))};
   }
   if(message.name==='clickPdf'){
    if(!matchesHost(new URL(url).hostname,message.data?.allowedHosts??[])||challenge(doc))return{status:'blocked'};

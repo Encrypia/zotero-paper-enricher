@@ -466,6 +466,12 @@ export function createCstNativeGateway(z, vault, options = {}) {
                 if (viewer) { bindCstViewerTitle(viewer, position?.number ?? 1, label, viewerStage); }
                 page = await inspect(signal);
                 cstTrace(z, `step=${step} page=${page ? 'ok' : 'null'} challenge=${page?.challenge ? 1 : 0} title=${(page?.title || browserTitle() || '').slice(0, 40)}`);
+                if (page?.denied) {
+                    cstTrace(z, 'denied by publisher -> skip');
+                    closeViewerHardened(viewer);
+                    viewer = null; current = null;
+                    return result('skipped', '机构无该文献全文权限');
+                }
                 if (page?.challenge) {
                     setViewerVisible(viewer, true);
                     showViewer = true;
