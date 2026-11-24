@@ -40,7 +40,7 @@ function render(): void {
   list.replaceChildren();
   for (const row of state.rows) {
     const line = doc.createElement('div');
-    line.className = `row${row.cancel ? ' done' : ''}`;
+    line.className = `row${row.status !== 'pending' || row.cancel ? ' done' : ''}`;
     line.setAttribute('data-state', row.status);
     const label = doc.createElement('span');
     label.className = 'label';

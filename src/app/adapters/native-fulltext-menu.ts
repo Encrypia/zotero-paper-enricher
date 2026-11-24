@@ -36,13 +36,15 @@ export function bindNativeFulltextMenu(z:RuntimeZotero,access:InstitutionAccess,
     }
     if(dialog.isCancelled()){run.abort();break}
     try{
+     // 同一时刻只有这一条处于“Zotero 窗口打开中”。
+     dialog.updateRow(item.id,'pending','已在Zotero窗口打开');
      const result=await Promise.race([
       ensure({libraryId:item.libraryID,itemKey:item.key},ctx,{number:index+1,total:journals.length}),
       (async()=>{for(;;){await new Promise(r=>setTimeout(r,250));if(dialog.takeCancelled()===item.id||dialog.isCancelled())return {status:'cancelled',ok:false,added:false,message:'',pending:false,__cancelled:true}}})() as Promise<never>,
      ]) as {ok?:boolean;added?:boolean;message?:string;pending?:boolean;__cancelled?:boolean};
      if((result as {__cancelled?:boolean}).__cancelled){dialog.updateRow(item.id,'failed','');continue}
      if(result.pending===true)dialog.updateRow(item.id,'pending','已在外部浏览器打开');
-     else if(result.ok===true)dialog.updateRow(item.id,'ok','已在Zotero窗口打开');
+     else if(result.ok===true)dialog.updateRow(item.id,'ok','已完成');
      else dialog.updateRow(item.id,'failed','');
     }catch{
      if(!run.signal.aborted)dialog.updateRow(item.id,'failed','');
