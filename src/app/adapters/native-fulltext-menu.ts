@@ -144,7 +144,7 @@ export function bindNativeFulltextMenu(
   };
 
   /** 最近出现的下载 PDF（mtime 晚于 since）。 */
-  const findNewDownload = async (since: number, title: string): Promise<string | null> => {
+  const findNewDownload = async (title: string): Promise<string | null> => {
     try {
       const { IO } = loadFsModules();
       if (!IO) return null;
@@ -156,7 +156,6 @@ export function bindNativeFulltextMenu(
         .filter((word) => word.length >= 4)
         .slice(0, 6);
       let byTitle: { file: string; time: number } | null = null;
-      let best: { file: string; time: number } | null = null;
       for (const dir of await downloadDirs()) {
         try {
           for (const name of await IO.getChildren(dir)) {
@@ -166,18 +165,19 @@ export function bindNativeFulltextMenu(
             const base = String(name).split(/[\\/]/).pop() ?? '';
             const lower = base.toLowerCase();
             const hits = tokens.filter((token) => lower.includes(token)).length;
-            // 标题词命中一半以上即认为就是这篇（允许早就下载好的文件）。
-            if (tokens.length > 0 && hits >= Math.ceil(tokens.length / 2)) {
+            // 必须命中标题词，且达到 60%（至少 2 个）才算同一篇。
+            const need = Math.max(2, Math.ceil(tokens.length * 0.6));
+            if (tokens.length > 0 && hits >= need) {
               if (!byTitle || time > byTitle.time) byTitle = { file: name, time };
             }
-            if (time > since && (!best || time > best.time)) best = { file: name, time };
           }
         } catch {
           // 目录不存在时跳过。
         }
       }
-      menuTrace(`pick=${(byTitle ?? best)?.file ?? 'none'}`);
-      return (byTitle ?? best)?.file ?? null;
+      menuTrace(`pick=${byTitle?.file ?? 'none'}`);
+      // 不再回落到“最新下载的 PDF”：宁可漏，不可错挂。
+      return byTitle?.file ?? null;
     } catch {
       return null;
     }
@@ -244,7 +244,7 @@ export function bindNativeFulltextMenu(
           continue;
         }
         // 关联下载：浏览器点了下载 PDF 时，从下载目录取最新的那份挂到该条目。
-        const downloaded = await findNewDownload(entry.since ?? 0, String(entry.item.getField('title') ?? ''));
+        const downloaded = await findNewDownload(String(entry.item.getField('title') ?? ''));
         if (downloaded && (await importDownloadedPdf(entry.item, downloaded))) {
           dialog.updateRow(id, 'ok', '已完成');
           pending.delete(id);
@@ -277,7 +277,9 @@ export function bindNativeFulltextMenu(
         if (run.signal.aborted) break;
         // 没有 DOI：直接判失败，不打开浏览器、不占外部名额（中文文献需手动检索）。
         const doi = String(item.getField('DOI') ?? '').trim();
-        if (!doi) {
+        // 中文库自有 DOI（未在 doi.org 注册）无法解析：直接失败，不开浏览器、不占名额。
+        const nativeCnDoi = /^10\.(?:3969|16445|11975|11884|7524|11973|12060|16798|13245)\//i.test(doi);
+        if (!doi || nativeCnDoi) {
           dialog.updateRow(item.id, 'failed', '');
           continue;
         }
