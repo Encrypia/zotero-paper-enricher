@@ -43,164 +43,69 @@ export function bindNativeFulltextMenu(
     }
   };
 
-  /** 取 PathUtils / IOUtils / Services（Zotero 7+ 的 ES module 形式）。 */
-  const loadFsModules = (): {
-    PU: { join(...p: string[]): string; homeDir?: string } | null;
-    IO: { getChildren(p: string): Promise<string[]>; stat(p: string): Promise<{ lastModified?: number }>; readUTF8(p: string): Promise<string> } | null;
-    ENV: { get(name: string): string | null } | null;
-  } => {
-    const g = globalThis as unknown as {
-      PathUtils?: { join(...p: string[]): string; homeDir?: string };
-      IOUtils?: { getChildren(p: string): Promise<string[]>; stat(p: string): Promise<{ lastModified?: number }>; readUTF8(p: string): Promise<string> };
-      Services?: { env?: { get(name: string): string | null } };
-      ChromeUtils?: { importESModule?(url: string): Record<string, unknown> };
-    };
-    const load = (url: string): Record<string, unknown> => {
-      try {
-        return g.ChromeUtils?.importESModule?.(url) ?? {};
-      } catch {
-        return {};
-      }
-    };
-    const puModule = load('resource://gre/modules/PathUtils.sys.mjs');
-    const ioModule = load('resource://gre/modules/IOUtils.sys.mjs');
-    const PU = (g.PathUtils ?? (puModule as { PathUtils?: never }).PathUtils ?? null) as
-      | { join(...p: string[]): string; homeDir?: string }
-      | null;
-    const IO = (g.IOUtils ?? (ioModule as { IOUtils?: never }).IOUtils ?? null) as
-      | { getChildren(p: string): Promise<string[]>; stat(p: string): Promise<{ lastModified?: number }>; readUTF8(p: string): Promise<string> }
-      | null;
-    return { PU, IO, ENV: g.Services?.env ?? null };
-  };
-
-  /** 诊断日志：写 <dataDir>/paper-enricher/cst-trace.log。 */
-  const menuTraceLines: string[] = [];
-  const menuTrace = (message: string): void => {
+  /** 把新导入的条目自动加入当前收藏夹（运行期间生效）。 */
+  const registerCollectionFiler = (): (() => void) => {
     try {
       const api = z as unknown as {
-        DataDirectory?: { dir?: string };
-        PathUtils?: { join(...parts: string[]): string };
-        File?: { putContentsAsync?(path: string, contents: string): Promise<unknown> };
+        getMainWindow?: () => {
+          ZoteroPane?: { getSelectedCollection?: () => unknown };
+        } | null;
+        Notifier?: {
+          registerObserver?: (observer: unknown, types: string[]) => unknown;
+          unregisterObserver?: (observer: unknown) => void;
+        };
+        Items?: {
+          getAsync?: (id: number) => Promise<unknown>;
+          get?: (id: number) => unknown;
+        };
       };
-      const dir = api.DataDirectory?.dir;
-      const put = api.File?.putContentsAsync;
-      if (!dir || !put) return;
-      menuTraceLines.push(`${new Date().toISOString()} ${message}`);
-      while (menuTraceLines.length > 400) menuTraceLines.shift();
-      const join = api.PathUtils?.join ?? ((...parts: string[]) => parts.join('/'));
-      const file = join(dir, 'paper-enricher', 'cst-trace.log');
-      void put.call(api.File, file, menuTraceLines.join('\n')).catch(() => undefined);
-    } catch {
-      // 日志失败不影响流程。
-    }
-  };
+      const selected = api.getMainWindow?.()?.ZoteroPane?.getSelectedCollection?.();
+      const collectionID =
+        selected && typeof selected === 'object'
+          ? (selected as { id?: number }).id ?? null
+          : typeof selected === 'number'
+            ? selected
+            : null;
+      if (!collectionID || !api.Notifier?.registerObserver) return () => {};
 
-  /** 候选下载目录：浏览器配置里的目录 + 常见默认目录。 */
-  const downloadDirs = async (): Promise<string[]> => {
-    try {
-      const { PU, IO, ENV } = loadFsModules();
-      if (!IO) return [];
-      const sep = '\\';
-      const join = PU?.join?.bind(PU) ?? ((...parts: string[]) => parts.filter(Boolean).join(sep));
-      const localAppData = ENV?.get?.('LOCALAPPDATA') ?? '';
-      const userProfile = ENV?.get?.('USERPROFILE') ?? PU?.homeDir ?? '';
-      const dirs: string[] = [];
-      const profiles = [
-        ['Microsoft', 'Edge', 'User Data'],
-        ['Google', 'Chrome', 'User Data'],
-        ['BraveSoftware', 'Brave-Browser', 'User Data'],
-        ['Vivaldi', 'User Data'],
-      ];
-      const roots: string[] = [];
-      for (const parts of profiles) {
-        for (const profile of ['Default', 'Profile 1', 'Profile 2']) {
-          roots.push(join?.(localAppData, ...parts, profile, 'Preferences') ?? '');
-        }
-      }
-      for (const file of roots) {
-        if (!file) continue;
-        try {
-          const raw = await IO.readUTF8(file);
-          const parsed = JSON.parse(raw) as {
-            download?: { default_directory?: string };
-            savefile?: { default_directory?: string };
-          };
-          const dir = parsed.download?.default_directory ?? parsed.savefile?.default_directory;
-          if (dir && !dirs.includes(dir)) dirs.push(dir);
-        } catch {
-          // 浏览器未安装或无权限。
-        }
-      }
-      // 2) 兜底
-      const home = userProfile;
-      for (const name of ['Downloads', '下载']) {
-        const dir = join?.(home, name) ?? '';
-        if (dir && !dirs.includes(dir)) dirs.push(dir);
-      }
-      return dirs;
-    } catch {
-      return [];
-    }
-  };
-
-  /** 最近出现的下载 PDF（mtime 晚于 since）。 */
-  const findNewDownload = async (title: string): Promise<string | null> => {
-    try {
-      const { IO } = loadFsModules();
-      if (!IO) return null;
-      menuTrace(`scan dirs=${JSON.stringify(await downloadDirs())} title=${String(title ?? '').slice(0, 40)}`);
-      const tokens = String(title ?? '')
-        .toLowerCase()
-        .replace(/[^a-z0-9\u4e00-\u9fff]+/g, ' ')
-        .split(' ')
-        .filter((word) => word.length >= 4)
-        .slice(0, 6);
-      let byTitle: { file: string; time: number } | null = null;
-      for (const dir of await downloadDirs()) {
-        try {
-          for (const name of await IO.getChildren(dir)) {
-            if (!/\.pdf$/i.test(name)) continue;
-            const info = await IO.stat(name);
-            const time = info.lastModified ?? 0;
-            const base = String(name).split(/[\\/]/).pop() ?? '';
-            const lower = base.toLowerCase();
-            const hits = tokens.filter((token) => lower.includes(token)).length;
-            // 必须命中标题词，且达到 60%（至少 2 个）才算同一篇。
-            const need = Math.max(2, Math.ceil(tokens.length * 0.6));
-            if (tokens.length > 0 && hits >= need) {
-              if (!byTitle || time > byTitle.time) byTitle = { file: name, time };
+      const observer = {
+        notify: async (_event: string, type: string, ids: number[]) => {
+          if (type !== 'item') return;
+          for (const id of ids) {
+            try {
+              const item = (await api.Items?.getAsync?.(id)) as
+                | {
+                    deleted?: boolean;
+                    isAttachment?: () => boolean;
+                    isRegularItem?: () => boolean;
+                    parentItemID?: number;
+                    addToCollection?: (collectionID: number) => void;
+                  }
+                | null;
+              if (!item || item.deleted) continue;
+              let target = item;
+              if (item.isAttachment?.() && item.parentItemID) {
+                target = ((await api.Items?.getAsync?.(item.parentItemID)) as typeof item) ?? null;
+                if (!target) continue;
+              }
+              if (target.isRegularItem?.() !== true) continue;
+              target.addToCollection?.(collectionID);
+            } catch {
+              // 单个条目失败不影响其它条目。
             }
           }
-        } catch {
-          // 目录不存在时跳过。
-        }
-      }
-      menuTrace(`pick=${byTitle?.file ?? 'none'}`);
-      // 不再回落到“最新下载的 PDF”：宁可漏，不可错挂。
-      return byTitle?.file ?? null;
-    } catch {
-      return null;
-    }
-  };
-
-  /** 把下载的 PDF 挂到条目上。 */
-  const importDownloadedPdf = async (item: RuntimeItem, file: string): Promise<boolean> => {
-    try {
-      const api = z as unknown as {
-        Attachments?: { importFromFile?(options: Record<string, unknown>): Promise<unknown> };
-        File?: { pathToFile?(path: string): unknown };
+        },
       };
-      const target = api.File?.pathToFile?.(file) ?? file;
-      await api.Attachments?.importFromFile?.({
-        file: target,
-        parentItemID: item.id,
-        libraryID: item.libraryID,
-      });
-      menuTrace(`import ok file=${file}`);
-      return true;
-    } catch (error) {
-      menuTrace(`import failed file=${file} error=${String((error as Error)?.message ?? error)}`);
-      return false;
+      api.Notifier.registerObserver(observer, ['item']);
+      return () => {
+        try {
+          api.Notifier?.unregisterObserver?.(observer);
+        } catch {
+          // 注销失败无碍。
+        }
+      };
+    } catch {
+      return () => {};
     }
   };
 
@@ -215,6 +120,7 @@ export function bindNativeFulltextMenu(
     const run = new AbortController();
     controller = run;
     const dialog: ProgressHandle = openProgressWindow(z, '查找全文');
+    const stopFiler = registerCollectionFiler();
     const ctx = context(`paper-enricher-find-file-${Date.now()}`, run.signal);
 
     // 等待外部浏览器的条目：id -> 基线与 ref
@@ -244,11 +150,8 @@ export function bindNativeFulltextMenu(
           continue;
         }
         // 关联下载：浏览器点了下载 PDF 时，从下载目录取最新的那份挂到该条目。
-        const downloaded = await findNewDownload(String(entry.item.getField('title') ?? ''));
-        if (downloaded && (await importDownloadedPdf(entry.item, downloaded))) {
-          dialog.updateRow(id, 'ok', '已完成');
-          pending.delete(id);
-        }
+        // 只依赖 Zotero 导入 + 重复条目插件合并后的 PDF 数量变化。
+
       }
     };
 
@@ -325,6 +228,7 @@ export function bindNativeFulltextMenu(
     try {
       return await active;
     } finally {
+      stopFiler();
       active = undefined;
       controller = undefined;
     }
