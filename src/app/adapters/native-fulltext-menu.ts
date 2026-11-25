@@ -188,56 +188,72 @@ export function bindNativeFulltextMenu(
         }
         const baseline = await countPdfs(item);
         dialog.updateRow(item.id, 'pending', '正在处理');
-        try {
-          // ensure() 内部可能长时间阻塞；给它 15 秒上限，超时按“等待外部”处理。
-          const result = (await Promise.race([
-            ensure(
-              { libraryId: item.libraryID, itemKey: item.key },
-              ctx,
-              { number: index + 1, total: journals.length },
-            ),
-            new Promise((resolve) => setTimeout(() => resolve({ ok: false, pending: true, __timeout: true }), 15000)),
-          ])) as { ok?: boolean; pending?: boolean };
+        // 外部 open 只在这里登记；内部尚未结束的条目不占外部名额。
+        const applyResult = (result: { ok?: boolean; pending?: boolean; externalUrl?: string }): void => {
+          if (run.signal.aborted) return;
           if (result.ok === true) {
             dialog.updateRow(item.id, 'ok', '已完成');
-          } else {
-            // 没拿到 PDF 的条目继续等待；文字按“实际发生在哪里”区分。
-            const externalUrl = (result as { externalUrl?: string }).externalUrl;
-            const label = externalUrl
-              ? '排队等待外部浏览器'
-              : (result as { __timeout?: boolean }).__timeout
-                ? '正在处理'
-                : result.pending === true
-                  ? '已在外部浏览器打开'
-                  : '正在处理';
-            dialog.updateRow(item.id, 'pending', label);
+            externalQueue.finish(String(item.id));
+            pending.delete(item.id);
+            return;
+          }
+          if (result.externalUrl) {
+            dialog.updateRow(item.id, 'pending', '排队等待外部浏览器');
             pending.set(item.id, { item, baseline });
-            if (externalUrl) {
-              queuedExternal.add(item.id);
-              externalQueue.enqueue(String(item.id), () => {
-                try {
-                  const opener = access as InstitutionAccess & { openUrl?: (url: string) => void };
-                  if (!opener.openUrl) throw Error('外部浏览器打开通道不可用');
-                  opener.openUrl(externalUrl);
-                  dialog.updateRow(item.id, 'pending', '已在外部浏览器打开');
-                } catch {
-                  dialog.updateRow(item.id, 'failed', '');
-                  pending.delete(item.id);
-                  externalQueue.finish(String(item.id));
-                }
-              });
-            }
+            queuedExternal.add(item.id);
+            externalQueue.enqueue(String(item.id), () => {
+              try {
+                const opener = access as InstitutionAccess & { openUrl?: (url: string) => void };
+                if (!opener.openUrl) throw Error('外部浏览器打开通道不可用');
+                opener.openUrl(result.externalUrl!);
+                dialog.updateRow(item.id, 'pending', '已在外部浏览器打开');
+              } catch {
+                dialog.updateRow(item.id, 'failed', '');
+                pending.delete(item.id);
+                externalQueue.finish(String(item.id));
+              }
+            });
+            return;
+          }
+          // 真正失败：不占用外部名额。
+          dialog.updateRow(item.id, 'failed', '');
+          pending.delete(item.id);
+        };
+        try {
+          // 内部流程可能很久：15 秒后先推进批次，但任务继续，结束后再回填该行。
+          const ensureCall = ensure(
+            { libraryId: item.libraryID, itemKey: item.key },
+            ctx,
+            { number: index + 1, total: journals.length },
+          ) as Promise<{ ok?: boolean; pending?: boolean; externalUrl?: string }>;
+          const raced = await Promise.race([
+            ensureCall,
+            new Promise((resolve) => setTimeout(() => resolve({ __timeout: true }), 15000)),
+          ]);
+          if ((raced as { __timeout?: boolean }).__timeout) {
+            dialog.updateRow(item.id, 'pending', '正在处理');
+            void ensureCall.then(applyResult).catch(() => {
+              if (!run.signal.aborted) dialog.updateRow(item.id, 'failed', '');
+            });
+          } else {
+            applyResult(raced as { ok?: boolean; pending?: boolean; externalUrl?: string });
           }
         } catch {
           if (!run.signal.aborted) dialog.updateRow(item.id, 'failed', '');
         }
       }
-      // 收尾：继续等未完成的外部条目
+      // 收尾：继续等未完成的外部条目（只能由 PDF 导入或你点取消结束）
       while (pending.size > 0 && !run.signal.aborted) {
         await new Promise((resolve) => setTimeout(resolve, 1500));
         await pollPending();
         const again = dialog.takeCancelled();
-        if (again !== null) { cancelled.add(again); dialog.updateRow(again, 'failed', '已取消'); pending.delete(again); }
+        if (again !== null) {
+          cancelled.add(again);
+          dialog.updateRow(again, 'failed', '已取消');
+          pending.delete(again);
+          externalQueue.finish(String(again));
+          queuedExternal.delete(again);
+        }
       }
       dialog.finish();
       const others = items.filter((item) => !journals.includes(item));
