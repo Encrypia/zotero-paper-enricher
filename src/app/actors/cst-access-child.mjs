@@ -74,8 +74,9 @@ export class PaperEnricherCstChild extends JSWindowActorChild {
    const account=form.querySelector('input[name="j_username" i],input[name="username" i],input[name="userName" i],input[name="loginName" i],input[name="email" i],input[autocomplete="username"],input[type="email"]');
    if(!account)return{status:'unknown_form'};
    setValue(win,account,message.data.account);setValue(win,password,message.data.password);
-   const submit=form.querySelector('button[name="_eventId_proceed"],input[name="_eventId_proceed"]')??form.querySelector('button[type="submit"],input[type="submit"]');
-   form.target='_self';if(submit)submit.click();else if(form.requestSubmit)form.requestSubmit();
+   const submit=form.querySelector('button[name="_eventId_proceed"],input[name="_eventId_proceed"]')??form.querySelector('button[type="submit"],input[type="submit"]')??[...doc.querySelectorAll('button,input[type="button"],a')].find(e=>e.getClientRects().length&&/^(?:登录|登\s*录|log\s*in|sign\s*in)$/i.test(String(e.value??e.textContent??'').trim()));
+   form.target='_self';
+   const later=typeof win.setTimeout==='function'?win.setTimeout.bind(win):setTimeout;if(submit){later(()=>{try{submit.click()}catch{}},60)}else if(form.requestSubmit){form.requestSubmit()}
    return{status:'submitted'};
   }
   if(message.name==='openCstLogin'){

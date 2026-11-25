@@ -38,7 +38,7 @@ test('正式SAML表单识别j_username并保留proceed提交按钮及同窗口�
   class Input {value='';dispatchEvent(){}}
   const account=new Input(),password=new Input();let clicked=false;const submit={name:'_eventId_proceed',click(){clicked=true}};
   const form={target:'_blank',action:'https://passport.escience.cn/idp/profile/SAML2/POST/SSO',querySelector:(selector:string)=>selector.includes('j_username')?account:selector.includes('_eventId_proceed')?submit:null,requestSubmit(){throw Error('Must preserve actual submit button click handlers')}};
-  const field=Object.assign(password,{form}),win:{top?:unknown;HTMLInputElement:typeof Input;Event:unknown}={HTMLInputElement:Input,Event:class{}};win.top=win;
+  const field=Object.assign(password,{form}),win:{top?:unknown;HTMLInputElement:typeof Input;Event:unknown;setTimeout?:(fn:()=>void)=>unknown}={HTMLInputElement:Input,Event:class{},setTimeout:(fn:()=>void)=>{fn();return 1}};win.top=win;
   const actor=new PaperEnricherCstChild();actor.contentWindow=win;actor.document={location:{href:form.action},querySelectorAll:()=>[],querySelector:()=>field};
   assert.deepEqual(await actor.receiveMessage({name:'fillCst',data:{account:'dummy@example.invalid',password:'dummy'}}),{status:'submitted'});assert.equal(account.value,'dummy@example.invalid');assert.equal(password.value,'dummy');assert.equal(form.target,'_self');assert.equal(clicked,true);
  }finally{if(previous===undefined)delete global.JSWindowActorChild;else global.JSWindowActorChild=previous}

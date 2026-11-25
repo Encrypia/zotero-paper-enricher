@@ -417,7 +417,7 @@ export function createCstNativeGateway(z, vault, options = {}) {
                 setViewerVisible(viewer, false);
             const challengeKey = '' + ref.libraryId + '/' + ref.itemKey;
             let alreadyChallenged = challengedOnce.has(challengeKey), showViewer = alreadyChallenged;
-            let page = null, sawIdp = false, loginSubmittedAt = 0, reopenedExpiredSession = false, challengeSince = 0, challengeHits = 0;
+            let page = null, sawIdp = false, loginSubmittedAt = 0, reopenedExpiredSession = false, challengeSince = 0, challengeHits = 0, fillAttempts = 0;
             cstTrace(z, `attempt start item=${ref.itemKey} doi=${doi ?? ''}`);
             try {
                 const it = await z.Items?.getByLibraryAndKeyAsync?.(ref.libraryId, ref.itemKey);
@@ -534,14 +534,21 @@ export function createCstNativeGateway(z, vault, options = {}) {
                         await delay(signal, 500);
                         continue;
                     }
-                    if (secret?.account && secret.password && !loginSubmittedAt) {
-                        const filled = await query('fillCst', { account: secret.account, password: secret.password }, signal);
-                        if (filled?.status === 'submitted') {
-                            loginSubmittedAt = Date.now();
-                            z.debug?.('[paper-enricher] CSTCloud: 已向官方登录页提交凭据');
+                    if (secret?.account && secret.password) {
+                        // 部分登录页要等前端绑定后才接受提交：最多重试 3 次，每次间隔 4 秒。
+                        const retryDue = !loginSubmittedAt || Date.now() - loginSubmittedAt > 4000;
+                        if (retryDue && fillAttempts < 3) {
+                            fillAttempts += 1;
+                            const filled = await query('fillCst', { account: secret.account, password: secret.password }, signal);
+                            if (filled?.status === 'submitted') {
+                                loginSubmittedAt = Date.now();
+                                z.debug?.(`[paper-enricher] CSTCloud: 提交凭据（第 ${fillAttempts} 次）`);
+                            }
+                            else if (step > 5)
+                                return result('paused', '请在弹窗完成机构登录；当前登录表单尚未就绪');
                         }
-                        else if (step > 5)
-                            return result('paused', '请在弹窗完成机构登录；当前登录表单尚未就绪');
+                        else if (fillAttempts >= 3 && Date.now() - loginSubmittedAt > 8000)
+                            return result('paused', '请完成 CSTCloud 机构登录或二次认证，再继续');
                     }
                     else if (!loginSubmittedAt || Date.now() - loginSubmittedAt > 6000)
                         return result('paused', '请完成 CSTCloud 机构登录或二次认证，再继续');
