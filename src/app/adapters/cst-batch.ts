@@ -173,14 +173,9 @@ export function createCstBatch(options) {
                 // 转外部时必须等用户处理：保存成功或点“找不到，跳过”，再继续下一条。
                 if (result.status === 'handoff') {
                     emit({ phase: 'paused', currentLabel: result.label, provider: result.provider, message: result.message });
-                    let outcome = 'skipped';
-                    try {
-                        outcome = void ((gateway as unknown as { waitForHandoff?: (key?: string) => Promise<string> }).waitForHandoff?.(item.itemKey) ?? Promise.resolve('skipped'));
-                    }
-                    catch { }
-                    const message = outcome === 'saved' ? `${result.message}（已确认导入）` : `${result.message}（未找到，已跳过）`;
+                    const message = result.message;
                     emit({ phase: 'idle', message });
-                    return { ok: outcome === 'saved', added: false, message, pending: outcome !== 'saved' };
+                    return { ok: false, added: false, message, pending: true, externalUrl: result.externalUrl };
                 }
                 emit({ phase: 'idle', message: result.message });
                 return { ok: result.status === 'saved' || result.status === 'existing', added: result.status === 'saved', message: result.message, pending: result.status === 'handoff' };

@@ -3,6 +3,7 @@ import type { InstitutionAccess } from '../../ui/institution-access.js';
 import type { RuntimeItem, RuntimeZotero } from '../runtime.js';
 import { isSupportedItemType } from '../item-route.js';
 import { openProgressWindow, type ProgressHandle } from './progress-dialog.js';
+import { ExternalFulltextQueue } from './external-fulltext-queue.js';
 
 /**
  * 条目右键「查找全文」。
@@ -124,18 +125,13 @@ export function bindNativeFulltextMenu(
     const ctx = context(`paper-enricher-find-file-${Date.now()}`, run.signal);
 
     // 等待外部浏览器的条目：id -> 基线与 ref
-    const pending = new Map<number, { item: RuntimeItem; baseline: number; since?: number }>();
+    const pending = new Map<number, { item: RuntimeItem; baseline: number }>();
+    const queuedExternal = new Set<number>();
+    const externalQueue = new ExternalFulltextQueue(3);
     const cancelled = new Set<number>();
 
     const pollPending = async (): Promise<void> => {
       for (const id of [...pending.keys()]) {
-        // 等待上限 90 秒：超时判失败并释放名额。
-        const waited = pending.get(id);
-        if (waited && waited.since && Date.now() - waited.since > 90000) {
-          dialog.updateRow(id, 'failed', '');
-          pending.delete(id);
-          continue;
-        }
         if (cancelled.has(id)) {
           dialog.updateRow(id, 'failed', '已取消');
           pending.delete(id);
@@ -147,6 +143,8 @@ export function bindNativeFulltextMenu(
         if (pdfs > entry.baseline) {
           dialog.updateRow(id, 'ok', '已完成');
           pending.delete(id);
+          externalQueue.finish(String(id));
+          queuedExternal.delete(id);
           continue;
         }
         // 关联下载：浏览器点了下载 PDF 时，从下载目录取最新的那份挂到该条目。
@@ -165,6 +163,8 @@ export function bindNativeFulltextMenu(
           cancelled.add(cancelHit);
           dialog.updateRow(cancelHit, 'failed', '已取消');
           pending.delete(cancelHit);
+          externalQueue.finish(String(cancelHit));
+          queuedExternal.delete(cancelHit);
         }
         if (cancelled.has(item.id)) continue;
         if (dialog.isCancelled()) { run.abort(); break; }
@@ -174,7 +174,7 @@ export function bindNativeFulltextMenu(
           await new Promise((resolve) => setTimeout(resolve, 1000));
           await pollPending();
           const again = dialog.takeCancelled();
-          if (again !== null) { cancelled.add(again); dialog.updateRow(again, 'failed', '已取消'); pending.delete(again); }
+          if (again !== null) { cancelled.add(again); dialog.updateRow(again, 'failed', '已取消'); pending.delete(again); externalQueue.finish(String(again)); queuedExternal.delete(again); }
         }
         if (cancelled.has(item.id)) continue;
         if (run.signal.aborted) break;
@@ -202,13 +202,31 @@ export function bindNativeFulltextMenu(
             dialog.updateRow(item.id, 'ok', '已完成');
           } else {
             // 没拿到 PDF 的条目继续等待；文字按“实际发生在哪里”区分。
-            const label = (result as { __timeout?: boolean }).__timeout
-              ? '已在Zotero窗口打开'
-              : result.pending === true
-                ? '已在外部浏览器打开'
-                : '正在处理';
+            const externalUrl = (result as { externalUrl?: string }).externalUrl;
+            const label = externalUrl
+              ? '排队等待外部浏览器'
+              : (result as { __timeout?: boolean }).__timeout
+                ? '正在处理'
+                : result.pending === true
+                  ? '已在外部浏览器打开'
+                  : '正在处理';
             dialog.updateRow(item.id, 'pending', label);
-            pending.set(item.id, { item, baseline, since: Date.now() });
+            pending.set(item.id, { item, baseline });
+            if (externalUrl) {
+              queuedExternal.add(item.id);
+              externalQueue.enqueue(String(item.id), () => {
+                try {
+                  const opener = access as InstitutionAccess & { openUrl?: (url: string) => void };
+                  if (!opener.openUrl) throw Error('外部浏览器打开通道不可用');
+                  opener.openUrl(externalUrl);
+                  dialog.updateRow(item.id, 'pending', '已在外部浏览器打开');
+                } catch {
+                  dialog.updateRow(item.id, 'failed', '');
+                  pending.delete(item.id);
+                  externalQueue.finish(String(item.id));
+                }
+              });
+            }
           }
         } catch {
           if (!run.signal.aborted) dialog.updateRow(item.id, 'failed', '');
@@ -229,6 +247,7 @@ export function bindNativeFulltextMenu(
       return await active;
     } finally {
       stopFiler();
+      externalQueue.stop();
       active = undefined;
       controller = undefined;
     }
