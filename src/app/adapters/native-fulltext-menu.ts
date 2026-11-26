@@ -111,15 +111,26 @@ export function bindNativeFulltextMenu(
     }
   };
 
-  /** 把 PDF 导入文库（不指定父条目），合并交给重复条目插件。 */
-  const importPdfToLibrary = async (file: string): Promise<boolean> => {
+  /** 把 PDF 导入文库（不指定父条目），合并交给重复条目插件。返回导入的条目（失败为 null）。 */
+  const importPdfToLibrary = async (file: string): Promise<RuntimeItem | null> => {
     try {
       const api = z as unknown as {
         Attachments?: { importFromFile?(options: Record<string, unknown>): Promise<unknown> };
         File?: { pathToFile?(path: string): unknown };
       };
       const target = api.File?.pathToFile?.(file) ?? file;
-      await api.Attachments?.importFromFile?.({ file: target });
+      const created = await api.Attachments?.importFromFile?.({ file: target });
+      return (created as RuntimeItem | undefined) ?? null;
+    } catch { return null; }
+  };
+
+  /** 把已导入的 PDF 条目挂到目标文献下（替代/兜底重复条目插件的合并）。 */
+  const attachToParent = async (attachment: RuntimeItem, parent: RuntimeItem): Promise<boolean> => {
+    try {
+      const item = attachment as RuntimeItem & { parentID?: number; saveTx?(): Promise<unknown>; save?(): Promise<unknown> };
+      item.parentID = parent.id;
+      if (item.saveTx) await item.saveTx();
+      else if (item.save) await item.save();
       return true;
     } catch { return false; }
   };
@@ -163,6 +174,7 @@ export function bindNativeFulltextMenu(
     const externalQueue = new ExternalFulltextQueue(3);
     const cancelled = new Set<number>();
     const importedFiles = new Set<string>();
+    const importedAttachments = new Map<number, { attachment: RuntimeItem; at: number }>();
 
     const pollPending = async (): Promise<void> => {
       for (const id of [...pending.keys()]) {
@@ -181,13 +193,32 @@ export function bindNativeFulltextMenu(
           queuedExternal.delete(id);
           continue;
         }
-        // 下载文件：只负责“导入文库”，合并交给重复条目插件；同一文件只导入一次。
-        if (downloadEnabled) {
+        // 下载文件：先导入文库；若重复条目插件没合并，再把附件挂到本条（确定性归属）。
+        if (downloadEnabled && downloadDir) {
           const found = await findNewPdf(downloadDir, entry.since ?? 0, String(entry.item.getField('title') ?? ''));
           if (found && !importedFiles.has(found.file)) {
             importedFiles.add(found.file);
             dialog.updateRow(id, 'pending', '已导入文库，等待合并…');
-            await importPdfToLibrary(found.file);
+            const created = await importPdfToLibrary(found.file);
+            if (created) {
+              importedAttachments.set(id, { attachment: created, at: Date.now() });
+            }
+          }
+        } else if (downloadEnabled && !downloadDir) {
+          dialog.updateRow(id, 'pending', '未设置浏览器下载目录');
+        } else if (entry.since && Date.now() - entry.since > 20000 && !importedFiles.size) {
+          dialog.updateRow(id, 'pending', '等待下载的 PDF（可点取消）');
+        }
+        // 兜底：导入 15 秒仍没合并 → 直接把附件挂到该条目。
+        const imported = importedAttachments.get(id);
+        if (imported && Date.now() - imported.at > 15000) {
+          const attached = await attachToParent(imported.attachment, entry.item);
+          importedAttachments.delete(id);
+          if (attached) {
+            dialog.updateRow(id, 'ok', '已完成');
+            pending.delete(id);
+            externalQueue.finish(String(id));
+            queuedExternal.delete(id);
           }
         }
 
