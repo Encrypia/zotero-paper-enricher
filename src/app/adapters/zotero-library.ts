@@ -15,6 +15,7 @@ import type {
   ZoteroItemRecord,
 } from '../../modules/storage/index.js';
 import type { RuntimeCollection, RuntimeItem, RuntimeZotero } from '../runtime.js';
+import { normalizeNewItem, normalizeCreators as normalizeCreatorsForZotero } from './zotero-item-normalize.js';
 
 /**
  * 读取的字段集合。
@@ -195,17 +196,7 @@ export function createZoteroLibraryGateway(zotero: RuntimeZotero): ZoteroGateway
       if (!item) throw new Error(`条目不存在：${itemRefKey(ref) ?? ''}`);
       if (!item.setCreators) throw new Error('当前 Zotero 不支持写入作者');
       // Zotero 不允许同一条目同时给 name 与 firstName/lastName：按有无 name 二选一。
-      const normalized = creators.map((creator) => {
-        const name = 'name' in creator ? creator.name?.trim() : null;
-        const base = { creatorType: creator.creatorType ?? 'author' };
-        if (name) return { ...base, name };
-        return {
-          ...base,
-          firstName: creator.firstName?.trim() ?? '',
-          lastName: creator.lastName?.trim() ?? '',
-        };
-      });
-      item.setCreators(normalized);
+      item.setCreators(normalizeCreatorsForZotero(creators));
       await save(item);
     },
 
@@ -257,16 +248,15 @@ export function createZoteroLibraryGateway(zotero: RuntimeZotero): ZoteroGateway
     async createItem(input: NewZoteroItem) {
       const ctor = zotero.Item;
       if (!ctor) throw new Error('Zotero.Item 构造器不可用');
-      const item = new ctor(input.itemType);
-      item.libraryID = input.libraryId;
-      for (const [field, value] of Object.entries(input.fields)) {
-        if (value === null || value === undefined) continue;
-        item.setField(field, value);
-      }
-      if (input.creators?.length && item.setCreators) item.setCreators([...input.creators]);
-      for (const tag of input.tags ?? []) item.addTag(tag);
-      for (const key of input.collections ?? []) {
-        const collection = await collectionsApi.getByLibraryAndKeyAsync(input.libraryId, key);
+      // 统一按 Zotero 原生条目结构规范化：字段需属于该类型、作者二选一、空值丢弃。
+      const normalized = normalizeNewItem(zotero as unknown as { ItemFields?: { isValidForType?(f: string, t: string): boolean } }, input);
+      const item = new ctor(normalized.itemType);
+      item.libraryID = normalized.libraryId;
+      for (const [field, value] of Object.entries(normalized.fields)) item.setField(field, value);
+      if (normalized.creators.length && item.setCreators) item.setCreators(normalized.creators);
+      for (const tag of normalized.tags) item.addTag(tag);
+      for (const key of normalized.collections) {
+        const collection = await collectionsApi.getByLibraryAndKeyAsync(normalized.libraryId, key);
         if (collection && item.addToCollection) item.addToCollection(collection.id);
       }
       await save(item);

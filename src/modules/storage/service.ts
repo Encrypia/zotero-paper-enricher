@@ -290,7 +290,7 @@ function creatorsFromAuthors(authors: readonly string[]): Array<{
   creatorType: string;
 }> {
   return authors.map((author) => {
-    const trimmed = author.trim();
+    const trimmed = String(author ?? '').trim();
     if (trimmed.includes(',')) {
       const [last, first] = trimmed.split(',');
       return {
