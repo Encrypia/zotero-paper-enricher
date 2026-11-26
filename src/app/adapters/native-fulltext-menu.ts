@@ -111,15 +111,15 @@ export function bindNativeFulltextMenu(
     }
   };
 
-  /** 用 Zotero 自己的导入 API 把 PDF 挂到条目。 */
-  const importPdfToItem = async (item: RuntimeItem, file: string): Promise<boolean> => {
+  /** 把 PDF 导入文库（不指定父条目），合并交给重复条目插件。 */
+  const importPdfToLibrary = async (file: string): Promise<boolean> => {
     try {
       const api = z as unknown as {
         Attachments?: { importFromFile?(options: Record<string, unknown>): Promise<unknown> };
         File?: { pathToFile?(path: string): unknown };
       };
       const target = api.File?.pathToFile?.(file) ?? file;
-      await api.Attachments?.importFromFile?.({ file: target, parentItemID: item.id, libraryID: item.libraryID });
+      await api.Attachments?.importFromFile?.({ file: target });
       return true;
     } catch { return false; }
   };
@@ -150,6 +150,7 @@ export function bindNativeFulltextMenu(
     const queuedExternal = new Set<number>();
     const externalQueue = new ExternalFulltextQueue(3);
     const cancelled = new Set<number>();
+    const importedFiles = new Set<string>();
 
     const pollPending = async (): Promise<void> => {
       for (const id of [...pending.keys()]) {
@@ -168,14 +169,13 @@ export function bindNativeFulltextMenu(
           queuedExternal.delete(id);
           continue;
         }
-        // 下载文件：只有“当前仅此一条在等”时归属才明确，才自动挂接。
-        if (pending.size === 1 && downloadEnabled) {
+        // 下载文件：只负责“导入文库”，合并交给重复条目插件；同一文件只导入一次。
+        if (downloadEnabled) {
           const found = await findNewPdf(downloadDir, entry.since ?? 0, String(entry.item.getField('title') ?? ''));
-          if (found && (await importPdfToItem(entry.item, found.file))) {
-            dialog.updateRow(id, 'ok', '已完成');
-            pending.delete(id);
-            externalQueue.finish(String(id));
-            queuedExternal.delete(id);
+          if (found && !importedFiles.has(found.file)) {
+            importedFiles.add(found.file);
+            dialog.updateRow(id, 'pending', '已导入文库，等待合并…');
+            await importPdfToLibrary(found.file);
           }
         }
 
