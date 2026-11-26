@@ -85,6 +85,7 @@ export function bindNativeFulltextMenu(
                   }
                 | null;
               if (!item || item.deleted) continue;
+              if (stagingIds.has(id)) continue;
               let target = item;
               if (item.isAttachment?.() && item.parentItemID) {
                 target = ((await api.Items?.getAsync?.(item.parentItemID)) as typeof item) ?? null;
@@ -111,6 +112,43 @@ export function bindNativeFulltextMenu(
     }
   };
 
+  /** 临时下载未合并的 PDF 放这里，避免混进正在处理的收藏夹。 */
+  const STAGING_COLLECTION_NAME = '全文待合并';
+  /** 最近由本插件导入、尚未合并的条目：这些条目不要再被归档到当前收藏夹。 */
+  const stagingIds = new Set<number>();
+
+  /** 找到或创建「全文待合并」收藏夹；失败返回 null。 */
+  const ensureStagingCollection = async (libraryId: number): Promise<number | null> => {
+    try {
+      const api = z as unknown as {
+        Collections?: {
+          getByLibrary?(libraryId: number, recursive?: boolean): Promise<Array<{ id: number; name?: string }>> | Array<{ id: number; name?: string }>;
+        };
+        Collection?: new () => {
+          libraryID?: number;
+          name?: string;
+          id?: number;
+          saveTx?(): Promise<unknown>;
+          save?(): Promise<unknown>;
+        };
+      };
+      const existing = (await api.Collections?.getByLibrary?.(libraryId, true)) ?? [];
+      for (const collection of existing) {
+        if (String(collection.name ?? '').trim() === STAGING_COLLECTION_NAME) return collection.id;
+      }
+      const Ctor = api.Collection;
+      if (!Ctor) return null;
+      const created = new Ctor();
+      created.libraryID = libraryId;
+      created.name = STAGING_COLLECTION_NAME;
+      if (created.saveTx) await created.saveTx();
+      else if (created.save) await created.save();
+      return typeof created.id === 'number' ? created.id : null;
+    } catch {
+      return null;
+    }
+  };
+
   /** 把 PDF 导入文库（不指定父条目），合并交给重复条目插件。返回导入的条目（失败为 null）。 */
   const importPdfToLibrary = async (file: string): Promise<RuntimeItem | null> => {
     try {
@@ -119,8 +157,17 @@ export function bindNativeFulltextMenu(
         File?: { pathToFile?(path: string): unknown };
       };
       const target = api.File?.pathToFile?.(file) ?? file;
-      const created = await api.Attachments?.importFromFile?.({ file: target });
-      return (created as RuntimeItem | undefined) ?? null;
+      const created = (await api.Attachments?.importFromFile?.({ file: target })) as RuntimeItem | undefined;
+      if (!created) return null;
+      stagingIds.add(created.id);
+      // 放进专属收藏夹「全文待合并」，不进入当前工作收藏夹。
+      try {
+        const stagingId = await ensureStagingCollection(created.libraryID ?? 1);
+        if (stagingId) await created.addToCollection?.(stagingId);
+      } catch {
+        // 归档失败不影响导入本身。
+      }
+      return created;
     } catch { return null; }
   };
 
