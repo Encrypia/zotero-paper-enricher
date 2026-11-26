@@ -124,15 +124,26 @@ export function bindNativeFulltextMenu(
     } catch { return null; }
   };
 
-  /** 把已导入的 PDF 条目挂到目标文献下（替代/兜底重复条目插件的合并）。 */
-  const attachToParent = async (attachment: RuntimeItem, parent: RuntimeItem): Promise<boolean> => {
+  /**
+   * 尽力让 Zotero 从 PDF 里识别元数据（等价于界面上的“抓取 PDF 元数据”）。
+   * 只调用 Zotero 自己的识别器；不可用就跳过，绝不由插件猜测归属。
+   */
+  const recognizePdfMetadata = async (item: RuntimeItem): Promise<void> => {
     try {
-      const item = attachment as RuntimeItem & { parentID?: number; saveTx?(): Promise<unknown>; save?(): Promise<unknown> };
-      item.parentID = parent.id;
-      if (item.saveTx) await item.saveTx();
-      else if (item.save) await item.save();
-      return true;
-    } catch { return false; }
+      const api = z as unknown as {
+        RecognizeDocument?: { recognizeItems?(items: RuntimeItem[]): Promise<unknown> };
+        Attachments?: { recognizeDocument?(items: RuntimeItem[]): Promise<unknown> };
+      };
+      if (typeof api.RecognizeDocument?.recognizeItems === 'function') {
+        await api.RecognizeDocument.recognizeItems([item]);
+        return;
+      }
+      if (typeof api.Attachments?.recognizeDocument === 'function') {
+        await api.Attachments.recognizeDocument([item]);
+      }
+    } catch {
+      // 识别失败不影响导入结果。
+    }
   };
 
   const wrapped = async function (this: unknown, items: RuntimeItem[], options?: unknown): Promise<unknown> {
@@ -174,7 +185,6 @@ export function bindNativeFulltextMenu(
     const externalQueue = new ExternalFulltextQueue(3);
     const cancelled = new Set<number>();
     const importedFiles = new Set<string>();
-    const importedAttachments = new Map<number, { attachment: RuntimeItem; at: number }>();
 
     const pollPending = async (): Promise<void> => {
       for (const id of [...pending.keys()]) {
@@ -198,28 +208,15 @@ export function bindNativeFulltextMenu(
           const found = await findNewPdf(downloadDir, entry.since ?? 0, String(entry.item.getField('title') ?? ''));
           if (found && !importedFiles.has(found.file)) {
             importedFiles.add(found.file);
-            dialog.updateRow(id, 'pending', '已导入文库，等待合并…');
+            dialog.updateRow(id, 'pending', '已导入文库，等待合并（可取消）');
             const created = await importPdfToLibrary(found.file);
-            if (created) {
-              importedAttachments.set(id, { attachment: created, at: Date.now() });
-            }
+            // 让 Zotero 自己从 PDF 里识别元数据（DOI/标题），重复条目插件才可能合并。
+            if (created) await recognizePdfMetadata(created);
           }
         } else if (downloadEnabled && !downloadDir) {
           dialog.updateRow(id, 'pending', '未设置浏览器下载目录');
         } else if (entry.since && Date.now() - entry.since > 20000 && !importedFiles.size) {
           dialog.updateRow(id, 'pending', '等待下载的 PDF（可点取消）');
-        }
-        // 兜底：导入 15 秒仍没合并 → 直接把附件挂到该条目。
-        const imported = importedAttachments.get(id);
-        if (imported && Date.now() - imported.at > 15000) {
-          const attached = await attachToParent(imported.attachment, entry.item);
-          importedAttachments.delete(id);
-          if (attached) {
-            dialog.updateRow(id, 'ok', '已完成');
-            pending.delete(id);
-            externalQueue.finish(String(id));
-            queuedExternal.delete(id);
-          }
         }
 
       }
