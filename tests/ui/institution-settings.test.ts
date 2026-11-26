@@ -13,7 +13,7 @@ test('机构设置只保留选择、账号、密码、保存、验证、认证�
  const cst=createCstBatch({prefs,vault,gateway:{async attempt(){throw Error('Settings must not download')},openVerification(){},dispose(){},async testAuthentication(){tests++;return message}},selected:()=>[],currentCollection:()=>null,list:async()=>[]});
  const access=createInstitutionAccess(prefs,createFakeZotero(),cst as unknown as Parameters<typeof createInstitutionAccess>[2]),doc=new FakeDocument();const host=institutionSettings(doc as unknown as DomDocument,access) as unknown as FakeElement;
  // 按钮由「文字 + 状态图标 span」组成：比较按钮文字时把图标那种窄字符去掉。
- assert.deepEqual(host.findAll(n=>n.tag==='button').map(n=>n.textContent.replace(/\s*[?√×!]+$/u,'')),['保存','验证']);assert.equal(host.findAll(n=>n.getAttribute('type')==='checkbox').length,0);assert.equal(host.findAll(n=>n.tag==='progress').length,0);
+ assert.deepEqual(host.findAll(n=>n.tag==='button').map(n=>n.textContent.replace(/\s*[?√×!]+$/u,'')),['保存','验证','获取']);const checkboxes=host.findAll(n=>n.getAttribute('type')==='checkbox');assert.equal(checkboxes.length,1,'只应有“开启浏览器下载PDF检测”一个复选框');assert.equal(checkboxes[0]!.getAttribute('aria-label'),'开启浏览器下载PDF检测');assert.equal(host.findAll(n=>n.tag==='progress').length,0);
  const select=host.findAll(n=>n.tag==='select')[0]!;select.value='cstcloud';select.fire('change');
  const account=host.findAll(n=>n.getAttribute('aria-label')==='机构账号')[0]!,password=host.findAll(n=>n.getAttribute('aria-label')==='机构密码')[0]!;
  const save=host.buttonByText('保存')!,check=host.buttonByText('验证')!;

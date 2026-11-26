@@ -48,6 +48,30 @@ export function institutionSettings(doc:DomDocument,access:InstitutionAccess):Do
  grid.append(provider,account,save,status,password,test);
 
  host.append(grid);
+ // CSTCloud 块下方：浏览器下载 PDF 检测（开关 / 目录 / 获取）
+ const downloadRow=createElement(doc,'div',{className:'download-detect-row'});
+ downloadRow.setAttribute('id','download-detect-row');
+ downloadRow.setAttribute('style','display:flex;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap');
+ const downloadToggle=createElement(doc,'input',{ariaLabel:'开启浏览器下载PDF检测'});
+ downloadToggle.setAttribute('type','checkbox');
+ const downloadLabel=createElement(doc,'label',{text:'开启浏览器下载PDF检测'});
+ downloadLabel.setAttribute('style','display:inline-flex;align-items:center;gap:6px;cursor:pointer');
+ downloadLabel.append(downloadToggle);
+ const downloadDirText=createElement(doc,'span',{ariaLabel:'浏览器下载目录'});
+ downloadDirText.setAttribute('style','color:GrayText;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:32em');
+ const downloadRefresh=createElement(doc,'button',{text:'获取'});
+ const renderDownload=()=>{
+  const state=access.cst?.downloadState?.()??{enabled:true,dir:''};
+  downloadToggle.checked=state.enabled;
+  downloadDirText.textContent=`目录：${state.dir||'未获取'}`;
+  downloadDirText.setAttribute('title',state.dir||'未获取');
+  downloadDirText.setAttribute('aria-label',`浏览器下载目录：${state.dir||'未获取'}`);
+ };
+ downloadToggle.addEventListener('change',()=>{try{access.cst?.setDownloadEnabled?.(downloadToggle.checked===true)}catch{}renderDownload()});
+ downloadRefresh.addEventListener('click',()=>{downloadRefresh.disabled=true;downloadDirText.textContent='目录：正在获取…';
+  void Promise.resolve(access.cst?.refreshDownloadDir?.()).then(dir=>{if(dir)downloadDirText.textContent=`目录：${dir}`;else downloadDirText.textContent='目录：未找到';renderDownload()}).catch(()=>{downloadDirText.textContent='目录：获取失败'}).finally(()=>{downloadRefresh.disabled=false})});
+ downloadRow.append(downloadLabel,downloadDirText,downloadRefresh);
+ host.append(downloadRow);
 
  /** 只显示一行摘要；完整内容放 title，鼠标悬停可看。 */
  const showStatus=(summary:string,detail?:string)=>{status.textContent=summary;status.setAttribute('title',detail??summary)};
