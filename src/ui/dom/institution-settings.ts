@@ -119,12 +119,19 @@ const sync=()=>{
  test.addEventListener('click',()=>{if(!access.cst||test.disabled)return;const current=revision;pending=true;test.disabled=true;mark(test,testMark,'unknown');status.textContent='正在认证';void access.cst.testAuthentication((text)=>{try{showStatus(text,text)}catch{}}).then(async message=>{if(current!==revision)return;showStatus(message,message);
    const pass=message.startsWith('机构认证通过');
    try{access.cst?.saveVerifyState?.({hash:credentialFingerprint(account.value,password.value),result:pass?'success':'failure',at:new Date().toISOString()})}catch{}
-   // 验证通过后紧接着跑出版商测试（合并入口），失败则不测。
-   if(message.startsWith('机构认证通过')){
-    try{status.textContent='认证通过，正在测试出版商…';const probe=await access.cst?.probePublishers((text)=>{try{showStatus(text,text)}catch{}});
-     if(probe){access.cst?.savePublisherProbe?.({at:new Date().toISOString(),blocked:probe.blocked,message:probe.message});
-      showStatus(`认证通过；${probe.blocked.length} 个出版商需外部打开`,probe.message.split('；').join('\n'))}}
-    catch(e){showStatus(`认证通过；出版商测试失败：${(e as Error).message}`)}
-   }mark(test,testMark,message.startsWith('机构认证通过')?'success':/验证码|待完成|请完成|需完成/.test(message)?'unknown':'failure')}).catch(e=>{if(current!==revision)return;mark(test,testMark,'failure');status.textContent=(e as Error).message}).finally(()=>{pending=false;test.disabled=!access.cst?.credentialStatus().saved||provider.value!=='cstcloud'||dirty})});
+   // 不论会话是否有效都扫描全部出版社：有开放获取的出版社仍可后台获取。
+   try{
+    const prefix=message.startsWith('机构认证通过')?'认证通过':'会话无效';
+    status.textContent=`${prefix}，正在测试出版社…`;
+    const probe=await access.cst?.probePublishers((text)=>{try{showStatus(text,text)}catch{}});
+    if(probe){
+     access.cst?.savePublisherProbe?.({at:new Date().toISOString(),blocked:probe.blocked,message:probe.message});
+     const blockedCount=probe.blocked.length;
+     const total=blockedCount+Math.max(0,(probe.message.match(/✓/g)??[]).length);
+     showStatus(`${prefix}；${total-blockedCount} 个可后台获取，${blockedCount} 个需外部浏览器`,probe.message.split('；').join('\n'));
+    }
+   }
+   catch(e){showStatus(`出版商测试失败：${(e as Error).message}`)}
+   mark(test,testMark,message.startsWith('机构认证通过')?'success':/验证码|待完成|请完成|需完成/.test(message)?'unknown':'failure')}).catch(e=>{if(current!==revision)return;mark(test,testMark,'failure');status.textContent=(e as Error).message}).finally(()=>{pending=false;test.disabled=!access.cst?.credentialStatus().saved||provider.value!=='cstcloud'||dirty})});
  renderDownload();sync();return host;
 }
