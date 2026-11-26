@@ -453,6 +453,56 @@ export function createAgentCollectionWritePort(options: AgentCatalogOptions): Ag
     }
   };
 
+  /**
+   * 交给 Zotero 自己把 DOI 转成条目（等价于 Add Item by Identifier）。
+   * 成功返回条目引用；不可用或失败返回 null，由调用方回退。
+   */
+  const addByIdentifierViaZotero = async (
+    doi: string,
+    libraryId: number,
+    collectionKeys: readonly string[],
+  ): Promise<ItemRef | null> => {
+    const api = zotero as unknown as {
+      Translate?: { Search?: new () => unknown };
+      Collections?: { getByLibraryAndKeyAsync?(lib: number, key: string): Promise<{ id?: number } | null> };
+    };
+    const SearchCtor = api.Translate?.Search;
+    if (typeof SearchCtor !== 'function') return null;
+    try {
+      const search = new SearchCtor() as {
+        setIdentifier?(value: Record<string, string>): void;
+        setLibraryID?(id: number): void;
+        getTranslators?(): Promise<unknown[]>;
+        setTranslator?(translators: unknown[]): void;
+        translate?(options: Record<string, unknown>): Promise<Array<{ libraryID?: number; key?: string }>>;
+      };
+      search.setIdentifier?.({ DOI: doi });
+      search.setLibraryID?.(libraryId);
+      const translators = (await search.getTranslators?.()) ?? [];
+      if (!translators.length) return null;
+      search.setTranslator?.(translators);
+      const collectionIDs: number[] = [];
+      for (const key of collectionKeys) {
+        try {
+          const collection = await api.Collections?.getByLibraryAndKeyAsync?.(libraryId, key);
+          if (collection?.id) collectionIDs.push(collection.id);
+        } catch {
+          // 收藏夹解析失败只影响归档。
+        }
+      }
+      const items = (await search.translate?.({
+        libraryID: libraryId,
+        collections: collectionIDs,
+        saveOptions: { forceType: false },
+      })) ?? [];
+      const created = items.find((item) => typeof item?.key === 'string' && item.key);
+      if (!created?.key) return null;
+      return { libraryId: created.libraryID ?? libraryId, itemKey: String(created.key) };
+    } catch {
+      return null;
+    }
+  };
+
   return {
     async add(request: AgentCollectionAddRequest, ctx) {
       if (request.item) {
@@ -465,8 +515,23 @@ export function createAgentCollectionWritePort(options: AgentCatalogOptions): Ag
           createProviderError({ provider: 'agent', message: 'item、doi、title 至少要提供一项' }),
         );
       }
-      // 仅题名不得自动入库：storage 会以 denied 拒绝，这里如实转述，不伪造成功。
-      // 有 DOI 时先解析书目，避免建出期刊/年份/作者全空的瘦条目。
+      // 有 DOI 时优先让 Zotero 自己建条目（Add Item by Identifier），
+      // 字段/作者/期刊/年份等结构由官方翻译器保证，避免插件手拼导致的残缺条目。
+      if (doi) {
+        const libraryId = request.target?.libraryId ?? 1;
+        const created = await addByIdentifierViaZotero(
+          doi,
+          libraryId,
+          request.target?.collectionKey ? [request.target.collectionKey] : [],
+        );
+        if (created) {
+          return succeeded(
+            { status: 'created', item: created, reason: null, undoToken: null },
+            provenance(ctx, 'add-item-by-identifier'),
+          );
+        }
+      }
+      // 回退：Zotero 不支持或翻译器失败时，走插件自己的书目解析与建条目。
       const identity = await enrichIdentity(doi, request.title, ctx);
       const result = await services.storage.addItemFromIdentity(identity, request.target, ctx);
       return mapOutcome(result);

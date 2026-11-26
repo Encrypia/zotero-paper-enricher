@@ -64,6 +64,16 @@ export interface ZoteroWriter {
   replaceTags(ref: ItemRef, tags: readonly string[]): Promise<void>;
   removeTag(ref: ItemRef, tag: string): Promise<void>;
   createItem(item: NewZoteroItem): Promise<ItemRef>;
+  /**
+   * 交给 Zotero 原生“按标识符添加”（Add Item by Identifier）创建条目。
+   * 返回新建的条目；Zotero 不支持或翻译器失败时返回空数组，由调用方回退。
+   */
+  createItemsByIdentifier?(
+    identifier: Record<string, string>,
+    libraryId: number,
+    collectionKeys?: readonly string[],
+  ): Promise<ItemRef[]>;
+
   addToCollection(ref: ItemRef, target: CollectionRef): Promise<void>;
   removeFromCollection(ref: ItemRef, target: CollectionRef): Promise<void>;
   deleteItem(ref: ItemRef): Promise<void>;

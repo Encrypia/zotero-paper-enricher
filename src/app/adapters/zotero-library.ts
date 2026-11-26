@@ -245,6 +245,54 @@ export function createZoteroLibraryGateway(zotero: RuntimeZotero): ZoteroGateway
       });}catch(error){pdf.parentID=oldParent;throw error;}
     },
 
+    /**
+     * 走 Zotero 原生“按标识符添加”管线建条目。
+     *
+     * 这样字段、作者、期刊、年份等全部由 Zotero 的官方翻译器完成，
+     * 避免插件自己拼元数据时出现「只有作者、没有题名」这类结构性问题。
+     */
+    async createItemsByIdentifier(identifier, libraryId, collectionKeys = []) {
+      const api = zotero as unknown as {
+        Translate?: { Search?: new () => unknown };
+        Collections?: { getByLibraryAndKeyAsync?(lib: number, key: string): Promise<{ id?: number } | null> };
+      };
+      const SearchCtor = api.Translate?.Search;
+      if (typeof SearchCtor !== 'function') return [];
+      try {
+        const search = new SearchCtor() as {
+          setIdentifier?(value: Record<string, string>): void;
+          setLibraryID?(id: number): void;
+          getTranslators?(): Promise<unknown[]>;
+          setTranslator?(translators: unknown[]): void;
+          translate?(options: Record<string, unknown>): Promise<Array<{ libraryID?: number; key?: string }>>;
+        };
+        search.setIdentifier?.(identifier);
+        search.setLibraryID?.(libraryId);
+        const translators = (await search.getTranslators?.()) ?? [];
+        if (!translators.length) return [];
+        search.setTranslator?.(translators);
+        const collectionIDs: number[] = [];
+        for (const key of collectionKeys) {
+          try {
+            const collection = await api.Collections?.getByLibraryAndKeyAsync?.(libraryId, key);
+            if (collection?.id) collectionIDs.push(collection.id);
+          } catch {
+            // 收藏夹解析失败只影响归档，不影响建条目。
+          }
+        }
+        const items = (await search.translate?.({
+          libraryID: libraryId,
+          collections: collectionIDs,
+          saveOptions: { forceType: false },
+        })) ?? [];
+        return items
+          .filter((item) => typeof item?.key === 'string' && item.key)
+          .map((item) => ({ libraryId: item.libraryID ?? libraryId, itemKey: String(item.key) }));
+      } catch {
+        return [];
+      }
+    },
+
     async createItem(input: NewZoteroItem) {
       const ctor = zotero.Item;
       if (!ctor) throw new Error('Zotero.Item 构造器不可用');
