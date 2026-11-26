@@ -9,6 +9,7 @@ export const STAGING_SEARCH_NAME = '全文待合并';
 
 interface SearchLike {
   id?: number;
+  libraryID?: number;
   name?: string;
   saveTx?(): Promise<unknown>;
   save?(): Promise<unknown>;
@@ -36,20 +37,66 @@ export function findStagingSearch(searches: readonly SearchLike[] | undefined): 
  * 确保「全文待合并」保存检索存在；已在则返回其 id。
  * 返回 null 表示当前 Zotero 不支持（不阻断导入）。
  */
-export async function ensureStagingSearch(zotero: unknown, libraryId: number): Promise<number | null> {
+export interface StagingSearchResult {
+  id: number | null;
+  /** 失败原因（成功为空串），写入 Zotero 调试输出便于定位。 */
+  error: string;
+}
+
+export async function ensureStagingSearchDetailed(
+  zotero: unknown,
+  libraryId: number,
+): Promise<StagingSearchResult> {
   const api = zotero as StagingApi;
   try {
     const existing = findStagingSearch(await api.Searches?.getByLibrary?.(libraryId));
-    if (existing) return typeof existing.id === 'number' ? existing.id : null;
+    if (existing) return { id: typeof existing.id === 'number' ? existing.id : null, error: '' };
 
     const Ctor = api.Search;
-    if (!Ctor) return null;
-    const search = new Ctor(libraryId);
+    if (!Ctor) return { id: null, error: 'Zotero.Search 构造器不可用' };
+    const search = new Ctor();
+    try {
+      (search as { libraryID?: number }).libraryID = libraryId;
+    } catch {
+      // 某些版本构造时已绑定文库。
+    }
     search.setName?.(STAGING_SEARCH_NAME);
     search.addCondition?.('tag', 'is', STAGING_TAG);
     if (search.saveTx) await search.saveTx();
     else if (search.save) await search.save();
-    return typeof search.id === 'number' ? search.id : null;
+    if (typeof search.id !== 'number') return { id: null, error: '保存检索后没有返回 id' };
+    return { id: search.id, error: '' };
+  } catch (error) {
+    return { id: null, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** 兼容旧调用：只返回 id。 */
+export async function ensureStagingSearch(zotero: unknown, libraryId: number): Promise<number | null> {
+  return (await ensureStagingSearchDetailed(zotero, libraryId)).id;
+}
+
+/** 兜底：保存检索不可用时，创建普通收藏夹并返回 id。 */
+export async function ensureStagingCollectionFallback(zotero: unknown, libraryId: number): Promise<number | null> {
+  try {
+    const api = zotero as {
+      Collections?: {
+        getByLibrary?(libraryId: number, recursive?: boolean): Promise<Array<{ id: number; name?: string }>> | Array<{ id: number; name?: string }>;
+      };
+      Collection?: new () => { libraryID?: number; name?: string; id?: number; saveTx?(): Promise<unknown>; save?(): Promise<unknown> };
+    };
+    const existing = (await api.Collections?.getByLibrary?.(libraryId, true)) ?? [];
+    for (const collection of existing) {
+      if (String(collection.name ?? '').trim() === STAGING_SEARCH_NAME) return collection.id;
+    }
+    const Ctor = api.Collection;
+    if (!Ctor) return null;
+    const created = new Ctor();
+    created.libraryID = libraryId;
+    created.name = STAGING_SEARCH_NAME;
+    if (created.saveTx) await created.saveTx();
+    else if (created.save) await created.save();
+    return typeof created.id === 'number' ? created.id : null;
   } catch {
     return null;
   }
