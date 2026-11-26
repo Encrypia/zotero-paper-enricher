@@ -42,6 +42,7 @@ function render(): void {
     const line = doc.createElement('div');
     line.className = `row${row.status !== 'pending' || row.cancel ? ' done' : ''}`;
     line.setAttribute('data-state', row.status);
+    line.setAttribute('data-row-id', String(row.id));
     const label = doc.createElement('span');
     label.className = 'label';
     label.textContent = row.label;
@@ -77,7 +78,11 @@ function render(): void {
   const done = state.rows.filter((row) => row.status !== 'pending').length;
   const total = state.rows.length;
   const stateNode = el('state');
-  if (stateNode) stateNode.textContent = state.cancelled ? '已取消' : `正在处理 ${done}/${total}`;
+  if (stateNode) {
+    stateNode.textContent = state.cancelled ? '已取消' : `正在处理 ${done}/${total}`;
+    stateNode.setAttribute('title', '点击跳到最上面的正在处理条目');
+    stateNode.setAttribute('style', 'cursor:pointer;text-decoration:underline dotted');
+  }
   const bar = el('bar');
   if (bar && total) bar.setAttribute('style', `width:${Math.round((done / total) * 100)}%`);
   const closeBtn = el('close') as (DomElement & { disabled?: boolean }) | null;
@@ -85,6 +90,28 @@ function render(): void {
   const cancelAll = el('cancel-all') as (DomElement & { disabled?: boolean }) | null;
   if (cancelAll) cancelAll.disabled = state.done;
 }
+
+el('state')?.addEventListener('click', () => {
+  const rows = (list?.querySelectorAll?.('.row') ?? []) as unknown as ArrayLike<DomElement>;
+  for (let index = 0; index < rows.length; index += 1) {
+    const node = rows[index] as DomElement & { scrollIntoView?(options?: unknown): void; setAttribute(name: string, value: string): void };
+    if (node?.getAttribute?.('data-state') !== 'pending') continue;
+    try {
+      node.scrollIntoView?.({ block: 'nearest' });
+    } catch {
+      // 不支持时忽略。
+    }
+    node.setAttribute('style', 'background:color-mix(in srgb, Highlight 25%, Canvas)');
+    setTimeout(() => {
+      try {
+        node.setAttribute('style', '');
+      } catch {
+        // 节点可能已重建。
+      }
+    }, 1200);
+    break;
+  }
+});
 
 el('cancel-all')?.addEventListener('click', () => {
   if (!args) return;
