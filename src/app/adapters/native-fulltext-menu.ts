@@ -275,7 +275,8 @@ export function bindNativeFulltextMenu(
         dialog.updateRow(item.id, 'pending', '正在处理');
         // 外部 open 只在这里登记；内部尚未结束的条目不占外部名额。
         const applyResult = (result: { ok?: boolean; pending?: boolean; externalUrl?: string }): void => {
-          if (run.signal.aborted) return;
+          // 已取消或已中止的条目，迟到的结果一律忽略（不能再去打开网页）。
+          if (run.signal.aborted || cancelled.has(item.id)) return;
           if (result.ok === true) {
             dialog.updateRow(item.id, 'ok', '已完成');
             externalQueue.finish(String(item.id));
@@ -287,6 +288,12 @@ export function bindNativeFulltextMenu(
             pending.set(item.id, { item, baseline, since: Date.now() });
             queuedExternal.add(item.id);
             externalQueue.enqueue(String(item.id), () => {
+              // 排队期间被取消：不打开浏览器。
+              if (cancelled.has(item.id) || run.signal.aborted) {
+                pending.delete(item.id);
+                externalQueue.finish(String(item.id));
+                return;
+              }
               try {
                 const opener = access as InstitutionAccess & { openUrl?: (url: string) => void };
                 if (!opener.openUrl) throw Error('外部浏览器打开通道不可用');
