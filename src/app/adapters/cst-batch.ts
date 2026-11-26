@@ -7,16 +7,30 @@ const KEY = 'fulltext.cstcloud.queue';
 export function createCstBatch(options) {
     const { prefs, gateway, vault } = options;
     const DOWNLOAD_SETTINGS_KEY = 'fulltext.downloadSettings';
-    /** 读取下载检测设置；新键优先，旧的两个分散键作为兼容回退。 */
+    const INSTITUTION_SETTINGS_KEY = 'fulltext.institution';
+    /** 读取下载检测设置：优先机构认证 JSON 里的 download 字段，再回退旧键。 */
     const readDownloadSettings = () => {
-        const saved = readJsonPref(prefs, DOWNLOAD_SETTINGS_KEY, null);
-        if (saved && typeof saved === 'object') {
-            return { enabled: saved.enabled !== false, dir: String(saved.dir ?? '') };
+        try {
+            const config = readJsonPref(prefs, INSTITUTION_SETTINGS_KEY, null);
+            const saved = config && typeof config === 'object' ? config.download : null;
+            if (saved && typeof saved === 'object') {
+                return { enabled: saved.enabled !== false, dir: String(saved.dir ?? '') };
+            }
+        } catch { }
+        const standalone = readJsonPref(prefs, DOWNLOAD_SETTINGS_KEY, null);
+        if (standalone && typeof standalone === 'object') {
+            return { enabled: standalone.enabled !== false, dir: String(standalone.dir ?? '') };
         }
         return readDownloadState(prefs);
     };
+    /** 写入机构认证同一个 JSON（保留 provider/openDoi 等其它字段），并同步一份旧键。 */
     const writeDownloadSettings = (next) => {
-        writeJsonPref(prefs, DOWNLOAD_SETTINGS_KEY, { enabled: next.enabled !== false, dir: String(next.dir ?? '') });
+        const settings = { enabled: next.enabled !== false, dir: String(next.dir ?? '') };
+        try {
+            const config = readJsonPref(prefs, INSTITUTION_SETTINGS_KEY, {}) ?? {};
+            writeJsonPref(prefs, INSTITUTION_SETTINGS_KEY, { ...config, download: settings });
+        } catch { }
+        writeJsonPref(prefs, DOWNLOAD_SETTINGS_KEY, settings);
     };
     let diagnosing = false;
     const raw = readJsonPref(prefs, KEY, null);

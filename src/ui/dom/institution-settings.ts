@@ -126,5 +126,5 @@ const sync=()=>{
       showStatus(`认证通过；${probe.blocked.length} 个出版商需外部打开`,probe.message.split('；').join('\n'))}}
     catch(e){showStatus(`认证通过；出版商测试失败：${(e as Error).message}`)}
    }mark(test,testMark,message.startsWith('机构认证通过')?'success':/验证码|待完成|请完成|需完成/.test(message)?'unknown':'failure')}).catch(e=>{if(current!==revision)return;mark(test,testMark,'failure');status.textContent=(e as Error).message}).finally(()=>{pending=false;test.disabled=!access.cst?.credentialStatus().saved||provider.value!=='cstcloud'||dirty})});
- sync();return host;
+ renderDownload();sync();return host;
 }

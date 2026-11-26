@@ -141,9 +141,16 @@ export function bindNativeFulltextMenu(
     const prefApi = z as unknown as { Prefs?: { get(key: string, def?: unknown): unknown } };
     let downloadSettings = { enabled: true, dir: '' };
     try {
-      const raw = prefApi.Prefs?.get('extensions.zotero.paper-enricher.fulltext.downloadSettings', '');
-      if (typeof raw === 'string' && raw) downloadSettings = { enabled: true, dir: '', ...JSON.parse(raw) };
+      const raw = prefApi.Prefs?.get('extensions.zotero.paper-enricher.fulltext.institution', '');
+      const config = typeof raw === 'string' && raw ? JSON.parse(raw) : null;
+      if (config?.download) downloadSettings = { enabled: config.download.enabled !== false, dir: String(config.download.dir ?? '') };
     } catch { }
+    if (!downloadSettings.dir) {
+      try {
+        const raw = prefApi.Prefs?.get('extensions.zotero.paper-enricher.fulltext.downloadSettings', '');
+        if (typeof raw === 'string' && raw) downloadSettings = { ...downloadSettings, ...JSON.parse(raw) };
+      } catch { }
+    }
     const downloadEnabled = downloadSettings.enabled !== false;
     let downloadDir = String(downloadSettings.dir ?? '');
     if (downloadEnabled && !downloadDir) {
