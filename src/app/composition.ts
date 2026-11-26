@@ -487,8 +487,11 @@ if(readJsonPref<boolean>(prefs,'fulltext.cstcloud.blockedSeededV1',false)!==true
     try {
       const result = await ensureStagingSearchDetailed(zotero, 1);
       if (result.error) zotero.debug?.(`[paper-enricher] staging search failed: ${result.error}`);
-      // 一次性清理：把历史遗留的「全文待合并」条目全部移出（只执行一次）。
-      if (readJsonPref<boolean>(prefs, 'fulltext.stagingClearedV1', false) !== true) {
+      // TODO(0.7.0 删除本段)：一次性迁移，把历史遗留的「全文待合并」条目移出。
+      // 版本闸门保证后续版本不再执行，即使忘了删也不会反复清空。
+      const migrationVersion = options.pluginVersion ?? '';
+      const migrationAllowed = migrationVersion.startsWith('0.6.');
+      if (migrationAllowed && readJsonPref<boolean>(prefs, 'fulltext.stagingClearedV1', false) !== true) {
         const cleanup = await clearAllStagingTags(zotero, 1);
         if (cleanup.error) {
           zotero.debug?.(`[paper-enricher] staging cleanup failed: ${cleanup.error}`);
