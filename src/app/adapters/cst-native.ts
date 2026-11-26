@@ -859,61 +859,19 @@ export function createCstNativeGateway(z, vault, options = {}) {
     },
     async testAuthentication(signal, onProgress) {
         const step = (text) => { try { onProgress?.(text); } catch { } };
-            const closeViewer = () => { try {
-                viewer?.close();
-            }
-            catch { } viewer = null; current = null; publisher = null; };
-            init();
-            const saved = vault.read();
-            if (!saved)
-                return '未保存账号密码';
-            if (hasCstSession()) {
-                closeViewer();
-                return '机构认证通过（会话有效）';
-            }
-            let page = await inspect(signal);
-            if (!page?.trustedIdp) {
-                viewer?.close();
-                current = null;
-                publisher = null;
-                viewer = native.openInViewer('https://passport.escience.cn/', { allowJavaScript: true });
-            }
-            let submitted = false, opened = false;
-        step('正在打开机构登录页…');
-            for (let step = 0; step < 120; step++) {
-                await delay(signal, 1000);
-                if (hasCstSession()) {
-                    closeViewer();
-                    return '机构认证通过';
-                }
-                page = await inspect(signal);
-                if (page?.challenge) {
-                    setViewerVisible(viewer, true);
-                    viewer?.focus();
-                    return '需完成验证码';
-                }
-                if (page?.authenticated) {
-                    closeViewer();
-                    return '机构认证通过';
-                }
-                if (page?.trustedIdp && /uncaught exception/i.test(page.title))
-                    return '机构认证服务异常';
-                if (page?.trustedIdp && page.passwordForm && !submitted) {
-                    const filled = await query('fillCst', { account: saved.account, password: saved.password }, signal);
-                    submitted = filled?.status === 'submitted';
-                }
-                else if (page?.trustedIdp && !page.passwordForm && !opened) {
-                    const route = await query('openCstLogin', {}, signal);
-                    opened = route?.status === 'opened';
-                }
-            }
-            if (hasCstSession()) {
-                closeViewer();
-                return '机构认证通过（会话有效）';
-            }
-            viewer?.focus();
-            return '待完成机构登录';
-        },
+        init();
+        const saved = vault.read();
+        if (!saved)
+            return '未保存账号密码';
+        step('正在检查登录会话…');
+        // 后台模式：不打开任何 Zotero 窗口，只读取 Cookie 会话。
+        try { closeViewerHardened(viewer); } catch { }
+        viewer = null; current = null; publisher = null;
+        abortCheck(signal);
+        if (hasCstSession())
+            return '机构认证通过（会话有效）';
+        return '无有效机构会话（后台不会打开登录页）';
+    },
         dispose() { disposed = true; viewer?.close(); if (registered) {
             host().ChromeUtils.unregisterWindowActor(ACTOR);
             registered = false;
