@@ -5,7 +5,7 @@ import { isSupportedItemType } from '../item-route.js';
 import { openProgressWindow, type ProgressHandle } from './progress-dialog.js';
 import { ExternalFulltextQueue } from './external-fulltext-queue.js';
 import { findNewPdf, detectDownloadDir } from './download-dir.js';
-import { ensureStagingSearch, markStagingItem } from './staging-search.js';
+import { ensureStagingSearch, markStagingItem, clearStagingItem } from './staging-search.js';
 
 /**
  * 条目右键「查找全文」。
@@ -211,6 +211,8 @@ export function bindNativeFulltextMenu(
         if (!entry) continue;
         const pdfs = await countPdfs(entry.item);
         if (pdfs > entry.baseline) {
+          // 合并成功：清掉可能被并入原条目的「待合并」标签，虚拟收藏夹只保留未合并的。
+          try { await clearStagingItem(entry.item); } catch { }
           dialog.updateRow(id, 'ok', '已完成');
           pending.delete(id);
           externalQueue.finish(String(id));

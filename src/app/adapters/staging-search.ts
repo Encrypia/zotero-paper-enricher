@@ -114,3 +114,22 @@ export async function markStagingItem(item: unknown): Promise<boolean> {
     return false;
   }
 }
+
+/** 合并成功后清除条目上的「待合并」标签（幂等）。 */
+export async function clearStagingItem(item: unknown): Promise<boolean> {
+  try {
+    const target = item as {
+      getTags?(): Array<{ tag?: string }>;
+      removeTag?(tag: string): boolean;
+      saveTx?(): Promise<unknown>;
+      save?(): Promise<unknown>;
+    };
+    const has = (target.getTags?.() ?? []).some((tag) => String(tag?.tag ?? '').trim() === STAGING_TAG);
+    if (!has || !target.removeTag?.(STAGING_TAG)) return false;
+    if (target.saveTx) await target.saveTx();
+    else if (target.save) await target.save();
+    return true;
+  } catch {
+    return false;
+  }
+}
