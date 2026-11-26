@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "论文摘要与全文补全",
-  "version": "0.5.120",
+  "version": "0.5.121",
   "description": "预览并批量补齐空摘要、查找可用全文、引文网络、期刊指标、AI 简记、关键词与推荐。",
   "author": "Personal Research Tools",
   "applications": {

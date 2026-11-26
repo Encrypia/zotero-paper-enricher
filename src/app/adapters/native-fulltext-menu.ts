@@ -5,6 +5,7 @@ import { isSupportedItemType } from '../item-route.js';
 import { openProgressWindow, type ProgressHandle } from './progress-dialog.js';
 import { ExternalFulltextQueue } from './external-fulltext-queue.js';
 import { findNewPdf, detectDownloadDir } from './download-dir.js';
+import { ensureStagingSearch, markStagingItem } from './staging-search.js';
 
 /**
  * 条目右键「查找全文」。
@@ -112,42 +113,8 @@ export function bindNativeFulltextMenu(
     }
   };
 
-  /** 临时下载未合并的 PDF 放这里，避免混进正在处理的收藏夹。 */
-  const STAGING_COLLECTION_NAME = '全文待合并';
-  /** 最近由本插件导入、尚未合并的条目：这些条目不要再被归档到当前收藏夹。 */
+  /** 最近由本插件导入、尚未合并的条目：不要再归档到当前收藏夹。 */
   const stagingIds = new Set<number>();
-
-  /** 找到或创建「全文待合并」收藏夹；失败返回 null。 */
-  const ensureStagingCollection = async (libraryId: number): Promise<number | null> => {
-    try {
-      const api = z as unknown as {
-        Collections?: {
-          getByLibrary?(libraryId: number, recursive?: boolean): Promise<Array<{ id: number; name?: string }>> | Array<{ id: number; name?: string }>;
-        };
-        Collection?: new () => {
-          libraryID?: number;
-          name?: string;
-          id?: number;
-          saveTx?(): Promise<unknown>;
-          save?(): Promise<unknown>;
-        };
-      };
-      const existing = (await api.Collections?.getByLibrary?.(libraryId, true)) ?? [];
-      for (const collection of existing) {
-        if (String(collection.name ?? '').trim() === STAGING_COLLECTION_NAME) return collection.id;
-      }
-      const Ctor = api.Collection;
-      if (!Ctor) return null;
-      const created = new Ctor();
-      created.libraryID = libraryId;
-      created.name = STAGING_COLLECTION_NAME;
-      if (created.saveTx) await created.saveTx();
-      else if (created.save) await created.save();
-      return typeof created.id === 'number' ? created.id : null;
-    } catch {
-      return null;
-    }
-  };
 
   /** 把 PDF 导入文库（不指定父条目），合并交给重复条目插件。返回导入的条目（失败为 null）。 */
   const importPdfToLibrary = async (file: string): Promise<RuntimeItem | null> => {
@@ -160,12 +127,12 @@ export function bindNativeFulltextMenu(
       const created = (await api.Attachments?.importFromFile?.({ file: target })) as RuntimeItem | undefined;
       if (!created) return null;
       stagingIds.add(created.id);
-      // 放进专属收藏夹「全文待合并」，不进入当前工作收藏夹。
+      // 打「待合并」标签，并确保虚拟收藏夹（保存的检索）存在。
       try {
-        const stagingId = await ensureStagingCollection(created.libraryID ?? 1);
-        if (stagingId) await created.addToCollection?.(stagingId);
+        await markStagingItem(created);
+        await ensureStagingSearch(z, created.libraryID ?? 1);
       } catch {
-        // 归档失败不影响导入本身。
+        // 标记失败不影响导入本身。
       }
       return created;
     } catch { return null; }
