@@ -22,8 +22,14 @@ export interface NormalizedItem {
 }
 
 interface ItemFieldsApi {
-  isValidForType?(field: string, itemType: string): boolean;
+  /** 注意：Zotero 的签名是 isValidForType(fieldID, itemTypeID)，两个都是数字 ID。 */
+  isValidForType?(fieldID: number, itemTypeID: number): boolean;
+  getFieldID?(field: string): number | false;
   getFieldIDFromTypeAndBase?(itemType: string, field: string): number | false;
+}
+
+interface ItemTypesApi {
+  getID?(itemType: string): number | false;
 }
 
 export function normalizeCreator(
@@ -51,17 +57,27 @@ export function normalizeCreators(
 }
 
 export function normalizeNewItem(
-  zotero: { ItemFields?: ItemFieldsApi } | null | undefined,
+  zotero: { ItemFields?: ItemFieldsApi; ItemTypes?: ItemTypesApi } | null | undefined,
   input: NewZoteroItem,
 ): NormalizedItem {
   const itemType = String(input.itemType ?? '').trim() || 'journalArticle';
   const itemFields = zotero?.ItemFields;
+  const itemTypeID = zotero?.ItemTypes?.getID?.(itemType);
   const fields: Record<string, string> = {};
   for (const [field, raw] of Object.entries(input.fields ?? {})) {
     if (raw === null || raw === undefined) continue;
     const value = String(raw).replace(/\s+/g, ' ').trim();
     if (!value) continue;
-    if (itemFields?.isValidForType && itemFields.isValidForType(field, itemType) === false) continue;
+    // 仅在能解析成数字 ID 时才做类型校验；无法解析时保留字段，避免整条只剩作者。
+    try {
+      if (itemFields?.isValidForType && typeof itemTypeID === 'number' && itemTypeID > 0) {
+        const fieldID = itemFields.getFieldID?.(field);
+        if (typeof fieldID === 'number' && fieldID > 0
+          && itemFields.isValidForType(fieldID, itemTypeID) === false) continue;
+      }
+    } catch {
+      // 校验异常时保留字段。
+    }
     fields[field] = value;
   }
   return {

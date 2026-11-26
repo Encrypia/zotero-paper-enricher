@@ -249,7 +249,7 @@ export function createZoteroLibraryGateway(zotero: RuntimeZotero): ZoteroGateway
       const ctor = zotero.Item;
       if (!ctor) throw new Error('Zotero.Item 构造器不可用');
       // 统一按 Zotero 原生条目结构规范化：字段需属于该类型、作者二选一、空值丢弃。
-      const normalized = normalizeNewItem(zotero as unknown as { ItemFields?: { isValidForType?(f: string, t: string): boolean } }, input);
+      const normalized = normalizeNewItem(zotero as unknown as Parameters<typeof normalizeNewItem>[0], input);
       const item = new ctor(normalized.itemType);
       item.libraryID = normalized.libraryId;
       for (const [field, value] of Object.entries(normalized.fields)) item.setField(field, value);
