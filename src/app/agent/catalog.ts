@@ -3,6 +3,7 @@ import type {
   AgentCitationNetworkView,
   AgentCollectionAddRequest,
   AgentCollectionAddResult,
+  AgentCollectionRemoveResult,
   AgentCollectionView,
   AgentCollectionWritePort,
   AgentCreator,
@@ -504,6 +505,34 @@ export function createAgentCollectionWritePort(options: AgentCatalogOptions): Ag
   };
 
   return {
+    async remove(request, ctx) {
+      const target = request.target;
+      const items = Array.isArray(request.items) ? request.items : [];
+      if (!items.length) {
+        return failed(createProviderError({ provider: 'agent', message: 'items 不能为空' }));
+      }
+      const storage = services.storage as {
+        removeExistingItemsFromCollection?(
+          refs: ItemRef[],
+          collection: typeof target,
+          jobContext: typeof ctx,
+        ): Promise<ProviderResult<{ status: 'removed' | 'not_present' | 'denied' | 'failed'; items: ItemRef[]; reason: string | null; undoToken: string | null }>>;
+      };
+      if (typeof storage.removeExistingItemsFromCollection !== 'function') {
+        return failed(createProviderError({ provider: 'agent', message: '当前存储层不支持移出收藏夹' }));
+      }
+      const result = await storage.removeExistingItemsFromCollection(items, target, ctx);
+      if (!result.value) return result as ProviderResult<AgentCollectionRemoveResult>;
+      return {
+        ...result,
+        value: {
+          status: result.value.status,
+          items: result.value.items,
+          reason: result.value.reason,
+          undoToken: result.value.undoToken,
+        },
+      };
+    },
     async add(request: AgentCollectionAddRequest, ctx) {
       if (request.item) {
         const result = await services.storage.addExistingItemToCollection(request.item, request.target, ctx);

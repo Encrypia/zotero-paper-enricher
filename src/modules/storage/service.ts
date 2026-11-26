@@ -1234,6 +1234,82 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
       });
     },
 
+    /** 批量把条目移出收藏夹：只解除归档关系，不删除条目；支持撤销。 */
+    async removeExistingItemsFromCollection(refs, target, ctx) {
+      return run('storage', ctx, async () => {
+        const provenance = localProvenance(ctx, 'remove-from-collection');
+        const removed = [];
+        const notPresent = [];
+        const denied = [];
+        const collections = await reader.listCollections(target.libraryId);
+        if (collections.length && !collections.some((collection) => collection.collectionKey === target.collectionKey)) {
+          return failed(
+            createProviderError({ provider: 'storage', message: '目标收藏夹不存在' }),
+          );
+        }
+        if (await reader.isReadOnly(target.libraryId)) {
+          return succeeded(
+            { status: 'denied', items: [], reason: `文库 ${target.libraryId} 为只读，未修改收藏夹`, undoToken: null },
+            provenance,
+          );
+        }
+        const identity = auditFor(ctx);
+        const undoToken = newUndoToken();
+        for (const ref of refs) {
+          const record = await reader.getItem(ref);
+          if (!record) {
+            denied.push(ref);
+            continue;
+          }
+          if (ref.libraryId !== target.libraryId) {
+            denied.push(ref);
+            continue;
+          }
+          if (!record.collections.includes(target.collectionKey)) {
+            notPresent.push(ref);
+            continue;
+          }
+          try {
+            await writer.removeFromCollection(ref, target);
+            removed.push(ref);
+          } catch {
+            denied.push(ref);
+          }
+        }
+        if (removed.length) {
+          // 逐条登记 undo：每条对应一个“把该条目加回收藏夹”的反向操作。
+          for (const ref of removed) {
+            const undoRecord = baseUndo(undoToken, 'collection', identity, ctx.now());
+            undoRecord.item = { ...ref };
+            undoRecord.collection = { ...target };
+            await backend.putUndo(undoRecord);
+          }
+          for (const ref of removed) {
+            await backend.appendHistory(
+              itemScope(ref),
+              historyEntry(ctx, identity, 'remove_from_collection', 'collections', target.collectionKey, null, undoToken),
+            );
+          }
+        }
+        const status = removed.length
+          ? 'removed'
+          : notPresent.length
+            ? 'not_present'
+            : denied.length
+              ? 'denied'
+              : 'not_present';
+        return succeeded(
+          {
+            status,
+            items: removed.length ? removed : notPresent,
+            reason: denied.length && !removed.length ? '部分条目无法移出（只读或无权限）' : null,
+            undoToken: removed.length ? undoToken : null,
+          },
+          provenance,
+        );
+      });
+    },
+
     async addItemFromIdentity(identity, target, ctx, targetOptions) {
       return run('storage', ctx, async () => {
         const provenance = localProvenance(ctx, 'add-item');

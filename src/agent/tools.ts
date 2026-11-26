@@ -356,6 +356,22 @@ export const AGENT_TOOL_DEFINITIONS: readonly AgentToolDefinition[] = [
     },
   },
   {
+    name: 'remove_from_collection',
+    implemented: true,
+    mutating: true,
+    description:
+      '写入：把条目从指定收藏夹移出（可批量），只解除归档关系，不删除条目本身。返回 status、移出条目列表与撤销令牌；本来不在该收藏夹返回 not_present。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        target: COLLECTION_REF_SCHEMA,
+        items: { type: 'array', items: ITEM_REF_SCHEMA, minItems: 1, maxItems: 200 },
+      },
+      required: ['target', 'items'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'refresh_item_metadata',
     implemented: true,
     mutating: true,
@@ -548,6 +564,18 @@ export async function invokeAgentTool(
       return envelopeFromResult(
         await surface.addToCollection(client, { target, item, doi, title }, jobContext),
       );
+    }
+    case 'remove_from_collection': {
+      const target = parseCollectionRef(args.target);
+      if (!target) throw invalidRequest('target 必须包含 libraryId + collectionKey');
+      const raw = args.items;
+      if (!Array.isArray(raw) || raw.length === 0) throw invalidRequest('items 至少要提供一个条目');
+      const items = raw.map((entry) => {
+        const ref = parseItemRef(entry);
+        if (!ref) throw invalidRequest('items 里每个条目都必须包含 libraryId + itemKey');
+        return ref;
+      });
+      return envelopeFromResult(await surface.removeFromCollection(client, { target, items }, jobContext));
     }
     case 'refresh_item_metadata': {
       const raw = args.items;

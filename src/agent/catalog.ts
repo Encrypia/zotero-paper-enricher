@@ -5,6 +5,8 @@ import type {
   AgentClientIdentity,
   AgentCollectionAddRequest,
   AgentCollectionAddResult,
+  AgentCollectionRemoveRequest,
+  AgentCollectionRemoveResult,
   AgentCollectionView,
   AgentCollectionWritePort,
   AgentItemDetail,
@@ -72,6 +74,12 @@ export interface AgentCatalogReader {
     request: AgentCollectionAddRequest,
     ctx: JobContext,
   ): Promise<ProviderResult<AgentCollectionAddResult>>;
+  /** 批量移出收藏夹（不删除条目）。 */
+  removeFromCollection(
+    client: AgentClientIdentity,
+    request: AgentCollectionRemoveRequest,
+    ctx: JobContext,
+  ): Promise<ProviderResult<AgentCollectionRemoveResult>>;
   /** 回填书目字段：只填空值，可整批执行。 */
   refreshItemMetadata(
     client: AgentClientIdentity,
@@ -202,6 +210,38 @@ export function createAgentCatalogReader(options: AgentCatalogReaderOptions): Ag
         .sort((left, right) => left.rank - right.rank)
         .slice(0, Math.min(Math.trunc(request.maxCandidates), normalizePageSize(null)));
       return { ...result, value: { items: rows, nextCursor: null } };
+    },
+
+    async removeFromCollection(client, request, ctx) {
+      assertAgentAllowed(checkPermission(client, 'write_collection'));
+      if (!request?.target) throw invalidRequest('target 不能为空');
+      const items = Array.isArray(request.items) ? request.items.filter(Boolean) : [];
+      if (!items.length) throw invalidRequest('items 不能为空');
+      if (request.target.libraryId <= 0 || !String(request.target.collectionKey ?? '').trim()) {
+        throw invalidRequest('target 必须包含有效的 libraryId + collectionKey');
+      }
+      if (ctx.signal.aborted) return cancelled();
+      if (!options.collectionWriter?.remove) {
+        throw notReady('未配置收藏夹写入通道，暂不能移出收藏夹', { capability: 'remove_from_collection' });
+      }
+      const result = await options.collectionWriter.remove({ target: request.target, items }, ctx);
+      if (ctx.signal.aborted || result.status === 'cancelled') return cancelled();
+      await options.audit(client, {
+        tool: 'remove_from_collection',
+        target: request.target,
+        items,
+        status: result.status,
+        outcome: result.value?.status ?? null,
+      });
+      if (!result.value) {
+        return failed(
+          createProviderError({
+            provider: 'agent',
+            message: result.error?.message ?? result.note ?? '移出收藏夹没有返回结果',
+          }),
+        );
+      }
+      return result;
     },
 
     async addToCollection(client, request, ctx) {

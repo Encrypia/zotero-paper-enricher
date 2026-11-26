@@ -112,6 +112,7 @@ const TOOL_REQUIRED_PERMISSIONS: Readonly<Record<string, AgentPermission[]>> = {
   get_citation_network: ['read'],
   recommend_items: ['read'],
   add_to_collection: ['write_collection'],
+  remove_from_collection: ['write_collection'],
   refresh_item_metadata: ['fill_missing'],
   start_enrichment: ['read', 'fill_missing'],
   get_job: ['read'],

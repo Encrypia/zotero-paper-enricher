@@ -366,6 +366,12 @@ export interface StorageService {
     ctx: JobContext,
     options?: { libraryId?: number | null },
   ): Promise<ProviderResult<ItemAddOutcome>>;
+  /** 批量移出收藏夹（不删除条目）。 */
+  removeExistingItemsFromCollection?(
+    items: ItemRef[],
+    target: CollectionRef,
+    ctx: JobContext,
+  ): Promise<ProviderResult<{ status: 'removed' | 'not_present' | 'denied' | 'failed'; items: ItemRef[]; reason: string | null; undoToken: string | null }>>;
   /** 条目已在库但不在目标收藏夹：直接加入，不新建条目。 */
   addExistingItemToCollection(
     ref: ItemRef,

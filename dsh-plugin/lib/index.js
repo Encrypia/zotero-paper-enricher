@@ -294,6 +294,32 @@ export function apply(ctx, raw) {
       timeoutMs: 120_000,
     }),
   )
+
+  // ---- 移出收藏夹 -----------------------------------------------------
+  ctx.tools.register(
+    defineTool({
+      name: 'zotero_remove_from_collection',
+      description:
+        '把条目从指定收藏夹移出（写入，可批量）。只解除归档关系，**不删除条目本身**；' +
+        '本来不在该收藏夹的条目返回 not_present。返回 status、移出条目列表与撤销令牌。' +
+        WRITE_TIP,
+      parameters: {
+        collectionKey: { type: 'string', required: true, description: '目标收藏夹键。' },
+        itemKeys: { type: 'string', required: true, description: '要移出的条目键，逗号分隔（最多 200 个）。' },
+        libraryId: { type: 'number', description: '文库 ID，默认 1。' },
+      },
+      output: { schema: DETAILS_SCHEMA, render: (_args, value) => textBlock(renderRemove(value)) },
+      execute: async (args) => {
+        const target = requireCollection(args.libraryId, args.collectionKey)
+        const keys = splitItemKeys(args.itemKeys).slice(0, 200)
+        if (!keys.length) throw new Error('itemKeys 至少要给一个条目键。')
+        const items = itemRefs(args.libraryId, keys)
+        const { client } = await connectZotero(env)
+        return client.callTool('remove_from_collection', { target, items })
+      },
+      timeoutMs: 120_000,
+    }),
+  )
 }
 
 /* ----------------------------- 渲染 ----------------------------- */
@@ -439,6 +465,16 @@ function renderRecommendations(value) {
     lines.push('')
     lines.push('要加入收藏夹，用 zotero_add_to_collection：已在库的传 itemKey，未入库的传 doi。')
   }
+  return lines.join('\n')
+}
+
+function renderRemove(value) {
+  const status = value?.status ?? 'unknown'
+  const keys = Array.isArray(value?.items) ? value.items.map((item) => item.itemKey).filter(Boolean) : []
+  const lines = [`状态：${status}`]
+  if (keys.length) lines.push(`已移出：${keys.join('、')}`)
+  if (value?.reason) lines.push(`原因：${value.reason}`)
+  if (value?.undoToken) lines.push(`撤销令牌：${value.undoToken}`)
   return lines.join('\n')
 }
 

@@ -44,6 +44,7 @@ export const AGENT_TOOL_NAMES = [
   'get_citation_network',
   'recommend_items',
   'add_to_collection',
+  'remove_from_collection',
   'refresh_item_metadata',
   'start_enrichment',
   'get_job',
@@ -520,6 +521,12 @@ export interface AgentSurface {
     request: AgentCollectionAddRequest,
     ctx: import('./jobs.js').JobContext,
   ): Promise<ProviderResult<AgentCollectionAddResult>>;
+  /** 写入：批量把条目移出收藏夹（不删除条目本身）。 */
+  removeFromCollection(
+    client: AgentClientIdentity,
+    request: AgentCollectionRemoveRequest,
+    ctx: import('./jobs.js').JobContext,
+  ): Promise<ProviderResult<AgentCollectionRemoveResult>>;
   /** 写入：回填书目字段（只填空值，修复瘦条目）。 */
   refreshItemMetadata(
     client: AgentClientIdentity,
@@ -718,6 +725,20 @@ export interface AgentCollectionAddRequest {
   title: string | null;
 }
 
+/** 移出收藏夹请求：可批量；只解除归档关系，不删除条目本身。 */
+export interface AgentCollectionRemoveRequest {
+  target: CollectionRef;
+  items: ItemRef[];
+}
+
+export interface AgentCollectionRemoveResult {
+  /** removed：已移出；not_present：本来不在该收藏夹；denied/failed：未执行。 */
+  status: 'removed' | 'not_present' | 'denied' | 'failed';
+  items: ItemRef[];
+  reason: string | null;
+  undoToken: string | null;
+}
+
 export interface AgentCollectionAddResult {
   /** 与 storage 的 ItemAddStatus 对齐；`failed` 时 reason 必有。 */
   status: 'created' | 'linked_existing' | 'already_present' | 'denied' | 'failed';
@@ -767,4 +788,9 @@ export interface AgentCollectionWritePort {
     request: AgentCollectionAddRequest,
     ctx: import('./jobs.js').JobContext,
   ): Promise<ProviderResult<AgentCollectionAddResult>>;
+  /** 批量移出收藏夹（不删除条目）。 */
+  remove(
+    request: AgentCollectionRemoveRequest,
+    ctx: import('./jobs.js').JobContext,
+  ): Promise<ProviderResult<AgentCollectionRemoveResult>>;
 }

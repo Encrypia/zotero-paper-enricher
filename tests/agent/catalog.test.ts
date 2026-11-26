@@ -250,6 +250,7 @@ test('add_to_collection 需要 write_collection 权限，并如实转述写入�
     catalog: catalog(),
     collectionWriter: {
       add: async () => succeeded({ status: 'created', item: other, reason: null, undoToken: 'undo-1' }, provenance),
+      remove: async () => succeeded({ status: 'removed', items: [other], reason: null, undoToken: 'undo-r' }, provenance),
     },
   });
   const { client } = await harness.pair();
@@ -274,7 +275,10 @@ test('写入端口无结果时明确 failed，原因透传', async () => {
   const harness = await createHarness({
     library: createFakeLibrary(),
     catalog: catalog(),
-    collectionWriter: { add: async () => failed(createProviderError({ provider: 'storage', message: '文库只读' })) },
+    collectionWriter: {
+      add: async () => failed(createProviderError({ provider: 'storage', message: '文库只读' })),
+      remove: async () => failed(createProviderError({ provider: 'storage', message: '文库只读' })),
+    },
   });
   const { client } = await harness.pair();
   const result = await harness.surface.addToCollection(client, { target, item: other, doi: null, title: null }, harness.ctx);
@@ -288,6 +292,7 @@ test('add_to_collection 端口 partial 时保留结果与说明，不把已加�
     library: createFakeLibrary(),
     catalog: catalog(),
     collectionWriter: {
+      remove: async () => succeeded({ status: 'removed', items: [other], reason: null, undoToken: 'undo-r' }, provenance),
       add: async () =>
         partial(
           { status: 'linked_existing', item: other, reason: '已存在同标识条目', undoToken: 'undo-2' },
