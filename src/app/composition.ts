@@ -98,6 +98,7 @@ import {applyInstitutionProxy,createInstitutionAccess} from './adapters/institut
 import {bindNativeFulltextMenu} from './adapters/native-fulltext-menu.js';
 import {createConnectorHandoff} from './adapters/connector-handoff.js';
 import {createCstVault} from './adapters/cst-vault.js';
+import { ensureStagingSearchDetailed } from './adapters/staging-search.js';
 import {createCstBatch} from './adapters/cst-batch.js';
 import {createCstNativeGateway,cstNativeCipher} from './adapters/cst-native.js';
 import {openHandoffWindow,waitForHandoff} from './adapters/handoff-window.js';
@@ -480,6 +481,15 @@ if(readJsonPref<boolean>(prefs,'fulltext.cstcloud.blockedSeededV1',false)!==true
   const connectorHandoff=createConnectorHandoff(zotero,prefs);
   const institutionAccess=createInstitutionAccess(prefs,zotero,cst as unknown as import('../ui/cst-access.js').CstAccess,connectorHandoff);
   let unbindNativeFulltextMenu: (()=>void)|undefined;
+  // 启动即确保「全文待合并」虚拟收藏夹存在，用户不需要等第一次导入才看到。
+  void (async () => {
+    try {
+      const result = await ensureStagingSearchDetailed(zotero, 1);
+      if (result.error) zotero.debug?.(`[paper-enricher] staging search failed: ${result.error}`);
+    } catch (error) {
+      zotero.debug?.(`[paper-enricher] staging search crashed: ${String((error as Error)?.message ?? error)}`);
+    }
+  })();
   const gateway = createZoteroFulltextGateway(zotero);
   const pdfIssues=createPdfIssueStore(prefs);
   const readPdfLayout=createPdfReferenceLayoutSource(zotero,undefined,createPdfMismatchHandler(zotero,storage,pdfIssues),createPdfVerificationRecorder(zotero,pdfIssues),createPdfVerificationLookup(zotero,pdfIssues));
