@@ -5,7 +5,7 @@ import { isSupportedItemType } from '../item-route.js';
 import { openProgressWindow, type ProgressHandle } from './progress-dialog.js';
 import { ExternalFulltextQueue } from './external-fulltext-queue.js';
 import { findNewPdf, detectDownloadDir } from './download-dir.js';
-import { ensureStagingSearch, markStagingItem, clearStagingItem } from './staging-search.js';
+import { ensureStagingSearch, markStagingItem, clearStagingItem, clearMergedStagingTags } from './staging-search.js';
 
 /**
  * 条目右键「查找全文」。
@@ -201,6 +201,23 @@ export function bindNativeFulltextMenu(
     const importedFiles = new Set<string>();
 
     const pollPending = async (): Promise<void> => {
+      // 每轮只扫一次下载目录：把所有“尚未导入”的新 PDF 都导入文库（不做归属判断）。
+      if (downloadEnabled && downloadDir && pending.size > 0) {
+        const since = Math.min(...[...pending.values()].map((entry) => entry.since ?? Date.now()));
+        const title = String(pending.values().next().value?.item.getField('title') ?? '');
+        for (let guard = 0; guard < 5; guard += 1) {
+          const found = await findNewPdf(downloadDir, since, title);
+          if (!found || importedFiles.has(found.file)) break;
+          importedFiles.add(found.file);
+          const created = await importPdfToLibrary(found.file);
+          if (created) {
+            await recognizePdfMetadata(created);
+            for (const id of [...pending.keys()]) {
+              dialog.updateRow(id, 'pending', '已导入文库，等待合并（可取消）');
+            }
+          }
+        }
+      }
       for (const id of [...pending.keys()]) {
         if (cancelled.has(id)) {
           dialog.updateRow(id, 'failed', '已取消');
@@ -219,17 +236,8 @@ export function bindNativeFulltextMenu(
           queuedExternal.delete(id);
           continue;
         }
-        // 下载文件：先导入文库；若重复条目插件没合并，再把附件挂到本条（确定性归属）。
-        if (downloadEnabled && downloadDir) {
-          const found = await findNewPdf(downloadDir, entry.since ?? 0, String(entry.item.getField('title') ?? ''));
-          if (found && !importedFiles.has(found.file)) {
-            importedFiles.add(found.file);
-            dialog.updateRow(id, 'pending', '已导入文库，等待合并（可取消）');
-            const created = await importPdfToLibrary(found.file);
-            // 让 Zotero 自己从 PDF 里识别元数据（DOI/标题），重复条目插件才可能合并。
-            if (created) await recognizePdfMetadata(created);
-          }
-        } else if (downloadEnabled && !downloadDir) {
+        // 下载文件统一在每轮开头整体导入（见 pollPending 开头），这里只更新等待文案。
+        if (downloadEnabled && !downloadDir) {
           dialog.updateRow(id, 'pending', '未设置浏览器下载目录');
         } else if (entry.since && Date.now() - entry.since > 20000 && !importedFiles.size) {
           dialog.updateRow(id, 'pending', '等待下载的 PDF（可点取消）');
@@ -347,6 +355,8 @@ export function bindNativeFulltextMenu(
           queuedExternal.delete(again);
         }
       }
+      // 结束后清掉“已合并但还带标签”的残留（附件已有父条目即视为已合并）。
+      try { await clearMergedStagingTags(z); } catch { }
       dialog.finish();
       const others = items.filter((item) => !journals.includes(item));
       if (others.length && !run.signal.aborted) await original.call(this, others);

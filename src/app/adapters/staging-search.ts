@@ -133,3 +133,39 @@ export async function clearStagingItem(item: unknown): Promise<boolean> {
     return false;
   }
 }
+
+/**
+ * 清理“已合并但标签残留”的条目：附件若已有父条目（parentItemID），
+ * 说明它已被挂到某个文献下，就不再算待合并。
+ */
+export async function clearMergedStagingTags(zotero: unknown, libraryId = 1): Promise<number> {
+  try {
+    const api = zotero as {
+      Searches?: { getByLibrary?(libraryId: number): Array<{ name?: string; search?(): Promise<number[]> }> | Promise<Array<{ name?: string; search?(): Promise<number[]> }>> };
+      Items?: { getAsync?(id: number): Promise<unknown>; get?(id: number): unknown };
+    };
+    const searches = await api.Searches?.getByLibrary?.(libraryId);
+    const staging = findStagingSearch(searches as Array<{ name?: string; id?: number }> | undefined) as
+      | { search?(): Promise<number[]> }
+      | null;
+    const ids = (await staging?.search?.()) ?? [];
+    let cleared = 0;
+    for (const id of ids) {
+      const item = ((await api.Items?.getAsync?.(id)) ?? api.Items?.get?.(id)) as
+        | { parentItemID?: number; getTags?(): Array<{ tag?: string }>; removeTag?(tag: string): boolean; saveTx?(): Promise<unknown>; save?(): Promise<unknown> }
+        | null;
+      if (!item) continue;
+      const hasTag = (item.getTags?.() ?? []).some((tag) => String(tag?.tag ?? '').trim() === STAGING_TAG);
+      if (!hasTag) continue;
+      // 只有“已成为别人的子附件”才判定为已合并，避免误清真正未合并的独立 PDF。
+      if (!item.parentItemID) continue;
+      if (!item.removeTag?.(STAGING_TAG)) continue;
+      if (item.saveTx) await item.saveTx();
+      else if (item.save) await item.save();
+      cleared += 1;
+    }
+    return cleared;
+  } catch {
+    return 0;
+  }
+}
