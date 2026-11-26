@@ -58,8 +58,16 @@ function fs(): FsApi | null {
         readUTF8(p: string): Promise<string>;
       };
     };
-    const PU = puModule.PathUtils;
-    const IO = ioModule.IOUtils;
+    const globals = globalThis as unknown as {
+      PathUtils?: { join(...p: string[]): string; homeDir?: string };
+      IOUtils?: {
+        getChildren(p: string): Promise<string[]>;
+        stat(p: string): Promise<{ lastModified?: number }>;
+        readUTF8(p: string): Promise<string>;
+      };
+    };
+    const PU = puModule.PathUtils ?? globals.PathUtils;
+    const IO = ioModule.IOUtils ?? globals.IOUtils;
     if (!PU || !IO) return null;
     return {
       join: PU.join.bind(PU),
@@ -150,4 +158,32 @@ export async function findNewPdf(
     if (!best || time > best.time) best = { file: name, time };
   }
   return best;
+}
+
+
+/** 目录是否可读（存在且能列出内容）。 */
+export async function isDirReadable(dir: string): Promise<boolean> {
+  const api = fs();
+  if (!api || !dir) return false;
+  try {
+    await api.getChildren(dir);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface DownloadProbeResult {
+  dir: string;
+  /** 失败原因（成功时为空串）。 */
+  error: string;
+}
+
+/** 自动探测并说明失败原因（设置页「获取」用）。 */
+export async function probeDownloadDir(): Promise<DownloadProbeResult> {
+  const api = fs();
+  if (!api) return { dir: '', error: '文件系统接口不可用（PathUtils/IOUtils 未加载）' };
+  const dir = await detectDownloadDir();
+  if (dir) return { dir, error: '' };
+  return { dir: '', error: '未在浏览器配置或默认目录中找到可用的下载目录，请手动填写' };
 }

@@ -19,8 +19,10 @@ export interface CstAccess {
  /** 浏览器下载 PDF 检测：开关与目录（设置页展示，查找全文使用）。 */
  downloadState():{enabled:boolean;dir:string};
  setDownloadEnabled(enabled:boolean):void;
- /** 重新探测浏览器下载目录并保存；返回探测到的目录（可能为空串）。 */
- refreshDownloadDir():Promise<string>;
+ /** 重新探测浏览器下载目录并保存；返回探测到的目录与失败原因。 */
+ refreshDownloadDir():Promise<{dir:string;error:string}>;
+ /** 手动设置下载目录（空串表示清除）。 */
+ setDownloadDir(dir:string):void;
  savedCredential():{account:string;password:string}|null;
  clearCredential():void;
  startSelected():Promise<void>;

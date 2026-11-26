@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { readJsonPref, writeJsonPref } from './prefs.js';
-import { readDownloadState, saveDownloadState, detectDownloadDir } from './download-dir.js';
+import { readDownloadState, saveDownloadState, probeDownloadDir } from './download-dir.js';
 import { createCstVault } from './cst-vault.js';
 const KEY = 'fulltext.cstcloud.queue';
 /** Checkpoints contain identifiers and counters only; never auth tokens or signed URLs. */
@@ -220,7 +220,8 @@ export function createCstBatch(options) {
         savePublisherProbe: (state) => writeJsonPref(prefs, 'cstcloud.publisherProbe', state),
         downloadState: () => readDownloadState(prefs),
         setDownloadEnabled: (enabled) => { saveDownloadState(prefs, { enabled: enabled === true }); },
-        refreshDownloadDir: async () => { const dir = await detectDownloadDir(); saveDownloadState(prefs, { dir }); return dir; },
+        refreshDownloadDir: async () => { const result = await probeDownloadDir(); if (result.dir) saveDownloadState(prefs, { dir: result.dir }); return result; },
+        setDownloadDir: (dir) => { saveDownloadState(prefs, { dir: String(dir ?? '').trim() }); },
         verifyState: () => readJsonPref(prefs, 'cstcloud.verifyState', null), saveVerifyState: (state) => writeJsonPref(prefs, 'cstcloud.verifyState', state), savedCredential: () => { try {
             const v = vault.read();
             return v ? { account: v.account, password: v.password } : null;

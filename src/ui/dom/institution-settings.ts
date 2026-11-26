@@ -57,20 +57,32 @@ export function institutionSettings(doc:DomDocument,access:InstitutionAccess):Do
  const downloadLabel=createElement(doc,'label',{text:'开启浏览器下载PDF检测'});
  downloadLabel.setAttribute('style','display:inline-flex;align-items:center;gap:6px;cursor:pointer');
  downloadLabel.append(downloadToggle);
- const downloadDirText=createElement(doc,'span',{ariaLabel:'浏览器下载目录'});
- downloadDirText.setAttribute('style','color:GrayText;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:32em');
+ const downloadDirText=createElement(doc,'input',{ariaLabel:'浏览器下载目录'});
+ downloadDirText.setAttribute('type','text');
+ downloadDirText.setAttribute('placeholder','例如 E:\\Download（可手动填写）');
+ downloadDirText.setAttribute('style','min-width:18em;flex:1 1 20em');
  const downloadRefresh=createElement(doc,'button',{text:'获取'});
+ const downloadHint=createElement(doc,'span',{ariaLabel:'下载目录状态'});
+ downloadHint.setAttribute('style','color:GrayText;min-width:0');
  const renderDownload=()=>{
   const state=access.cst?.downloadState?.()??{enabled:true,dir:''};
   downloadToggle.checked=state.enabled;
-  downloadDirText.textContent=`目录：${state.dir||'未获取'}`;
-  downloadDirText.setAttribute('title',state.dir||'未获取');
-  downloadDirText.setAttribute('aria-label',`浏览器下载目录：${state.dir||'未获取'}`);
+  if((doc as unknown as {activeElement?:unknown}).activeElement!==downloadDirText)downloadDirText.value=state.dir;
+  downloadDirText.setAttribute('title',state.dir||'未设置');
  };
  downloadToggle.addEventListener('change',()=>{try{access.cst?.setDownloadEnabled?.(downloadToggle.checked===true)}catch{}renderDownload()});
- downloadRefresh.addEventListener('click',()=>{downloadRefresh.disabled=true;downloadDirText.textContent='目录：正在获取…';
-  void Promise.resolve(access.cst?.refreshDownloadDir?.()).then(dir=>{if(dir)downloadDirText.textContent=`目录：${dir}`;else downloadDirText.textContent='目录：未找到';renderDownload()}).catch(()=>{downloadDirText.textContent='目录：获取失败'}).finally(()=>{downloadRefresh.disabled=false})});
- downloadRow.append(downloadLabel,downloadDirText,downloadRefresh);
+ const commitDir=()=>{try{access.cst?.setDownloadDir?.(downloadDirText.value.trim());downloadHint.textContent=downloadDirText.value.trim()?'已保存':'已清除'}catch(e){downloadHint.textContent=`保存失败：${(e as Error).message}`}};
+ downloadDirText.addEventListener('change',commitDir);
+ downloadDirText.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();commitDir()}});
+ downloadRefresh.addEventListener('click',()=>{downloadRefresh.disabled=true;downloadHint.textContent='正在获取…';
+  void Promise.resolve(access.cst?.refreshDownloadDir?.()).then(result=>{
+   const dir=result&&typeof result==='object'?result.dir:'',error=result&&typeof result==='object'?result.error:'';
+   if(dir){downloadDirText.value=dir;downloadHint.textContent='已获取'}
+   else{downloadHint.textContent=error||'未找到，请手动填写'}
+   renderDownload();
+  }).catch(e=>{downloadHint.textContent=`获取失败：${(e as Error).message}`}).finally(()=>{downloadRefresh.disabled=false})});
+ downloadRow.append(downloadLabel,downloadDirText,downloadRefresh,downloadHint);
+
  host.append(downloadRow);
 
  /** 只显示一行摘要；完整内容放 title，鼠标悬停可看。 */
