@@ -739,80 +739,60 @@ export function createCstNativeGateway(z, vault, options = {}) {
         /** 逐个出版商探测内置浏览器能否通过 Cloudflare；被拦的写入黑名单。 */
         async probePublishers(signal, onProgress) {
             // 必须先 init()：窗口 Actor 注册后才 inspect 得到页面，否则全部是未判定。
-            init();
+            // 后台探测：不打开内置窗口，直接判断“能否自动拿到 PDF”。
             const blocked = [];
             const report = [];
-            // 第 0 步：先测内置浏览器基线（Cloudflare 检测页），说明后续判定是否可信。
-            {
+            const http = (z as unknown as {
+                HTTP?: {
+                    request?(method: string, url: string, options?: Record<string, unknown>): Promise<{ status: number; responseText?: string; response?: unknown }>;
+                };
+            }).HTTP;
+            const getText = async (url: string): Promise<string> => {
+                if (!http?.request) return '';
+                const res = await http.request('GET', url, {
+                    responseType: 'text',
+                    followRedirects: true,
+                    timeout: 20000,
+                    successCodes: false,
+                });
+                return String(res.responseText ?? '');
+            };
+            const looksPdf = async (url: string): Promise<boolean> => {
+                if (!http?.request) return false;
                 try {
-                    viewer?.close();
+                    const res = await http.request('GET', url, {
+                        responseType: 'arraybuffer',
+                        followRedirects: true,
+                        timeout: 30000,
+                        successCodes: false,
+                    });
+                    const bytes = res.response as ArrayBuffer | undefined;
+                    if (!bytes) return false;
+                    const head = new Uint8Array(bytes.slice(0, 5));
+                    return head[0] === 0x25 && head[1] === 0x50 && head[2] === 0x44 && head[3] === 0x46;
+                } catch {
+                    return false;
                 }
-                catch { }
-                viewer = native.openInViewer('https://nowsecure.nl', { allowJavaScript: true });
-                setViewerVisible(viewer, true);
-                let challenged = false, loaded = false, unreadable = 0;
-                let baselineTitle = '';
-                for (let step = 0; step < 20; step++) {
-                    await delay(signal, 1000);
-                    const page = await inspect(signal);
-                    const title = page?.title || browserTitle();
-                    if (!page && !title) {
-                        unreadable++;
-                        continue;
-                    }
-                    baselineTitle = title || baselineTitle;
-                    const challengeTitle = /just a moment|checking your browser|verify you are human|attention required/i.test(title);
-                    if (page?.challenge || challengeTitle) {
-                        challenged = true;
-                        continue;
-                    }
-                    if (title) {
-                        loaded = true;
-                        break;
-                    }
-                }
-                report.push(`内置浏览器基线 ${challenged && !loaded ? '✗ 被拦' : loaded ? '✓ 正常' : `? 未判定（读不到 ${unreadable}/20，标题：${baselineTitle || '—'}）`}`);
-            }
+            };
             for (const [sampleIndex, sample] of CST_PUBLISHER_SAMPLES.entries()) {
-                try { onProgress?.(`正在测试出版商 ${sampleIndex + 1}/${CST_PUBLISHER_SAMPLES.length}：${sample.label}…`); } catch { }
                 abortCheck(signal);
+                try { onProgress?.(`正在测试出版商 ${sampleIndex + 1}/${CST_PUBLISHER_SAMPLES.length}：${sample.label}…`); } catch { }
                 try {
-                    viewer?.close();
-                }
-                catch { }
-                viewer = native.openInViewer('https://doi.org/' + sample.doi, { allowJavaScript: true });
-                setViewerVisible(viewer, true);
-                let challenged = false, loaded = false, unreadable = 0, lastTitle = '';
-                for (let step = 0; step < 20; step++) {
-                    await delay(signal, 1000);
-                    const page = await inspect(signal);
-                    const title = page?.title || browserTitle();
-                    if (!page && !title) {
-                        unreadable++;
-                        continue;
+                    const html = await getText('https://doi.org/' + sample.doi);
+                    const match = /<meta[^>]+name=["']citation_pdf_url["'][^>]*content=["']([^"']+)["']/i.exec(html)
+                        ?? /<meta[^>]+content=["']([^"']+)["'][^>]*name=["']citation_pdf_url["']/i.exec(html);
+                    const pdfUrl = match?.[1]?.replace(/&amp;/g, '&') ?? '';
+                    const ok = pdfUrl ? await looksPdf(pdfUrl) : false;
+                    if (ok) report.push(`${sample.label} ✓ 可后台获取`);
+                    else {
+                        blocked.push(sample.publisherId);
+                        report.push(`${sample.label} ✗ 需外部浏览器${pdfUrl ? '（PDF 地址不可直接下载）' : '（未找到 PDF 地址）'}`);
                     }
-                    lastTitle = title || lastTitle;
-                    const challengeTitle = /just a moment|checking your browser|verify you are human|attention required/i.test(title);
-                    if (page?.challenge || challengeTitle) {
-                        challenged = true;
-                        continue;
-                    }
-                    if (title) {
-                        loaded = true;
-                        break;
-                    }
-                }
-                if (challenged && !loaded) {
+                } catch {
                     blocked.push(sample.publisherId);
-                    report.push(`${sample.label} ✗ 被拦`);
+                    report.push(`${sample.label} ✗ 探测失败`);
                 }
-                else
-                    report.push(`${sample.label} ${loaded ? '✓ 可加载' : unreadable >= 20 ? '? 读不到页面（20 次全空）' : `? 未判定（读不到 ${unreadable}/20，标题：${lastTitle || '—'}）`}`);
             }
-            try {
-                viewer?.close();
-            }
-            catch { }
             viewer = null;
             options.blocked?.save(blocked);
             return { blocked, message: report.join('；') };
