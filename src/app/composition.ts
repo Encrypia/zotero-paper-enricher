@@ -98,6 +98,7 @@ import {applyInstitutionProxy,createInstitutionAccess} from './adapters/institut
 import {bindNativeFulltextMenu} from './adapters/native-fulltext-menu.js';
 import {createConnectorHandoff} from './adapters/connector-handoff.js';
 import {createCstVault} from './adapters/cst-vault.js';
+import {registerStagingColumn} from './adapters/staging-column.js';
 import {createCstBatch} from './adapters/cst-batch.js';
 import {createCstNativeGateway,cstNativeCipher} from './adapters/cst-native.js';
 import {openHandoffWindow,waitForHandoff} from './adapters/handoff-window.js';
@@ -480,6 +481,8 @@ if(readJsonPref<boolean>(prefs,'fulltext.cstcloud.blockedSeededV1',false)!==true
   const connectorHandoff=createConnectorHandoff(zotero,prefs);
   const institutionAccess=createInstitutionAccess(prefs,zotero,cst as unknown as import('../ui/cst-access.js').CstAccess,connectorHandoff);
   let unbindNativeFulltextMenu: (()=>void)|undefined;
+  // 条目行「待合并」标记列：随插件启动注册，停止时注销。
+  const unbindStagingColumn = registerStagingColumn(zotero);
   const gateway = createZoteroFulltextGateway(zotero);
   const pdfIssues=createPdfIssueStore(prefs);
   const readPdfLayout=createPdfReferenceLayoutSource(zotero,undefined,createPdfMismatchHandler(zotero,storage,pdfIssues),createPdfVerificationRecorder(zotero,pdfIssues),createPdfVerificationLookup(zotero,pdfIssues));
@@ -1222,6 +1225,7 @@ if(readJsonPref<boolean>(prefs,'fulltext.cstcloud.blockedSeededV1',false)!==true
     async stop() {
       unbindNativeFulltextMenu?.();
       unbindNativeFulltextMenu=undefined;
+      unbindStagingColumn?.();
       connectorHandoff.dispose();
       cst.dispose();
       await cloudSync?.stop();

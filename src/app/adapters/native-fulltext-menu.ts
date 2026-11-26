@@ -5,6 +5,7 @@ import { isSupportedItemType } from '../item-route.js';
 import { openProgressWindow, type ProgressHandle } from './progress-dialog.js';
 import { ExternalFulltextQueue } from './external-fulltext-queue.js';
 import { findNewPdf, detectDownloadDir } from './download-dir.js';
+import { STAGING_TAG } from './staging-column.js';
 
 /**
  * 条目右键「查找全文」。
@@ -160,6 +161,16 @@ export function bindNativeFulltextMenu(
       const created = (await api.Attachments?.importFromFile?.({ file: target })) as RuntimeItem | undefined;
       if (!created) return null;
       stagingIds.add(created.id);
+      // 打标记：条目树里的「待合并」列据此显示图标。
+      try {
+        const tagApi = created as RuntimeItem & { addTag?(tag: string): boolean; saveTx?(): Promise<unknown>; save?(): Promise<unknown> };
+        if (tagApi.addTag?.(STAGING_TAG)) {
+          if (tagApi.saveTx) await tagApi.saveTx();
+          else if (tagApi.save) await tagApi.save();
+        }
+      } catch {
+        // 打标签失败不影响导入。
+      }
       // 放进专属收藏夹「全文待合并」，不进入当前工作收藏夹。
       try {
         const stagingId = await ensureStagingCollection(created.libraryID ?? 1);
