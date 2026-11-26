@@ -1,11 +1,23 @@
 // @ts-nocheck
 import { readJsonPref, writeJsonPref } from './prefs.js';
-import { readDownloadState, saveDownloadState, probeDownloadDir } from './download-dir.js';
+import { readDownloadState, probeDownloadDir } from './download-dir.js';
 import { createCstVault } from './cst-vault.js';
 const KEY = 'fulltext.cstcloud.queue';
 /** Checkpoints contain identifiers and counters only; never auth tokens or signed URLs. */
 export function createCstBatch(options) {
     const { prefs, gateway, vault } = options;
+    const DOWNLOAD_SETTINGS_KEY = 'fulltext.downloadSettings';
+    /** 读取下载检测设置；新键优先，旧的两个分散键作为兼容回退。 */
+    const readDownloadSettings = () => {
+        const saved = readJsonPref(prefs, DOWNLOAD_SETTINGS_KEY, null);
+        if (saved && typeof saved === 'object') {
+            return { enabled: saved.enabled !== false, dir: String(saved.dir ?? '') };
+        }
+        return readDownloadState(prefs);
+    };
+    const writeDownloadSettings = (next) => {
+        writeJsonPref(prefs, DOWNLOAD_SETTINGS_KEY, { enabled: next.enabled !== false, dir: String(next.dir ?? '') });
+    };
     let diagnosing = false;
     const raw = readJsonPref(prefs, KEY, null);
     let job = raw && Array.isArray(raw.items) && Number.isInteger(raw.index) && raw.index >= 0 && raw.index <= raw.items.length ? raw : null;
@@ -218,10 +230,10 @@ export function createCstBatch(options) {
         } },
         credentialStatus: () => vault.status(), saveCredential: (a, p, auto) => vault.save(a, p, auto), publisherProbe: () => readJsonPref(prefs, 'cstcloud.publisherProbe', null),
         savePublisherProbe: (state) => writeJsonPref(prefs, 'cstcloud.publisherProbe', state),
-        downloadState: () => readDownloadState(prefs),
-        setDownloadEnabled: (enabled) => { saveDownloadState(prefs, { enabled: enabled === true }); },
-        refreshDownloadDir: async () => { const result = await probeDownloadDir(); if (result.dir) saveDownloadState(prefs, { dir: result.dir }); return result; },
-        setDownloadDir: (dir) => { saveDownloadState(prefs, { dir: String(dir ?? '').trim() }); },
+        downloadState: () => readDownloadSettings(),
+        setDownloadEnabled: (enabled) => { writeDownloadSettings({ ...readDownloadSettings(), enabled: enabled === true }); },
+        refreshDownloadDir: async () => { const result = await probeDownloadDir(); if (result.dir) writeDownloadSettings({ ...readDownloadSettings(), dir: result.dir }); return result; },
+        setDownloadDir: (dir) => { writeDownloadSettings({ ...readDownloadSettings(), dir: String(dir ?? '').trim() }); },
         verifyState: () => readJsonPref(prefs, 'cstcloud.verifyState', null), saveVerifyState: (state) => writeJsonPref(prefs, 'cstcloud.verifyState', state), savedCredential: () => { try {
             const v = vault.read();
             return v ? { account: v.account, password: v.password } : null;

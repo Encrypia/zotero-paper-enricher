@@ -139,8 +139,13 @@ export function bindNativeFulltextMenu(
     const ctx = context(`paper-enricher-find-file-${Date.now()}`, run.signal);
     // 下载检测设置：设置页可开关并“获取”实际目录。
     const prefApi = z as unknown as { Prefs?: { get(key: string, def?: unknown): unknown } };
-    const downloadEnabled = prefApi.Prefs?.get('extensions.zotero.paper-enricher.fulltext.downloadDetect', true) !== false;
-    let downloadDir = String(prefApi.Prefs?.get('extensions.zotero.paper-enricher.fulltext.downloadDir', '') ?? '');
+    let downloadSettings = { enabled: true, dir: '' };
+    try {
+      const raw = prefApi.Prefs?.get('extensions.zotero.paper-enricher.fulltext.downloadSettings', '');
+      if (typeof raw === 'string' && raw) downloadSettings = { enabled: true, dir: '', ...JSON.parse(raw) };
+    } catch { }
+    const downloadEnabled = downloadSettings.enabled !== false;
+    let downloadDir = String(downloadSettings.dir ?? '');
     if (downloadEnabled && !downloadDir) {
       try { downloadDir = await detectDownloadDir(); } catch { downloadDir = ''; }
     }

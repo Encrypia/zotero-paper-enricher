@@ -1,6 +1,6 @@
 {
   "name": "zotero-paper-enricher",
-  "version": "0.5.106",
+  "version": "0.5.107",
   "private": true,
   "description": "Zotero 10 插件：全文、原文摘要、引文网络、期刊指标、AI 简记、关键词与推荐（模块化重构）",
   "type": "module",
