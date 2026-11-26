@@ -200,6 +200,30 @@ export function bindNativeFulltextMenu(
     const cancelled = new Set<number>();
     const importedFiles = new Set<string>();
 
+    /** 已导入下载文件的去重键：去副本后缀的文件名 + 大小。 */
+    const importedDownloads = new Set<string>();
+    const isDuplicateDownload = async (file: string, seen: Set<string>): Promise<boolean> => {
+      try {
+        const api = z as unknown as {
+          IOUtils?: { stat?(path: string): Promise<{ size?: number }> };
+        };
+        const base = String(file).split(/[\\/]/).pop() ?? String(file);
+        const normalized = base.replace(/\s*\(\d+\)(?=\.[^.]+$)/, '').trim();
+        let size = 0;
+        try {
+          size = (await api.IOUtils?.stat?.(file))?.size ?? 0;
+        } catch {
+          size = 0;
+        }
+        const key = `${normalized}|${size}`;
+        if (seen.has(key)) return true;
+        seen.add(key);
+        return false;
+      } catch {
+        return false;
+      }
+    };
+
     const pollPending = async (): Promise<void> => {
       // 每轮只扫一次下载目录：把所有“尚未导入”的新 PDF 都导入文库（不做归属判断）。
       if (downloadEnabled && downloadDir && pending.size > 0) {
@@ -208,14 +232,10 @@ export function bindNativeFulltextMenu(
         for (let guard = 0; guard < 5; guard += 1) {
           const found = await findNewPdf(downloadDir, since, title);
           if (!found || importedFiles.has(found.file)) break;
+          if (await isDuplicateDownload(found.file, importedDownloads)) break;
           importedFiles.add(found.file);
           const created = await importPdfToLibrary(found.file);
-          if (created) {
-            await recognizePdfMetadata(created);
-            for (const id of [...pending.keys()]) {
-              dialog.updateRow(id, 'pending', '已导入文库，等待合并（可取消）');
-            }
-          }
+          if (created) await recognizePdfMetadata(created);
         }
       }
       for (const id of [...pending.keys()]) {
