@@ -407,6 +407,11 @@ export function createCstNativeGateway(z, vault, options = {}) {
                 catch { }
                 return { ...result('handoff', `${publisher.label} 已实测无法通过 Cloudflare；请用 Connector 保存 PDF`), externalUrl: externalUrl(doi) };
             }
+            // 后台模式（默认）：不打开内置窗口，直接转外部浏览器。
+            if (options.backgroundOnly !== false) {
+                try { await options.prepareHandoff?.(ref); } catch { }
+                return { ...result('handoff', `${publisher.label} 需在外部浏览器完成`), externalUrl: externalUrl(doi) };
+            }
             const same = current?.libraryId === ref.libraryId && current.itemKey === ref.itemKey;
             if (!same || !viewer || viewer.closed) {
                 current = { ...ref };

@@ -110,6 +110,98 @@ export function bindNativeFulltextMenu(
     }
   };
 
+  /** 取文件系统模块（Zotero 7 的 ES module 形式）。 */
+  const fsModules = (): { PU: { join(...p: string[]): string; homeDir?: string } | null; IO: { getChildren(p: string): Promise<string[]>; stat(p: string): Promise<{ lastModified?: number }>; readUTF8(p: string): Promise<string> } | null; ENV: { get(n: string): string | null } | null } => {
+    const g = globalThis as unknown as {
+      PathUtils?: never;
+      ChromeUtils?: { importESModule?(url: string): Record<string, unknown> };
+      Services?: { env?: { get(n: string): string | null } };
+    };
+    const load = (url: string): Record<string, unknown> => {
+      try { return g.ChromeUtils?.importESModule?.(url) ?? {}; } catch { return {}; }
+    };
+    const pu = load('resource://gre/modules/PathUtils.sys.mjs') as { PathUtils?: never };
+    const io = load('resource://gre/modules/IOUtils.sys.mjs') as { IOUtils?: never };
+    return {
+      PU: (pu as { PathUtils?: never }).PathUtils as never,
+      IO: (io as { IOUtils?: never }).IOUtils as never,
+      ENV: g.Services?.env ?? null,
+    };
+  };
+
+  /** 浏览器下载目录（Chrome/Edge 配置 + 常见默认目录）。 */
+  const downloadDirs = async (): Promise<string[]> => {
+    try {
+      const { PU, IO, ENV } = fsModules();
+      if (!IO) return [];
+      const sep = '\\';
+      const join = PU?.join?.bind(PU) ?? ((...parts: string[]) => parts.filter(Boolean).join(sep));
+      const localAppData = ENV?.get?.('LOCALAPPDATA') ?? '';
+      const profile = ENV?.get?.('USERPROFILE') ?? PU?.homeDir ?? '';
+      const dirs: string[] = [];
+      const prefsFiles: string[] = [];
+      for (const browser of [
+        ['Microsoft', 'Edge', 'User Data'],
+        ['Google', 'Chrome', 'User Data'],
+      ]) {
+        for (const name of ['Default', 'Profile 1', 'Profile 2']) {
+          prefsFiles.push(join(localAppData, ...browser, name, 'Preferences'));
+        }
+      }
+      for (const file of prefsFiles) {
+        try {
+          const parsed = JSON.parse(await IO.readUTF8(file)) as { download?: { default_directory?: string }; savefile?: { default_directory?: string } };
+          const dir = parsed.download?.default_directory ?? parsed.savefile?.default_directory;
+          if (dir && !dirs.includes(dir)) dirs.push(dir);
+        } catch { }
+      }
+      for (const name of ['Downloads', '下载']) {
+        const dir = join(profile, name);
+        if (dir && !dirs.includes(dir)) dirs.push(dir);
+      }
+      return dirs;
+    } catch { return []; }
+  };
+
+  /** 交接开始之后新出现（或名称匹配标题）的 PDF。 */
+  const scanNewDownloads = async (since: number, title: string): Promise<{ file: string; time: number } | null> => {
+    try {
+      const { IO } = fsModules();
+      if (!IO) return null;
+      const tokens = String(title).toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/g, ' ').split(' ').filter(w => w.length >= 4).slice(0, 6);
+      const need = Math.max(2, Math.ceil(tokens.length * 0.6));
+      let best: { file: string; time: number } | null = null;
+      for (const dir of await downloadDirs()) {
+        let names: string[] = [];
+        try { names = await IO.getChildren(dir); } catch { continue; }
+        for (const name of names) {
+          if (!/\.pdf$/i.test(name)) continue;
+          let time = 0;
+          try { time = (await IO.stat(name)).lastModified ?? 0; } catch { continue; }
+          const base = String(name).split(/[\\/]/).pop() ?? '';
+          const hits = tokens.filter(t => base.toLowerCase().includes(t)).length;
+          const matched = tokens.length > 0 && hits >= need;
+          if (!matched && time <= since) continue;
+          if (!best || time > best.time) best = { file: name, time };
+        }
+      }
+      return best;
+    } catch { return null; }
+  };
+
+  /** 用 Zotero 自己的导入 API 把 PDF 挂到条目。 */
+  const importPdfToItem = async (item: RuntimeItem, file: string): Promise<boolean> => {
+    try {
+      const api = z as unknown as {
+        Attachments?: { importFromFile?(options: Record<string, unknown>): Promise<unknown> };
+        File?: { pathToFile?(path: string): unknown };
+      };
+      const target = api.File?.pathToFile?.(file) ?? file;
+      await api.Attachments?.importFromFile?.({ file: target, parentItemID: item.id, libraryID: item.libraryID });
+      return true;
+    } catch { return false; }
+  };
+
   const wrapped = async function (this: unknown, items: RuntimeItem[], options?: unknown): Promise<unknown> {
     const journals = items.filter((item) => !item.deleted && isSupportedItemType(item.itemType));
     if (options !== undefined || !journals.length) return original.call(this, items, options);
@@ -125,7 +217,7 @@ export function bindNativeFulltextMenu(
     const ctx = context(`paper-enricher-find-file-${Date.now()}`, run.signal);
 
     // 等待外部浏览器的条目：id -> 基线与 ref
-    const pending = new Map<number, { item: RuntimeItem; baseline: number }>();
+    const pending = new Map<number, { item: RuntimeItem; baseline: number; since?: number }>();
     const queuedExternal = new Set<number>();
     const externalQueue = new ExternalFulltextQueue(3);
     const cancelled = new Set<number>();
@@ -147,8 +239,16 @@ export function bindNativeFulltextMenu(
           queuedExternal.delete(id);
           continue;
         }
-        // 关联下载：浏览器点了下载 PDF 时，从下载目录取最新的那份挂到该条目。
-        // 只依赖 Zotero 导入 + 重复条目插件合并后的 PDF 数量变化。
+        // 下载文件：只有“当前仅此一条在等”时归属才明确，才自动挂接。
+        if (pending.size === 1) {
+          const found = await scanNewDownloads(entry.since ?? 0, String(entry.item.getField('title') ?? ''));
+          if (found && (await importPdfToItem(entry.item, found.file))) {
+            dialog.updateRow(id, 'ok', '已完成');
+            pending.delete(id);
+            externalQueue.finish(String(id));
+            queuedExternal.delete(id);
+          }
+        }
 
       }
     };
@@ -199,7 +299,7 @@ export function bindNativeFulltextMenu(
           }
           if (result.externalUrl) {
             dialog.updateRow(item.id, 'pending', '排队等待外部浏览器');
-            pending.set(item.id, { item, baseline });
+            pending.set(item.id, { item, baseline, since: Date.now() });
             queuedExternal.add(item.id);
             externalQueue.enqueue(String(item.id), () => {
               try {
