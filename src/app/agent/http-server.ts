@@ -83,6 +83,17 @@ function splitHeaders(text: string): { head: string; rest: string } | null {
 }
 
 /** 解析 HTTP/1.1 请求（只支持本服务用到的部分）。 */
+/** 响应正文摘要：截断 + 脱敏，仅用于诊断日志。 */
+function responseSummary(body: string | undefined): string {
+  const raw = typeof body === 'string' ? body : '';
+  if (!raw.trim()) return '';
+  const redacted = raw
+    .replace(/("(?:key|token|password|secret|credential|authorization|apiKey)[^"]*"\s*:\s*)("[^"]*"|[^,}]+)/gi, '$1"***"')
+    .replace(/(Bearer\s+)[A-Za-z0-9._-]+/g, '$1***');
+  const clipped = redacted.length > 800 ? `${redacted.slice(0, 800)}…` : redacted;
+  return ` body=${clipped}`;
+}
+
 export function parseHttpRequest(text: string): ParsedHttpRequest | null {
   const parts = splitHeaders(text);
   if (!parts) return null;
@@ -254,7 +265,7 @@ export function createAgentEndpoint(options: AgentEndpointOptions): AgentEndpoin
       }
       const response = await handler({ ...outcome.request, remoteAddress });
       const wire = responseToWire(response);
-      options.diag?.(`写入响应 status=${response.status} bytes=${utf8Length(response.body)}`);
+      options.diag?.(`写入响应 status=${response.status} bytes=${utf8Length(response.body)}${responseSummary(response.body)}`);
       connection.write(wire);
     } catch (error) {
       logger.warn('处理 Agent 请求失败', {
