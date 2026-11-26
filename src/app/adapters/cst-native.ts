@@ -742,11 +742,23 @@ export function createCstNativeGateway(z, vault, options = {}) {
             // 后台探测：不打开内置窗口，直接判断“能否自动拿到 PDF”。
             const blocked = [];
             const report = [];
-            const http = (z as unknown as {
+            const httpFromHost = (z as unknown as {
                 HTTP?: {
                     request?(method: string, url: string, options?: Record<string, unknown>): Promise<{ status: number; responseText?: string; response?: unknown }>;
                 };
             }).HTTP;
+            const httpFromGlobal = (globalThis as unknown as {
+                Zotero?: {
+                    HTTP?: {
+                        request?(method: string, url: string, options?: Record<string, unknown>): Promise<{ status: number; responseText?: string; response?: unknown }>;
+                    };
+                };
+            }).Zotero?.HTTP;
+            const http = httpFromHost ?? httpFromGlobal;
+            if (!http?.request) {
+                try { onProgress?.('HTTP 通道不可用，无法后台探测出版社'); } catch { }
+                return { blocked: [], message: 'HTTP 通道不可用，无法后台探测出版社' };
+            }
             const getText = async (url: string): Promise<string> => {
                 if (!http?.request) return '';
                 const res = await http.request('GET', url, {
