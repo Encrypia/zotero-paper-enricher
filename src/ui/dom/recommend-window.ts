@@ -31,6 +31,8 @@ export interface RecommendWindowArguments {
   collections?: Array<{ libraryId: number; collectionKey: string; name: string; parentKey?: string | null }>;
   /** 当前文献库（下拉默认选中）。 */
   currentLibraryId?: number | null;
+  /** 网络图补满一屏用的库内条目（标题/年份）。 */
+  networkItems?: Array<{ libraryId: number; itemKey: string; title: string; year: number | null }>;
 }
 
 export interface RecommendWindowOptions {
@@ -71,6 +73,7 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
     libraries: args.libraries ?? [],
     collections: args.collections ?? [],
     currentLibraryId: args.currentLibraryId ?? args.collection?.libraryId ?? null,
+    networkItems: args.networkItems,
     onSelect: (id) => { selectedKey = id?.startsWith('candidate:') ? id.slice('candidate:'.length) : null; },
   });
   win?.addEventListener('resize', () => network.render());

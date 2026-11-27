@@ -14,6 +14,8 @@ export interface NetworkNode {
   seed?: SeedView;
   /** 仅计当前已选节点，双向去重；null 表示证据缺失。 */
   associationCount: number | null;
+  /** 只为补足一屏而画的库内条目（非种子、非候选）。 */
+  context?: boolean;
 }
 export interface NetworkEdge { from: string; to: string }
 export interface RecommendationNetwork { nodes: NetworkNode[]; edges: NetworkEdge[]; unresolvedFacts: number }
@@ -42,6 +44,10 @@ export function buildRecommendationNetwork(
      * 省略（undefined）= 不限制；null = 一篇候选都不画。
      */
     focusCandidateKey?: string | null;
+    /** 一屏能放下的节点上限；超出的按“年份新→旧”补齐，不再只画种子。 */
+    maxNodes?: number;
+    /** 库内条目（已按需要排序前的原始数据）；用于把网络补满一屏。 */
+    contextItems?: readonly { libraryId: number; itemKey: string; title: string; year: number | null }[];
   } = {},
 ): RecommendationNetwork {
   const nodes: NetworkNode[] = state.seeds.map(seed => ({
@@ -81,6 +87,24 @@ export function buildRecommendationNetwork(
     }
     if(missing)node.associationCount=null;
   }
+  // 一屏容量：种子/候选之后用库内条目补齐，优先年份新的；只画点，不猜关系。
+  const capacity = options.maxNodes ?? 60;
+  if (nodes.length < capacity) {
+    const known = new Set(nodes.map(node => node.work.item ? itemRefKey(node.work.item) : node.id));
+    const context = [...(options.contextItems ?? [])]
+      .filter(entry => !known.has(itemRefKey({ libraryId: entry.libraryId, itemKey: entry.itemKey })))
+      .sort((a, b) => (b.year ?? -1) - (a.year ?? -1))
+      .slice(0, capacity - nodes.length);
+    for (const entry of context) {
+      nodes.push({
+        id: `context:${itemRefKey({ libraryId: entry.libraryId, itemKey: entry.itemKey })}`,
+        title: entry.title || entry.itemKey,
+        work: createWorkIdentity({ item: { libraryId: entry.libraryId, itemKey: entry.itemKey }, title: entry.title || null }),
+        year: validYear(entry.year), citationCount: null, hot: false, selected: false, associationCount: 0, context: true,
+      });
+    }
+  }
+
   // 补上缓存中可核实的种子间关系。未抓取的候选间关系不猜测。
   for(const seed of selectedNodes) for(const edge of seed.seed?.citationEdges ?? []) {
     if(edge.unresolved)continue;

@@ -16,6 +16,8 @@ export function createNetworkView(
     /** 可写入的收藏夹列表（含子收藏夹）；默认选中打开窗口时所在的收藏夹。 */
     collections?: readonly { libraryId: number; collectionKey: string; name: string; parentKey?: string | null }[];
     /** 打开窗口时所在的文库（默认目标）。 */
+    /** 库内条目：把网络补满一屏（年份优先），而不是只画种子。 */
+    networkItems?: readonly { libraryId: number; itemKey: string; title: string; year: number | null }[];
     currentLibraryId?: number | null;
     /** 网络里选中节点变化时回调（右栏卡片据此高亮）。 */
     onSelect?: (id: string | null) => void;
@@ -49,7 +51,7 @@ export function createNetworkView(
     if(!activeId&&controller.state.candidates.length){const first=controller.state.candidates[0];if(first){activeId=`candidate:${first.key}`;options.onSelect?.(activeId);}}
     // 图上只画已选文献 + 当前选中的那一篇候选；其余推荐文献留在右栏列表里。
     const focusKey=activeId?.startsWith('candidate:')?activeId.slice('candidate:'.length):null;
-    const graph=buildRecommendationNetwork(controller.state,{focusCandidateKey:focusKey});
+    const graph=buildRecommendationNetwork(controller.state,{focusCandidateKey:focusKey,contextItems:options.networkItems,maxNodes:60});
     if(!graph.nodes.some(n=>n.id===activeId))activeId=graph.nodes.find(n=>!n.selected)?.id??graph.nodes.find(n=>n.selected)?.id??graph.nodes[0]?.id??null;
     const active=graph.nodes.find(n=>n.id===activeId);
     const sized=host as DomElement & {clientWidth?:number; clientHeight?:number};

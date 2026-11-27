@@ -284,6 +284,34 @@ export function createUiBridge(options: UiBridgeOptions) {
       }
       return out;
     };
+    /** 推荐窗口网络图：把一屏补满用的库内条目（只读标题/年份，不读正文）。 */
+    const networkItems = async (): Promise<Array<{ libraryId: number; itemKey: string; title: string; year: number | null }>> => {
+      try {
+        const api = options.zotero.Items;
+        if (!api?.getAll || !api.getAsync) return [];
+        const wanted = new Set(items.map((ref) => `${ref.libraryId}/${ref.itemKey}`));
+        const byLibrary = new Map<number, number[]>();
+        for (const ref of items) byLibrary.set(ref.libraryId, []);
+        for (const libraryId of byLibrary.keys()) byLibrary.set(libraryId, await api.getAll(libraryId, true, false, true));
+        const out: Array<{ libraryId: number; itemKey: string; title: string; year: number | null }> = [];
+        for (const ids of byLibrary.values()) {
+          for (let offset = 0; offset < ids.length; offset += 200) {
+            const got = await api.getAsync(ids.slice(offset, offset + 200));
+            for (const item of Array.isArray(got) ? got : [got]) {
+              if (!item || item.deleted) continue;
+              if (!wanted.has(`${item.libraryID}/${item.key}`)) continue;
+              const date = String(item.getField?.('date') ?? '');
+              const matched = /(1[6-9]\d{2}|20\d{2}|2100)/.exec(date);
+              out.push({ libraryId: item.libraryID, itemKey: item.key, title: String(item.getField?.('title') ?? ''), year: matched ? Number(matched[1]) : null });
+            }
+          }
+        }
+        return out;
+      } catch {
+        return [];
+      }
+    };
+
     const args = {
       kind: contribution.window,
       services: options.services,
@@ -291,6 +319,7 @@ export function createUiBridge(options: UiBridgeOptions) {
       preferenceStore: options.preferences,
       // 扫描窗口读 items/collection/mode；推荐窗口读 seeds/collection/batchSize。
       items,
+      networkItems: contribution.window === 'recommend' ? await networkItems() : undefined,
       collection,
       collectionName: collection ? selectedCollectionName(win) : libraryName,
       mode: libraryMode
