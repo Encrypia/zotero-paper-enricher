@@ -2066,3 +2066,7 @@ UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器�
 改为：任务启动时记录 scanStartedAt，只接受 lastModified 严格晚于它的 PDF；删除目录快照与跨运行偏好键；标题匹配不再绕过时间条件。保留单任务内去重、同 DOI 已有 PDF 时移入回收站、合并即摘标签与启动清理。
 
 验证：pickNewestAfter 5 项纯函数测试 + 原生全文菜单 + 待合并清理共 11 项通过；typecheck/导入检查通过。已安装 0.6.10，health 正常。
+
+## 0.6.11 云端 PDF 先取回（2026-11-27）
+
+用户查明此前“条目有 PDF 但本地没文件”是 WebDAV 未接入所致。新增 cloud-file-restore：调用 Zotero.Sync.Runner.downloadFile(item) 按需取回，失败不抛错并 5 分钟退避；primaryLocalPdf 先取回再判“无全文”；补全入口遇到“有附件记录、文件取不回”直接提示先同步，不再去出版社下载；fulltext-gateway.listLocalAttachments 同步应用。新增 6 项测试（取回/二次不请求/未接同步/拒绝退避/超时/入口不重复下载）；集成 511/513（2 项为 0.6.7 既有失败）。已安装 0.6.11，health 正常。
