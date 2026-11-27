@@ -1,5 +1,4 @@
 import type {RuntimeItem,RuntimeZotero} from '../runtime.js';
-import { restoreStoredFile } from './cloud-file-restore.js';
 /** Supplement files remain in Zotero; they are not article fulltext candidates. */
 export function isSupplementPdf(item:RuntimeItem):boolean{
  if(item.attachmentContentType!=='application/pdf')return false;
@@ -17,30 +16,24 @@ export async function orderedArticleAttachments(zotero:RuntimeZotero,parent:Runt
  return result;
 }
 /**
- * 附件记录里有 PDF 但本地没有文件（多见于云端已有、按需同步尚未取回）。
- * 命中时不应再去出版社下载，否则同一篇会多出第二个附件。
- */
-export async function cloudOnlyPdf(zotero:RuntimeZotero,parent:RuntimeItem):Promise<boolean>{
- for(const item of await orderedArticleAttachments(zotero,parent)){
-  if(item.attachmentContentType!=='application/pdf')continue;
-  try{return !(await item.fileExists())}catch{return true}
- }
- return false;
-}
-/**
- * 本地可用的 PDF：文件存在就直接用；只有附件记录、文件缺失时先让 Zotero 从云端取回。
- * 取回成功同样算“已有 PDF”，不触发出版社下载。
+ * 本地可用的 PDF：只认文件真实存在。附件记录存在但文件没同步下来不算“可读全文”，
+ * 但也不该再去出版社下载（见 hasPdfAttachmentRecord）。
  */
 export async function primaryLocalPdf(zotero:RuntimeZotero,parent:RuntimeItem):Promise<RuntimeItem|null>{
- const missing:RuntimeItem[]=[];
  for(const item of await orderedArticleAttachments(zotero,parent)){
   if(item.attachmentContentType!=='application/pdf')continue;
-  try{if(await item.fileExists())return item}catch{/* 视为缺失，尝试云端 */}
-  if(missing.length<2)missing.push(item);
- }
- for(const item of missing){
-  const result=await restoreStoredFile(zotero,item);
-  if(result.restored)return item;
+  try{if(await item.fileExists())return item}catch{/* 读不到就当作缺失 */}
  }
  return null;
+}
+/**
+ * 是否已经有 PDF 附件记录（无论本地文件在不在）。
+ *
+ * 用户要求：记录存在就当作“已有 PDF”，不取回、不重复下载——同步/下载交给 Zotero 自己。
+ */
+export async function hasPdfAttachmentRecord(zotero:RuntimeZotero,parent:RuntimeItem):Promise<boolean>{
+ for(const item of await orderedArticleAttachments(zotero,parent)){
+  if(item.attachmentContentType==='application/pdf')return true;
+ }
+ return false;
 }

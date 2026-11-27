@@ -1,7 +1,7 @@
 import type {InstitutionAccess,InstitutionConfig} from '../../ui/institution-access.js';
 import type {RuntimeItem,RuntimeZotero} from '../runtime.js';
 import {findNativePdf,pickLocalPdf} from './cst-native.js';
-import {primaryLocalPdf,cloudOnlyPdf} from './primary-pdf.js';
+import {primaryLocalPdf,hasPdfAttachmentRecord} from './primary-pdf.js';
 import {readJsonPref,writeJsonPref,type PrefAccess} from './prefs.js';
 import {normalizeDoi} from '../../modules/storage/index.js';
 import type {ConnectorHandoff} from './connector-handoff.js';
@@ -39,8 +39,8 @@ export function createInstitutionAccess(prefs:PrefAccess,zotero:RuntimeZotero,cs
    if(item.itemType!=='journalArticle')return{ok:false,added:false,message:'不支持该条目类型'};
    await (item as RuntimeItem&{loadDataType?(type:string):Promise<void>}).loadDataType?.('childItems');
    if(await primaryLocalPdf(zotero,item))return{ok:true,added:false,message:'已有本地 PDF'};
-   // 附件记录里有 PDF、但本地文件没同步下来：先去云端取，取不到也不重复下载。
-   if(await cloudOnlyPdf(zotero,item))return{ok:false,added:false,message:'云端已有 PDF，本地文件尚未取回；请在 Zotero 中完成该附件的同步下载，避免重复下载'};
+   // 附件记录里有 PDF、本地文件没同步下来：当作已有 PDF，不取回也不重复下载。
+   if(await hasPdfAttachmentRecord(zotero,item))return{ok:true,added:false,message:'已有 PDF 附件（本地文件尚未同步，按已有处理，不再下载）'};
    if(automaticPdfDisabled(item.getField('DOI')))return{ok:false,added:false,message:AUTOMATIC_PDF_DISABLED_MESSAGE};
    try{if(await findNativePdf(zotero,item,ctx.signal))return{ok:true,added:true,message:'已通过 Zotero 全文来源保存 PDF'}}catch(error){if(ctx.signal.aborted)throw error}
    if(ctx.signal.aborted)throw Error('已停止');

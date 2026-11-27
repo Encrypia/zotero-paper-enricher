@@ -2070,3 +2070,7 @@ UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器�
 ## 0.6.11 云端 PDF 先取回（2026-11-27）
 
 用户查明此前“条目有 PDF 但本地没文件”是 WebDAV 未接入所致。新增 cloud-file-restore：调用 Zotero.Sync.Runner.downloadFile(item) 按需取回，失败不抛错并 5 分钟退避；primaryLocalPdf 先取回再判“无全文”；补全入口遇到“有附件记录、文件取不回”直接提示先同步，不再去出版社下载；fulltext-gateway.listLocalAttachments 同步应用。新增 6 项测试（取回/二次不请求/未接同步/拒绝退避/超时/入口不重复下载）；集成 511/513（2 项为 0.6.7 既有失败）。已安装 0.6.11，health 正常。
+
+## 0.6.12 有记录即视为已有（2026-11-27）
+
+按用户要求回退 0.6.11 的云端取回：删除 cloud-file-restore 及测试，fulltext-gateway 恢复只读本地文件状态；primary-pdf 改为 primaryLocalPdf（仅文件存在）+ hasPdfAttachmentRecord（有 PDF 附件记录即真）；补全入口遇到“有记录、无文件”返回 ok:true/added:false 并提示按已有处理、不下载。新增 1 项测试（不查找来源、不建下载请求）；institution-access 6 项通过；集成 506/508（2 项既有）。已安装 0.6.12。限制：文件未同步时 AI/Agent 仍读不到正文。

@@ -53,3 +53,18 @@ test('补全全文仅允许实测通过出版社，其他出版社不启动任�
  const allowed=await access.ensureScanFulltext!({libraryId:1,itemKey:'ALLOWED'},ctx,{number:2,total:2});
  assert.equal(allowed.added,true);assert.equal(cst,2,'两个条目都进入统一流程');
 });
+
+test('附件记录里有 PDF 但本地没有文件：当作已有，不取回也不重复下载',async()=>{
+ const z=createFakeZotero({items:[{key:'PAPER',fields:{DOI:'10.1000/cloud-only'},attachments:[{key:'PDF',contentType:'application/pdf',fileExists:false}]}]});
+ let resolvers=0,downloads=0;
+ z.Attachments!.getFileResolvers=async()=>{resolvers++;return[]};
+ z.Attachments!.addFileFromURLs=async()=>{downloads++;return null};
+ const access=createInstitutionAccess(createMemoryPrefAccess(),z);
+ const ctx={jobId:'cloud-only',signal:new AbortController().signal} as import('../../src/contracts/jobs.js').JobContext;
+ const result=await access.ensureFulltext!({libraryId:1,itemKey:'PAPER'},ctx,{number:1,total:1});
+ assert.equal(result.ok,true);
+ assert.equal(result.added,false);
+ assert.match(result.message,/已有 PDF/);
+ assert.equal(resolvers,0,'不去找下载来源');
+ assert.equal(downloads,0,'不重复下载');
+});

@@ -1,5 +1,4 @@
 import {orderedArticleAttachments} from './primary-pdf.js';
-import {restoreStoredFile} from './cloud-file-restore.js';
 import {automaticPdfDisabled} from './cst-policy.js';
 import { isAborted } from '../../core/index.js';
 import { createProviderError } from '../../contracts/errors.js';
@@ -59,11 +58,6 @@ export function createZoteroFulltextGateway(zotero: RuntimeZotero): FulltextGate
           fileExists = await attachment.fileExists();
         } catch {
           fileExists = false;
-        }
-        // 只有附件记录、本地没文件时，先让 Zotero 从云端取回，再判定是否可用。
-        if (!fileExists && attachment.attachmentContentType === 'application/pdf') {
-          const restored = await restoreStoredFile(zotero, attachment);
-          if (restored.restored) fileExists = true;
         }
         records.push({
           attachment: attachmentRefOf(attachment),
