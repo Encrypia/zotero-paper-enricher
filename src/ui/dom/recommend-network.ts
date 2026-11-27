@@ -58,6 +58,7 @@ export function createNetworkView(
     const sized=host as DomElement & {clientWidth?:number; clientHeight?:number};
     // 尺寸只在首次有效测量时锁定：点击节点/详情变化引起的容器抖动不再改变画布大小。
     const measuredWidth=Number(sized.clientWidth??0), measuredHeight=Number(sized.clientHeight??0);
+    // 只在首帧量不到尺寸时用上次值兜底；一旦容器有真实尺寸就跟随它，避免锁死成小画布。
     if(measuredWidth>120) pinnedWidth=measuredWidth;
     if(measuredHeight>120) pinnedHeight=measuredHeight;
     const width=pinnedWidth||900;
@@ -79,11 +80,12 @@ export function createNetworkView(
     for(const node of layout.nodes){const group=svgElement('g',{transform:`translate(${node.x},${node.y})`,class:`paper-node ${node.selected?'is-seed':node.hot?'is-hot':'is-candidate'}${node.id===activeId?' is-active':''}${linked.has(node.id)?' is-neighbor':''}`,role:'button',tabindex:0,'aria-pressed':String(node.id===activeId),'aria-label':`${node.title}，${node.selected?'已选':node.hot?'热门期刊候选':'候选'}，${node.year??'年份未知'}，被引 ${count(node.citationCount)}，关联 ${count(node.associationCount)} 篇已选`,'data-node-id':node.id});
       group.append(svgElement('title',{},`${node.title}\n🔥 热度 ${node.heat ?? '未知'} · 🔗 关联度 ${node.relevance ?? '未知'}\n被引 ${count(node.citationCount)} 次 · 关联 ${count(node.associationCount)} 篇已选`));
       group.append(svgElement('circle',{r:node.radius+3,class:'selection-ring'}));
-      group.append(svgElement('circle',{r:node.radius,class:`paper-circle${node.citationCount===null?' unknown-count':''}`}));
+      group.append(svgElement('circle',{r:node.radius,class:`paper-circle${node.citationCount===null&&!node.context?' unknown-count':''}`}));
       group.append(svgElement('circle',{r:Math.max(11,node.radius),fill:'transparent',class:'node-hit'}));
-      const bx=node.radius*.8,by=-node.radius*.85,badge=count(node.associationCount),badgeWidth=Math.max(13,badge.length*5+5);
+      // 补位条目没有“关联已选篇数”，不画 0 徽标；种子/候选保留。
+      if(!node.context){const bx=node.radius*.8,by=-node.radius*.85,badge=count(node.associationCount),badgeWidth=Math.max(13,badge.length*5+5);
       group.append(svgElement('rect',{x:bx-badgeWidth/2,y:by-6,width:badgeWidth,height:12,rx:6,class:'link-badge'}));
-      group.append(svgElement('text',{x:bx,y:by+2.5,'text-anchor':'middle',class:'badge-text'},badge));
+      group.append(svgElement('text',{x:bx,y:by+2.5,'text-anchor':'middle',class:'badge-text'},badge));}
       const label=node.work.authors[0]?.split(/\s+/).at(-1)??node.title;
       group.append(svgElement('text',{y:node.radius+9,'text-anchor':'middle'},`${label.slice(0,8)}${label.length>8?'…':''} · ${node.year??'未知'}`));
       group.addEventListener('click',()=>choose(node));group.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();choose(node);}});svg.append(group);
