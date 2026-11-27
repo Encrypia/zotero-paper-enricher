@@ -4,6 +4,7 @@ import { primaryLocalPdf } from './primary-pdf.js';
 import { cstPublisher, publisherUrlAllowed, signedPdfExpired, automaticPdfDisabled, AUTOMATIC_PDF_DISABLED_MESSAGE, pdfUrlForDoi } from './cst-policy.js';
 import { CST_PUBLISHER_SAMPLES } from './cst-policy.js';
 import { captureCstClickDownload } from './cst-click-download.js';
+import { mdpiFileResolver, frontiersRetryHooks } from './publisher-file-resolvers.js';
 function setViewerVisible(viewer, visible) {
     const chrome = viewer;
     if (viewer.closed)
@@ -135,15 +136,22 @@ export async function findNativePdf(z, item, signal) {
     const attachments = z.Attachments;
     if (!attachments?.getFileResolvers || !attachments.downloadFirstAvailableFile)
         return false;
-    const resolvers = await attachments.getFileResolvers(item);
+    abortCheck(signal);
+    if (await primaryLocalPdf(z, item))
+        return false;
+    const resolvers = [...await attachments.getFileResolvers(item)];
+    const mdpi = mdpiFileResolver(z, item.getField('DOI'), signal);
+    if (mdpi)
+        resolvers.unshift(mdpi);
     if (!resolvers.length)
         return false;
+    const retry = frontiersRetryHooks(signal);
     const host = nativeHost(z), native = z, doi = normalizeDoi(item.getField('DOI'));
     const path = host.PathUtils.join(native.getTempDirectory().path, `paper-enricher-native-${item.id}-${Date.now()}.pdf`);
     try {
         abortCheck(signal);
         const result = await attachments.downloadFirstAvailableFile(resolvers, path, {
-            enforceFileType: true, shouldDisplayCaptcha: false, onBeforeRequest: () => abortCheck(signal),
+            enforceFileType: true, shouldDisplayCaptcha: false, ...retry,
         });
         abortCheck(signal);
         if (!result || !result.url)

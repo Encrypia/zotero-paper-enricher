@@ -30,6 +30,22 @@ function lister(options: { body?: string; status?: number; key?: string | null }
 }
 
 describe('获取可用模型列表', () => {
+  it('Go 使用官方模型目录且只列出 Chat Completions 协议模型', async () => {
+    const {list,calls}=lister({body:JSON.stringify({data:[
+      {id:'chat-model',api:{'chat-completions':{base_url:'https://opencode.ai/inference/go/openai/v1'}}},
+      {id:'responses-only',api:{responses:{}}},{id:'messages-only',api:{messages:{}}},
+    ]})});
+    const result=await list('https://opencode.ai/inference/go/openai/v1','ref');
+    assert.deepEqual(result.models,['chat-model']);
+    assert.equal(calls[0],'https://opencode.ai/inference/go/v1/models');
+    await list('https://opencode.ai/zen/go/v1','ref');
+    assert.equal(calls[1],calls[0]);
+  });
+  it('模型请求异常不得把 Key 带到界面',async()=>{
+    const list=createAiModelLister({credentialProvider:{resolve:async()=> 'test-secret'},http:{request:async()=>{throw Error('Bearer test-secret')},getJson:async()=>{throw Error()}}});
+    const result=await list('https://example.test/v1','ref');
+    assert.ok(!result.note?.includes('test-secret'));
+  });
   it('解析 OpenAI 兼容的 /models 响应并去重排序', async () => {
     const { list, calls } = lister({
       body: JSON.stringify({ data: [{ id: 'gpt-4o-mini' }, { id: 'gpt-4o' }, { id: 'gpt-4o' }] }),

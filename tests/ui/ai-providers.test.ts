@@ -30,6 +30,7 @@ describe('AI 服务商预设', () => {
   it('未知 id 返回 null，不抛错', () => {
     assert.equal(aiProviderPreset('nope'), null);
     assert.equal(aiProviderPreset(null), null);
-    assert.equal(aiProviderPreset('opencode-go')?.baseUrl, 'https://opencode.ai/zen/go/v1');
+    assert.equal(aiProviderPreset('opencode-go')?.baseUrl, 'https://opencode.ai/inference/go/openai/v1');
+    assert.equal(guessProviderId('https://opencode.ai/zen/go/v1'), 'opencode-go');
   });
 });

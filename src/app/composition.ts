@@ -84,6 +84,7 @@ import type { PromptService } from './adapters/prompt-service.js';
 import { createJobContextFactory } from './job-context.js';
 import { createAppLogger } from './logger.js';
 import { createAiModelLister } from './ai-models.js';
+import {runRequestedGoDiagnostic} from './adapters/go-network-diagnostic.js';
 import { createAiCredentialManager } from './ai-credential.js';
 import { createSourceCredentialManager,withSourceCredentials } from './source-credentials.js';
 import { createJournalCatalog } from './journal-catalog.js';
@@ -1086,6 +1087,10 @@ if(readJsonPref<boolean>(prefs,'fulltext.cstcloud.blockedSeededV1',false)!==true
     async start() {
       if (started) return;
       await Promise.resolve(zotero.initializationPromise);
+      void runRequestedGoDiagnostic(zotero,async()=>{
+        const saved=await preferences.read();
+        return listAiModels('https://opencode.ai/inference/go/openai/v1',saved.aiConfig.credentialRef);
+      },options.services).catch(()=>{});
       // 启动各阶段耗时写进调试日志：卡顿时可直接看出是存储、云同步还是模块启动慢。
       const clock = (): number => Date.now();
       const t0 = clock();

@@ -2024,3 +2024,29 @@ UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器�
 - ui/reference-order 导出 REFERENCE_ORDER_ICONS，按用户确认映射为 🟨/🟩，供列表、scan、display 和 item-tree-columns 复用；自动排序提示同步。PDF 核验 *、机构/API Key 的 √ 及续抓 + 不变，Storage 布尔状态、DOI 数据与编号不变。
 - npx tsc -p tsconfig.test.json 通过。增量测试 reference-list 5、scan-window 单个排序状态 1、display/scan-columns 指定 2、reference-order/item-tree-columns 指定 2，共 10 项通过；未跑全套，也未读取真实 PDF 正文。
 - 本机 0.3.144 激活，真实 SPR 条目列表 79 行均直接显示编号；两按钮已删除，黄绿切换及原生窗口关闭取消正常，关闭后未改原确认状态，查询/PDF 正文读取 0。
+
+## 0.5.7 MDPI 解析及 Frontiers 重试（2026-11-13）
+
+新增 app 内部 publisher-file-resolvers：mdpiPdfUrl、mdpiFileResolver、frontiersRetryHooks。无公共契约/依赖变更。findNativePdf 将 MDPI DOI canonical 跳转推导的 /pdf 候选交给原生下载；Frontiers 只对已识别的超时、网络失败、5xx 额外重试一次，退避支持取消。补全窗口增加 Frontiers 来源。四家禁用策略、已有附件保护、导入前 DOI 复查、文件头校验、暂存清理、正文索引隔离沿用。
+
+核对本机 Zotero 10.0.6 原生 attachments.js/http.js 接口；五文件23个不同直接相关测试通过，超时结构修正后10项复验通过，TypeScript编译/导入检查通过。新MDPI解析器两篇真实后台HTTP均产生正确PDF地址，但HTTP绑定由Node提供，不声称真实Zotero落库通过。包39条目，SHA256 d334d805157fd304b628519c98e30bd9b1e0af1dc34b72d9f5efe5601f908ce3。后台安装有旧XPI和启动元数据备份；实际激活及发布结果见release说明。全程未操作UI，未读取/导入真实PDF或修改文库；当前机构通道none、无CST凭据，机构认证仍待用户配置。
+
+## 0.5.8 OpenCode Go 设置修复
+
+新Key失焦/回车保存并获取模型，连接测试等待同一请求；服务商切换清空模型且忽略过期异步结果。Go改用官方Chat Completions地址，目录用独立models端点并按api.chat-completions过滤；异常Key脱敏。三个相关文件28项通过，TypeScript/导入/打包通过，公开目录实际筛选19个兼容模型，无用户Key读取/推理请求/UI操作。后台安装有备份，账号认证和真实推理仍未验证。见docs/release/0.5.8-opencode-go-settings.md。
+
+## 0.5.9 原生Go网络诊断
+
+显式本地一次性标记触发Gecko原生代理解析和既有模型接口，不发送推理，不输出凭据。真实Zotero核验系统代理模式5、HTTP 127.0.0.1:7897；模型请求错误MOZILLA_PKIX_ERROR_INSUFFICIENT_CERTIFICATE_TRANSPARENCY。未改代理/证书设置。settings、go-network-diagnostic、ai-models共27个不同测试通过，宿主绑定修正后2项复验；TypeScript/导入/构建通过。后台安装0.5.9及原生诊断已执行，见docs/release/0.5.9-go-network-diagnostic.md。
+
+## 0.5.10 CST会话监测
+
+内部CstAccess新增可选authenticationStatus，认证结果由运行时保存、订阅更新。已启用且保存自动登录凭据时60秒检查同会话IdP，普通失效有限重连；需人工时只被动检查，下载与监测串行，凭据变化撤销旧结果，dispose取消定时器与请求。IdP退出文案增加账号/账户/系统，保留可见性与可信来源校验。无公共contracts/依赖变化。五文件43项通过，竞态修正后cst-access13项复验，编译/导入/构建通过；真实认证未操作。详见docs/release/0.5.10-cst-session-ui.md。
+
+## 0.6.8 合并 0.5.7–0.5.10（2026-11-27）
+
+主线 0.6.7 与 fulltext 分支（0.5.6 起 4 个提交）分叉，本版合并：保留 0.6.x 的 101 个提交与全部新流程（浏览器下载检测、出版社探测、外部交接），并入 MDPI PDF 解析、Frontiers 有界重试、AI Key/模型获取修复、机构认证三行设置与圆点状态、CST 会话后台静默检查。
+
+对齐取舍：沿用 0.6.x 已取消的四家停用名单与前缀白名单，旧测试改写为“统一进入下载流程、失败转外部兜底”，不再硬编码拦截。
+
+验证：typecheck 与导入检查通过；集成 497/499、模块 556/557、core+agent 253/254、UI 275/277。剩余 6 项在未合并的 0.6.7 上同样失败，属既有问题。真实 Zotero 安装与机构认证视觉/登录效果未在合并后验收。见 docs/release/0.6.8.md。

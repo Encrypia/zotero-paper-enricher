@@ -9,6 +9,35 @@ import {createFakeZotero} from './helpers/fake-runtime.js';
 
 const item=(key:string)=>({libraryId:1,itemKey:key});
 const cipher={encryptString:(s:string)=>Buffer.from(s).toString('base64'),decryptString:(s:string)=>Buffer.from(s,'base64').toString()};
+
+const flush=async()=>{for(let i=0;i<4;i++)await new Promise(r=>setImmediate(r))};
+
+test('保存凭据后后台每分钟做一次会话检查，结果写入运行时状态',async(t)=>{
+ t.mock.timers.enable({apis:['setInterval']});
+ const prefs=createMemoryPrefAccess(),vault=createCstVault(prefs,()=>cipher);vault.save('dummy','dummy',true);
+ prefs.set('fulltext.institution',JSON.stringify({provider:'cstcloud'}));let checks=0,message='无有效机构会话（后台不会打开登录页）';
+ const batch=createCstBatch({prefs,vault,gateway:{attempt:async()=>{throw Error('No downloads')},openVerification(){},dispose(){},testAuthentication:async()=>{checks++;return message}},selected:()=>[],currentCollection:()=>null,list:async()=>[]});
+ t.mock.timers.tick(60000);await flush();assert.equal(checks,1);assert.equal(batch.authenticationStatus!().verified,false);
+ message='机构认证通过（会话有效）';t.mock.timers.tick(60000);await flush();assert.equal(checks,2);assert.equal(batch.authenticationStatus!().verified,true);
+ batch.dispose();t.mock.timers.tick(60000);await flush();assert.equal(checks,2,'停用后不再检查');
+});
+
+test('未启用机构通道或未保存自动登录凭据时，后台不发认证请求',async(t)=>{
+ t.mock.timers.enable({apis:['setInterval']});const prefs=createMemoryPrefAccess(),vault=createCstVault(prefs,()=>cipher);let calls=0;
+ const batch=createCstBatch({prefs,vault,gateway:{attempt:async()=>{throw Error('No download')},openVerification(){},dispose(){},testAuthentication:async()=>{calls++;return'机构认证通过'}},selected:()=>[],currentCollection:()=>null,list:async()=>[]});
+ t.mock.timers.tick(120000);await flush();assert.equal(calls,0,'未选择渠道时不检查');
+ vault.save('dummy','dummy',true);t.mock.timers.tick(120000);await flush();assert.equal(calls,0,'未启用 CSTCloud 时仍不检查');
+ prefs.set('fulltext.institution',JSON.stringify({provider:'cstcloud'}));t.mock.timers.tick(60000);await flush();assert.equal(calls,1);
+ batch.dispose();
+});
+test('更新或清除凭据会撤销旧的认证结论',async()=>{
+ const prefs=createMemoryPrefAccess(),vault=createCstVault(prefs,()=>cipher);
+ const batch=createCstBatch({prefs,vault,gateway:{attempt:async()=>{throw Error('No download')},openVerification(){},dispose(){},testAuthentication:async()=>'机构认证通过（会话有效）'},selected:()=>[],currentCollection:()=>null,list:async()=>[]});
+ vault.save('a','b',true);assert.equal(await batch.testAuthentication(undefined),'机构认证通过（会话有效）');assert.equal(batch.authenticationStatus!().verified,true);
+ batch.saveCredential('c','d',true);assert.equal(batch.authenticationStatus!().verified,false);
+ batch.clearCredential();assert.equal(batch.authenticationStatus!().message,'未保存');
+ batch.dispose();
+});
 test('CST 密码仅交给本机加密后保存，不存在明文后备路径',()=>{
  const prefs=createMemoryPrefAccess(),vault=createCstVault(prefs,()=>cipher);
  vault.save('test@institution.example','dummy-only',true);

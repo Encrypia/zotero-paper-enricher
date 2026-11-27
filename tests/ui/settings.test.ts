@@ -16,7 +16,37 @@ import { latestMessage, mountSettingsWindow } from '../../src/ui/dom/settings-wi
 import { FakeDocument } from './helpers/fake-dom.js';
 import type { UiMessage } from '../../src/ui/messages.js';
 
+it('新 Key 失焦后保存并拉取模型；立即测试会等待同一请求完成',async()=>{
+ const {services}=createMockServices();
+ const preferences=createMemoryPreferenceStore({aiConfig:{providerId:'opencode-go',baseUrl:'https://opencode.ai/inference/go/openai/v1',model:'',credentialRef:null,timeoutMs:60000,maxConcurrency:1,contextLimitTokens:null}});
+ const controller=createSettingsController({settings:services.settings,preferences,ai:services.ai});
+ const doc=new FakeDocument();doc.addElement('sections');doc.addElement('btn-reset');let saves=0,lists=0;
+ const dispose=mountSettingsWindow({controller,doc:doc.asDomDocument(),saveCredential:async(_provider,secret)=>{assert.equal(secret,'fake-key');saves++;return{ok:true,credentialRef:'ref',note:null}},listModels:async()=>{lists++;return{ok:true,models:['chat-model'],note:null}}});
+ await controller.load();await new Promise(r=>setTimeout(r,0));
+ const nodes=doc.getElementById('sections')!;
+ const key=nodes.findAll(n=>n.getAttribute('aria-label')==='API Key')[0]!;
+ key.value='fake-key';key.fire('blur');
+ nodes.findAll(n=>n.tag==='button'&&n.textContent==='测试连接')[0]!.fire('click');
+ await new Promise(r=>setTimeout(r,10));
+ assert.equal(saves,1);assert.equal(lists,1);
+ assert.equal((await preferences.read()).aiConfig.model,'chat-model');
+ assert.equal((await preferences.read()).aiConfig.credentialRef,'ref');dispose();
+});
+
 const now = (): string => '2026-01-02T03:04:05.000Z';
+
+it('模型获取失败保留原因并停止测试，不发送空模型推理请求',async()=>{
+ const {services}=createMockServices();let probes=0;
+ services.ai.testConnection=async()=>{probes++;throw Error('不应发送')};
+ const preferences=createMemoryPreferenceStore({aiConfig:{providerId:'opencode-go',baseUrl:'https://opencode.ai/inference/go/openai/v1',model:'',credentialRef:'ref',timeoutMs:60000,maxConcurrency:1,contextLimitTokens:null}});
+ const controller=createSettingsController({settings:services.settings,preferences,ai:services.ai});
+ const doc=new FakeDocument();doc.addElement('sections');doc.addElement('btn-reset');
+ const dispose=mountSettingsWindow({controller,doc:doc.asDomDocument(),checkCredential:async()=> 'ref',listModels:async()=>({ok:false,models:[],note:'TLS 连接失败'})});
+ await controller.load();await new Promise(r=>setTimeout(r,0));
+ const nodes=doc.getElementById('sections')!;nodes.findAll(n=>n.tag==='button'&&n.textContent==='测试连接')[0]!.fire('click');
+ await new Promise(r=>setTimeout(r,10));assert.equal(probes,0);
+ assert.ok(nodes.textContent.includes('未发送连接测试：TLS 连接失败'));dispose();
+});
 
 it('设置异步载入后恢复 DeepSeek，预设地址固定且切换服务商立即保存', async () => {
   const mock = createMockServices();

@@ -48,7 +48,40 @@ export function createCstBatch(options) {
         catch { } };
     const save = () => { if (job)
         writeJsonPref(prefs, KEY, job); };
+    /** 认证状态：运行时保存，设置页重开也能显示最近一次结论。 */
+    let auth = { verified: false, checkedAt: null, message: '未测试' };
+    const remember = (message) => { auth = { verified: String(message).startsWith('机构认证通过'), checkedAt: Date.now(), message }; emit({}); return message; };
+    let backgroundBusy = false, backgroundAbort = null, backgroundTask = null, authRevision = 0;
+    /**
+     * 后台会话检查：只在启用 CSTCloud、已保存自动登录凭据且没有任务在跑时。
+     * 只读 Cookie 会话（不打开窗口、不提交密码），所以不会打断用户。
+     */
+    const backgroundCheck = async () => {
+        let config = {};
+        try { config = readJsonPref(prefs, INSTITUTION_SETTINGS_KEY, {}) ?? {}; } catch { }
+        const credentials = vault.status();
+        if (disposed || active || backgroundBusy || state.phase === 'paused' || config.provider !== 'cstcloud' || !credentials.saved || !credentials.autoLogin || !gateway.testAuthentication)
+            return;
+        backgroundBusy = true;
+        backgroundAbort = new AbortController();
+        const revision = authRevision;
+        try {
+            const message = await gateway.testAuthentication(backgroundAbort.signal);
+            if (message && revision === authRevision && !backgroundAbort.signal.aborted)
+                remember(message);
+        }
+        catch { }
+        finally {
+            backgroundBusy = false;
+            backgroundAbort = null;
+        }
+    };
+    const monitor = setInterval(() => { if (!backgroundTask)
+        backgroundTask = backgroundCheck().finally(() => { backgroundTask = null; }); }, 60000);
+    monitor.unref?.();
     const run = async (confirmed = false) => {
+        // 只在确实有后台检查时才让出执行权，避免把 controller 的创建推迟到 stop() 之后。
+        if (backgroundTask) { backgroundAbort?.abort(); await backgroundTask; }
         if (disposed)
             throw Error('插件已停止');
         if (active)
@@ -123,6 +156,7 @@ export function createCstBatch(options) {
     } };
     return {
         async ensureFulltext(item, external, position, jobId) {
+            if (backgroundTask) { backgroundAbort?.abort(); await backgroundTask; }
             if (active)
                 throw Error('全文任务正在运行');
             if (disposed || external.aborted)
@@ -213,10 +247,10 @@ export function createCstBatch(options) {
                 active = false;
             }
         },
-        async testAuthentication(onProgress) { if (active)
-            throw Error('请先停止条目补全'); if (!gateway.testAuthentication)
+        async testAuthentication(onProgress) { if (active || backgroundBusy)
+            throw Error('认证检查或条目补全正在运行，请稍后重试'); if (!gateway.testAuthentication)
             throw Error('认证测试不可用'); active = true; testing = true; controller = new AbortController(); try {
-            return await gateway.testAuthentication(controller.signal, onProgress);
+            return remember(await gateway.testAuthentication(controller.signal, onProgress));
         }
         finally {
             active = false;
@@ -225,7 +259,7 @@ export function createCstBatch(options) {
         } },
         cancelAuthenticationTest() { if (testing)
             controller?.abort(); },
-        status: () => ({ ...state }), subscribe(listener) { listeners.add(listener); listener({ ...state }); return () => { listeners.delete(listener); }; },
+        status: () => ({ ...state }), authenticationStatus: () => ({ ...auth }), subscribe(listener) { listeners.add(listener); listener({ ...state }); return () => { listeners.delete(listener); }; },
         probePublishers: async (onProgress) => { if (diagnosing)
             return { blocked: [], message: '已有诊断在运行，请等它结束' }; diagnosing = true; const controller = new AbortController(); try {
             return await (gateway.probePublishers?.(controller.signal, onProgress) ?? Promise.resolve({ blocked: [], message: '当前版本不支持该探测' }));
@@ -242,7 +276,7 @@ export function createCstBatch(options) {
             controller.abort();
             diagnosing = false;
         } },
-        credentialStatus: () => vault.status(), saveCredential: (a, p, auto) => vault.save(a, p, auto), publisherProbe: () => readJsonPref(prefs, 'cstcloud.publisherProbe', null),
+        credentialStatus: () => vault.status(), saveCredential: (a, p, auto) => { vault.save(a, p, auto); authRevision++; backgroundAbort?.abort(); auth = { verified: false, checkedAt: null, message: '凭据已更新，未测试' }; emit({}); }, publisherProbe: () => readJsonPref(prefs, 'cstcloud.publisherProbe', null),
         savePublisherProbe: (state) => writeJsonPref(prefs, 'cstcloud.publisherProbe', state),
         downloadState: () => readDownloadSettings(),
         setDownloadEnabled: (enabled) => { writeDownloadSettings({ ...readDownloadSettings(), enabled: enabled === true }); },
@@ -254,13 +288,13 @@ export function createCstBatch(options) {
         }
         catch {
             return null;
-        } }, clearCredential: () => vault.clear(),
+        } }, clearCredential: () => { vault.clear(); authRevision++; backgroundAbort?.abort(); auth = { verified: false, checkedAt: null, message: '未保存' }; emit({}); },
         startItems, startCollection, startSelected: () => startItems(options.selected()),
         async startCurrentCollection() { const collection = options.currentCollection(); if (!collection)
             throw Error('请先选择收藏夹'); await startCollection(collection); },
         resume: () => run(state.phase === 'paused'), stop() { controller?.abort(); if (!active)
             emit({ phase: 'stopped', message: '已停止，可继续上次任务' }); },
-        openVerification: () => gateway.openVerification(), dispose() { disposed = true; epoch++; controller?.abort(); gateway.dispose(); listeners.clear(); },
+        openVerification: () => gateway.openVerification(), dispose() { disposed = true; epoch++; clearInterval(monitor); backgroundAbort?.abort(); controller?.abort(); gateway.dispose(); listeners.clear(); },
     };
 }
 
