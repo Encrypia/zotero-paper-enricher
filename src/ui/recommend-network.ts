@@ -20,6 +20,11 @@ export interface NetworkNode {
 export interface NetworkEdge { from: string; to: string }
 export interface RecommendationNetwork { nodes: NetworkNode[]; edges: NetworkEdge[]; unresolvedFacts: number }
 
+/** 蜂窝六边形的边长（每边的格数）。边长 6 = 环 0..5，共 3·6·5+1 = 91 格。 */
+export const NETWORK_HEX_SIDE = 6;
+/** 一屏蜂窝容量：1+6+12+18+24+30 = 91。 */
+export const NETWORK_CAPACITY = 3 * NETWORK_HEX_SIDE * (NETWORK_HEX_SIDE - 1) + 1;
+
 export function validCount(value: number | null | undefined): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 }
@@ -88,7 +93,7 @@ export function buildRecommendationNetwork(
     if(missing)node.associationCount=null;
   }
   // 一屏容量：种子/候选之后用库内条目补齐，优先年份新的；只画点，不猜关系。
-  const capacity = options.maxNodes ?? 60;
+  const capacity = options.maxNodes ?? NETWORK_CAPACITY;
   if (nodes.length < capacity) {
     const known = new Set(nodes.map(node => node.work.item ? itemRefKey(node.work.item) : node.id));
     const context = [...(options.contextItems ?? [])]
@@ -234,7 +239,9 @@ export function layoutRecommendationNetwork(graph:RecommendationNetwork, availab
   const available = width - margin * 2;
   for (let attempt = 0; attempt < 60; attempt += 1) {
     const box = fit(spacing);
-    if (box.maxX - box.minX + maxRadius * 2 <= available || spacing <= minSpacing) break;
+    const fitsWidth = box.maxX - box.minX + maxRadius * 2 <= available;
+    const fitsHeight = boxHeight === null || box.maxY - box.minY + maxRadius * 2 <= boxHeight;
+    if ((fitsWidth && fitsHeight) || spacing <= minSpacing) break;
     spacing = Math.max(minSpacing, spacing - 2);
   }
   const box = fit(spacing);

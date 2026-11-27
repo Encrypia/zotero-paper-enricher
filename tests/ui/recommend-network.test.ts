@@ -5,7 +5,7 @@ import { createMockServices, fixtureItemRef, fixtureProvenance } from '../../src
 import { succeeded } from '../../src/contracts/results.js';
 import { createMemoryPreferenceStore } from '../../src/ui/settings-state.js';
 import { createRecommendController, type CandidateView, type SeedView } from '../../src/ui/recommend-controller.js';
-import { buildRecommendationNetwork, citationRadius, hexSlots, layoutRecommendationNetwork } from '../../src/ui/recommend-network.js';
+import { NETWORK_CAPACITY, buildRecommendationNetwork, citationRadius, hexSlots, layoutRecommendationNetwork } from '../../src/ui/recommend-network.js';
 import { createNetworkView } from '../../src/ui/dom/recommend-network.js';
 import { FakeDocument } from './helpers/fake-dom.js';
 
@@ -258,4 +258,30 @@ test('点击节点与选择框切换实际详情和连线，不触发 AI 或导�
   assert.ok(detail.findAll(n=>n.textContent.includes('已选文献')).length);
   const seedNode=host.findAll(n=>n.getAttribute('data-node-id')===picker.value)[0]!;seedNode.fire('keydown',{key:'Enter'});
   controller.dispose();
+});
+
+test('边长 6 的蜂窝正好 91 格，且能放进一屏框内', () => {
+  assert.equal(NETWORK_CAPACITY, 91);
+  const slots = hexSlots(NETWORK_CAPACITY);
+  assert.equal(slots.length, 91);
+  const ringCounts = [0, 1, 2, 3, 4, 5].map(ring => slots.filter(slot => slot.ring === ring).length);
+  assert.deepEqual(ringCounts, [1, 6, 12, 18, 24, 30]);
+  const graph = buildRecommendationNetwork(
+    { seeds: [], candidates: [], visibleCount: 0 },
+    {
+      focusCandidateKey: null,
+      maxNodes: NETWORK_CAPACITY,
+      contextItems: Array.from({ length: NETWORK_CAPACITY }, (_, index) => ({
+        libraryId: 1,
+        itemKey: `C${String(index).padStart(4, '0')}`,
+        title: `Item ${index}`,
+        year: 2020 - (index % 20),
+      })),
+    },
+  );
+  assert.equal(graph.nodes.length, NETWORK_CAPACITY);
+  const layout = layoutRecommendationNetwork(graph, 1000, 700);
+  const maxRadius = Math.max(...layout.nodes.map(node => node.radius));
+  assert.ok(layout.height <= 700, '节点整体高度应落在一屏内');
+  assert.ok(Math.max(...layout.nodes.map(node => node.y)) - Math.min(...layout.nodes.map(node => node.y)) + maxRadius * 2 <= 700, '纵向也要放得下');
 });

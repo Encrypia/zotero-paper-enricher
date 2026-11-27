@@ -1,6 +1,6 @@
 import type { DomDocument, DomElement } from './dom-types.js';
 import { createElement } from './shared.js';
-import { buildRecommendationNetwork, heatScore, layoutRecommendationNetwork, relevanceScore, type NetworkNode } from '../recommend-network.js';
+import { buildRecommendationNetwork, heatScore, layoutRecommendationNetwork, relevanceScore, NETWORK_CAPACITY, type NetworkNode } from '../recommend-network.js';
 import type { RecommendController } from '../recommend-controller.js';
 
 const SVG='http://www.w3.org/2000/svg';
@@ -51,7 +51,7 @@ export function createNetworkView(
     if(!activeId&&controller.state.candidates.length){const first=controller.state.candidates[0];if(first){activeId=`candidate:${first.key}`;options.onSelect?.(activeId);}}
     // 图上只画已选文献 + 当前选中的那一篇候选；其余推荐文献留在右栏列表里。
     const focusKey=activeId?.startsWith('candidate:')?activeId.slice('candidate:'.length):null;
-    const graph=buildRecommendationNetwork(controller.state,{focusCandidateKey:focusKey,contextItems:options.networkItems,maxNodes:60});
+    const graph=buildRecommendationNetwork(controller.state,{focusCandidateKey:focusKey,contextItems:options.networkItems,maxNodes:NETWORK_CAPACITY});
     if(!graph.nodes.some(n=>n.id===activeId))activeId=graph.nodes.find(n=>!n.selected)?.id??graph.nodes.find(n=>n.selected)?.id??graph.nodes[0]?.id??null;
     const active=graph.nodes.find(n=>n.id===activeId);
     const sized=host as DomElement & {clientWidth?:number; clientHeight?:number};
