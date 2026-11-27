@@ -231,7 +231,8 @@ export function layoutRecommendationNetwork(graph:RecommendationNetwork, availab
     }
     return { minX, maxX, minY, maxY };
   };
-  const margin = maxRadius + 10;
+  // 节点右侧/下方还有文字标签，边缘多留一点，避免点选到最外圈时标签被裁掉。
+  const margin = maxRadius + 56;
   // 基础间距 = 两个最大半径 + 8px，再放大 1.5 倍（用户要求更松散的排布）。
   const SPACING_SCALE = 1.5;
   const available = width - margin * 2;

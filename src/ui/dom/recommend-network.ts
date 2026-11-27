@@ -37,6 +37,7 @@ export function createNetworkView(
   const defaultLibraryId = (): number | null =>
     controller.state.collection?.libraryId ?? options.currentLibraryId ?? libraries[0]?.libraryId ?? null;
   let activeId:string|null=null;
+  let pinnedWidth=0,pinnedHeight=0;
   const svgElement=(tag:string,attrs:Record<string,string|number>,text?:string):DomElement=>{
     const element=doc.createElementNS?.(SVG,tag) ?? doc.createElement(tag);
     for(const [key,value] of Object.entries(attrs))element.setAttribute(key,String(value));
@@ -55,9 +56,12 @@ export function createNetworkView(
     if(!graph.nodes.some(n=>n.id===activeId))activeId=graph.nodes.find(n=>!n.selected)?.id??graph.nodes.find(n=>n.selected)?.id??graph.nodes[0]?.id??null;
     const active=graph.nodes.find(n=>n.id===activeId);
     const sized=host as DomElement & {clientWidth?:number; clientHeight?:number};
-    const width=sized.clientWidth??900;
-    // 把容器高度也传进去：节点在网络框里居中，而不是贴在左上角。
-    const layout=layoutRecommendationNetwork(graph,width,sized.clientHeight);
+    // 尺寸只在首次有效测量时锁定：点击节点/详情变化引起的容器抖动不再改变画布大小。
+    const measuredWidth=Number(sized.clientWidth??0), measuredHeight=Number(sized.clientHeight??0);
+    if(measuredWidth>120) pinnedWidth=measuredWidth;
+    if(measuredHeight>120) pinnedHeight=measuredHeight;
+    const width=pinnedWidth||900;
+    const layout=layoutRecommendationNetwork(graph,width,pinnedHeight||undefined);
     host.replaceChildren();detail.replaceChildren();picker?.replaceChildren();
     for(const node of graph.nodes){const option=createElement(doc,'option',{text:`${node.selected?'已选':'候选'} · ${node.year??'年份未知'} · ${node.title}`});option.value=node.id;picker?.append(option);}
     if(picker)picker.value=activeId??'';
