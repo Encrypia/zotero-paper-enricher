@@ -147,6 +147,15 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
 
   const unsubscribe = controller.subscribe(() => render());
   render();
+  // 窗口刚打开时容器还没完成布局：首帧量到的宽高是 0，画出来的图会缺失/挤在一起。
+  // 这里在布局完成后补几次重绘，用户不需要先点一下节点才看到正常图形。
+  const relayout = (): void => network.render();
+  win?.addEventListener('load', relayout);
+  win?.requestAnimationFrame?.(() => relayout());
+  if (typeof setTimeout === 'function') {
+    setTimeout(relayout, 60);
+    setTimeout(relayout, 250);
+  }
   // 打开窗口就把种子的年份/题目/期刊/被引数补齐：网络图与热度依赖它们。
   void controller.refreshSeeds();
   return () => {
