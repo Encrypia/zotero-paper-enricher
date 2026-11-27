@@ -84,11 +84,17 @@ test('网络内容在画布里居中，不贴左上角',()=>{
     candidate({key:'B',work:createWorkIdentity({doi:'10.1000/b',title:'B',year:2022})}),
   ]});
   const layout=layoutRecommendationNetwork(graph,1000,600);
-  const center=layout.nodes.find(node=>node.selected)!;
-  assert.ok(Math.abs(center.x-500)<2,`中心节点应在水平中间，实际 ${center.x}`);
-  assert.ok(Math.abs(center.y-300)<2,`中心节点应在垂直中间，实际 ${center.y}`);
+  const boxMinX=Math.min(...layout.nodes.map(node=>node.x-node.radius));
+  const boxMaxX=Math.max(...layout.nodes.map(node=>node.x+node.radius));
+  const boxMinY=Math.min(...layout.nodes.map(node=>node.y-node.radius));
+  const boxMaxY=Math.max(...layout.nodes.map(node=>node.y+node.radius));
+  assert.ok(Math.abs((boxMinX+boxMaxX)/2-500)<10,`整体应水平居中，实际 ${((boxMinX+boxMaxX)/2).toFixed(1)}`);
+  assert.ok(Math.abs((boxMinY+boxMaxY)/2-300)<10,`整体应垂直居中，实际 ${((boxMinY+boxMaxY)/2).toFixed(1)}`);
   const minX=Math.min(...layout.nodes.map(node=>node.x-node.radius));
-  assert.ok(minX>200,`内容不应贴在左边，实际最小 x=${minX}`);
+  const maxX=Math.max(...layout.nodes.map(node=>node.x+node.radius));
+  // 间距会按容器最大化，节点可能接近边缘，但整体必须水平居中。
+  assert.ok(minX>=0,`内容不应超出画布，实际最小 x=${minX}`);
+  assert.ok(Math.abs((minX+maxX)/2-500)<10,`内容应水平居中，实际中心 ${((minX+maxX)/2).toFixed(1)}`);
   assert.equal(layout.height,600,'高度跟容器一致');
 });
 
@@ -191,7 +197,7 @@ test('密集网状：高被引已选文献居中，候选按关联度由内向�
   const unlinked=layout.nodes.filter(n=>!n.selected&&(n.associationCount??0)===0);
   assert.ok(Math.min(...linked.map(dist))<Math.max(...unlinked.map(dist)),'有关联的候选更靠内');
   for(const n of layout.nodes){assert.ok(n.x-n.radius>=0);assert.ok(n.x+n.radius<=layout.width);assert.ok(n.y-n.radius>=0);assert.ok(n.y+n.radius<=layout.height);}
-  assert.ok(layout.height<420,'30 条候选仍保持紧凑（不再按年份分行）');
+  assert.ok(layout.height<900,'未给高度上限时允许按宽度放大间距');
   assert.equal(layout.nodes.filter(n=>n.selected).length,2);
 });
 
@@ -210,8 +216,9 @@ test('蜂窝布局：多篇已选文献各占一个六边形容位，按被引�
   assert.equal(new Set(ringOne.map(value=>Math.round(value))).size,1,'同一层的格位到中心等距');
   // 间距 = 「2×最大半径 + 8px」的 1.5 倍（用户要求放大到 1.5 倍）。
   const maxRadiusOfLayout=Math.max(...layout.nodes.map(n=>n.radius));
-  const expectedSpacing=(maxRadiusOfLayout*2+8)*1.5;
-  assert.ok(Math.abs(ringOne[0]!-expectedSpacing)<=1.5,`同层间距应为 ${expectedSpacing.toFixed(1)}，实际 ${ringOne[0]!.toFixed(1)}`);
+  const baseSpacing=(maxRadiusOfLayout*2+8)*1.5;
+  // 间距不再固定为基准值：容器够大时会放大到“刚好塞下”，但不会小于基准值。
+  assert.ok(ringOne[0]!>=baseSpacing-1.5,`同层间距不应小于 ${baseSpacing.toFixed(1)}，实际 ${ringOne[0]!.toFixed(1)}`);
   // 任意两节点的中心距都不小于最大直径，保证节点不重叠。
   const maxRadius=Math.max(...layout.nodes.map(n=>n.radius));
   for(const a of layout.nodes)for(const b of layout.nodes){

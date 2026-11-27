@@ -234,21 +234,33 @@ export function layoutRecommendationNetwork(graph:RecommendationNetwork, availab
   const margin = maxRadius + 10;
   // 基础间距 = 两个最大半径 + 8px，再放大 1.5 倍（用户要求更松散的排布）。
   const SPACING_SCALE = 1.5;
-  let spacing = (maxRadius * 2 + 8) * SPACING_SCALE;
-  const minSpacing = maxRadius * 2 * SPACING_SCALE;
   const available = width - margin * 2;
-  for (let attempt = 0; attempt < 60; attempt += 1) {
-    const box = fit(spacing);
-    const fitsWidth = box.maxX - box.minX + maxRadius * 2 <= available;
-    const fitsHeight = boxHeight === null || box.maxY - box.minY + maxRadius * 2 <= boxHeight;
-    if ((fitsWidth && fitsHeight) || spacing <= minSpacing) break;
-    spacing = Math.max(minSpacing, spacing - 2);
+  const minSpacing = maxRadius * 2 * SPACING_SCALE;
+  /** 一段间距能否把整个蜂窝塞进一屏（宽 + 高）。 */
+  const fits = (value: number): boolean => {
+    const probe = fit(value);
+    const okWidth = probe.maxX - probe.minX + maxRadius * 2 <= available;
+    const okHeight = boxHeight === null || probe.maxY - probe.minY + maxRadius * 2 <= boxHeight;
+    return okWidth && okHeight;
+  };
+  // 二分找“能塞下的最大间距”，把空余空间真正用起来；旧实现从固定初值只缩不放，图会挤在左上角。
+  let spacing = minSpacing;
+  if (fits(minSpacing)) {
+    let low = minSpacing;
+    let high = Math.max(minSpacing * 2, Math.min(available, boxHeight ?? available));
+    for (let attempt = 0; attempt < 24; attempt += 1) {
+      const mid = (low + high) / 2;
+      if (fits(mid)) low = mid; else high = mid;
+    }
+    // 留 2% 余量，避免浮点误差让最外圈刚好压到画布边界。
+    spacing = Math.max(minSpacing, low * 0.98);
   }
   const box = fit(spacing);
   const spanY = box.maxY - box.minY;
   // 居中：让最重要的那个节点落在画布正中（包围盒不对称时不会偏）。
-  const offsetX = width / 2 - hexToPixel(slots[0]!, spacing).x;
-  const offsetY = (boxHeight ?? Math.max(220, spanY + margin * 2)) / 2 - hexToPixel(slots[0]!, spacing).y;
+  // 用整体包围盒居中：不满一整圈时（部分层）也能全部落在画布内。
+  const offsetX = width / 2 - (box.minX + box.maxX) / 2;
+  const offsetY = (boxHeight ?? Math.max(220, spanY + margin * 2)) / 2 - (box.minY + box.maxY) / 2;
   const nodes: PositionedNode[] = ordered.map((entry, index) => {
     const slot = slots[index]!;
     const { x, y } = hexToPixel(slot, spacing);
