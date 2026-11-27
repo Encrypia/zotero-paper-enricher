@@ -142,8 +142,7 @@ export function bindNativeFulltextMenu(
    * 尽力让 Zotero 从 PDF 里识别元数据（等价于界面上的“抓取 PDF 元数据”）。
    * 只调用 Zotero 自己的识别器；不可用就跳过，绝不由插件猜测归属。
    */
-  const recognizePdfMetadata = async (item: RuntimeItem): Promise<void> => {
-    try {
+  const recognizePdfMetadata = async (item: RuntimeItem): Promise<void> => {    try {
       const api = z as unknown as {
         RecognizeDocument?: { recognizeItems?(items: RuntimeItem[]): Promise<unknown> };
         Attachments?: { recognizeDocument?(items: RuntimeItem[]): Promise<unknown> };
@@ -160,6 +159,42 @@ export function bindNativeFulltextMenu(
     }
   };
 
+  /**
+   * 同 DOI 的文献已经有 PDF 时，不再保留刚导入的这份副本：
+   * 否则“下载检测”导入的独立 PDF 再被合并回去，同一篇就会出现两个 PDF。
+   */
+  const dropDuplicateOfExisting = async (created: RuntimeItem): Promise<boolean> => {
+    try {
+      const doi = String((created as { getField?: (field: string) => string }).getField?.('DOI') ?? '').trim();
+      if (!doi) return false;
+      const api = z as unknown as {
+        Search?: new () => { libraryID?: number; addCondition?(condition: string, operator: string, value: unknown): void; search?(): Promise<number[]> };
+        Items?: { getAsync?(id: number): Promise<unknown>; trashTx?(ids: number | number[]): Promise<unknown> };
+      };
+      if (!api.Search || !api.Items?.getAsync) return false;
+      const search = new api.Search();
+      search.libraryID = created.libraryID ?? 1;
+      search.addCondition?.('DOI', 'is', doi);
+      const ids = (await search.search?.()) ?? [];
+      for (const id of ids) {
+        if (id === created.id) continue;
+        const item = (await api.Items.getAsync(id)) as { deleted?: boolean; getAttachments?(): number[] } | null;
+        if (!item || item.deleted) continue;
+        for (const childId of item.getAttachments?.() ?? []) {
+          const child = (await api.Items.getAsync(childId)) as { deleted?: boolean; attachmentContentType?: string } | null;
+          if (child && !child.deleted && child.attachmentContentType === 'application/pdf') {
+            await api.Items.trashTx?.(created.id);
+            stagingIds.delete(created.id);
+            return true;
+          }
+        }
+      }
+    } catch {
+      // 查询失败时保留导入结果，不影响主流程。
+    }
+    return false;
+  };
+
   const wrapped = async function (this: unknown, items: RuntimeItem[], options?: unknown): Promise<unknown> {
     const journals = items.filter((item) => !item.deleted && isSupportedItemType(item.itemType));
     if (options !== undefined || !journals.length) return original.call(this, items, options);
@@ -174,7 +209,7 @@ export function bindNativeFulltextMenu(
     const stopFiler = registerCollectionFiler();
     const ctx = context(`paper-enricher-find-file-${Date.now()}`, run.signal);
     // 下载检测设置：设置页可开关并“获取”实际目录。
-    const prefApi = z as unknown as { Prefs?: { get(key: string, def?: unknown): unknown } };
+    const prefApi = z as unknown as { Prefs?: { get(key: string, def?: unknown): unknown; set?(key: string, value: unknown): void } };
     let downloadSettings = { enabled: true, dir: '' };
     try {
       const raw = prefApi.Prefs?.get('extensions.zotero.paper-enricher.fulltext.institution', '');
@@ -200,8 +235,28 @@ export function bindNativeFulltextMenu(
     const cancelled = new Set<number>();
     const importedFiles = new Set<string>();
 
-    /** 已导入下载文件的去重键：去副本后缀的文件名 + 大小。 */
-    const importedDownloads = new Set<string>();
+    /** 已导入下载文件的去重键：去副本后缀的文件名 + 大小；跨运行保留，避免下次再导一遍。 */
+    const IMPORTED_PREF = 'extensions.zotero.paper-enricher.fulltext.download.imported';
+    const loadImportedKeys = (): string[] => {
+      try {
+        const raw = prefApi.Prefs?.get(IMPORTED_PREF, '');
+        const list = typeof raw === 'string' && raw ? JSON.parse(raw) : [];
+        return Array.isArray(list) ? list.filter((entry): entry is string => typeof entry === 'string') : [];
+      } catch {
+        return [];
+      }
+    };
+    const rememberImportedKey = (key: string): void => {
+      try {
+        const list = loadImportedKeys();
+        if (list.includes(key)) return;
+        list.push(key);
+        prefApi.Prefs?.set?.(IMPORTED_PREF, JSON.stringify(list.slice(-200)));
+      } catch {
+        // 写偏好失败不影响导入。
+      }
+    };
+    const importedDownloads = new Set<string>(loadImportedKeys());
     const isDuplicateDownload = async (file: string, seen: Set<string>): Promise<boolean> => {
       try {
         const api = z as unknown as {
@@ -218,6 +273,7 @@ export function bindNativeFulltextMenu(
         const key = `${normalized}|${size}`;
         if (seen.has(key)) return true;
         seen.add(key);
+        rememberImportedKey(key);
         return false;
       } catch {
         return false;
@@ -235,7 +291,10 @@ export function bindNativeFulltextMenu(
           if (await isDuplicateDownload(found.file, importedDownloads)) break;
           importedFiles.add(found.file);
           const created = await importPdfToLibrary(found.file);
-          if (created) await recognizePdfMetadata(created);
+          if (created) {
+            await recognizePdfMetadata(created);
+            await dropDuplicateOfExisting(created);
+          }
         }
       }
       for (const id of [...pending.keys()]) {

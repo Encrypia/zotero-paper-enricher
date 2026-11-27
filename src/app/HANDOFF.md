@@ -2050,3 +2050,11 @@ UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器�
 对齐取舍：沿用 0.6.x 已取消的四家停用名单与前缀白名单，旧测试改写为“统一进入下载流程、失败转外部兜底”，不再硬编码拦截。
 
 验证：typecheck 与导入检查通过；集成 497/499、模块 556/557、core+agent 253/254、UI 275/277。剩余 6 项在未合并的 0.6.7 上同样失败，属既有问题。真实 Zotero 安装与机构认证视觉/登录效果未在合并后验收。见 docs/release/0.6.8.md。
+
+## 0.6.9 待合并清理与重复 PDF（2026-11-27）
+
+真实文库只读核查发现两条 `pe/待合并PDF` 记录早已有父条目、且 storage 目录里只剩 .zotero-ft-cache（文件已丢），属于“已合并/死记录仍留在虚拟收藏夹”。原因：此前只在“查找全文”整轮结束时清一次，运行中断或手动合并都不会触发；且文件丢失不在清理条件内。
+
+修法：staging-search 增加 shouldLeaveStaging（有父条目或 fileExists 为 false），启动时无条件 clearMergedStagingTags；新增 createStagingMergeWatcher，在 item 修改通知里即时摘标签；native-fulltext-menu 把下载去重键持久化到 prefs（最近 200 条），并对识别出同 DOI 且已有 PDF 的新导入副本调用 trashTx。
+
+验证：typecheck、导入检查通过；集成 500/502（2 项为 0.6.7 既有失败）；staging-merged-cleanup 5 项通过。已安装 0.6.9 后复查标签应清零。真实“两个 PDF”历史记录未删除，只清理待合并标签与后续导入去重。

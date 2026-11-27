@@ -135,8 +135,35 @@ export async function clearStagingItem(item: unknown): Promise<boolean> {
 }
 
 /**
+ * 判定一条「待合并」记录是否应当移出：已挂到父条目（合并完成），
+ * 或本地文件已经不在了（打不开的死记录）。
+ */
+async function shouldLeaveStaging(item: unknown): Promise<boolean> {
+  const target = item as
+    | {
+        parentItemID?: number | null;
+        getTags?(): Array<{ tag?: string }>;
+        fileExists?(): Promise<boolean>;
+      }
+    | null;
+  if (!target) return false;
+  const hasTag = (target.getTags?.() ?? []).some((tag) => String(tag?.tag ?? '').trim() === STAGING_TAG);
+  if (!hasTag) return false;
+  if (target.parentItemID) return true;
+  // 文件丢失的独立 PDF 无法打开，留在「待合并」里没有意义。
+  if (typeof target.fileExists === 'function') {
+    try {
+      if (!(await target.fileExists())) return true;
+    } catch {
+      // 读不到文件状态时按“不确定”处理，不误清。
+    }
+  }
+  return false;
+}
+
+/**
  * 清理“已合并但标签残留”的条目：附件若已有父条目（parentItemID），
- * 说明它已被挂到某个文献下，就不再算待合并。
+ * 说明它已被挂到某个文献下，就不再算待合并；文件已丢失的死记录也一并移出。
  */
 export async function clearMergedStagingTags(zotero: unknown, libraryId = 1): Promise<number> {
   try {
@@ -149,16 +176,23 @@ export async function clearMergedStagingTags(zotero: unknown, libraryId = 1): Pr
       | { search?(): Promise<number[]> }
       | null;
     const ids = (await staging?.search?.()) ?? [];
+    const seen = new Set<number>();
     let cleared = 0;
     for (const id of ids) {
+      if (seen.has(id)) continue;
+      seen.add(id);
       const item = ((await api.Items?.getAsync?.(id)) ?? api.Items?.get?.(id)) as
-        | { parentItemID?: number; getTags?(): Array<{ tag?: string }>; removeTag?(tag: string): boolean; saveTx?(): Promise<unknown>; save?(): Promise<unknown> }
+        | {
+            parentItemID?: number;
+            deleted?: boolean;
+            getTags?(): Array<{ tag?: string }>;
+            removeTag?(tag: string): boolean;
+            saveTx?(): Promise<unknown>;
+            save?(): Promise<unknown>;
+          }
         | null;
-      if (!item) continue;
-      const hasTag = (item.getTags?.() ?? []).some((tag) => String(tag?.tag ?? '').trim() === STAGING_TAG);
-      if (!hasTag) continue;
-      // 只有“已成为别人的子附件”才判定为已合并，避免误清真正未合并的独立 PDF。
-      if (!item.parentItemID) continue;
+      if (!item || item.deleted) continue;
+      if (!(await shouldLeaveStaging(item))) continue;
       if (!item.removeTag?.(STAGING_TAG)) continue;
       if (item.saveTx) await item.saveTx();
       else if (item.save) await item.save();
@@ -167,5 +201,58 @@ export async function clearMergedStagingTags(zotero: unknown, libraryId = 1): Pr
     return cleared;
   } catch {
     return 0;
+  }
+}
+
+/**
+ * 合并即刻生效：监听条目修改，附件一旦有了父条目（或被删掉文件），
+ * 立即去掉「待合并」标签，不必等整轮“查找全文”结束。
+ */
+export function createStagingMergeWatcher(zotero: unknown): () => void {
+  try {
+    const api = zotero as {
+      Notifier?: {
+        registerObserver?(observer: unknown, types: string[]): unknown;
+        unregisterObserver?(observer: unknown): void;
+      };
+      Items?: { getAsync?(id: number): Promise<unknown>; get?(id: number): unknown };
+    };
+    if (!api.Notifier?.registerObserver) return () => {};
+    const observer = {
+      notify: async (_event: string, type: string, ids: number[]): Promise<void> => {
+        if (type !== 'item') return;
+        for (const id of ids) {
+          try {
+            const item = ((await api.Items?.getAsync?.(id)) ?? api.Items?.get?.(id)) as
+              | {
+                  deleted?: boolean;
+                  parentItemID?: number;
+                  getTags?(): Array<{ tag?: string }>;
+                  removeTag?(tag: string): boolean;
+                  saveTx?(): Promise<unknown>;
+                  save?(): Promise<unknown>;
+                }
+              | null;
+            if (!item || item.deleted) continue;
+            if (!(await shouldLeaveStaging(item))) continue;
+            if (!item.removeTag?.(STAGING_TAG)) continue;
+            if (item.saveTx) await item.saveTx();
+            else if (item.save) await item.save();
+          } catch {
+            // 单条失败不影响其它条目。
+          }
+        }
+      },
+    };
+    api.Notifier.registerObserver(observer, ['item']);
+    return () => {
+      try {
+        api.Notifier?.unregisterObserver?.(observer);
+      } catch {
+        // 注销失败无碍。
+      }
+    };
+  } catch {
+    return () => {};
   }
 }

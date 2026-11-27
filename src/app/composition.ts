@@ -99,7 +99,7 @@ import {applyInstitutionProxy,createInstitutionAccess} from './adapters/institut
 import {bindNativeFulltextMenu} from './adapters/native-fulltext-menu.js';
 import {createConnectorHandoff} from './adapters/connector-handoff.js';
 import {createCstVault} from './adapters/cst-vault.js';
-import { ensureStagingSearchDetailed } from './adapters/staging-search.js';
+import { ensureStagingSearchDetailed, clearMergedStagingTags, createStagingMergeWatcher } from './adapters/staging-search.js';
 import { clearAllStagingTags } from './adapters/staging-cleanup.js';
 import {createCstBatch} from './adapters/cst-batch.js';
 import {createCstNativeGateway,cstNativeCipher} from './adapters/cst-native.js';
@@ -483,11 +483,21 @@ if(readJsonPref<boolean>(prefs,'fulltext.cstcloud.blockedSeededV1',false)!==true
   const connectorHandoff=createConnectorHandoff(zotero,prefs);
   const institutionAccess=createInstitutionAccess(prefs,zotero,cst as unknown as import('../ui/cst-access.js').CstAccess,connectorHandoff);
   let unbindNativeFulltextMenu: (()=>void)|undefined;
+  let unbindStagingWatcher: (()=>void)|undefined;
   // 启动即确保「全文待合并」虚拟收藏夹存在，用户不需要等第一次导入才看到。
   void (async () => {
     try {
       const result = await ensureStagingSearchDetailed(zotero, 1);
       if (result.error) zotero.debug?.(`[paper-enricher] staging search failed: ${result.error}`);
+      // 每次启动都清一次“已合并/文件丢失”的残留，避免虚拟收藏夹里留下打不开的旧记录。
+      try {
+        const merged = await clearMergedStagingTags(zotero, 1);
+        if (merged > 0) zotero.debug?.(`[paper-enricher] staging merged cleanup cleared ${merged} item(s)`);
+      } catch (error) {
+        zotero.debug?.(`[paper-enricher] staging merged cleanup failed: ${String((error as Error)?.message ?? error)}`);
+      }
+      // 合并完成即刻生效：监听条目修改，附件一有父条目就摘掉标签。
+      unbindStagingWatcher = createStagingMergeWatcher(zotero);
       // TODO(0.7.0 删除本段)：一次性迁移，把历史遗留的「全文待合并」条目移出。
       // 版本闸门保证后续版本不再执行，即使忘了删也不会反复清空。
       const migrationVersion = options.pluginVersion ?? '';
@@ -1251,6 +1261,8 @@ if(readJsonPref<boolean>(prefs,'fulltext.cstcloud.blockedSeededV1',false)!==true
     async stop() {
       unbindNativeFulltextMenu?.();
       unbindNativeFulltextMenu=undefined;
+      unbindStagingWatcher?.();
+      unbindStagingWatcher=undefined;
       connectorHandoff.dispose();
       cst.dispose();
       await cloudSync?.stop();
