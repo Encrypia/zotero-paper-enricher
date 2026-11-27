@@ -538,8 +538,23 @@ export function createRecommendationsService(
     return [...flags];
   }
 
-  async function recommend(
-    request: RecommendationRequest,
+  /** 把候选回绑到文库条目：识别符命中即视为“已在文库”，避免把库内文献标成“不在文库”。 */
+  async function bindLibraryItem(
+    work: WorkIdentity,
+    ctx: JobContext,
+    attempts: ProviderAttempt[],
+    notes: string[],
+  ): Promise<WorkIdentity> {
+    if (work.item) return work;
+    const port = deps.collections;
+    if (!port?.findByWorkIdentity) return work;
+    if (!(work.doi || work.pmid || work.arxivId || work.openAlexId || work.semanticScholarId)) return work;
+    const result = await callService('collections', () => port.findByWorkIdentity!(work, ctx), attempts, notes);
+    if (hasUsableValue(result.status) && result.value) return { ...work, item: result.value };
+    return work;
+  }
+
+  async function recommend(    request: RecommendationRequest,
     ctx: JobContext,
     seen: ReadonlySet<string> = new Set(),
   ): Promise<RecommendationResult> {
@@ -766,6 +781,7 @@ export function createRecommendationsService(
       if (visible.length >= budget.maxCandidates || inspected >= inspectionCap) break;
       if (ctx.signal.aborted) return cancelled<Recommendation[]>(attempts);
       inspected += 1;
+      candidate.work = await bindLibraryItem(candidate.work, ctx, attempts, notes);
       const flags = await readFlags(
         candidate.work,
         request,

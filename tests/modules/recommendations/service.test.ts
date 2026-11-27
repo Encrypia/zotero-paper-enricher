@@ -417,3 +417,16 @@ describe('加入文库', () => {
     assert.equal(world.storage.linked.length, 0);
   });
 });
+
+describe('推荐：候选回绑文库条目', () => {
+  it('DOI 命中文库时把 item 回填到候选，避免显示“不在文库”', async () => {
+    const world = buildTestWorld(
+      worldConfig({ libraryMatches: { 'doi:10.1000/p2': itemRef('LIBP0002') } }),
+    );
+    const result = await world.service.recommend(collectionRequest(), testContext());
+    assert.equal(result.status, 'success');
+    const candidate = result.value?.find((entry) => entry.work.doi === '10.1000/p2');
+    assert.ok(candidate, 'P2 应出现在推荐结果中');
+    assert.equal(candidate.work.item?.itemKey, 'LIBP0002', '候选应认出这篇文献已在文库');
+  });
+});

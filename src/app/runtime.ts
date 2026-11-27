@@ -61,6 +61,10 @@ export interface RuntimeCollection {
   getChildItems(asIDs?: boolean, includeTrashed?: boolean): Promise<number[]>;
   /** 已核对：`getChildCollections(asIDs, includeTrashed)`。 */
   getChildCollections?(asIDs?: boolean, includeTrashed?: boolean): number[] | RuntimeCollection[];
+  /** 已核对：`loadDataType('childItems' | 'childCollections')`；未加载时 getChild* 会抛错。 */
+  loadDataType?(type: string): Promise<void>;
+  /** 已核对：`getDescendents(false, 'collection')`；Zotero 自己在“显示子收藏夹条目”时也用它。 */
+  getDescendents?(asIDs?: boolean, type?: string): Array<RuntimeCollection | number>;
 }
 
 export interface RuntimeLibrary {

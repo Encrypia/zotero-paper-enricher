@@ -505,6 +505,26 @@ export function createRecommendController(options: RecommendControllerOptions): 
           );
           if (result.value.status === 'created' || result.value.status === 'linked_existing') {
             state = { ...state, importedKeys: [...new Set([...state.importedKeys, key])] };
+            // 加入成功后立刻把候选标成“已在文库”（并同步收藏夹归属），右侧不再显示“不在文库”。
+            const added = 'item' in result.value ? result.value.item : null;
+            if (added) {
+              const addedKey = itemRefKey(added);
+              const targetsCurrentCollection =
+                collection !== null &&
+                state.collection !== null &&
+                collection.libraryId === state.collection.libraryId &&
+                collection.collectionKey === state.collection.collectionKey;
+              if (targetsCurrentCollection && addedKey) collectionItemKeys = new Set([...collectionItemKeys, addedKey]);
+              state = {
+                ...state,
+                candidates: state.candidates.map((entry) => {
+                  if (entry.key !== key) return entry;
+                  const work = { ...entry.work, item: added };
+                  const status = classifyCandidate(work, collectionItemKeys);
+                  return { ...entry, work, status, statusLabel: describeCandidateStatus(status), tone: STATUS_TONE[status] };
+                }),
+              };
+            }
           }
         }
       } catch (error) {

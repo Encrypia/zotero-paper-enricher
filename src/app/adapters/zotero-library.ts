@@ -383,22 +383,94 @@ export function createCollectionQuery(zotero: RuntimeZotero): CollectionItemQuer
       const found = await resolve(collection);
       if (!found) return notFound<ItemRef[]>([], `收藏夹不存在：${collection.libraryId}/${collection.collectionKey}`);
       const includeSubcollections = options.includeSubcollections;
-      const pending: RuntimeCollection[] = [found];
+      /** getChildItems/getChildCollections 在数据未加载时会抛 UnloadedDataException，先按需加载。 */
+      const ensureLoaded = async (target: RuntimeCollection): Promise<void> => {
+        if (typeof target.loadDataType !== 'function') return;
+        for (const type of ['childItems', 'childCollections']) {
+          try {
+            await target.loadDataType(type);
+          } catch {
+            // 某些版本不支持该 dataType，忽略。
+          }
+        }
+      };
       const itemIds: number[] = [];
-      const seen = new Set<number>();
-      while (pending.length) {
-        const current = pending.pop() as RuntimeCollection;
-        if (seen.has(current.id)) continue;
-        seen.add(current.id);
-        itemIds.push(...(await current.getChildItems(true, false)));
-        if (!includeSubcollections) break;
-        const children = current.getChildCollections?.(false, false) ?? [];
-        for (const child of children) {
-          if (typeof child === 'number') {
-            const resolved = collectionsApi.get(child);
-            if (resolved) pending.push(resolved);
-          } else {
-            pending.push(child);
+      const visited = new Set<number>();
+      const collect = async (target: RuntimeCollection): Promise<void> => {
+        if (visited.has(target.id)) return;
+        visited.add(target.id);
+        await ensureLoaded(target);
+        try {
+          itemIds.push(...(await target.getChildItems(true, false)));
+        } catch {
+          // 单个收藏夹读取失败不影响其它节点。
+        }
+      };
+      await collect(found);
+      if (includeSubcollections) {
+        // 优先用“全库收藏夹 + parentID”拼树：不依赖每个对象是否已加载 childCollections。
+        let all: RuntimeCollection[] = [];
+        try {
+          all = (await collectionsApi.getByLibrary?.(collection.libraryId, true, false)) ?? [];
+        } catch {
+          all = [];
+        }
+        // 与 Zotero「显示子收藏夹中的条目」完全同源：优先调用它自己用的 getDescendents。
+        let descendants: RuntimeCollection[] = [];
+        try {
+          const raw = found.getDescendents?.(false, 'collection') ?? [];
+          descendants = raw
+            .map((entry) => (typeof entry === 'number' ? collectionsApi.get(entry) : entry))
+            .filter((entry): entry is RuntimeCollection => Boolean(entry));
+        } catch {
+          descendants = [];
+        }
+        if (descendants.length) {
+          for (const child of descendants) await collect(child);
+        } else {
+          // 没有 getDescendents 时用父指针拼树（parentID 优先，退 parentKey）。
+          let walked = false;
+          if (all.length) {
+            const idByKey = new Map(all.map((entry) => [entry.key, entry.id] as const));
+            const children = new Map<number, RuntimeCollection[]>();
+            for (const entry of all) {
+              let parentId = typeof entry.parentID === 'number' ? entry.parentID : null;
+              if (parentId === null) {
+                const parentKey = (entry as RuntimeCollection & { parentKey?: unknown }).parentKey;
+                if (typeof parentKey === 'string') parentId = idByKey.get(parentKey) ?? null;
+              }
+              if (parentId === null) continue;
+              const list = children.get(parentId) ?? [];
+              list.push(entry);
+              children.set(parentId, list);
+            }
+            if (children.has(found.id)) {
+              walked = true;
+              const queue: RuntimeCollection[] = [...(children.get(found.id) ?? [])];
+              while (queue.length) {
+                const next = queue.shift() as RuntimeCollection;
+                await collect(next);
+                queue.push(...(children.get(next.id) ?? []));
+              }
+            }
+          }
+          if (!walked) {
+            // 老版本没有父指针数据时退回 childCollections 递归。
+            const queue: RuntimeCollection[] = [found];
+            while (queue.length) {
+              const current = queue.shift() as RuntimeCollection;
+              await ensureLoaded(current);
+              let kids: Array<RuntimeCollection | number> = [];
+              try {
+                kids = current.getChildCollections?.(false, false) ?? [];
+              } catch {
+                kids = [];
+              }
+              for (const child of kids) {
+                const resolved = typeof child === 'number' ? collectionsApi!.get(child) : child;
+                if (resolved && !visited.has(resolved.id)) queue.push(resolved);
+              }
+            }
           }
         }
       }

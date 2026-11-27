@@ -400,6 +400,10 @@ describe('推荐窗口：请求构造与状态标注', () => {
     await controller.importCandidate(external.key);
     assert.equal(mock.recorder.countOf('storage', 'addItemFromIdentity'), 1);
     assert.deepEqual(controller.state.importedKeys.sort(), [existing.key, external.key].sort());
+    // 加入成功后必须立刻改判状态，否则右侧一直显示“不在文库”。
+    const imported = controller.state.candidates[1];
+    assert.equal(imported?.status, 'in_current_collection', '默认加入当前收藏夹后即为“已在当前收藏夹”');
+    assert.equal(imported?.work.item?.itemKey, 'MOCK0001');
   });
 
   it('在文献库中打开也能加入文献库；也可指定任意收藏夹', async () => {

@@ -2074,3 +2074,11 @@ UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器�
 ## 0.6.12 有记录即视为已有（2026-11-27）
 
 按用户要求回退 0.6.11 的云端取回：删除 cloud-file-restore 及测试，fulltext-gateway 恢复只读本地文件状态；primary-pdf 改为 primaryLocalPdf（仅文件存在）+ hasPdfAttachmentRecord（有 PDF 附件记录即真）；补全入口遇到“有记录、无文件”返回 ok:true/added:false 并提示按已有处理、不下载。新增 1 项测试（不查找来源、不建下载请求）；institution-access 6 项通过；集成 506/508（2 项既有）。已安装 0.6.12。限制：文件未同步时 AI/Agent 仍读不到正文。
+
+## 0.6.13 收藏夹递归与推荐文库判定（2026-11-27）
+
+1) 补全窗口只列少量条目：listCollectionItems 原先直接调 getChildItems/getChildCollections，集合子数据未加载会抛错；也没有与「显示子收藏夹中的条目」同源。改为先 loadDataType，优先 getDescendents(false,'collection')，退化 parentID/parentKey 拼树，最后 childCollections 递归；未勾选只取直接条目。
+2) 推荐显示“不在文库”：候选从未回绑文库，work.item 恒空。改为进入可见列表前按标识符调 findByWorkIdentity 回绑。
+3) 加入后仍显示“不在文库”：导入成功只记 importedKeys，未更新候选。改为用返回条目更新 work.item、重算状态与色调；加入当前收藏夹时并入 collectionItemKeys。
+
+验证：新增 collection-recursive 3 项、service 回绑 1 项、ai-recommend 加入后状态断言；相关 48 项通过；集成 509/511、UI 275/277（4 项为 0.6.7 既有失败）。已安装 0.6.13，health 正常。真实文库的条目数/推荐徽标仍需用户目视确认。
