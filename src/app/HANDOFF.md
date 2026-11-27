@@ -2058,3 +2058,11 @@ UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器�
 修法：staging-search 增加 shouldLeaveStaging（有父条目或 fileExists 为 false），启动时无条件 clearMergedStagingTags；新增 createStagingMergeWatcher，在 item 修改通知里即时摘标签；native-fulltext-menu 把下载去重键持久化到 prefs（最近 200 条），并对识别出同 DOI 且已有 PDF 的新导入副本调用 trashTx。
 
 验证：typecheck、导入检查通过；集成 500/502（2 项为 0.6.7 既有失败）；staging-merged-cleanup 5 项通过。已安装 0.6.9 后复查标签应清零。真实“两个 PDF”历史记录未删除，只清理待合并标签与后续导入去重。
+
+## 0.6.10 下载扫描只看本次任务（2026-11-27）
+
+用户指出 0.6.9 跨运行去重方向错误：下载目录是通用 Downloads，历史 PDF 很多。复查确认原 findNewPdf 在文件名命中标题时无视时间窗（!matched && time <= since 才跳过），会把旧文件当新下载；0.6.9 的持久化键是在错误筛选上打补丁。
+
+改为：任务启动时记录 scanStartedAt，只接受 lastModified 严格晚于它的 PDF；删除目录快照与跨运行偏好键；标题匹配不再绕过时间条件。保留单任务内去重、同 DOI 已有 PDF 时移入回收站、合并即摘标签与启动清理。
+
+验证：pickNewestAfter 5 项纯函数测试 + 原生全文菜单 + 待合并清理共 11 项通过；typecheck/导入检查通过。已安装 0.6.10，health 正常。

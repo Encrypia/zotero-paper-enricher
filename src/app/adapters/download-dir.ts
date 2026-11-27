@@ -121,45 +121,49 @@ export async function detectDownloadDir(): Promise<string> {
   return '';
 }
 
-/** 扫描目录里指定时间之后（或文件名命中标题）的 PDF。 */
+/** 运行开始时下载目录里已有的 PDF 文件名：只有这次新出现/新写入的才算“本次下载”。 */
+export interface DownloadEntry { name: string; time: number }
+
+/**
+ * 只保留“本次「查找全文」启动之后”写入的 PDF，取其中最新的一份。
+ *
+ * 下载目录通常是通用 Downloads 文件夹，里面必然堆着大量历史 PDF；
+ * 因此唯一判据是文件时间晚于任务启动时间，文件名匹配标题不能作为放行条件。
+ */
+export function pickNewestAfter(entries: readonly DownloadEntry[], startedAt: number): DownloadEntry | null {
+  let best: DownloadEntry | null = null;
+  for (const entry of entries) {
+    if (!/\.pdf$/i.test(entry.name)) continue;
+    if (!(entry.time > startedAt)) continue;
+    if (!best || entry.time > best.time) best = entry;
+  }
+  return best;
+}
+
 export async function findNewPdf(
   dir: string,
-  since: number,
-  title: string,
+  startedAt: number,
 ): Promise<{ file: string; time: number } | null> {
   const api = fs();
   if (!api || !dir) return null;
-  const tokens = String(title)
-    .toLowerCase()
-    .replace(/[^a-z0-9\u4e00-\u9fff]+/g, ' ')
-    .split(' ')
-    .filter((word) => word.length >= 4)
-    .slice(0, 6);
-  const need = Math.max(2, Math.ceil(tokens.length * 0.6));
   let names: string[] = [];
   try {
     names = await api.getChildren(dir);
   } catch {
     return null;
   }
-  let best: { file: string; time: number } | null = null;
+  const entries: DownloadEntry[] = [];
   for (const name of names) {
     if (!/\.pdf$/i.test(name)) continue;
-    let time = 0;
     try {
-      time = (await api.stat(name)).lastModified ?? 0;
+      entries.push({ name, time: (await api.stat(name)).lastModified ?? 0 });
     } catch {
-      continue;
+      // 单个文件读不到状态就跳过。
     }
-    const base = String(name).split(/[\\/]/).pop() ?? '';
-    const hits = tokens.filter((token) => base.toLowerCase().includes(token)).length;
-    const matched = tokens.length > 0 && hits >= need;
-    if (!matched && time <= since) continue;
-    if (!best || time > best.time) best = { file: name, time };
   }
-  return best;
+  const picked = pickNewestAfter(entries, startedAt);
+  return picked ? { file: picked.name, time: picked.time } : null;
 }
-
 
 /** 目录是否可读（存在且能列出内容）。 */
 export async function isDirReadable(dir: string): Promise<boolean> {

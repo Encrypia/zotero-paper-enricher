@@ -208,6 +208,8 @@ export function bindNativeFulltextMenu(
     const dialog: ProgressHandle = openProgressWindow(z, '查找全文');
     const stopFiler = registerCollectionFiler();
     const ctx = context(`paper-enricher-find-file-${Date.now()}`, run.signal);
+    /** 本次任务的启动时间：下载目录里只有晚于它的 PDF 才算“本次下载”。 */
+    const scanStartedAt = Date.now();
     // 下载检测设置：设置页可开关并“获取”实际目录。
     const prefApi = z as unknown as { Prefs?: { get(key: string, def?: unknown): unknown; set?(key: string, value: unknown): void } };
     let downloadSettings = { enabled: true, dir: '' };
@@ -235,28 +237,8 @@ export function bindNativeFulltextMenu(
     const cancelled = new Set<number>();
     const importedFiles = new Set<string>();
 
-    /** 已导入下载文件的去重键：去副本后缀的文件名 + 大小；跨运行保留，避免下次再导一遍。 */
-    const IMPORTED_PREF = 'extensions.zotero.paper-enricher.fulltext.download.imported';
-    const loadImportedKeys = (): string[] => {
-      try {
-        const raw = prefApi.Prefs?.get(IMPORTED_PREF, '');
-        const list = typeof raw === 'string' && raw ? JSON.parse(raw) : [];
-        return Array.isArray(list) ? list.filter((entry): entry is string => typeof entry === 'string') : [];
-      } catch {
-        return [];
-      }
-    };
-    const rememberImportedKey = (key: string): void => {
-      try {
-        const list = loadImportedKeys();
-        if (list.includes(key)) return;
-        list.push(key);
-        prefApi.Prefs?.set?.(IMPORTED_PREF, JSON.stringify(list.slice(-200)));
-      } catch {
-        // 写偏好失败不影响导入。
-      }
-    };
-    const importedDownloads = new Set<string>(loadImportedKeys());
+    /** 本次运行内已导入的下载文件去重键（去副本后缀的文件名 + 大小）。 */
+    const importedDownloads = new Set<string>();
     const isDuplicateDownload = async (file: string, seen: Set<string>): Promise<boolean> => {
       try {
         const api = z as unknown as {
@@ -273,7 +255,6 @@ export function bindNativeFulltextMenu(
         const key = `${normalized}|${size}`;
         if (seen.has(key)) return true;
         seen.add(key);
-        rememberImportedKey(key);
         return false;
       } catch {
         return false;
@@ -283,10 +264,8 @@ export function bindNativeFulltextMenu(
     const pollPending = async (): Promise<void> => {
       // 每轮只扫一次下载目录：把所有“尚未导入”的新 PDF 都导入文库（不做归属判断）。
       if (downloadEnabled && downloadDir && pending.size > 0) {
-        const since = Math.min(...[...pending.values()].map((entry) => entry.since ?? Date.now()));
-        const title = String(pending.values().next().value?.item.getField('title') ?? '');
         for (let guard = 0; guard < 5; guard += 1) {
-          const found = await findNewPdf(downloadDir, since, title);
+          const found = await findNewPdf(downloadDir, scanStartedAt);
           if (!found || importedFiles.has(found.file)) break;
           if (await isDuplicateDownload(found.file, importedDownloads)) break;
           importedFiles.add(found.file);
