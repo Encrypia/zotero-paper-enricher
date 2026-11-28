@@ -63,8 +63,12 @@ export interface RuntimeCollection {
   getChildCollections?(asIDs?: boolean, includeTrashed?: boolean): number[] | RuntimeCollection[];
   /** 已核对：`loadDataType('childItems' | 'childCollections')`；未加载时 getChild* 会抛错。 */
   loadDataType?(type: string): Promise<void>;
-  /** 已核对：`getDescendents(false, 'collection')`；Zotero 自己在“显示子收藏夹条目”时也用它。 */
-  getDescendents?(asIDs?: boolean, type?: string): Array<RuntimeCollection | number>;
+  /**
+   * 已核对：Zotero 10 的 `getDescendents(asIDs, type, includeTrashed)` 返回的是
+   * `{ id, key, name, type, level, parent }` 描述对象，不是 Collection 实例；
+   * 调用方必须按 id/key 重新解析成 Collection 才能读取条目。
+   */
+  getDescendents?(asIDs?: boolean, type?: string): Array<RuntimeCollection | number | { id: number; key?: string }>;
 }
 
 export interface RuntimeLibrary {

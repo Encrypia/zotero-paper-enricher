@@ -2096,3 +2096,14 @@ UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器�
 - 限制：旧接口 `ensureScanFulltext` 不再存在，外部若有自建调用需改用 `ensureFulltext`（仅右键链路）。
 
 见 docs/release/0.6.20-fulltext-detect-only.md。
+
+## 0.6.21 收藏夹子条目完整枚举（2026-11-28）
+
+用户反馈：右键收藏夹「条目信息补全」时，即使已开「显示子收藏夹中的条目」，窗口也没有完整的子收藏夹文献。
+
+- 根因：Zotero 10 `Collection.getDescendents(false, 'collection')` 返回 `{id,key,name,type}` 描述对象，不是 Collection 实例。`listCollectionItems` 把描述对象当实例调用 `getChildItems`，异常被 catch 吞掉；且描述数组非空不会进入 parentID 兜底，所以只枚举到当前收藏夹的直接条目。
+- 修复：按 `id`（失败再按 `key`）把描述对象解析为真实 Collection；解析不到时保持 parentID / childCollections 兜底。`RuntimeCollection.getDescendents` 类型补充描述对象。
+- 回归测试：`collection-recursive` 的假 Zotero 改为返回描述对象，旧实现只能读到 1 条；3 项通过。typecheck 通过。
+- 真实文库只读核对（副本 DB）：毕业论文递归 604 条（直接 83），第 2 章递归 44 条（直接 43）。窗口实际条数待安装后目视确认。
+
+见 docs/release/0.6.21-collection-subitems.md。

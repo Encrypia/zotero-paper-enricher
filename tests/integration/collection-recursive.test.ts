@@ -46,7 +46,15 @@ function fakeZotero() {
       },
       getDescendents() {
         if (!loaded.has(`${id}:childCollections`)) throw new Error('childCollections not loaded');
-        return id === 10 ? [collections.get(11)!, collections.get(12)!, collections.get(13)!] : [];
+        // 与 Zotero 10 一致：返回 {id,key,name,type} 描述对象，而不是 Collection 实例。
+        return id === 10
+          ? [11, 12, 13].map((childID) => ({
+              id: childID,
+              key: meta[childID]!.key,
+              name: meta[childID]!.name,
+              type: 'collection',
+            }))
+          : [];
       },
     } as unknown as RuntimeCollection;
     collections.set(id, collection);

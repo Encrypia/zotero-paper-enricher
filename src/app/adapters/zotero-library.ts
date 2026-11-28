@@ -419,9 +419,30 @@ export function createCollectionQuery(zotero: RuntimeZotero): CollectionItemQuer
         let descendants: RuntimeCollection[] = [];
         try {
           const raw = found.getDescendents?.(false, 'collection') ?? [];
-          descendants = raw
-            .map((entry) => (typeof entry === 'number' ? collectionsApi.get(entry) : entry))
-            .filter((entry): entry is RuntimeCollection => Boolean(entry));
+          for (const entry of raw) {
+            /**
+             * Zotero 10 的 `getDescendents(false, 'collection')` 返回的是
+             * `{ id, key, name, type, level, parent }` 描述对象，**不是** Collection 实例。
+             * 旧代码把这些描述对象直接当 Collection 用，`getChildItems` 不存在会抛错并被
+             * 静默吞掉，结果「含子收藏夹」只剩当前收藏夹的直接条目。这里按 id（退 key）解析。
+             */
+            let resolved: RuntimeCollection | false = false;
+            if (typeof entry === 'number') {
+              resolved = collectionsApi.get(entry);
+            } else if (typeof (entry as RuntimeCollection).getChildItems === 'function') {
+              // 兼容旧版/测试里直接返回 Collection 实例的情况。
+              resolved = entry as RuntimeCollection;
+            } else if (entry && typeof (entry as { id?: number }).id === 'number') {
+              resolved = collectionsApi.get((entry as { id: number }).id);
+              if (!resolved && typeof (entry as { key?: string }).key === 'string') {
+                resolved = await collectionsApi.getByLibraryAndKeyAsync(
+                  collection.libraryId,
+                  (entry as { key: string }).key,
+                );
+              }
+            }
+            if (resolved) descendants.push(resolved);
+          }
         } catch {
           descendants = [];
         }
