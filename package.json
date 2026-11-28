@@ -11,7 +11,8 @@
     "check:imports": "node scripts/check-imports.mjs",
     "test": "tsc -p tsconfig.test.json && node --test \"dist-test/tests/**/*.test.js\"",
     "test:core": "tsc -p tsconfig.test.json && node --test \"dist-test/tests/core/*.test.js\"",
-    "test:integration": "tsc -p tsconfig.test.json && node --test \"dist-test/tests/integration/*.test.js\""
+    "test:integration": "tsc -p tsconfig.test.json && node --test \"dist-test/tests/integration/*.test.js\"",
+    "import:connector": "node scripts/connector-import.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
