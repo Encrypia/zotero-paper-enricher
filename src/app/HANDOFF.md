@@ -2134,3 +2134,14 @@ UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器�
 - 验证：typecheck/导入检查通过；scan 相关 91 项、pdf/排序 33 项（含 skipPdfIdentity 2 项）通过。
 
 见 docs/release/0.6.25-pdf-verify-gate.md。
+
+## 0.6.26 未勾全文时仍可抽本地 PDF 摘要（2026-11-28）
+
+用户指出 0.6.25 矫枉过正：勾摘要、不勾全文时也应能从本地 PDF 抽摘要。
+
+- `guardExtract` 在 `ctx.skipPdfIdentity` 时不再一律返回 null：只校验附件是 PDF 且文件存在，随后直接 `extractPdfText`，不读首页题名、不比对、不写核实记录。
+- 未勾全文时仍保持：无前置核对、排序不比对；只放开“本地 PDF 抽摘要”这一条读取路径。
+- 勾选全文时行为不变（多候选核对、正文选择、损坏检测）。
+- 验证：typecheck 通过；pdf-identity、scan-fulltext、scan-window 共 61 项通过。
+
+见 docs/release/0.6.26-abstract-from-pdf.md。

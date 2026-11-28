@@ -120,8 +120,17 @@ export function createPdfIdentityWorkflow(zotero:RuntimeZotero,storage:StorageSe
  };
  const applyQueued=async(item:ItemRef,issue:import('./pdf-issues.js').PdfIdentityIssue,answer:PdfIdentityAnswer,ctx:JobContext)=>settleDecision(item,issue,await applyAnswer(item,issue,answer,ctx),ctx);
  const guardExtract=async(attachment:AttachmentRef,maxPages:number|null,ctx:JobContext)=>{
-  // 补全未勾选「全文」时用户要求不做 PDF 身份比对：宁可跳过 PDF 兜底，也不静默读未核对的正文。
-  if(ctx.skipPdfIdentity)return null;
+  /**
+   * 未勾选「全文」时不比对 PDF 身份，但仍允许从本地 PDF 抽摘要：
+   * 这里只做附件存在性/类型检查，不读首页题名、不写核实记录。
+   */
+  if(ctx.skipPdfIdentity){
+   const pdf=await zotero.Items?.getByLibraryAndKeyAsync(attachment.libraryId,attachment.itemKey) as RuntimeItem|false|undefined;
+   if(!pdf||pdf.deleted||pdf.attachmentContentType!=='application/pdf')return null;
+   try{if(!await pdf.fileExists())return null}catch{return null}
+   if(ctx.signal.aborted)return null;
+   return base.extractPdfText(attachment,maxPages);
+  }
   const pdf=await zotero.Items?.getByLibraryAndKeyAsync(attachment.libraryId,attachment.itemKey) as (RuntimeItem&{parentID?:number})|false|undefined;
   const parentId=pdf&&(pdf.parentID??pdf.parentItemID);if(!parentId)return null;const found=await zotero.Items?.getAsync(parentId);const parent=Array.isArray(found)?found[0]:found;if(!parent)return null;
   const ref={libraryId:parent.libraryID,itemKey:parent.key};

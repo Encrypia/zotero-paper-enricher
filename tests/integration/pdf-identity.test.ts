@@ -114,12 +114,18 @@ test('多条 PDF：第一份不符时继续核对后面的，匹配的那份记�
  assert.equal(store.read(ref),null,'匹配后不应留下待确认异常');
 });
 
-test('未勾选全文时（skipPdfIdentity）不读 PDF 兜底，也不比对身份',async()=>{
+test('未勾选全文时（skipPdfIdentity）不比对身份，但仍可从本地 PDF 抽摘要',async()=>{
  const mock=createMockServices();
- let reads=0;
- const base={listLocalAttachments:async()=>[{attachment:{libraryId:1,itemKey:'PDF'},fileExists:true,contentType:'application/pdf'}]}as unknown as FulltextGateway;
- const flow=createPdfIdentityWorkflow({}as RuntimeZotero,mock.services.storage,base,async()=>{reads++;throw Error('不应读取')});
+ let reads=0,extracts=0;
+ const base={
+  listLocalAttachments:async()=>[{attachment:{libraryId:1,itemKey:'PDF'},fileExists:true,contentType:'application/pdf'}],
+  extractPdfText:async()=>{extracts++;return {text:'Local PDF abstract text',totalPages:1,extractedPages:1};},
+ }as unknown as FulltextGateway;
+ const zotero={Items:{getByLibraryAndKeyAsync:async()=>({deleted:false,attachmentContentType:'application/pdf',fileExists:async()=>true})}}as unknown as RuntimeZotero;
+ const flow=createPdfIdentityWorkflow(zotero,mock.services.storage,base,async()=>{reads++;throw Error('不应读取首页做身份比对')});
  const ctx={...createMockJobContext(),skipPdfIdentity:true};
- assert.equal(await flow.guardExtract({libraryId:1,itemKey:'PDF'},null,ctx),null);
- assert.equal(reads,0);
+ const layer=await flow.guardExtract({libraryId:1,itemKey:'PDF'},3,ctx);
+ assert.ok(layer,'未勾全文仍应允许本地 PDF 抽摘要');
+ assert.equal(extracts,1);
+ assert.equal(reads,0,'不应读取首页做身份比对');
 });
