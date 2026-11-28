@@ -8,7 +8,7 @@ import type {ReferenceLayout} from '../reference-layout.js';
 import {TaskCancelledError} from '../../core/cancellation.js';
 import type {PdfIssueStore} from './pdf-issues.js';
 import {createPdfIdentityPrompt,type PdfIdentityPrompt} from './pdf-identity-dialog.js';
-import {createPdfVerificationRecorder,pdfModifiedTime,readPdfVerified,usablePdfTitle} from './pdf-verification.js';
+import {createPdfVerificationRecorder,pdfModifiedTime,readPdfVerified,readPreferredPdf,usablePdfTitle} from './pdf-verification.js';
 import type {PdfConfirmationQueue} from '../pdf-confirmation-queue.js';
 import type {PdfIdentityAnswer} from './pdf-identity-dialog.js';
 export function createPdfMismatchHandler(zotero:RuntimeZotero,storage:StorageService,issues?:PdfIssueStore){
@@ -73,15 +73,32 @@ export function createPdfIdentityWorkflow(zotero:RuntimeZotero,storage:StorageSe
   return decide(item,issue,ctx);
  };
  const verifyItem=async(item:ItemRef,ctx:JobContext):Promise<{ok:boolean;message:string;hasPdf:boolean;pending?:boolean;createdItems?:ItemRef[]}>=>{
-  const pdf=(await base.listLocalAttachments(item)).find(a=>a.fileExists&&a.contentType==='application/pdf');if(!pdf)return {ok:true,message:'',hasPdf:false};
+  const pdfs=(await base.listLocalAttachments(item)).filter(a=>a.fileExists&&(a.contentType??'').toLowerCase()==='application/pdf');
+  if(!pdfs.length)return {ok:true,message:'',hasPdf:false};
   if(issues&&await readPdfVerified(zotero,issues,item))return {ok:true,message:'PDF 对应关系已确认',hasPdf:true};
   const identity=(await storage.resolveIdentity(item,ctx)).value;if(!identity)return {ok:false,message:'条目身份无法核实，未读取 PDF',hasPdf:true};
-  let result:ReferenceLayout;
-  try{result=await read(pdf.attachment,ctx,identity,true);}catch(error){if(ctx.signal.aborted)throw new TaskCancelledError();result={references:[],complete:false,pagesRead:0,note:'',identityMatched:false,identityNote:'PDF 无法自动核验，请人工查阅'};}
-  if(ctx.signal.aborted)throw new TaskCancelledError();
-  if(result.identityMatched===true){issues?.write(item,null);return {ok:true,message:result.identityNote??'',hasPdf:true};}
+  /**
+   * 多条 PDF：按附件顺序逐份核对首页题名/DOI，找到匹配的那份就把它记为正文。
+   *
+   * 最佳附件不一定就是正文（可能是 SI、审稿回复或另一篇文献）。首份不符时继续试后面的，
+   * 只有全部不符才把第一份放进人工确认，不再逼用户为此拆分。
+   */
+  let fallback:{attachment:AttachmentRef;result:ReferenceLayout}|null=null;
+  for(const candidate of pdfs){
+   if(ctx.signal.aborted)throw new TaskCancelledError();
+   let result:ReferenceLayout;
+   try{result=await read(candidate.attachment,ctx,identity,true);}
+   catch(error){if(ctx.signal.aborted)throw new TaskCancelledError();result={references:[],complete:false,pagesRead:0,note:'',identityMatched:false,identityNote:'PDF 无法自动核验，请人工查阅'};}
+   if(result.identityMatched===true){
+    // 前一份若被记成异常（onMismatch），这里用匹配结果覆盖掉。
+    issues?.write(item,null);
+    return {ok:true,message:result.identityNote??'',hasPdf:true};
+   }
+   if(!fallback)fallback={attachment:candidate.attachment,result};
+  }
+  const failed=fallback!;
   issues?.writeVerified?.(item,null);
-  const issue=await readIssue(item)??{attachment:pdf.attachment,itemTitle:identity.title??'',itemDoi:identity.doi,pdfTitle:result.documentTitle??'',pdfDoi:null,checkedAt:ctx.now()};
+  const issue=await readIssue(item)??{attachment:failed.attachment,itemTitle:identity.title??'',itemDoi:identity.doi,pdfTitle:failed.result.documentTitle??'',pdfDoi:null,checkedAt:ctx.now()};
   if(queue){
    // 补全不等用户：记下待确认状态就继续跑，窗口由队列一个一个弹。
    if(issues)issues.write(item,issue);
@@ -105,14 +122,18 @@ export function createPdfIdentityWorkflow(zotero:RuntimeZotero,storage:StorageSe
  const guardExtract=async(attachment:AttachmentRef,maxPages:number|null,ctx:JobContext)=>{
   const pdf=await zotero.Items?.getByLibraryAndKeyAsync(attachment.libraryId,attachment.itemKey) as (RuntimeItem&{parentID?:number})|false|undefined;
   const parentId=pdf&&(pdf.parentID??pdf.parentItemID);if(!parentId)return null;const found=await zotero.Items?.getAsync(parentId);const parent=Array.isArray(found)?found[0]:found;if(!parent)return null;
-  const id=(await storage.resolveIdentity({libraryId:parent.libraryID,itemKey:parent.key},ctx)).value;if(!id)return null;
-   const primary=(await base.listLocalAttachments({libraryId:parent.libraryID,itemKey:parent.key})).find(a=>a.fileExists&&a.contentType==='application/pdf');
-   if(primary?.attachment.itemKey!==attachment.itemKey||primary.attachment.libraryId!==attachment.libraryId)return null;
-   const check=await verifyItem({libraryId:parent.libraryID,itemKey:parent.key},ctx);
-   if(!check.ok||!check.hasPdf||ctx.signal.aborted)return null;
-   const current=await zotero.Items?.getByLibraryAndKeyAsync(attachment.libraryId,attachment.itemKey) as (RuntimeItem&{parentID?:number})|false|undefined;
-   if(!current||(current.parentID??current.parentItemID)!==parentId)return null;
-   return base.extractPdfText(attachment,maxPages);
-  };
+  const ref={libraryId:parent.libraryID,itemKey:parent.key};
+  const check=await verifyItem(ref,ctx);
+  if(!check.ok||!check.hasPdf||ctx.signal.aborted)return null;
+  /**
+   * 核对可能把正文换到另一份附件（例如第一份是 SI）。本次拿到的是旧候选时不读取，
+   * 让调用方下一轮按已核实的正文重试，避免把 SI 或别的 PDF 当成正文抽文本。
+   */
+  const preferred=issues?await readPreferredPdf(zotero,issues,ref):null;
+  if(preferred&&(preferred.libraryId!==attachment.libraryId||preferred.itemKey!==attachment.itemKey))return null;
+  const current=await zotero.Items?.getByLibraryAndKeyAsync(attachment.libraryId,attachment.itemKey) as (RuntimeItem&{parentID?:number})|false|undefined;
+  if(!current||(current.parentID??current.parentItemID)!==parentId)return null;
+  return base.extractPdfText(attachment,maxPages);
+ };
  return {verifyItem,guardExtract,readIssue,resolveIssue};
 }

@@ -5,7 +5,7 @@ import {createPdfMismatchHandler,createPdfIdentityWorkflow} from './adapters/pdf
 import {createPdfIdentityPrompt} from './adapters/pdf-identity-dialog.js';
 import {createPdfConfirmationQueue} from './pdf-confirmation-queue.js';
 import {createPdfIssueStore} from './adapters/pdf-issues.js';
-import {createPdfVerificationRecorder,createPdfVerificationLookup,readPdfVerified} from './adapters/pdf-verification.js';
+import {createPdfVerificationRecorder,createPdfVerificationLookup,readPdfVerified,readPreferredPdf} from './adapters/pdf-verification.js';
 import {createPdfReferenceLayoutSource} from './adapters/pdf-reference-layout.js';
 import {createReferenceDoiMatcher} from './adapters/reference-matcher.js';
 import { withPdfReferenceOrder } from './adapters/reference-order.js';
@@ -530,7 +530,7 @@ if(readJsonPref<boolean>(prefs,'fulltext.cstcloud.blockedSeededV1',false)!==true
     },
   });
   const pdfIdentity=createPdfIdentityWorkflow(zotero,storage,gateway,readPdfLayout,pdfIssues,undefined,pdfConfirmationQueue);
-  const pdfText: PdfTextSource = createPdfTextSource(gateway,{guardedExtract:pdfIdentity.guardExtract});
+  const pdfText: PdfTextSource = createPdfTextSource(gateway,{guardedExtract:pdfIdentity.guardExtract,preferredAttachment:(item)=>readPreferredPdf(zotero,pdfIssues,item)});
   const fetcher = createZoteroFileFetcher(zotero);
 
   const sourceSettings = withSourceCredentials(settings,sourceCredentials);
@@ -632,7 +632,7 @@ if(readJsonPref<boolean>(prefs,'fulltext.cstcloud.blockedSeededV1',false)!==true
       credentials: { resolve: (ref: string) => credentials.resolve(ref) },
       rateLimiter: createRateLimiter({ minIntervalMs: 1100, blockDurationMs: 60_000 }),
     }));
-  const citations=options.overrides?.citations??withPdfReferenceOrder(citationSource, storage, gateway, {readLayout:readPdfLayout,match:createReferenceDoiMatcher({http,credential:async provider=>{const ref=await sourceCredentials.activeRef(provider,null);return ref?credentials.resolve(ref):null}})});
+  const citations=options.overrides?.citations??withPdfReferenceOrder(citationSource, storage, gateway, {readLayout:readPdfLayout,preferredAttachment:(item)=>readPreferredPdf(zotero,pdfIssues,item),match:createReferenceDoiMatcher({http,credential:async provider=>{const ref=await sourceCredentials.activeRef(provider,null);return ref?credentials.resolve(ref):null}})});
 
   const metrics =
     options.overrides?.metrics ??
@@ -979,6 +979,7 @@ if(readJsonPref<boolean>(prefs,'fulltext.cstcloud.blockedSeededV1',false)!==true
     logger: logger.child('ui'),
     pdfText,
     verifyPdf:pdfIdentity.verifyItem,
+    preferredPdf:(item:import('../contracts/identity.js').ItemRef)=>readPreferredPdf(zotero,pdfIssues,item),
     createContext: (jobId, signal, onProgress) => createJobContext(jobId, signal ?? new AbortController().signal,onProgress),
     extraTools: () => agentIntegration?.menuItems ?? [],
     cnSearchProxy: (url: string) => applyInstitutionProxy(institutionAccess.read(), url),

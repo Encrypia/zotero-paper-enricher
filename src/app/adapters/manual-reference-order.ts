@@ -6,7 +6,9 @@ import type {JobContext} from '../../contracts/jobs.js';
 import {createProvenance} from '../../contracts/provenance.js';
 import {throwIfAborted} from '../../core/cancellation.js';
 import {referenceOrderDraft,validateReferenceOrder,referenceDoi,type ReferenceOrderDraft} from '../../ui/reference-order.js';
-import {primaryLocalPdf} from './primary-pdf.js';
+import {articlePdf} from './primary-pdf.js';
+import {createPdfIssueStore} from './pdf-issues.js';
+import {readPreferredPdf} from './pdf-verification.js';
 import {createReferenceMetadataReader,type ReferenceMetadata,type ReferenceMetadataField} from './reference-metadata.js';
 import type {CitationDirection} from '../../contracts/citations.js';
 import type {PrefAccess} from './prefs.js';
@@ -43,7 +45,9 @@ export function createManualReferenceOrder(storage:StorageService,zotero:Runtime
      try{return await readMetadata(doi,item.libraryId,{...ctx,signal:operation.signal},seed(doi),{remote:true,fields})}finally{metadataController.signal.removeEventListener('abort',cancel);signal.removeEventListener('abort',cancel)}
     },openDoi:doi=>zotero.launchURL?.('https://doi.org/'+doi),openPdf:async()=>{
      const parent=await zotero.Items?.getByLibraryAndKeyAsync(item.libraryId,item.itemKey);if(!parent)return;
-     const pdf=await primaryLocalPdf(zotero,parent);if(!pdf)throw Error('这篇文献没有可打开的正文 PDF');
+     // 多条 PDF 时优先打开已核实的正文附件，而不是最佳附件。
+     const preferred=prefs?await readPreferredPdf(zotero,createPdfIssueStore(prefs),item):null;
+     const pdf=await articlePdf(zotero,parent,preferred);if(!pdf)throw Error('这篇文献没有可打开的正文 PDF');
      const pane=zotero.getMainWindow?.()?.ZoteroPane as unknown as {viewAttachment(ids:number[]):Promise<unknown>};await pane?.viewAttachment([pdf.id]);
     },save:async(input,confirmed=true)=>{
      if(direction!=='references')return{ok:false,message:'被引文献列表没有参考文献排序'};

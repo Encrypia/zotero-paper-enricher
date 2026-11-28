@@ -2,7 +2,7 @@ import type {ReferenceLayout,PdfReference} from '../reference-layout.js';
 import type {ReferenceMatch} from './reference-matcher.js';
 import type {AttachmentRef} from '../../contracts/fulltext.js';
 import type {JobContext} from '../../contracts/jobs.js';
-import type {WorkIdentity} from '../../contracts/identity.js';
+import type {WorkIdentity,ItemRef} from '../../contracts/identity.js';
 import {createWorkIdentity} from '../../contracts/identity.js';
 import type { CitationsService } from '../../contracts/services.js';
 import type { StorageService, StoredCitationGraph } from '../../contracts/storage.js';
@@ -58,6 +58,8 @@ async function abortable<T>(promise:Promise<T>,signal:AbortSignal):Promise<T>{
 export interface PdfReferenceOrderOptions {
  readLayout?:(attachment:AttachmentRef,ctx:JobContext,identity?:WorkIdentity)=>Promise<ReferenceLayout>;
  match?:(identity:WorkIdentity,refs:PdfReference[],known:string[],ctx:JobContext)=>Promise<ReferenceMatch>;
+ /** 已核实的正文 PDF；多条 PDF 时排序按它读，而不是最佳附件。 */
+ preferredAttachment?:(item:ItemRef)=>Promise<AttachmentRef|null>;
 }
 export function withPdfReferenceOrder<T extends CitationsService>(base:T,storage:StorageService,gateway:FulltextGateway,options:PdfReferenceOrderOptions={}):T {
   return {...base,async fetchEdges(identity,direction,budget,ctx){
@@ -73,7 +75,10 @@ export function withPdfReferenceOrder<T extends CitationsService>(base:T,storage
     const orderNote = (note:string) => ({...result,status:'partial' as const,note:`参考文献排序：${note}`});
     try{
       const attachments=await abortable(gateway.listLocalAttachments(identity.item!),ctx.signal);
-      const pdf=attachments.find(value=>value.fileExists&&value.contentType==='application/pdf');
+      const preferred=await options.preferredAttachment?.(identity.item!);
+      const pdf=(preferred
+        ? attachments.find(value=>value.fileExists&&value.contentType==='application/pdf'&&value.attachment.libraryId===preferred.libraryId&&value.attachment.itemKey===preferred.itemKey)
+        : undefined)??attachments.find(value=>value.fileExists&&value.contentType==='application/pdf');
       if(ctx.signal.aborted)return cancelled();
       if(!pdf)return orderNote('本地 PDF 附件不可用，保留 🟨');
       ctx.reportProgress({currentLabel:`${identity.title??identity.doi??'文献'} · 参考文献排序`});

@@ -1,4 +1,4 @@
-import {primaryLocalPdf} from './primary-pdf.js';
+import {orderedArticleAttachments} from './primary-pdf.js';
 import type {ItemRef,WorkIdentity} from '../../contracts/identity.js';
 import type {AttachmentRef} from '../../contracts/fulltext.js';
 import type {JobContext} from '../../contracts/jobs.js';
@@ -21,13 +21,29 @@ export function createPdfVerificationRecorder(zotero:RuntimeZotero,issues:PdfIss
   issues.write(identity.item,null);
  };
 }
+/**
+ * 已核实的正文 PDF 附件；记录失效（附件换人、文件丢失、题名/DOI 或修改时间变化）时返回 null。
+ *
+ * 核实时可能匹配的不是“第一份 PDF”，所以这里必须按记录里的附件键校验，
+ * 不能假设它就是 primaryLocalPdf。
+ */
 export async function readPdfVerified(zotero:RuntimeZotero,issues:PdfIssueStore,item:ItemRef):Promise<boolean>{
  const record=issues.readVerified?.(item);if(!record)return false;
  const parent=await zotero.Items?.getByLibraryAndKeyAsync(item.libraryId,item.itemKey);if(!parent)return false;
- const primary=await primaryLocalPdf(zotero,parent);
+ const attachment=(await orderedArticleAttachments(zotero,parent)).find(
+  entry=>entry.libraryID===record.attachment.libraryId&&entry.key===record.attachment.itemKey);
+ const exists=attachment&&attachment.attachmentContentType==='application/pdf'
+  ? await attachment.fileExists().catch(()=>false)
+  : false;
  const doi=String(parent.getField('DOI')||'').trim().replace(/^https?:\/\/(?:dx\.)?doi\.org\//i,'').toLowerCase();
- const valid=primary?.key===record.attachment.itemKey&&primary.libraryID===record.attachment.libraryId&&String(parent.getField('title'))===record.itemTitle&&doi===(record.itemDoi??'').toLowerCase()&&await pdfModifiedTime(zotero,record.attachment)===record.modifiedTime;
+ const valid=Boolean(exists)&&String(parent.getField('title'))===record.itemTitle&&doi===(record.itemDoi??'').toLowerCase()&&await pdfModifiedTime(zotero,record.attachment)===record.modifiedTime;
  if(!valid)issues.writeVerified?.(item,null);return valid;
+}
+
+/** 当前条目已核实的正文 PDF；没有核实记录或记录失效时为 null。 */
+export async function readPreferredPdf(zotero:RuntimeZotero,issues:PdfIssueStore,item:ItemRef):Promise<AttachmentRef|null>{
+ const record=issues.readVerified?.(item);if(!record)return null;
+ return await readPdfVerified(zotero,issues,item)?record.attachment:null;
 }
 
 export function createPdfVerificationLookup(zotero:RuntimeZotero,issues:PdfIssueStore){

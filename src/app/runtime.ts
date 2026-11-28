@@ -48,6 +48,8 @@ export interface RuntimeItem {
   getCreators?(): RuntimeCreator[];
   setCreators?(creators: RuntimeCreator[]): void;
   getDisplayTitle?(): string;
+  /** 已核对：`Zotero.Item.prototype.getFilePath()`；附件本地路径，没有文件时返回 false。 */
+  getFilePath?(): string | false;
 }
 
 export interface RuntimeCollection {

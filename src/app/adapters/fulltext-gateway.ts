@@ -118,6 +118,8 @@ export function createZoteroFulltextGateway(zotero: RuntimeZotero): FulltextGate
 
 export interface PdfTextSourceOptions {
   guardedExtract?: (attachment:AttachmentRef,maxPages:number|null,ctx:JobContext)=>Promise<PdfTextLayer|null>;
+  /** 已核实的正文 PDF：多条 PDF 时优先用它，避免把 SI/旧附件当正文读取。 */
+  preferredAttachment?: (item: ItemRef) => Promise<AttachmentRef | null> | AttachmentRef | null;
   /** 片段上限；默认 40（与 fulltext 默认一致）。 */
   maxFragments?: number;
   fragmentSize?: number;
@@ -144,9 +146,13 @@ export function createPdfTextSource(
       if (isAborted(ctx.signal)) return notFound<LocatedText>([], '任务已取消');
       const attachments = await gateway.listLocalAttachments(item);
       // 优先有本地文件的 PDF；没有 PDF 时不再尝试其他类型（首版只抽取 PDF）。
-      const candidate = attachments.find(
+      const preferred = await options.preferredAttachment?.(item) ?? null;
+      const candidates = attachments.filter(
         (record) => record.fileExists && (record.contentType ?? '').toLowerCase() === 'application/pdf',
       );
+      const candidate = (preferred
+        ? candidates.find(record => record.attachment.libraryId === preferred.libraryId && record.attachment.itemKey === preferred.itemKey)
+        : undefined) ?? candidates[0];
       if (!candidate) {
         return notFound<LocatedText>([], '没有可用的本地 PDF 附件');
       }

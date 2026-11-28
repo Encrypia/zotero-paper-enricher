@@ -20,7 +20,28 @@ export async function orderedArticleAttachments(zotero:RuntimeZotero,parent:Runt
  * 但也不该再去出版社下载（见 hasPdfAttachmentRecord）。
  */
 export async function primaryLocalPdf(zotero:RuntimeZotero,parent:RuntimeItem):Promise<RuntimeItem|null>{
- for(const item of await orderedArticleAttachments(zotero,parent)){
+ return articlePdf(zotero,parent);
+}
+
+/**
+ * 「正文 PDF」：优先已核实的附件（`preferred`），否则取最佳附件/顺序里的第一份可读 PDF。
+ *
+ * 多条 PDF 的条目里，最佳附件不一定就是正文（可能是 SI、审稿回复或另一篇文献）；
+ * 核对流程找到匹配的那一份后会把它的附件键记下来，后续页数、AI 全文、排序都用同一份。
+ */
+export async function articlePdf(
+ zotero:RuntimeZotero,
+ parent:RuntimeItem,
+ preferred?:{libraryId:number;itemKey:string}|null,
+):Promise<RuntimeItem|null>{
+ const attachments=await orderedArticleAttachments(zotero,parent);
+ if(preferred){
+  const hit=attachments.find(item=>item.libraryID===preferred.libraryId&&item.key===preferred.itemKey);
+  if(hit&&hit.attachmentContentType==='application/pdf'){
+   try{if(await hit.fileExists())return hit}catch{/* 读不到就退回第一份 */}
+  }
+ }
+ for(const item of attachments){
   if(item.attachmentContentType!=='application/pdf')continue;
   try{if(await item.fileExists())return item}catch{/* 读不到就当作缺失 */}
  }

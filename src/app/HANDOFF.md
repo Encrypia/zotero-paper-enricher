@@ -2107,3 +2107,17 @@ UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器�
 - 真实文库只读核对（副本 DB）：毕业论文递归 604 条（直接 83），第 2 章递归 44 条（直接 43）。窗口实际条数待安装后目视确认。
 
 见 docs/release/0.6.21-collection-subitems.md。
+
+## 0.6.22 多条 PDF：正文选择与损坏检测（2026-11-28）
+
+用户追问：主 PDF 可能是别的附件（SI/审稿回复）而正文不是它；非主 PDF 损坏时也发现不了。按用户选择“自动选匹配的正文 + 损坏检测”实现。
+
+- `verifyItem` 改为多候选：按附件顺序逐份读首页题名/DOI，第一份不符继续核对后面的，第一个匹配的附件记为正文；全部不符才把第一份放进人工确认队列。
+- 核实记录绑定具体附件：`readPdfVerified` 按记录里的附件键校验（附件更换/文件消失/题名或 DOI 变化即失效），新增 `readPreferredPdf` 返回已核实正文。
+- `articlePdf(zotero,parent,preferred)` 统一解析正文；`inspectLocalItem` 支持 `preferredPdf`（页数按正文统计）与 `pdfHealth`（逐份检查 0 字节/读不出/前 1024 字节无 `%PDF-`，输出 damagedPdfCount/Names）。文件未同步仍按“不可用”而非损坏。
+- 下游统一使用正文：`createPdfTextSource.preferredAttachment`（AI/笔记全文）、`guardExtract`（核对把正文换到另一份时拒绝读取旧候选）、`withPdfReferenceOrder` 排序、排序窗口“打开 PDF”。
+- 补全的全文说明在 PDF 待确认时保留确认队列文案，并追加“另有 N 份 PDF 损坏或无法读取（文件名）”。
+- 验证：typecheck、导入检查通过；pdf-identity 8、pdf-verification 3、primary-pdf 3、complete-pdf 3、pdf-confirmation-queue 4、reference-order 9、manual-reference-order 6、scan-fulltext 6、scan-window 45、scan-pending 2，共 89 项通过；集成 513/515（2 项为既有失败）。
+- 限制：补充材料若无可识别标记且首页含论文题名，仍可能被判匹配；此时需人工确认或拆分。排序与 AI 全文依赖核实记录，首次核实前仍按最佳附件读取。
+
+见 docs/release/0.6.22-multi-pdf.md。

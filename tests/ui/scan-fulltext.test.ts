@@ -103,3 +103,19 @@ test('停止补全后不再检测后续条目',async()=>{
  assert.equal(checks,1,'第二篇不再检测');
  assert.equal(controller.state.phase,'cancelled');
 });
+
+test('另有损坏 PDF 时在检测说明里标出，不影响主 PDF 的页数与匹配',async()=>{
+ const m=mock();
+ const controller=createScanController({
+  services:m.services,
+  initialScope:{mode:'selected_items',items:[ref('A')],collection:null},
+  initialFields:fulltextOnly(),
+  refreshLocalFacts:async()=>({hasFulltext:true,fulltextPages:7,hasPdfRecord:true,damagedPdfCount:1,damagedPdfNames:['si.pdf']}),
+  readPdfVerified:async()=>true,
+ });
+ await controller.refreshLocal();await controller.fillGaps();
+ const message=controller.state.rows[0]!.fieldMessages?.fulltext??'';
+ assert.match(message,/7 页/);
+ assert.match(message,/损坏/);
+ assert.match(message,/si\.pdf/);
+});

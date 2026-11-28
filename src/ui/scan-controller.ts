@@ -62,7 +62,7 @@ export interface ScanControllerOptions {
   importLocalPdf?:(item:ItemRef,signal:AbortSignal)=>Promise<{ok:boolean;message:string}>;
   verifyPdf?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;hasPdf:boolean;pending?:boolean;createdItems?:ItemRef[]}>;
   /** 重读条目的本地事实；`tags` 用于刷新关键词列（写标签后文案以库里为准）。 */
-  refreshLocalFacts?: (item:ItemRef)=>Promise<{hasFulltext:boolean;fulltextPages?:number|null;hasPdfRecord?:boolean;tags?:Array<{tag:string}>}>;
+  refreshLocalFacts?: (item:ItemRef)=>Promise<{hasFulltext:boolean;fulltextPages?:number|null;hasPdfRecord?:boolean;damagedPdfCount?:number;damagedPdfNames?:string[];tags?:Array<{tag:string}>}>;
   headerSelections?: HeaderSelectionStore;
   supportsItem?: (item: ItemRef) => Promise<boolean>;
   services: ServiceMap;
@@ -977,9 +977,9 @@ export function createScanController(options: ScanControllerOptions): ScanContro
             const writes: RunItemOutcome['writes'] = [];
             const messages: string[] = [];
             let queryFailed = false;
-            let pdfBlocked=false;let pdfMessage='';
+            let pdfBlocked=false;let pdfMessage='';let pdfPending=false;
             let pdfChecked=false;
-            const verifyPdf=async(label:string)=>{if(!currentRow?.localFulltext||currentRow.unsupportedReason||!options.verifyPdf||pdfChecked)return;pdfChecked=true;currentColumnLabel=label;dispatch({type:'run_progress',progress:{currentLabel:`${currentRow.label}—${label}`}});const check=await options.verifyPdf(item,itemCtx);if(ctx.signal.aborted)return;await insertPdfItems(item,check.createdItems,itemCtx);pdfBlocked=!check.ok&&!check.pending;pdfMessage=check.message;if(!check.hasPdf){currentRow={...currentRow,localFulltext:false,localFulltextPages:null,pdfIssue:null,pdfVerified:false};options.localFacts??={};options.localFacts[key]={...options.localFacts[key],hasFulltext:false};dispatch({type:'item_updated',row:currentRow});}if(pdfBlocked||check.pending){messages.push(pdfMessage);currentRow={...currentRow,fieldMessages:{...currentRow.fieldMessages,fulltext:pdfMessage}};dispatch({type:'item_updated',row:currentRow});}};
+            const verifyPdf=async(label:string)=>{if(!currentRow?.localFulltext||currentRow.unsupportedReason||!options.verifyPdf||pdfChecked)return;pdfChecked=true;currentColumnLabel=label;dispatch({type:'run_progress',progress:{currentLabel:`${currentRow.label}—${label}`}});const check=await options.verifyPdf(item,itemCtx);if(ctx.signal.aborted)return;await insertPdfItems(item,check.createdItems,itemCtx);pdfBlocked=!check.ok&&!check.pending;pdfPending=Boolean(check.pending);pdfMessage=check.message;if(!check.hasPdf){currentRow={...currentRow,localFulltext:false,localFulltextPages:null,pdfIssue:null,pdfVerified:false};options.localFacts??={};options.localFacts[key]={...options.localFacts[key],hasFulltext:false};dispatch({type:'item_updated',row:currentRow});}if(pdfBlocked||check.pending){messages.push(pdfMessage);currentRow={...currentRow,fieldMessages:{...currentRow.fieldMessages,fulltext:pdfMessage}};dispatch({type:'item_updated',row:currentRow});}};
             // PDF 核对与「是否勾选全文」无关：核对通过才会读取 PDF 内容，这是既有安全约定。
             if(SCAN_COLUMNS.some(column=>column.group!=='citations'&&columnEnabled(fields,column.key)))await verifyPdf('全文');
             if(ctx.signal.aborted)break;
@@ -1062,11 +1062,19 @@ export function createScanController(options: ScanControllerOptions): ScanContro
                   const issue=available?await options.readPdfIssue?.(item)??null:null;
                   const verified=available?Boolean(await options.readPdfVerified?.(item)):false;
                   if(ctx.signal.aborted)break;
+                  const damaged=facts?.damagedPdfCount??0;
+                  const damagedNote=damaged
+                    ? `；另 ${damaged} 份 PDF 损坏或无法读取${facts?.damagedPdfNames?.length?`（${facts.damagedPdfNames.join('、')}）`:''}`
+                    : '';
+                  // 待人工确认（核对队列）时保留 verifyPdf 的原话，别被“尚未核对”冲掉。
+                  const matchNote=pdfPending&&pdfMessage
+                    ? pdfMessage
+                    : issue?'题名/DOI 与条目不符，待确认拆分':verified?'题名/DOI 已核对一致':'题名/DOI 尚未核对';
                   const message=available
-                    ? `本地 PDF：${pages?`${pages} 页`:'页数未知（可能尚未索引）'}；${issue?'题名/DOI 与条目不符，待确认拆分':verified?'题名/DOI 已核对一致':'题名/DOI 尚未核对'}`
+                    ? `本地 PDF：${pages?`${pages} 页`:'页数未知（可能尚未索引）'}；${matchNote}${damagedNote}`
                     : facts?.hasPdfRecord
-                      ? '有 PDF 附件记录，但本地文件未同步，当前不可用；补全只检测，不下载'
-                      : '本地没有 PDF；补全只检测页数、可用性与题名匹配，不下载。需要时右键条目「查找全文」';
+                      ? `有 PDF 附件记录，但本地文件未同步，当前不可用；补全只检测，不下载${damagedNote}`
+                      : `本地没有 PDF；补全只检测页数、可用性与题名匹配，不下载。需要时右键条目「查找全文」${damagedNote}`;
                   currentRow={...row,localFulltext:available,localFulltextPages:pages,pdfIssue:issue,pdfVerified:verified,fieldMessages:{...row.fieldMessages,fulltext:message}};
                   dispatch({type:'item_updated',row:currentRow});
                   messages.push(message);

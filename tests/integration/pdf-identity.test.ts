@@ -94,3 +94,22 @@ test('解析无题名时可手动粘贴题名，拆分使用输入值而非空�
  const flow=createPdfIdentityWorkflow(zotero,mock.services.storage,base,async()=>({references:[],complete:false,pagesRead:1,note:'',identityMatched:false,documentTitle:''}),createPdfIssueStore(createMemoryPrefAccess()),async() => ({choice:'split',pdfTitle:'Manually copied actual PDF article title'}));
  const result=await flow.verifyItem(ref,ctx);assert.equal(result.ok,true);assert.equal(savedTitle,'Manually copied actual PDF article title');assert.equal(result.createdItems?.length,1);
 });
+
+test('多条 PDF：第一份不符时继续核对后面的，匹配的那份记为正文',async()=>{
+ const mock=createMockServices(),ctx=createMockJobContext(),ref=fixtureItemRef(),id=fixtureIdentity({item:ref,title:'Original article title'});
+ const store=createPdfIssueStore(createMemoryPrefAccess());const reads:string[]=[];
+ mock.services.storage.resolveIdentity=async()=>succeeded(id,fixtureProvenance());
+ const records=[
+  {attachment:{libraryId:1,itemKey:'SI'},fileExists:true,contentType:'application/pdf'},
+  {attachment:{libraryId:1,itemKey:'PDF'},fileExists:true,contentType:'application/pdf'},
+ ];
+ const base={listLocalAttachments:async()=>records}as unknown as FulltextGateway;
+ const flow=createPdfIdentityWorkflow({}as RuntimeZotero,mock.services.storage,base,async attachment=>{
+  reads.push(attachment.itemKey);
+  return {references:[],complete:false,pagesRead:1,note:'',documentTitle:attachment.itemKey==='SI'?'Supplementary information':'Original article title',identityMatched:attachment.itemKey==='PDF'};
+ },store);
+ const result=await flow.verifyItem(ref,ctx);
+ assert.equal(result.ok,true);
+ assert.deepEqual(reads,['SI','PDF'],'第一份不符不应直接判失败，要继续核对第二份');
+ assert.equal(store.read(ref),null,'匹配后不应留下待确认异常');
+});

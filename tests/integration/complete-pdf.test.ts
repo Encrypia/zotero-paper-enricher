@@ -26,3 +26,23 @@ test('PDF worker 只返回部分页面时拒绝将其当作完整全文', async 
   assert.equal(result.status, 'failed');
   assert.equal(result.value, null);
 });
+import type { FulltextGateway } from '../../src/modules/fulltext/index.js';
+
+test('多条 PDF 时优先抽取已核实的正文附件，而不是最佳附件', async () => {
+ const calls: string[] = [];
+ const gateway = {
+  listLocalAttachments: async () => [
+   { attachment: { libraryId: 1, itemKey: 'SI' }, fileExists: true, contentType: 'application/pdf' },
+   { attachment: { libraryId: 1, itemKey: 'PDF' }, fileExists: true, contentType: 'application/pdf' },
+  ],
+  extractPdfText: async (attachment: { itemKey: string }) => {
+   calls.push(attachment.itemKey);
+   return { text: attachment.itemKey === 'PDF' ? 'ARTICLE BODY' : 'SUPPLEMENT BODY', totalPages: 2, extractedPages: 2 };
+  },
+ } as unknown as FulltextGateway;
+ const source = createPdfTextSource(gateway, { preferredAttachment: async () => ({ libraryId: 1, itemKey: 'PDF' }) });
+ const result = await source.readAllPages({ libraryId: 1, itemKey: 'PAPER' }, createMockJobContext());
+ assert.equal(result.status, 'success');
+ assert.match(result.value!.fragments.map(fragment => fragment.text).join(''), /ARTICLE BODY/);
+ assert.deepEqual(calls, ['PDF']);
+});
