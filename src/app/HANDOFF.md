@@ -2082,3 +2082,17 @@ UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器�
 3) 加入后仍显示“不在文库”：导入成功只记 importedKeys，未更新候选。改为用返回条目更新 work.item、重算状态与色调；加入当前收藏夹时并入 collectionItemKeys。
 
 验证：新增 collection-recursive 3 项、service 回绑 1 项、ai-recommend 加入后状态断言；相关 48 项通过；集成 509/511、UI 275/277（4 项为 0.6.7 既有失败）。已安装 0.6.13，health 正常。真实文库的条目数/推荐徽标仍需用户目视确认。
+
+## 0.6.20 补全全文只做本地检测（2026-11-28）
+
+用户要求区分条目右键「查找全文」与「条目信息补全」的全文：补全只检测已有 PDF 的页数、可用性以及是否匹配，下载仍由右键入口负责。
+
+- 补全扫描不再调用 `services.fulltext.findFulltext`：`scan-needs` 不再把 fulltext 列为缺口，`scan.ts` 删除该查询分支，补全预览与执行都不再产生全文来源请求。
+- 补全的全文列在 `scan-controller` 内单独检测：`refreshLocalFacts` 给出是否有可读 PDF、页数、是否有 PDF 附件记录；`readPdfIssue`/`readPdfVerified` 给出题名/DOI 核对状态。文案覆盖无 PDF、仅有附件记录（文件未同步）、页数未知、已核对一致、不符待确认、尚未核对。
+- 内部接口删除 `InstitutionAccess.ensureScanFulltext` 及 `windows/scan` 的接线；补全窗口不再持有下载通道。右键 `ensureFulltext` 不变（原生来源、CST、Connector）。
+- `local-item-facts` 增加 `hasPdfRecord`；缺 PDF 不再记成失败，只标注缺失并指向右键「查找全文」。
+- 界面：全文列表头 tooltip、全文格提示、展开菜单的「暂无本地 PDF」与设置说明都改为「只检测，不下载」；「在浏览器中打开」「导入已下载 PDF」手动入口保留。
+- 验证：`npx tsc -p tsconfig.json`、`npx tsc -p tsconfig.test.json`、`npm run check:imports` 通过；scan-fulltext 5、scan-flow 16、scan-metadata 7、scan-window 45、column-selection 3、display 22、institution-access 6、automatic-pdf-policy 4、publisher-fulltext 10，共 118 项通过。未对真实文库下载，未读取 PDF 正文。
+- 限制：旧接口 `ensureScanFulltext` 不再存在，外部若有自建调用需改用 `ensureFulltext`（仅右键链路）。
+
+见 docs/release/0.6.20-fulltext-detect-only.md。

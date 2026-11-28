@@ -66,7 +66,6 @@ if (!services) {
 } else {
   const titles = args?.titles ?? {};
   const controller = createScanController({
-    ensureFulltext:args?.institutionAccess?.ensureScanFulltext,
     importLocalPdf:args?.institutionAccess?.importLocalPdf,
     fetchCitationEdges:args?.fetchCitationEdges,
     orderReferenceList:args?.orderReferenceList,

@@ -86,11 +86,12 @@ test('已有 PDF 或已取消时不调用原生下载',async()=>{
  const f=nativeFixture(),abort=new AbortController();abort.abort();await assert.rejects(findNativePdf(f.z,f.parent,abort.signal),/已停止/);assert.equal(f.stats().downloads,0);
 });
 
-test('补全窗口不再按前缀白名单拦截：Frontiers 与其他出版社都进入同一流程',async()=>{
+test('补全不再下载；右键「查找全文」对 Frontiers 与其他出版社走同一流程',async()=>{
  const z=createFakeZotero({items:[{key:'FRONT',fields:{DOI:'10.3389/fchem.2021.801355'}},{key:'OTHER',fields:{DOI:'10.1002/example'}}]});let calls=0;
  const access=createInstitutionAccess(createMemoryPrefAccess(),z,{ensureFulltext:async()=>{calls++;return{ok:true,added:true,message:'已保存'}}} as unknown as NonNullable<import('../../src/ui/institution-access.js').InstitutionAccess['cst']>);
  access.write({provider:'cstcloud',openDoi:true,loginUrl:'',proxyTemplate:''});
  const ctx={signal:new AbortController().signal} as import('../../src/contracts/jobs.js').JobContext;
- assert.equal((await access.ensureScanFulltext!({libraryId:1,itemKey:'FRONT'},ctx,{number:1,total:2})).added,true);
- assert.equal((await access.ensureScanFulltext!({libraryId:1,itemKey:'OTHER'},ctx,{number:2,total:2})).added,true,'其他出版社也走同一流程，失败由外部浏览器兜底');assert.equal(calls,2);
+ assert.equal('ensureScanFulltext' in access,false,'补全窗口只做本地检测，不持有下载入口');
+ assert.equal((await access.ensureFulltext!({libraryId:1,itemKey:'FRONT'},ctx,{number:1,total:2})).added,true);
+ assert.equal((await access.ensureFulltext!({libraryId:1,itemKey:'OTHER'},ctx,{number:2,total:2})).added,true,'其他出版社也走同一流程，失败由外部浏览器兜底');assert.equal(calls,2);
 });

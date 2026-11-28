@@ -51,7 +51,6 @@ import { sanitizeForUser } from './messages.js';
  * - 重试只处理失败或未执行的条目。
  */
 export interface ScanControllerOptions {
-  ensureFulltext?:import('./institution-access.js').InstitutionAccess['ensureFulltext'];
   fetchCitationEdges?:ServiceMap['citations']['fetchEdges'];
   orderReferenceList?:ServiceMap['citations']['fetchEdges'];
   sortReferences?:(item:ItemRef,ctx:JobContext,direction?:CitationDirection,sorting?:boolean)=>Promise<{ok:boolean;message:string}>;
@@ -63,7 +62,7 @@ export interface ScanControllerOptions {
   importLocalPdf?:(item:ItemRef,signal:AbortSignal)=>Promise<{ok:boolean;message:string}>;
   verifyPdf?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;hasPdf:boolean;pending?:boolean;createdItems?:ItemRef[]}>;
   /** 重读条目的本地事实；`tags` 用于刷新关键词列（写标签后文案以库里为准）。 */
-  refreshLocalFacts?: (item:ItemRef)=>Promise<{hasFulltext:boolean;fulltextPages?:number|null;tags?:Array<{tag:string}>}>;
+  refreshLocalFacts?: (item:ItemRef)=>Promise<{hasFulltext:boolean;fulltextPages?:number|null;hasPdfRecord?:boolean;tags?:Array<{tag:string}>}>;
   headerSelections?: HeaderSelectionStore;
   supportsItem?: (item: ItemRef) => Promise<boolean>;
   services: ServiceMap;
@@ -201,7 +200,7 @@ function summarize(
     .filter((write) => write.kind === 'citations' && write.status === 'skipped').length;
   return {
     total: outcomes.length,
-    written: totals.written+outcomes.filter(outcome=>outcome.fulltextAdded).length,
+    written: totals.written,
     skipped: Math.max(0, totals.skipped - pendingCitationWrites) + alreadyComplete,
     failed: totals.failed + outcomes.filter(outcome => outcome.status === 'failed' && !outcome.writes.some(write => write.status === 'failed' || write.status === 'denied')).length,
     cancelledCount,
@@ -978,7 +977,6 @@ export function createScanController(options: ScanControllerOptions): ScanContro
             const writes: RunItemOutcome['writes'] = [];
             const messages: string[] = [];
             let queryFailed = false;
-            let fulltextAdded=false;
             let pdfBlocked=false;let pdfMessage='';
             let pdfChecked=false;
             const verifyPdf=async(label:string)=>{if(!currentRow?.localFulltext||currentRow.unsupportedReason||!options.verifyPdf||pdfChecked)return;pdfChecked=true;currentColumnLabel=label;dispatch({type:'run_progress',progress:{currentLabel:`${currentRow.label}—${label}`}});const check=await options.verifyPdf(item,itemCtx);if(ctx.signal.aborted)return;await insertPdfItems(item,check.createdItems,itemCtx);pdfBlocked=!check.ok&&!check.pending;pdfMessage=check.message;if(!check.hasPdf){currentRow={...currentRow,localFulltext:false,localFulltextPages:null,pdfIssue:null,pdfVerified:false};options.localFacts??={};options.localFacts[key]={...options.localFacts[key],hasFulltext:false};dispatch({type:'item_updated',row:currentRow});}if(pdfBlocked||check.pending){messages.push(pdfMessage);currentRow={...currentRow,fieldMessages:{...currentRow.fieldMessages,fulltext:pdfMessage}};dispatch({type:'item_updated',row:currentRow});}};
@@ -1040,22 +1038,50 @@ export function createScanController(options: ScanControllerOptions): ScanContro
               if (!columnEnabled(fields,column.key)) continue;
               if(pdfBlocked)continue;
               const field:ScanField=column.group;
-              const only=createFieldSelection({abstract:false,fulltext:false,citations:false,metrics:false,affiliation:false,[field]:true,columns:Object.fromEntries(SCAN_COLUMNS.map(def=>[def.key,def.key===column.key]))});
-              if(currentRow&&!missingInformation(currentRow,only).includes(field))continue;
-              if(field==='fulltext'&&options.ensureFulltext&&currentRow&&!currentRow.unsupportedReason){
-                currentColumnLabel=column.label;dispatch({type:'run_progress',progress:{currentLabel:`${currentRow.label}—${column.label}`}});
+              /**
+               * 全文列：补全只做本地检测——已有 PDF 的页数、文件可用性、题名/DOI 是否匹配。
+               *
+               * 这里刻意不调用任何下载/打开浏览器的通道：那是条目右键「查找全文」的职责。
+               * 补全如果没有 PDF，只如实标注缺失，绝不因为跑一次补全就自动抓取或弹出页面。
+               */
+              if(field==='fulltext'){
+                if(!currentRow||currentRow.unsupportedReason)continue;
+                const row=currentRow;
+                currentColumnLabel=column.label;
+                dispatch({type:'run_progress',progress:{currentLabel:`${row.label}—${column.label}`}});
                 dispatch({type:'fields_active',fields:['fulltext']});
                 try{
-                const fetched=await options.ensureFulltext(item,itemCtx,{number:Math.max(1,state.rows.findIndex(r=>itemKeyOf(r.item)===key)+1),total:state.rows.length});
-                fulltextAdded ||= fetched.added;
-                if(ctx.signal.aborted)break;
-                const facts=await options.refreshLocalFacts?.(item);if(facts){options.localFacts??={};options.localFacts[key]={...options.localFacts[key],hasFulltext:facts.hasFulltext,fulltextPages:facts.fulltextPages??null};}
-                currentRow={...currentRow,localFulltext:facts?.hasFulltext??fetched.ok,localFulltextPages:facts?.fulltextPages??null,fieldMessages:{...currentRow.fieldMessages,fulltext:fetched.message}};
-                dispatch({type:'item_updated',row:currentRow});messages.push(fetched.message);if(!fetched.ok)queryFailed=true;
-                }catch(error){if(!ctx.signal.aborted){queryFailed=true;const message=sanitizeForUser(String(error));messages.push(message);currentRow={...currentRow,fieldMessages:{...currentRow.fieldMessages,fulltext:message}};dispatch({type:'item_updated',row:currentRow});}}
-                finally{dispatch({type:'fields_active',fields:[]});}
+                  const facts=await options.refreshLocalFacts?.(item);
+                  if(ctx.signal.aborted)break;
+                  if(facts){
+                    options.localFacts??={};
+                    options.localFacts[key]={...options.localFacts[key],hasFulltext:facts.hasFulltext,fulltextPages:facts.fulltextPages??null,...(facts.hasPdfRecord===undefined?{}:{hasPdfRecord:facts.hasPdfRecord})};
+                  }
+                  const available=facts?.hasFulltext??Boolean(row.localFulltext);
+                  const pages=facts?.fulltextPages??row.localFulltextPages??null;
+                  const issue=available?await options.readPdfIssue?.(item)??null:null;
+                  const verified=available?Boolean(await options.readPdfVerified?.(item)):false;
+                  if(ctx.signal.aborted)break;
+                  const message=available
+                    ? `本地 PDF：${pages?`${pages} 页`:'页数未知（可能尚未索引）'}；${issue?'题名/DOI 与条目不符，待确认拆分':verified?'题名/DOI 已核对一致':'题名/DOI 尚未核对'}`
+                    : facts?.hasPdfRecord
+                      ? '有 PDF 附件记录，但本地文件未同步，当前不可用；补全只检测，不下载'
+                      : '本地没有 PDF；补全只检测页数、可用性与题名匹配，不下载。需要时右键条目「查找全文」';
+                  currentRow={...row,localFulltext:available,localFulltextPages:pages,pdfIssue:issue,pdfVerified:verified,fieldMessages:{...row.fieldMessages,fulltext:message}};
+                  dispatch({type:'item_updated',row:currentRow});
+                  messages.push(message);
+                }catch(error){
+                  if(!ctx.signal.aborted){
+                    const message=sanitizeForUser(String(error));
+                    messages.push(message);
+                    currentRow={...row,fieldMessages:{...row.fieldMessages,fulltext:message}};
+                    dispatch({type:'item_updated',row:currentRow});
+                  }
+                }finally{dispatch({type:'fields_active',fields:[]});}
                 continue;
               }
+              const only=createFieldSelection({abstract:false,fulltext:false,citations:false,metrics:false,affiliation:false,[field]:true,columns:Object.fromEntries(SCAN_COLUMNS.map(def=>[def.key,def.key===column.key]))});
+              if(currentRow&&!missingInformation(currentRow,only).includes(field))continue;
               if(column.key==='referenceOrder'&&!currentRow?.stored.citationPending?.referenced){
                 if(currentRow&&(currentRow.stored.citationCounts.referenced??0)>0&&currentRow.stored.referenceOrderConfirmed===false){
                   // 不能因为缺 PDF 就静默跳过：用户看到的是「有参考文献、但排序一直是未确认」。
@@ -1162,10 +1188,10 @@ export function createScanController(options: ScanControllerOptions): ScanContro
             if(currentRow&&options.readPdfIssue&&!ctx.signal.aborted){currentRow={...currentRow,pdfIssue:await options.readPdfIssue(item)};dispatch({type:'item_updated',row:currentRow});}
             if(currentRow&&options.readPdfVerified&&!ctx.signal.aborted){currentRow={...currentRow,pdfVerified:await options.readPdfVerified(item)};dispatch({type:'item_updated',row:currentRow});}
             const totals = tallyWrites(writes);
-            outcomes.push({ item, label: currentRow?.label ?? key, writes, messages,...(fulltextAdded?{fulltextAdded:true}:{}),
+            outcomes.push({ item, label: currentRow?.label ?? key, writes, messages,
               // 引文单元格还带「+」时单独计数：这些不是跳过，而是下次补全要继续。
               citationPending: Boolean(currentRow?.stored.citationPending?.citing || currentRow?.stored.citationPending?.referenced),
-              status: ctx.signal.aborted ? 'cancelled' : queryFailed || totals.failed ? 'failed' : totals.written || fulltextAdded ? 'success' : 'partial' });
+              status: ctx.signal.aborted ? 'cancelled' : queryFailed || totals.failed ? 'failed' : totals.written ? 'success' : 'partial' });
             if (ctx.signal.aborted) break;
           } catch (error) {
             outcomes.push({ item, label: labelOf(item) ?? key, status: 'failed', writes: [], messages: [sanitizeForUser(String(error))] });

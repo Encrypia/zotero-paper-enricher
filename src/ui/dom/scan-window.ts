@@ -184,9 +184,9 @@ function manualAbstractSection(options: {
   };
 }
 
-/** 全文列：显示本地 PDF 页数；没有全文显示「无」。 */
+/** 全文列：显示本地 PDF 页数；没有全文显示「无」。补全只检测，不下载。 */
 function fulltextCell(row: ScannedItem): CellView {
-  if (!row.localFulltext) return { tone: 'empty', text: '无', hint: '本地没有可读全文' };
+  if (!row.localFulltext) return { tone: 'empty', text: '无', hint: '本地没有可读 PDF；补全只检测，不下载' };
   const pages = row.localFulltextPages;
   return {
     tone: 'value',
@@ -496,7 +496,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
         pdfMenu.append(browser,split,close,message);pdfMenu.hidden=!pdfMenuKeys.has(key);detail.cell.append(pdfMenu);
       }else{
         pdfMenu=createElement(doc,'div',{className:'pdf-issue-menu'});
-        pdfMenu.append(createElement(doc,'p',{text:row.localFulltext?`PDF：${fulltextView.text}`:'暂无 PDF'}));
+        pdfMenu.append(createElement(doc,'p',{text:row.localFulltext?`PDF：${fulltextView.text}`:'暂无本地 PDF（补全不会自动下载；可右键「查找全文」或导入已下载的 PDF）'}));
         const message=createElement(doc,'p',{className:'pdf-issue-message'});message.textContent=pdfMessages.get(key)??'';
         pdfMenu.append(browser);
         if(!row.localFulltext){

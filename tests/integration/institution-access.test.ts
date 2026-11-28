@@ -39,19 +39,18 @@ test('停止后不继续后续条目，已有本地PDF不下载',async()=>{
  const message=await access.findSelected();assert.equal(calls,1);assert.match(message,/已停止/);assert.match(message,/已有全文 1 篇/);
 });
 
-test('补全全文仅允许实测通过出版社，其他出版社不启动任何下载',async()=>{
+test('补全全文只做本地检测：不再对外提供扫描下载入口',async()=>{
  const z=createFakeZotero({items:[{key:'BLOCKED',fields:{DOI:'10.1080/example'}},{key:'ALLOWED',fields:{DOI:'10.1088/example'}}]});
  let native=0,cst=0;
  z.Attachments!.getFileResolvers=async()=>{native++;return[]};
  const access=createInstitutionAccess(createMemoryPrefAccess(),z,{ensureFulltext:async()=>{cst++;return{ok:true,added:true,message:'已保存'}}} as unknown as NonNullable<import('../../src/ui/institution-access.js').InstitutionAccess['cst']>);
  access.write({provider:'cstcloud',openDoi:true,loginUrl:'',proxyTemplate:''});
- const ctx={jobId:'allowlist',signal:new AbortController().signal} as import('../../src/contracts/jobs.js').JobContext;
- await access.ensureScanFulltext!({libraryId:1,itemKey:'BLOCKED'},ctx,{number:1,total:2});
- // 不再因出版社不在白名单而跳过：应进入统一流程（原生来源或 CST）。
- assert.ok(native>0||cst>0,'有 DOI 时应尝试获取全文，而不是直接跳过');
- // Without a native downloader the approved publisher must still reach the shared CST route.
- const allowed=await access.ensureScanFulltext!({libraryId:1,itemKey:'ALLOWED'},ctx,{number:2,total:2});
- assert.equal(allowed.added,true);assert.equal(cst,2,'两个条目都进入统一流程');
+ const ctx={jobId:'scan-local-only',signal:new AbortController().signal} as import('../../src/contracts/jobs.js').JobContext;
+ assert.equal('ensureScanFulltext' in access,false,'补全窗口不应再有下载通道');
+ // 右键「查找全文」仍是唯一的下载入口，且仍进入统一流程（原生来源或 CST）。
+ const wanted=await access.ensureFulltext!({libraryId:1,itemKey:'ALLOWED'},ctx,{number:1,total:2});
+ assert.equal(wanted.added,true);assert.equal(cst,1,'右键入口进入统一流程');
+ assert.ok(native+cst>0,'右键入口仍会尝试获取全文');
 });
 
 test('附件记录里有 PDF 但本地没有文件：当作已有，不取回也不重复下载',async()=>{

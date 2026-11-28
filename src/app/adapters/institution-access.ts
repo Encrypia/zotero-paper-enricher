@@ -62,15 +62,6 @@ export function createInstitutionAccess(prefs:PrefAccess,zotero:RuntimeZotero,cs
   zotero.launchURL(institutionDoiUrl(read(),doi));
  },
  ensureFulltext,
- async ensureScanFulltext(ref,ctx,position){
-  const item=await zotero.Items?.getByLibraryAndKeyAsync(ref.libraryId,ref.itemKey);
-  const doi=normalizeDoi(item?item.getField('DOI'):'');
-  if(automaticPdfDisabled(item?item.getField('DOI'):''))return{ok:false,added:false,message:AUTOMATIC_PDF_DISABLED_MESSAGE};
-  // 不再用硬编码前缀白名单：没有 DOI 才判为无法自动处理，其余一律进入统一流程，
-  // 由 ensureFulltext 决定是内置下载、还是转外部浏览器 + 交接窗口。
-  if(!doi)return{ok:false,added:false,message:'缺少 DOI，无法自动获取全文'};
-  return ensureFulltext(ref,ctx,position);
- },
  importLocalPdf(ref,signal){
   const task=pending.then(async()=>{
    if(signal.aborted)throw Error('已停止');

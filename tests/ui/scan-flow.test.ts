@@ -102,8 +102,9 @@ describe('补全窗口：范围 → 扫描 → 预览 → 执行', () => {
     const emptyCell = renderFulltextCell(failedRow.fulltext);
     assert.equal(failedCell.tone, 'failure');
     assert.match(failedCell.text, /来源服务器错误/);
-    assert.equal(emptyCell.tone, 'empty');
-    assert.equal(emptyCell.text, '未找到可用全文');
+    // 全文列不查询来源：扫描阶段保持 not_requested，下载只走右键「查找全文」。
+    assert.equal(emptyCell.tone, 'unqueried');
+    assert.equal(emptyCell.text, '');
     assert.notEqual(failedCell.text, emptyCell.text);
 
     assert.equal(canRun(controller.state), true);
@@ -116,7 +117,7 @@ describe('补全窗口：范围 → 扫描 → 预览 → 执行', () => {
     assert.equal(done.summary?.written, 5);
     assert.equal(done.summary?.failed, 0);
     assert.equal(mock.recorder.countOf('abstract', 'findAbstract'), 3);
-    assert.equal(mock.recorder.countOf('fulltext', 'findFulltext'), 3);
+    assert.equal(mock.recorder.countOf('fulltext', 'findFulltext'), 0, '补全不再查询全文来源');
     assert.ok((harness.context()?.progressUpdates.length ?? 0) > 0);
   });
 
@@ -313,7 +314,7 @@ describe('补全窗口：取消与重试', () => {
     assert.equal(controller.state.phase, 'idle');
     assert.equal(controller.state.rows.length, 0);
     assert.equal(mock.recorder.countOf('abstract', 'findAbstract'), 2, 'K3 不应被扫描');
-    assert.equal(mock.recorder.countOf('fulltext', 'findFulltext'), 1, '取消后不再抓取全文');
+    assert.equal(mock.recorder.countOf('fulltext', 'findFulltext'), 0, '补全不查询全文来源');
     assert.equal(mock.recorder.countOf('storage', 'writeAbstract'), 0);
   });
 });
@@ -441,11 +442,11 @@ describe('补全窗口：手动粘贴摘要', () => {
 it('一个条目按表头从左到右检查缺失列，再处理下一条目',async()=>{
  const {controller,mock}=setup();const order:string[]=[];
  mock.services.abstract.findAbstract=async identity=>{order.push(identity.item!.itemKey+':abstract');return notFound()};
- mock.services.fulltext.findFulltext=async identity=>{order.push(identity.item!.itemKey+':fulltext');return notFound()};
  mock.services.citations.statistics=async identity=>{const label=controller.state.progress.currentLabel??'';order.push(identity.item!.itemKey+':'+(label.endsWith('被引')?'citing':'references'));return notFound()};
  mock.services.affiliation.findAffiliation=async identity=>{const label=controller.state.progress.currentLabel??'';order.push(identity.item!.itemKey+':'+(label.endsWith('国家')?'country':'institution'));return notFound()};
  mock.services.metrics.lookupJournal=async()=>{const label=controller.state.progress.currentLabel??'',key=controller.state.activeItemKey!.split('/').at(-1)!;order.push(key+':'+(label.endsWith('Top')?'top':label.endsWith('IF')?'if':'quartile'));return notFound()};
  await controller.fillGaps();
- const columns=['abstract','fulltext','citing','references','top','country','institution','quartile','if'];
+ // 全文列只做本地检测，不产生来源查询；其余列仍按表头顺序逐篇执行。
+ const columns=['abstract','citing','references','top','country','institution','quartile','if'];
  assert.deepEqual(order,['K1','K2','K3'].flatMap(k=>columns.map(c=>k+':'+c)));controller.dispose();
 });

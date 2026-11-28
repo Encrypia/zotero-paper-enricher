@@ -97,7 +97,7 @@ test('断点续抓写入被判「未变化」时不再提示「断点与引文�
   controller.dispose();
 });
 
-test('按表头左到右，全文列挂起时尚未执行右侧元数据；停止不处理下一篇', async () => {
+test('按表头左到右，摘要列挂起时尚未执行右侧元数据；停止不处理下一篇', async () => {
   const mock = createMockServices();
   const ref = fixtureItemRef();
   const identity = fixtureIdentity({ item: ref });
@@ -119,16 +119,17 @@ test('按表头左到右，全文列挂起时尚未执行右侧元数据；停�
   mock.services.storage.metrics = { readMetrics: async () => succeeded(metrics, provenance) };
   mock.services.metrics.lookupJournal = async () => succeeded([metric('jif', null, { value: 7 }), metric('jcr_quartile', 'Q1')], provenance);
   mock.services.storage.writeMetrics = async value => { metrics = value.metrics; return succeeded({ status: 'written', writtenFields: ['metrics'], reason: null, conflictPreview: null, undoToken: null }, provenance); };
-  mock.services.fulltext.findFulltext = async () => { reached(); await gate; return notFound([], '全文不可用'); };
-  const controller = createScanController({ services: mock.services, initialScope: { mode: 'selected_items', items: [ref, { ...ref, itemKey: 'SECOND' }], collection: null }, initialFields: createFieldSelection({ abstract: false }) });
+  // 摘要列是第一列：它挂起时右侧的引文/机构/指标都还没执行。
+  mock.services.abstract.findAbstract = async () => { reached(); await gate; return notFound([], '摘要不可用'); };
+  const controller = createScanController({ services: mock.services, initialScope: { mode: 'selected_items', items: [ref, { ...ref, itemKey: 'SECOND' }], collection: null }, initialFields: createFieldSelection({}) });
   const running = controller.fillGaps();
   await waiting;
   const row = controller.state.rows[0]!;
   assert.equal(row.stored.citationCounts.referenced, null);
   assert.equal(row.stored.affiliation,null);
   assert.equal(row.stored.metrics.length,0);
-  assert.deepEqual(controller.state.activeFields, ['fulltext']);
-  assert.match(controller.state.progress.currentLabel ?? '', /全文/);
+  assert.deepEqual(controller.state.activeFields, ['abstract']);
+  assert.match(controller.state.progress.currentLabel ?? '', /摘要/);
   assert.equal(controller.state.progress.completed, 0, '篇数与字段进度分开');
   controller.cancel();
   release();

@@ -113,7 +113,7 @@ export const SCAN_FIELD_LABELS: Readonly<Record<ScanField, string>> = {
 export const SCAN_FIELD_HINTS: Readonly<Record<ScanField, string>> = {
   abstract: '只填空摘要，已有内容不覆盖',
   keywords: '从 OpenAlex 与 Europe PMC 取作者关键词，写成 pe/kw: 标签',
-  fulltext: '查找可访问版本；附件仍由 Zotero 管理',
+  fulltext: '只检测本地 PDF 的页数、可用性与题名匹配；下载请用右键「查找全文」',
   citations: '一跳有向边：参考文献与被引',
   metrics: '按期刊 ISSN 与论文年份查询',
   affiliation: '补全缺失机构与国家，保留已有信息',

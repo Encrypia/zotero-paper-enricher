@@ -23,7 +23,8 @@ export function missingInformation(row: ScannedItem, fields: FieldSelection): Sc
   if (fields.abstract && !row.existingAbstract?.trim()) missing.push('abstract');
   // 关键词已写过的条目（`pe/kw:` 标签）不再查询；失败/未找到的行保持不回查。
   if (columnEnabled(fields, 'keywords') && !row.existingKeywords.length && row.keywords.status === 'not_requested') missing.push('keywords');
-  if (fields.fulltext && !row.localFulltext) missing.push('fulltext');
+  // 全文列不在这里查询来源：补全的全文只做本地检测（页数/可用性/匹配），
+  // 需要下载时由用户右键「查找全文」，见 scan-controller 的全文检测步骤。
   if ((columnEnabled(fields, 'citing') && (row.stored.citationCounts.citing === null || row.stored.citationPending?.citing)) || (columnEnabled(fields, 'referenced') && (row.stored.citationCounts.referenced === null || row.stored.citationPending?.referenced)) || needsReferenceOrder(row,fields)) missing.push('citations');
   const affiliation = row.stored.affiliation;
   if ((columnEnabled(fields, 'institution') && !affiliation?.institutions.some(record => knownText(record.institutionName))) || (columnEnabled(fields, 'country') && !affiliation?.countries.some(knownText) && !affiliation?.institutions.some(record => knownText(record.countryCode) || knownText(record.countryName)))) missing.push('affiliation');

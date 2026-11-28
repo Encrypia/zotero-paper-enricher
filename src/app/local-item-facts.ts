@@ -1,4 +1,4 @@
-import {primaryLocalPdf} from './adapters/primary-pdf.js';
+import {primaryLocalPdf,hasPdfAttachmentRecord} from './adapters/primary-pdf.js';
 import type { ItemRef } from '../contracts/identity.js';
 import type { RuntimeZotero } from './runtime.js';
 
@@ -8,6 +8,8 @@ export interface LocalItemInspection {
   title?: string;
   hasFulltext: boolean;
   fulltextPages: number | null;
+  /** 是否有 PDF 附件记录（文件可能还没同步到本地）。补全的「全文」列用它区分「无 PDF」与「有记录但不可用」。 */
+  hasPdfRecord: boolean;
   /** 期刊名称（`publicationTitle`）；每个期刊论文都有，界面只显示不写入。 */
   journalTitle: string | null;
   /** `language` 字段；中文条目通常是 `zh-CN`，用来判定走中文通道还是海外库。 */
@@ -25,7 +27,7 @@ export interface LocalItemInspection {
 export async function inspectLocalItem(zotero: RuntimeZotero, ref: ItemRef): Promise<LocalItemInspection> {
   const item = await zotero.Items?.getByLibraryAndKeyAsync(ref.libraryId, ref.itemKey);
   if (!item) {
-    return { itemType: 'unknown', hasFulltext: false, fulltextPages: null, journalTitle: null, language: null, doi: null, university: null, thesisType: null, tags: [] };
+    return { itemType: 'unknown', hasFulltext: false, fulltextPages: null, hasPdfRecord: false, journalTitle: null, language: null, doi: null, university: null, thesisType: null, tags: [] };
   }
   const field = (name: string): string | null => String(item.getField(name) ?? '').trim() || null;
   const tags = (item.getTags?.() ?? []).map(entry => ({ tag: entry.tag }));
@@ -43,13 +45,15 @@ export async function inspectLocalItem(zotero: RuntimeZotero, ref: ItemRef): Pro
         const pages = await zotero.Fulltext?.getPages(attachment.id);
         if (pages && Number.isInteger(pages.total) && pages.total! > 0) fulltextPages = pages.total!;
       } catch { /* Page metadata may not be indexed; never extract the PDF here. */ }
-      return { itemType: item.itemType, title: item.getField('title'), hasFulltext: true, fulltextPages, ...journalFields, tags };
+      return { itemType: item.itemType, title: item.getField('title'), hasFulltext: true, fulltextPages, hasPdfRecord: true, ...journalFields, tags };
   }
+  const hasPdfRecord=await hasPdfAttachmentRecord(zotero,item);
   return {
     itemType: item.itemType,
     title: item.getField('title'),
     hasFulltext: false,
     fulltextPages: null,
+    hasPdfRecord,
     ...journalFields,
     tags,
   };

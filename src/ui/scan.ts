@@ -275,13 +275,8 @@ async function scanOne(
   }
   if (isAborted(ctx)) return scanned;
 
-  if (missing.has('fulltext')) {
-    deps.onField?.(scanned, 'fulltext', true);
-    scanned.fulltext = fromResult(await services.fulltext.findFulltext(identity, ctx));
-    deps.onField?.(scanned, 'fulltext', false);
-  }
-  if (isAborted(ctx)) return scanned;
-
+  // 全文列只做本地检测：不查询全文来源、不下载。页数/可用性/匹配由 scan-controller
+  // 的检测步骤用 localFacts 与 PDF 核对记录组合，避免把「补全」变成第二个下载入口。
   if (missing.has('citations')) {
     deps.onField?.(scanned, 'citations', true);
     scanned.citations = await scanCitations(identity, ctx, services, fields);

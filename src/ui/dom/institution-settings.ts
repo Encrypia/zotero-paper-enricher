@@ -21,7 +21,7 @@ export function disposeInstitutionSettings(access?:InstitutionAccess):void{if(ac
  *
  * 账号不做遮蔽（本机设置页，便于核对）；密码保存后保留在输入框内便于修改，
  * 但重新打开设置页不回填，避免明文长期暴露。
- * 认证只回答"会话是否有效"；下载属于补全的全文列，不在本区块触发。
+ * 认证只回答"会话是否有效"；下载属于条目右键「查找全文」，补全窗口的全文列只做本地检测，两处都不在本区块触发。
  */
 export function institutionSettings(doc:DomDocument,access:InstitutionAccess):DomElement{
  disposeInstitutionSettings(access);

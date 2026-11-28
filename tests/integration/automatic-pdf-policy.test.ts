@@ -14,14 +14,13 @@ test('不再硬编码停用名单：四家 DOI 仍会尝试自动下载',()=>{
  for(const prefix of ['10.1088','10.1007','10.3390','10.1109','10.1117','10.1016'])assert.equal(automaticPdfDisabled(prefix+'/example'),false);
  assert.match(AUTOMATIC_PDF_DISABLED_MESSAGE,/机构|Connector|浏览器/,'保留手动兜底说明');
 });
-test('补全入口不再直接拒绝四家，交给统一下载与兜底流程',async()=>{
+test('补全不再持有下载入口：只有右键「查找全文」进入统一下载流程',async()=>{
  const z=createFakeZotero({items:[{key:'PAPER',fields:{DOI:'10.1103/example'}}]});
  const access=createInstitutionAccess(createMemoryPrefAccess(),z);
+ assert.equal('ensureScanFulltext' in access,false,'补全的全文列只做本地检测');
  const shared=await access.ensureFulltext!(ref,ctx,{number:1,total:1});
  assert.notEqual(shared.message,AUTOMATIC_PDF_DISABLED_MESSAGE);
  assert.match(shared.message,/未找到可下载 PDF/);
- const scan=await access.ensureScanFulltext!(ref,ctx,{number:1,total:1});
- assert.notEqual(scan.message,AUTOMATIC_PDF_DISABLED_MESSAGE);
 });
 test('模块解析器不再按前缀拦截请求',async()=>{
  const z=createFakeZotero({items:[{key:'PAPER',fields:{DOI:'10.1364/example'}}]});let asked=0;
