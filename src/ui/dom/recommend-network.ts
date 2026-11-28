@@ -77,7 +77,8 @@ export function createNetworkView(
       const near=edge.from===activeId||edge.to===activeId;
       const path=svgElement('path',{d:`M${a.x+dx/len*(a.radius+2)},${a.y+dy/len*(a.radius+2)} L${b.x-dx/len*(b.radius+5)},${b.y-dy/len*(b.radius+5)}`,class:near?'citation-edge is-connected':'citation-edge','marker-end':'url(#network-arrow)','data-from':edge.from,'data-to':edge.to});svg.append(path);
     }
-    for(const node of layout.nodes){const group=svgElement('g',{transform:`translate(${node.x},${node.y})`,class:`paper-node ${node.selected?'is-seed':node.hot?'is-hot':'is-candidate'}${node.id===activeId?' is-active':''}${linked.has(node.id)?' is-neighbor':''}`,role:'button',tabindex:0,'aria-pressed':String(node.id===activeId),'aria-label':`${node.title}，${node.selected?'已选':node.hot?'热门期刊候选':'候选'}，${node.year??'年份未知'}，被引 ${count(node.citationCount)}，关联 ${count(node.associationCount)} 篇已选`,'data-node-id':node.id});
+    for(const node of layout.nodes){const group=svgElement('g',{transform:`translate(${node.x},${node.y})`,// 六边形内统一 is-seed；只有外置候选行用 is-candidate / is-hot。
+    class:`paper-node ${node.candidate?(node.hot?'is-hot':'is-candidate'):'is-seed'}${node.id===activeId?' is-active':''}${linked.has(node.id)?' is-neighbor':''}`,role:'button',tabindex:0,'aria-pressed':String(node.id===activeId),'aria-label':`${node.title}，${node.selected?'已选':node.hot?'热门期刊候选':'候选'}，${node.year??'年份未知'}，被引 ${count(node.citationCount)}，关联 ${count(node.associationCount)} 篇已选`,'data-node-id':node.id});
       group.append(svgElement('title',{},`${node.title}\n🔥 热度 ${node.heat ?? '未知'} · 🔗 关联度 ${node.relevance ?? '未知'}\n被引 ${count(node.citationCount)} 次 · 关联 ${count(node.associationCount)} 篇已选`));
       group.append(svgElement('circle',{r:node.radius+3,class:'selection-ring'}));
       group.append(svgElement('circle',{r:node.radius,class:`paper-circle${node.citationCount===null&&!node.context?' unknown-count':''}`}));
