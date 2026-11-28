@@ -1,5 +1,6 @@
 import { recommendationSeeds } from './recommend-seeds.js';
 import type { CollectionRef, ItemRef } from '../contracts/identity.js';
+import type { AttachmentRef } from '../contracts/fulltext.js';
 import type { JobContext } from '../contracts/jobs.js';
 import type { ServiceMap } from '../contracts/services.js';
 import type { JobLogger } from '../contracts/logging.js';
@@ -14,6 +15,7 @@ import {
 } from '../ui/contributions.js';
 import type { UiPreferenceStore } from '../ui/settings-state.js';
 import type { RuntimeMainWindow, RuntimeXulDocument, RuntimeXulElement, RuntimeZotero } from './runtime.js';
+import { citationRecord } from '../contracts/storage.js';
 import { collectLocalMaterials, toAiWindowItems, titlesOf } from './material.js';
 import { keywordTagsOf } from '../contracts/abstract.js';
 import { inspectLocalItem } from './local-item-facts.js';
@@ -58,6 +60,8 @@ export interface UiBridgeOptions {
   extraWindowArgs?: () => Record<string, unknown>;
   /** 把中文库检索地址包进学校代理；未配置代理时原样返回。 */
   cnSearchProxy?: (url: string) => string;
+  /** 已核实的正文 PDF（多条 PDF 时页数按它统计）；未接线时退回最佳附件。 */
+  preferredPdf?: (item: ItemRef) => Promise<AttachmentRef | null>;
 }
 
 interface WindowBinding {
@@ -203,6 +207,15 @@ export function createUiBridge(options: UiBridgeOptions) {
     return result.value;
   };
 
+  /**
+   * 本地条目事实：有多条 PDF 时优先用已核实的正文附件统计页数。
+   * `pdfHealth` 会读文件头检查损坏，只在补全真正执行时开启，避免打开窗口就碰所有文件。
+   */
+  const inspectItem = async (ref: ItemRef, pdfHealth = false) => {
+    const preferred = options.preferredPdf ? await options.preferredPdf(ref) : null;
+    return inspectLocalItem(options.zotero, ref, { preferredPdf: preferred, pdfHealth });
+  };
+
   const openWindow = async (
     contribution: MenuContribution,
     win: RuntimeMainWindow,
@@ -248,7 +261,7 @@ export function createUiBridge(options: UiBridgeOptions) {
       pdfText: options.pdfText,
       includeFulltext: contribution.window !== 'ai' && contribution.window !== 'scan' && contribution.window !== 'recommend',
       inspectItem: contribution.window === 'ai' || contribution.window === 'scan' || contribution.window === 'recommend'
-        ? (ref) => inspectLocalItem(options.zotero, ref) : undefined,
+        ? (ref) => inspectItem(ref) : undefined,
     });
     const preferences = await options.preferences.read();
     const titles = titlesOf(materials);
@@ -285,7 +298,7 @@ export function createUiBridge(options: UiBridgeOptions) {
       return out;
     };
     /** 推荐窗口网络图：把一屏补满用的库内条目（只读标题/年份，不读正文）。 */
-    const networkItems = async (): Promise<Array<{ libraryId: number; itemKey: string; title: string; year: number | null }>> => {
+    const networkItems = async (): Promise<Array<{ libraryId: number; itemKey: string; title: string; year: number | null; citationCount: number | null }>> => {
       try {
         const api = options.zotero.Items;
         if (!api?.getAll || !api.getAsync) return [];
@@ -293,7 +306,7 @@ export function createUiBridge(options: UiBridgeOptions) {
         const byLibrary = new Map<number, number[]>();
         for (const ref of items) byLibrary.set(ref.libraryId, []);
         for (const libraryId of byLibrary.keys()) byLibrary.set(libraryId, await api.getAll(libraryId, true, false, true));
-        const out: Array<{ libraryId: number; itemKey: string; title: string; year: number | null }> = [];
+        const out: Array<{ libraryId: number; itemKey: string; title: string; year: number | null; citationCount: number | null }> = [];
         for (const ids of byLibrary.values()) {
           for (let offset = 0; offset < ids.length; offset += 200) {
             const got = await api.getAsync(ids.slice(offset, offset + 200));
@@ -302,11 +315,24 @@ export function createUiBridge(options: UiBridgeOptions) {
               if (!wanted.has(`${item.libraryID}/${item.key}`)) continue;
               const date = String(item.getField?.('date') ?? '');
               const matched = /(1[6-9]\d{2}|20\d{2}|2100)/.exec(date);
-              out.push({ libraryId: item.libraryID, itemKey: item.key, title: String(item.getField?.('title') ?? ''), year: matched ? Number(matched[1]) : null });
+              out.push({ libraryId: item.libraryID, itemKey: item.key, title: String(item.getField?.('title') ?? ''), year: matched ? Number(matched[1]) : null, citationCount: null });
             }
           }
         }
-        return out;
+        // 补位条目也带“热度”：读本地缓存的被引数与年份，不联网；最多处理 250 条，避免开窗变慢。
+        const pool = [...out].sort((a, b) => (b.year ?? -1) - (a.year ?? -1)).slice(0, 250);
+        const heat = new Map<string, number | null>();
+        for (const entry of pool) {
+          try {
+            const identity = await options.services.identity.resolve({ libraryId: entry.libraryId, itemKey: entry.itemKey }, ctx);
+            if (identity.status !== 'success' || !identity.value) continue;
+            const graph = await options.services.storage.readCitationGraph(identity.value, 'citations', ctx);
+            if (graph.status === 'success' && graph.value) heat.set(`${entry.libraryId}/${entry.itemKey}`, citationRecord(graph.value).count);
+          } catch {
+            // 单条失败不影响其它补位条目。
+          }
+        }
+        return out.map((entry) => ({ ...entry, citationCount: heat.get(`${entry.libraryId}/${entry.itemKey}`) ?? null }));
       } catch {
         return [];
       }
@@ -374,7 +400,7 @@ export function createUiBridge(options: UiBridgeOptions) {
       libraries: contribution.window === 'recommend' ? recommendLibraries() : [],
       collections: contribution.window === 'recommend' ? recommendCollections() : [],
       currentLibraryId: libraryID,
-      refreshLocalFacts: async (item:ItemRef)=>inspectLocalItem(options.zotero,item),
+      refreshLocalFacts: async (item:ItemRef)=>inspectItem(item, true),
       supportsItem: async (item: ItemRef) => isSupportedItemType((await inspectLocalItem(options.zotero, item)).itemType),
       loadAiMaterial: async (item: ItemRef, useFulltext: boolean, materialCtx: JobContext) => {
         let readFulltext=useFulltext;
@@ -385,7 +411,7 @@ export function createUiBridge(options: UiBridgeOptions) {
           else if(!verified.ok)throw Error(verified.message);
         }
 
-        const loaded = await collectLocalMaterials([item], materialCtx, { services: options.services, pdfText: options.pdfText, includeFulltext: readFulltext, maxPages: null, inspectItem: (ref) => inspectLocalItem(options.zotero, ref) });
+        const loaded = await collectLocalMaterials([item], materialCtx, { services: options.services, pdfText: options.pdfText, includeFulltext: readFulltext, maxPages: null, inspectItem: (ref) => inspectItem(ref) });
         return loaded[0]?.material ?? null;
       },
       ...(options.extraWindowArgs?.() ?? {}),

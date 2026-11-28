@@ -292,3 +292,20 @@ test('边长 6 的蜂窝正好 91 格，且能放进一屏框内', () => {
   assert.ok(layout.height <= 700, '节点整体高度应落在一屏内');
   assert.ok(Math.max(...layout.nodes.map(node => node.y)) - Math.min(...layout.nodes.map(node => node.y)) + maxRadius * 2 <= 700, '纵向也要放得下');
 });
+
+test('补位条目按缓存被引数优先，其次年份新', () => {
+  const graph = buildRecommendationNetwork(
+    { seeds: [], candidates: [], visibleCount: 0 },
+    {
+      focusCandidateKey: null,
+      maxNodes: 5,
+      contextItems: [
+        { libraryId: 1, itemKey: 'A', title: 'A', year: 2020, citationCount: 5 },
+        { libraryId: 1, itemKey: 'B', title: 'B', year: 2024, citationCount: null },
+        { libraryId: 1, itemKey: 'C', title: 'C', year: 2019, citationCount: 100 },
+      ],
+    },
+  );
+  assert.deepEqual(graph.nodes.map((node) => node.title), ['C', 'A', 'B']);
+  assert.equal(graph.nodes[0]?.citationCount, 100, '被引数要传给节点热度');
+});

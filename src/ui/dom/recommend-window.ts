@@ -32,7 +32,7 @@ export interface RecommendWindowArguments {
   /** 当前文献库（下拉默认选中）。 */
   currentLibraryId?: number | null;
   /** 网络图补满一屏用的库内条目（标题/年份）。 */
-  networkItems?: Array<{ libraryId: number; itemKey: string; title: string; year: number | null }>;
+  networkItems?: Array<{ libraryId: number; itemKey: string; title: string; year: number | null; citationCount?: number | null }>;
 }
 
 export interface RecommendWindowOptions {
