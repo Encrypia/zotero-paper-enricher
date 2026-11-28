@@ -17,7 +17,7 @@ export function createNetworkView(
     collections?: readonly { libraryId: number; collectionKey: string; name: string; parentKey?: string | null }[];
     /** 打开窗口时所在的文库（默认目标）。 */
     /** 库内条目：把网络补满一屏（年份优先），而不是只画种子。 */
-    networkItems?: readonly { libraryId: number; itemKey: string; title: string; year: number | null; citationCount?: number | null }[];
+    networkItems?: readonly { libraryId: number; itemKey: string; title: string; year: number | null; citationCount?: number | null; authors?: string[]; journal?: string | null; doi?: string | null }[];
     currentLibraryId?: number | null;
     /** 网络里选中节点变化时回调（右栏卡片据此高亮）。 */
     onSelect?: (id: string | null) => void;

@@ -302,7 +302,7 @@ test('补位条目按缓存被引数优先，其次年份新', () => {
       focusCandidateKey: null,
       maxNodes: 5,
       contextItems: [
-        { libraryId: 1, itemKey: 'A', title: 'A', year: 2020, citationCount: 5 },
+        { libraryId: 1, itemKey: 'A', title: 'A', year: 2020, citationCount: 5, authors: ['Zhang'], journal: 'Optics Express', doi: '10.1000/a' },
         { libraryId: 1, itemKey: 'B', title: 'B', year: 2024, citationCount: null },
         { libraryId: 1, itemKey: 'C', title: 'C', year: 2019, citationCount: 100 },
       ],
@@ -310,6 +310,10 @@ test('补位条目按缓存被引数优先，其次年份新', () => {
   );
   assert.deepEqual(graph.nodes.map((node) => node.title), ['C', 'A', 'B']);
   assert.equal(graph.nodes[0]?.citationCount, 100, '被引数要传给节点热度');
+  const withAuthors = graph.nodes.find((node) => node.title === 'A');
+  assert.deepEqual(withAuthors?.work.authors, ['Zhang'], '补位节点要有和种子一样的作者结构');
+  assert.equal(withAuthors?.work.year, 2020);
+  assert.equal(withAuthors?.work.doi, '10.1000/a');
 });
 
 test('六边形先铺满 91 个库内条目，候选放到右上边外侧一行', () => {

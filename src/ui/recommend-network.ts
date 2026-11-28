@@ -1,4 +1,4 @@
-import { createWorkIdentity, itemRefKey, type WorkIdentity } from '../contracts/identity.js';
+import { createWorkIdentity, createJournalIdentity, itemRefKey, type WorkIdentity } from '../contracts/identity.js';
 import type { CandidateView, RecommendWindowState, SeedView } from './recommend-controller.js';
 
 export interface NetworkNode {
@@ -52,7 +52,7 @@ export function buildRecommendationNetwork(
     /** 一屏能放下的节点上限；超出的按“年份新→旧”补齐，不再只画种子。 */
     maxNodes?: number;
     /** 库内条目（已按需要排序前的原始数据）；用于把网络补满一屏。 */
-    contextItems?: readonly { libraryId: number; itemKey: string; title: string; year: number | null; citationCount?: number | null }[];
+    contextItems?: readonly { libraryId: number; itemKey: string; title: string; year: number | null; citationCount?: number | null; authors?: string[]; journal?: string | null; doi?: string | null }[];
   } = {},
 ): RecommendationNetwork {
   const nodes: NetworkNode[] = state.seeds.map(seed => ({
@@ -106,7 +106,15 @@ export function buildRecommendationNetwork(
       nodes.push({
         id: `context:${itemRefKey({ libraryId: entry.libraryId, itemKey: entry.itemKey })}`,
         title: entry.title || entry.itemKey,
-        work: createWorkIdentity({ item: { libraryId: entry.libraryId, itemKey: entry.itemKey }, title: entry.title || null }),
+        // 与种子/候选完全相同的身份结构：item + 标题 + 作者 + 年份 + 期刊 + DOI。
+        work: createWorkIdentity({
+          item: { libraryId: entry.libraryId, itemKey: entry.itemKey },
+          title: entry.title || null,
+          authors: entry.authors ?? [],
+          year: validYear(entry.year),
+          doi: entry.doi ?? null,
+          journal: createJournalIdentity({ title: entry.journal ?? null }),
+        }),
         year: validYear(entry.year), citationCount: validCount(entry.citationCount ?? null), hot: false, selected: false, associationCount: 0, context: true,
       });
     }
