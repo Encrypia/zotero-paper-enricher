@@ -71,6 +71,9 @@ html.pe-plugin-window table tbody tr > td.recommend-reasons{white-space:normal;o
 .paper-node{cursor:pointer}.paper-node .paper-circle{fill:Canvas;stroke:light-dark(#2164bd,#83b8ff);stroke-width:1.3}
 /* 热门（Top）期刊用红色，其他候选用蓝色；已选文献保持绿色。 */
 .paper-node.is-hot .paper-circle{fill:light-dark(#fdecec,#3a1414);stroke:light-dark(#c62828,#ff6b6b)}
+/* 候选：实心填充，避免在深色主题下看起来像空圈 */
+.paper-node.is-candidate .paper-circle{fill:light-dark(#dbeafe,#1e3a5f);stroke:light-dark(#2563eb,#93c5fd)}
+.paper-node.is-hot .paper-circle{fill:light-dark(#ffedd5,#5a2d0c);stroke:light-dark(#ea580c,#fbbf24)}
 .paper-node.is-seed .paper-circle{fill:light-dark(#137553,#78d9aa);stroke:light-dark(#137553,#78d9aa)}
 .paper-node .unknown-count{stroke-dasharray:2 2}
 .paper-node .selection-ring{fill:none;stroke:transparent;stroke-width:1.2}

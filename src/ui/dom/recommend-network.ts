@@ -88,7 +88,7 @@ export function createNetworkView(
       group.append(svgElement('rect',{x:bx-badgeWidth/2,y:by-6,width:badgeWidth,height:12,rx:6,class:'link-badge'}));
       group.append(svgElement('text',{x:bx,y:by+2.5,'text-anchor':'middle',class:'badge-text'},badge));}
       const label=node.work.authors[0]?.split(/\s+/).at(-1)??node.title;
-      group.append(svgElement('text',{y:node.radius+9,'text-anchor':'middle'},`${label.slice(0,8)}${label.length>8?'…':''} · ${node.year??'未知'}`));
+      group.append(svgElement('text',{y:node.radius+9,'text-anchor':'middle'},`${label.slice(0,8)}${label.length>8?'…':''} · ${node.year??'未知'}${node.candidate&&!node.selected?(node.heat==null?' · 热度未知':` · 🔥${node.heat}`):''}`));
       group.addEventListener('click',()=>choose(node));group.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();choose(node);}});svg.append(group);
     }
     host.append(svg);
