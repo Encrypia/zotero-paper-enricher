@@ -53,7 +53,15 @@ export function parseItemsFile(raw) {
 /** 生成 saveItems → updateSession 的两次请求体，便于测试与 dry-run。 */
 export function buildRequests({ items, uri, target, sessionID = randomUUID(), tags = null, note = null }) {
   validateTarget(target);
-  const saveBody = { sessionID, items, ...(uri ? { uri } : {}) };
+  // Connector 会话用 items[].id 作为每条的唯一键；缺 id 会互相覆盖，导致 updateSession 只移动最后一条。
+  const seen = new Set();
+  const withIds = items.map((item, index) => {
+    const id = Number.isInteger(item?.id) && item.id > 0 ? item.id : index + 1;
+    if (seen.has(id)) throw new Error(`items[].id 重复：${id}`);
+    seen.add(id);
+    return { ...item, id };
+  });
+  const saveBody = { sessionID, items: withIds, ...(uri ? { uri } : {}) };
   const updateBody = { sessionID, target, ...(tags ? { tags } : {}), ...(note ? { note } : {}) };
   return { sessionID, saveBody, updateBody };
 }

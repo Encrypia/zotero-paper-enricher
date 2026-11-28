@@ -23,10 +23,16 @@ test('target 只接受 treeViewID：C80 / L1，不接受裸数字', () => {
   assert.throws(() => validateTarget(''), /treeViewID/);
 });
 
+test('每条 item 自动补唯一 id（否则会话互相覆盖）', () => {
+  const { saveBody } = buildRequests({ items: [{ itemType: 'journalArticle', title: 'A' }, { itemType: 'journalArticle', title: 'B' }], target: 'C80', sessionID: 's' });
+  assert.deepEqual(saveBody.items.map((item) => item.id), [1, 2]);
+  assert.throws(() => buildRequests({ items: [{ itemType: 'journalArticle', id: 1 }, { itemType: 'journalArticle', id: 1 }], target: 'C80' }), /id 重复/);
+});
+
 test('请求体：saveItems 带 items/sessionID，updateSession 带 target', () => {
   const { sessionID, saveBody, updateBody } = buildRequests({ items: ITEMS, uri: 'https://x.test', target: 'C80', sessionID: 's1' });
   assert.equal(saveBody.sessionID, 's1');
-  assert.deepEqual(saveBody.items, ITEMS);
+  assert.deepEqual(saveBody.items.map(({ id, ...rest }) => rest), ITEMS);
   assert.equal(saveBody.uri, 'https://x.test');
   assert.deepEqual(updateBody, { sessionID: 's1', target: 'C80' });
   assert.equal(sessionID, 's1');

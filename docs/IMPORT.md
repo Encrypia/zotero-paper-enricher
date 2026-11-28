@@ -51,3 +51,15 @@ node scripts/connector-import.mjs --items items.json --target C80             # 
 ## 验证
 
 `tests/tools/connector-import.test.mjs`：5 项（target 校验、请求体、两步顺序、saveItems 失败短路、updateSession 失败提示）。
+
+## 关键细节：items[].id 必须唯一
+
+连接器会话用 `data.items[index].id` 作为每条的唯一键（`Session.addItem`）。缺 `id` 时所有条目写在同一个 key 上，**会话里只剩最后一条**，随后 `updateSession` 只移动最后一条，其余留在初始目标（通常是上次选中的收藏夹）。
+
+脚本已自动补齐 `id = 1..n` 并校验重复；手工发请求时必须自己带唯一 `id`。
+
+## 实测（2026-11-28）
+
+- 7 条先移入回收站，再用本脚本 `--target C80` 重新导入：`saveItems 201` + `updateSession 200`；
+- 只读数据库核对：7 条全部在 collectionID 80（第2章），每条只属于该收藏夹，无残留、无重复；
+- 本地 API 仅为清理临时开启，测试后已恢复默认关闭。
