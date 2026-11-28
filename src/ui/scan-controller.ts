@@ -934,7 +934,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
       const ctx = makeContext(currentJobId, controller.signal);
       // 子服务的进度不能把整个列表的分母改为单篇或单字段数。
       let currentColumnLabel='';
-      const itemCtx = { ...ctx, reportProgress: (update: Partial<JobProgress>) => {
+      const itemCtx = { ...ctx, skipPdfIdentity: !columnEnabled(fields,'fulltext'), reportProgress: (update: Partial<JobProgress>) => {
         if (!ctx.signal.aborted && state.phase === 'running' && update.currentLabel) {
           const title=state.rows.find(row=>itemKeyOf(row.item)===state.activeItemKey)?.label??'';
           dispatch({type:'run_progress',progress:{currentLabel:`${title}—${currentColumnLabel}\n${update.currentLabel}`}});
@@ -979,9 +979,15 @@ export function createScanController(options: ScanControllerOptions): ScanContro
             let queryFailed = false;
             let pdfBlocked=false;let pdfMessage='';let pdfPending=false;
             let pdfChecked=false;
-            const verifyPdf=async(label:string)=>{if(!currentRow?.localFulltext||currentRow.unsupportedReason||!options.verifyPdf||pdfChecked)return;pdfChecked=true;currentColumnLabel=label;dispatch({type:'run_progress',progress:{currentLabel:`${currentRow.label}—${label}`}});const check=await options.verifyPdf(item,itemCtx);if(ctx.signal.aborted)return;await insertPdfItems(item,check.createdItems,itemCtx);pdfBlocked=!check.ok&&!check.pending;pdfPending=Boolean(check.pending);pdfMessage=check.message;if(!check.hasPdf){currentRow={...currentRow,localFulltext:false,localFulltextPages:null,pdfIssue:null,pdfVerified:false};options.localFacts??={};options.localFacts[key]={...options.localFacts[key],hasFulltext:false};dispatch({type:'item_updated',row:currentRow});}if(pdfBlocked||check.pending){messages.push(pdfMessage);currentRow={...currentRow,fieldMessages:{...currentRow.fieldMessages,fulltext:pdfMessage}};dispatch({type:'item_updated',row:currentRow});}};
-            // PDF 核对与「是否勾选全文」无关：核对通过才会读取 PDF 内容，这是既有安全约定。
-            if(SCAN_COLUMNS.some(column=>column.group!=='citations'&&columnEnabled(fields,column.key)))await verifyPdf('全文');
+            const verifyPdf=async(label:string)=>{if(!columnEnabled(fields,'fulltext'))return;if(!currentRow?.localFulltext||currentRow.unsupportedReason||!options.verifyPdf||pdfChecked)return;pdfChecked=true;currentColumnLabel=label;dispatch({type:'run_progress',progress:{currentLabel:`${currentRow.label}—${label}`}});const check=await options.verifyPdf(item,itemCtx);if(ctx.signal.aborted)return;await insertPdfItems(item,check.createdItems,itemCtx);pdfBlocked=!check.ok&&!check.pending;pdfPending=Boolean(check.pending);pdfMessage=check.message;if(!check.hasPdf){currentRow={...currentRow,localFulltext:false,localFulltextPages:null,pdfIssue:null,pdfVerified:false};options.localFacts??={};options.localFacts[key]={...options.localFacts[key],hasFulltext:false};dispatch({type:'item_updated',row:currentRow});}if(pdfBlocked||check.pending){messages.push(pdfMessage);currentRow={...currentRow,fieldMessages:{...currentRow.fieldMessages,fulltext:pdfMessage}};dispatch({type:'item_updated',row:currentRow});}};
+            /**
+             * PDF 身份核对只在勾选「全文」时做。
+             *
+             * 用户明确要求：没勾全文就不比对 PDF 题名/DOI，勾了摘要也不比对。
+             * 其余列即使间接用到 PDF（摘要的本地 PDF 兜底来源、参考文献排序），
+             * 也只在实际读取时由 guardExtract 自行把关，不在补全开头批量开 PDF。
+             */
+            if(columnEnabled(fields,'fulltext'))await verifyPdf('全文');
             if(ctx.signal.aborted)break;
             const update = (incoming: ScannedItem, field: ScanField): ScannedItem => {
               const latest = state.rows.find(row => itemKeyOf(row.item) === key);

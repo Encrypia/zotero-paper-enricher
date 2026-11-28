@@ -2121,3 +2121,16 @@ UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器�
 - 限制：补充材料若无可识别标记且首页含论文题名，仍可能被判匹配；此时需人工确认或拆分。排序与 AI 全文依赖核实记录，首次核实前仍按最佳附件读取。
 
 见 docs/release/0.6.22-multi-pdf.md。
+
+## 0.6.25 未勾选全文不做 PDF 比对（2026-11-28）
+
+用户要求：只要没勾「全文」就不比对 PDF 标题，勾了摘要不勾全文也不比对。
+
+- 补全的前置 `verifyPdf('全文')` 改为仅在 `columnEnabled(fields,'fulltext')` 时执行；`verifyPdf` 内部也加了同样的门，排序分支不会绕过。
+- `JobContext` 增加可选 `skipPdfIdentity`；补全未勾全文时通过 `itemCtx` 传入：
+  - `guardExtract` 直接返回 null：摘要的本地 PDF 兜底、任何“读前必须核对”的通道都不再读未核对 PDF；
+  - `withPdfReferenceOrder` 仍解析 PDF 版面生成顺序，但不传 identity，因此不做题名/DOI 比对。
+- 勾选全文时保持 0.6.22 的多候选核对、正文选择与损坏检测。
+- 验证：typecheck/导入检查通过；scan 相关 91 项、pdf/排序 33 项（含 skipPdfIdentity 2 项）通过。
+
+见 docs/release/0.6.25-pdf-verify-gate.md。

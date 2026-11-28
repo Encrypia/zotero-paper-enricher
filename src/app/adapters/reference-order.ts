@@ -83,7 +83,8 @@ export function withPdfReferenceOrder<T extends CitationsService>(base:T,storage
       if(!pdf)return orderNote('本地 PDF 附件不可用，保留 🟨');
       ctx.reportProgress({currentLabel:`${identity.title??identity.doi??'文献'} · 参考文献排序`});
       if(options.readLayout&&options.match){
-       const layout=await abortable(options.readLayout(pdf.attachment,ctx,identity),ctx.signal);
+       // 未勾选全文（skipPdfIdentity）时仍解析 PDF 条目，但不做条目身份比对。
+       const layout=await abortable(options.readLayout(pdf.attachment,ctx,ctx.skipPdfIdentity?undefined:identity),ctx.signal);
        if(layout.identityMatched===false)return orderNote(layout.identityNote??'PDF 身份无法核实，未写入排序');
        if(!layout.complete)return orderNote(`${layout.note}，保留 🟨`);
        const saved=await storage.readCitationGraph(identity,direction,ctx);if(!saved.value)return orderNote('已有 DOI 缓存无法读取，保留 🟨');

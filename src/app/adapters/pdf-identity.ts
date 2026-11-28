@@ -120,6 +120,8 @@ export function createPdfIdentityWorkflow(zotero:RuntimeZotero,storage:StorageSe
  };
  const applyQueued=async(item:ItemRef,issue:import('./pdf-issues.js').PdfIdentityIssue,answer:PdfIdentityAnswer,ctx:JobContext)=>settleDecision(item,issue,await applyAnswer(item,issue,answer,ctx),ctx);
  const guardExtract=async(attachment:AttachmentRef,maxPages:number|null,ctx:JobContext)=>{
+  // 补全未勾选「全文」时用户要求不做 PDF 身份比对：宁可跳过 PDF 兜底，也不静默读未核对的正文。
+  if(ctx.skipPdfIdentity)return null;
   const pdf=await zotero.Items?.getByLibraryAndKeyAsync(attachment.libraryId,attachment.itemKey) as (RuntimeItem&{parentID?:number})|false|undefined;
   const parentId=pdf&&(pdf.parentID??pdf.parentItemID);if(!parentId)return null;const found=await zotero.Items?.getAsync(parentId);const parent=Array.isArray(found)?found[0]:found;if(!parent)return null;
   const ref={libraryId:parent.libraryID,itemKey:parent.key};

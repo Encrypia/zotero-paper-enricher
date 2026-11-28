@@ -119,3 +119,17 @@ test('另有损坏 PDF 时在检测说明里标出，不影响主 PDF 的页数�
  assert.match(message,/损坏/);
  assert.match(message,/si\.pdf/);
 });
+
+test('未勾选全文时补全上下文带 skipPdfIdentity，其他列不得触发 PDF 比对',async()=>{
+ const m=mock();
+ let seen:boolean|undefined;
+ m.services.abstract.findAbstract=async(_identity:unknown,ctx:{skipPdfIdentity?:boolean})=>{seen=ctx.skipPdfIdentity;return{status:'not_found',value:null,provenance:null,error:null,attempts:[],note:null} as never};
+ const controller=createScanController({
+  services:m.services,
+  initialScope:{mode:'selected_items',items:[ref('A')],collection:null},
+  initialFields:createFieldSelection({abstract:true,keywords:false,fulltext:false,citations:false,metrics:false,affiliation:false}),
+ });
+ await controller.refreshLocal();await controller.fillGaps();
+ assert.equal(seen,true,'没勾全文时服务层必须收到 skipPdfIdentity');
+ assert.equal(m.queries(),0);
+});

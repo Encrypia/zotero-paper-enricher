@@ -69,6 +69,13 @@ export interface JobContext {
   reportProgress(update: Partial<JobProgress>): void;
   /** 返回 ISO 8601 时间；测试可注入固定时钟。 */
   now(): string;
+  /**
+   * 为 true 时禁止“读 PDF 前先比对题名/DOI”这一步（补全窗口未勾选「全文」时设置）。
+   *
+   * 只影响身份核对：PDF 排序仍可解析版面，但不做条目身份比对；
+   * 需要核对才能读取正文的通道（如摘要的本地 PDF 兜底）直接跳过。
+   */
+  skipPdfIdentity?: boolean;
 }
 
 export function createJobProgress(total: number): JobProgress {

@@ -612,7 +612,7 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
     dispose();
   });
 
-  it('没有勾选全文时，仅 PDF 核对状态变化不会把全文格标绿', async () => {
+  it('没有勾选全文时不核对 PDF，全文格也不会因此标绿', async () => {
     let verified = false;
     let verifyCalls = 0;
     const { doc, controller, dispose } = setup({
@@ -629,10 +629,10 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
       .children[4]!;
     const before = fulltextCell().textContent ?? '';
     await controller.fillGaps();
-    assert.equal(verifyCalls, 1, 'PDF 核对照旧进行（核对通过才允许读 PDF）');
+    assert.equal(verifyCalls, 0, '没勾全文就不打开 PDF 比对');
     const after = fulltextCell().textContent ?? '';
     assert.equal(after.replace(/\*$/, '').trim(), before.replace(/\*$/, '').trim(), '页数/有无一个字都没变');
-    assert.equal(fulltextCell().getAttribute('data-change'), null, '只有 * 变化，不应标绿');
+    assert.equal(fulltextCell().getAttribute('data-change'), null, '没有变化，不应标绿');
     dispose();
   });
 
@@ -774,12 +774,12 @@ it('全文默认有*，题名核实后去掉，重开读取已有确认状态',a
  await controller.fillGaps();assert.equal(fulltext(),'有');await controller.refreshLocal();assert.equal(fulltext(),'有');dispose();
 });
 
-it('未勾选全文列也先核验本地PDF，未确认前不查询其他字段',async()=>{
+it('未勾选全文列时不核对 PDF，其他字段照常查询',async()=>{
  let checks=0,queries=0;
  const {controller,dispose,mock}=setup({localFacts:{'1/K1':{hasFulltext:true}},controller:{verifyPdf:async()=>{checks++;return{ok:false,message:'保留 *',hasPdf:true}}}});
  mock.services.abstract.findAbstract=async()=>{queries++;return notFound()};
  await controller.refreshLocal();controller.toggleField('fulltext',false);
- await controller.fillGaps();assert.equal(checks,1);assert.equal(queries,0);dispose();
+ await controller.fillGaps();assert.equal(checks,0,'没勾全文不应打开 PDF 比对题名/DOI');assert.ok(queries>0,'其他字段仍照常查询');dispose();
 });
 
 it('PDF拆分新条目紧接原条目显示、整行新建标识，刷新仍保留且不重复插入',async()=>{

@@ -113,3 +113,13 @@ test('多条 PDF：第一份不符时继续核对后面的，匹配的那份记�
  assert.deepEqual(reads,['SI','PDF'],'第一份不符不应直接判失败，要继续核对第二份');
  assert.equal(store.read(ref),null,'匹配后不应留下待确认异常');
 });
+
+test('未勾选全文时（skipPdfIdentity）不读 PDF 兜底，也不比对身份',async()=>{
+ const mock=createMockServices();
+ let reads=0;
+ const base={listLocalAttachments:async()=>[{attachment:{libraryId:1,itemKey:'PDF'},fileExists:true,contentType:'application/pdf'}]}as unknown as FulltextGateway;
+ const flow=createPdfIdentityWorkflow({}as RuntimeZotero,mock.services.storage,base,async()=>{reads++;throw Error('不应读取')});
+ const ctx={...createMockJobContext(),skipPdfIdentity:true};
+ assert.equal(await flow.guardExtract({libraryId:1,itemKey:'PDF'},null,ctx),null);
+ assert.equal(reads,0);
+});
