@@ -193,9 +193,11 @@ test('密集网状：高被引已选文献居中，候选按关联度由内向�
   const centerSeed=layout.nodes.find(n=>n.id===`seed:1/S1`)!;
   assert.equal(dist(centerSeed),0,'被引最高的已选文献在圆心');
   assert.ok(dist(layout.nodes.find(n=>n.id==='seed:1/S2')!)>0,'其余已选文献在第一圈');
-  const linked=layout.nodes.filter(n=>!n.selected&&(n.associationCount??0)>0);
-  const unlinked=layout.nodes.filter(n=>!n.selected&&(n.associationCount??0)===0);
-  assert.ok(Math.min(...linked.map(dist))<Math.max(...unlinked.map(dist)),'有关联的候选更靠内');
+  // 候选现在不占六边形格位，统一排在右上边外侧一行。
+  const outside=layout.nodes.filter(n=>n.candidate&&!n.selected);
+  assert.equal(outside.length,5,'外侧一行最多 5 个');
+  const hexMaxRing=Math.max(...layout.nodes.filter(n=>!n.candidate).map(n=>n.ring));
+  for(const node of outside) assert.equal(node.ring,hexMaxRing+1,'候选在外侧一行');
   for(const n of layout.nodes){assert.ok(n.x-n.radius>=0);assert.ok(n.x+n.radius<=layout.width);assert.ok(n.y-n.radius>=0);assert.ok(n.y+n.radius<=layout.height);}
   assert.ok(layout.height<900,'未给高度上限时允许按宽度放大间距');
   assert.equal(layout.nodes.filter(n=>n.selected).length,2);
@@ -310,7 +312,7 @@ test('补位条目按缓存被引数优先，其次年份新', () => {
   assert.equal(graph.nodes[0]?.citationCount, 100, '被引数要传给节点热度');
 });
 
-test('候选条目固定在最外圈右上角，其余格位留给库内条目', () => {
+test('六边形先铺满 91 个库内条目，候选放到右上边外侧一行', () => {
   const seeds = [seed('S1'), seed('S2')];
   const candidates = Array.from({ length: 5 }, (_, i) =>
     candidate({ key: `C${i}`, work: createWorkIdentity({ doi: `10.1000/c${i}`, title: `Cand ${i}`, year: 2024 }) }),
@@ -320,21 +322,21 @@ test('候选条目固定在最外圈右上角，其余格位留给库内条目',
     {
       focusCandidateKey: undefined,
       maxNodes: 91,
-      contextItems: Array.from({ length: 84 }, (_, i) => ({
-        libraryId: 1,
-        itemKey: `CTX${i}`,
-        title: `Context ${i}`,
-        year: 2015,
-        citationCount: null,
+      contextItems: Array.from({ length: 89 }, (_, i) => ({
+        libraryId: 1, itemKey: `CTX${i}`, title: `Context ${i}`, year: 2015, citationCount: null,
       })),
     },
   );
-  const layout = layoutRecommendationNetwork(graph, 1000, 700);
-  const center = layout.center;
-  const candidateNodes = layout.nodes.filter(node => !node.selected && node.candidate);
-  assert.equal(candidateNodes.length, 5);
-  for (const node of candidateNodes) {
-    assert.ok(node.x > center.x, `${node.id} 应在中心右侧`);
-    assert.ok(node.y < center.y, `${node.id} 应在中心上方（右上角）`);
+  assert.equal(graph.nodes.filter(node => !node.candidate).length, 91, '六边形应铺满 91 个库内条目');
+  assert.equal(graph.nodes.length, 96, '候选是额外节点');
+  const layout = layoutRecommendationNetwork(graph, 1200, 800);
+  const hexNodes = layout.nodes.filter(node => !node.candidate);
+  const outside = layout.nodes.filter(node => node.candidate);
+  assert.equal(hexNodes.length, 91);
+  assert.equal(outside.length, 5);
+  assert.equal(Math.max(...hexNodes.map(node => node.ring)), 5, '六边形到第 5 圈');
+  for (const node of outside) {
+    assert.equal(node.ring, 6, '候选在外侧一行');
+    assert.ok(node.x > layout.center.x && node.y < layout.center.y, '候选位于右上方向外侧');
   }
 });

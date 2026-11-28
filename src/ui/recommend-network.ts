@@ -94,12 +94,14 @@ export function buildRecommendationNetwork(
   }
   // 一屏容量：种子/候选之后用库内条目补齐，优先年份新的；只画点，不猜关系。
   const capacity = options.maxNodes ?? NETWORK_CAPACITY;
-  if (nodes.length < capacity) {
+  // 六边形固定放 91 个库内条目（种子 + 补位）；候选是额外节点，放在六边形外面。
+  const libraryCount = nodes.filter(node => !node.candidate).length;
+  if (libraryCount < capacity) {
     const known = new Set(nodes.map(node => node.work.item ? itemRefKey(node.work.item) : node.id));
     const context = [...(options.contextItems ?? [])]
       .filter(entry => !known.has(itemRefKey({ libraryId: entry.libraryId, itemKey: entry.itemKey })))
       .sort((a, b) => ((b.citationCount ?? -1) - (a.citationCount ?? -1)) || ((b.year ?? -1) - (a.year ?? -1)))
-      .slice(0, capacity - nodes.length);
+      .slice(0, capacity - libraryCount);
     for (const entry of context) {
       nodes.push({
         id: `context:${itemRefKey({ libraryId: entry.libraryId, itemKey: entry.itemKey })}`,
@@ -218,31 +220,38 @@ export function layoutRecommendationNetwork(graph:RecommendationNetwork, availab
   });
   const count = ordered.length;
   if (!count) return { nodes: [], width, height: 220, center: { x: width / 2, y: 110 } };
-  const slots = hexSlots(count);
-  // 候选（本次推荐/补全的条目）固定落在最外圈右上角；其余格位给种子与库内补位条目。
-  const candidateEntries = ordered.filter(entry => !entry.node.selected && entry.node.candidate);
-  const maxRing = Math.max(...slots.map(slot => slot.ring));
-  const cornerSlots = slots
-    .filter(slot => slot.ring === maxRing)
-    .map(slot => ({ slot, point: hexToPixel(slot, 1) }))
-    .filter(({ point }) => point.x > 0 && point.y < 0)
-    .sort((left, right) => (left.point.y - right.point.y) || (right.point.x - left.point.x))
-    .slice(0, candidateEntries.length)
-    .map(({ slot }) => slot);
+  // 候选不占六边形格位：六边形只放种子与库内补位条目，候选沿右上边向外单独排一行。
+  // 右上边外侧只排一行候选（最多与边长相同的 5–6 个），其余候选留在右侧列表里。
+  const OUTSIDE_ROW_LIMIT = 5;
+  const candidateEntries = ordered.filter(entry => entry.node.candidate && !entry.node.selected).slice(0, OUTSIDE_ROW_LIMIT);
+  const hexEntries = ordered.filter(entry => !(entry.node.candidate && !entry.node.selected));
+  const slots = hexSlots(hexEntries.length);
+  const maxRing = slots.length ? Math.max(...slots.map(slot => slot.ring)) : 0;
+  // 右上边外侧：q = maxRing + 1，r 从 -maxRing 递增，与那条边平行地排一行。
+  const outsideSlots: HexSlot[] = candidateEntries.map((_, index) => ({
+    q: maxRing + 1,
+    r: -maxRing + index,
+    ring: maxRing + 1,
+    angle: 0,
+  }));
+  const allSlots = [...slots, ...outsideSlots];
   const slotFor = new Map<string, HexSlot>();
-  const remainingSlots = slots.filter(slot => !cornerSlots.includes(slot));
-  let cornerIndex = 0, remainingIndex = 0;
+  let hexIndex = 0, outsideIndex = 0;
   for (const entry of ordered) {
-    const inCorner = !entry.node.selected && Boolean(entry.node.candidate) && cornerIndex < cornerSlots.length;
-    if (inCorner) slotFor.set(entry.node.id, cornerSlots[cornerIndex++]!);
-    else slotFor.set(entry.node.id, remainingSlots[remainingIndex++]!);
+    const isCandidate = entry.node.candidate && !entry.node.selected;
+    if (isCandidate) {
+      // 只画右上边那一行的候选；其余候选留在右侧列表，不塞进六边形。
+      if (outsideIndex < outsideSlots.length) slotFor.set(entry.node.id, outsideSlots[outsideIndex++]!);
+      continue;
+    }
+    if (hexIndex < slots.length) slotFor.set(entry.node.id, slots[hexIndex++]!);
   }
   const radiusOf = (entry: typeof positioned[number]): number => citationRadius(entry.node.citationCount);
   const maxRadius = Math.max(...ordered.map(radiusOf), 6);
   // 间距：先给一个紧凑默认值（约两个最大半径 + 6px），放不下再整体缩小。
   const fit = (spacing: number): { minX:number; maxX:number; minY:number; maxY:number } => {
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    for (const slot of slots) {
+    for (const slot of allSlots) {
       const { x, y } = hexToPixel(slot, spacing);
       minX = Math.min(minX, x); maxX = Math.max(maxX, x);
       minY = Math.min(minY, y); maxY = Math.max(maxY, y);
@@ -273,6 +282,15 @@ export function layoutRecommendationNetwork(graph:RecommendationNetwork, availab
     }
     // 留 2% 余量，避免浮点误差让最外圈刚好压到画布边界。
     spacing = Math.max(minSpacing, low * 0.98);
+  } else {
+    // 基准间距都塞不下（节点多）时继续缩小，保证全部节点留在画布内。
+    let low = 1;
+    let high = minSpacing;
+    for (let attempt = 0; attempt < 24; attempt += 1) {
+      const mid = (low + high) / 2;
+      if (fits(mid)) low = mid; else high = mid;
+    }
+    spacing = Math.max(1, low * 0.98);
   }
   const box = fit(spacing);
   const spanY = box.maxY - box.minY;
@@ -280,7 +298,7 @@ export function layoutRecommendationNetwork(graph:RecommendationNetwork, availab
   // 用整体包围盒居中：不满一整圈时（部分层）也能全部落在画布内。
   const offsetX = width / 2 - (box.minX + box.maxX) / 2;
   const offsetY = (boxHeight ?? Math.max(220, spanY + margin * 2)) / 2 - (box.minY + box.maxY) / 2;
-  const nodes: PositionedNode[] = ordered.map((entry) => {
+  const nodes: PositionedNode[] = ordered.filter(entry => slotFor.has(entry.node.id)).map((entry) => {
     const slot = slotFor.get(entry.node.id)!;
     const { x, y } = hexToPixel(slot, spacing);
     return {
