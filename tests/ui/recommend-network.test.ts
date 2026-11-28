@@ -309,3 +309,32 @@ test('补位条目按缓存被引数优先，其次年份新', () => {
   assert.deepEqual(graph.nodes.map((node) => node.title), ['C', 'A', 'B']);
   assert.equal(graph.nodes[0]?.citationCount, 100, '被引数要传给节点热度');
 });
+
+test('候选条目固定在最外圈右上角，其余格位留给库内条目', () => {
+  const seeds = [seed('S1'), seed('S2')];
+  const candidates = Array.from({ length: 5 }, (_, i) =>
+    candidate({ key: `C${i}`, work: createWorkIdentity({ doi: `10.1000/c${i}`, title: `Cand ${i}`, year: 2024 }) }),
+  );
+  const graph = buildRecommendationNetwork(
+    { seeds, candidates, visibleCount: candidates.length },
+    {
+      focusCandidateKey: undefined,
+      maxNodes: 91,
+      contextItems: Array.from({ length: 84 }, (_, i) => ({
+        libraryId: 1,
+        itemKey: `CTX${i}`,
+        title: `Context ${i}`,
+        year: 2015,
+        citationCount: null,
+      })),
+    },
+  );
+  const layout = layoutRecommendationNetwork(graph, 1000, 700);
+  const center = layout.center;
+  const candidateNodes = layout.nodes.filter(node => !node.selected && node.candidate);
+  assert.equal(candidateNodes.length, 5);
+  for (const node of candidateNodes) {
+    assert.ok(node.x > center.x, `${node.id} 应在中心右侧`);
+    assert.ok(node.y < center.y, `${node.id} 应在中心上方（右上角）`);
+  }
+});

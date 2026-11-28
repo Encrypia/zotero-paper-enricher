@@ -219,6 +219,24 @@ export function layoutRecommendationNetwork(graph:RecommendationNetwork, availab
   const count = ordered.length;
   if (!count) return { nodes: [], width, height: 220, center: { x: width / 2, y: 110 } };
   const slots = hexSlots(count);
+  // 候选（本次推荐/补全的条目）固定落在最外圈右上角；其余格位给种子与库内补位条目。
+  const candidateEntries = ordered.filter(entry => !entry.node.selected && entry.node.candidate);
+  const maxRing = Math.max(...slots.map(slot => slot.ring));
+  const cornerSlots = slots
+    .filter(slot => slot.ring === maxRing)
+    .map(slot => ({ slot, point: hexToPixel(slot, 1) }))
+    .filter(({ point }) => point.x > 0 && point.y < 0)
+    .sort((left, right) => (left.point.y - right.point.y) || (right.point.x - left.point.x))
+    .slice(0, candidateEntries.length)
+    .map(({ slot }) => slot);
+  const slotFor = new Map<string, HexSlot>();
+  const remainingSlots = slots.filter(slot => !cornerSlots.includes(slot));
+  let cornerIndex = 0, remainingIndex = 0;
+  for (const entry of ordered) {
+    const inCorner = !entry.node.selected && Boolean(entry.node.candidate) && cornerIndex < cornerSlots.length;
+    if (inCorner) slotFor.set(entry.node.id, cornerSlots[cornerIndex++]!);
+    else slotFor.set(entry.node.id, remainingSlots[remainingIndex++]!);
+  }
   const radiusOf = (entry: typeof positioned[number]): number => citationRadius(entry.node.citationCount);
   const maxRadius = Math.max(...ordered.map(radiusOf), 6);
   // 间距：先给一个紧凑默认值（约两个最大半径 + 6px），放不下再整体缩小。
@@ -262,8 +280,8 @@ export function layoutRecommendationNetwork(graph:RecommendationNetwork, availab
   // 用整体包围盒居中：不满一整圈时（部分层）也能全部落在画布内。
   const offsetX = width / 2 - (box.minX + box.maxX) / 2;
   const offsetY = (boxHeight ?? Math.max(220, spanY + margin * 2)) / 2 - (box.minY + box.maxY) / 2;
-  const nodes: PositionedNode[] = ordered.map((entry, index) => {
-    const slot = slots[index]!;
+  const nodes: PositionedNode[] = ordered.map((entry) => {
+    const slot = slotFor.get(entry.node.id)!;
     const { x, y } = hexToPixel(slot, spacing);
     return {
       ...entry.node,
