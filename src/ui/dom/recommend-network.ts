@@ -81,7 +81,11 @@ export function createNetworkView(
     class:`paper-node ${node.candidate?(node.hot?'is-hot':'is-candidate'):'is-seed'}${node.id===activeId?' is-active':''}${linked.has(node.id)?' is-neighbor':''}`,role:'button',tabindex:0,'aria-pressed':String(node.id===activeId),'aria-label':`${node.title}，${node.selected?'已选':node.hot?'热门期刊候选':'候选'}，${node.year??'年份未知'}，被引 ${count(node.citationCount)}，关联 ${count(node.associationCount)} 篇已选`,'data-node-id':node.id});
       group.append(svgElement('title',{},`${node.title}\n🔥 热度 ${node.heat ?? '未知'} · 🔗 关联度 ${node.relevance ?? '未知'}\n被引 ${count(node.citationCount)} 次 · 关联 ${count(node.associationCount)} 篇已选`));
       group.append(svgElement('circle',{r:node.radius+3,class:'selection-ring'}));
-      group.append(svgElement('circle',{r:node.radius,class:`paper-circle${node.citationCount===null&&!node.context?' unknown-count':''}`}));
+      const heatValue=typeof node.heat==='number'?Math.max(0,Math.min(100,node.heat)):null;
+      // 热度 0→100 对应色相 220°(蓝) → 0°(红)；未知热度用中性灰。
+      const nodeColor=heatValue===null?'GrayText':`hsl(${Math.round(220-(220*heatValue)/100)} 75% 55%)`;
+      const nodeStroke=heatValue===null?'GrayText':`hsl(${Math.round(220-(220*heatValue)/100)} 80% 40%)`;
+      group.append(svgElement('circle',{r:node.radius,class:`paper-circle${node.citationCount===null&&!node.context?' unknown-count':''}`,style:`fill:${nodeColor};stroke:${nodeStroke}`}));
       group.append(svgElement('circle',{r:Math.max(11,node.radius),fill:'transparent',class:'node-hit'}));
       // 补位条目没有“关联已选篇数”，不画 0 徽标；种子/候选保留。
       if(!node.context){const bx=node.radius*.8,by=-node.radius*.85,badge=count(node.associationCount),badgeWidth=Math.max(13,badge.length*5+5);

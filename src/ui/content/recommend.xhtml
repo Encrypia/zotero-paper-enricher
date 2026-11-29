@@ -42,10 +42,10 @@ html.pe-plugin-window table tbody tr > td.recommend-reasons{white-space:normal;o
 .candidate .candidate-title{display:block;overflow-wrap:anywhere;word-break:break-word}
 .candidate .candidate-meta{display:block;color:GrayText;font-size:.85em;margin-top:2px;overflow-wrap:anywhere}
 .more-button{flex:0 0 auto;width:100%}
-.detail-box{flex:0 0 15vh;height:15vh;max-height:15vh;overflow:auto;border:1px solid color-mix(in srgb,CanvasText 32%,Canvas);border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:6px;overflow:visible}
-.detail-text{overflow-wrap:anywhere;max-height:none;overflow:visible}
+.detail-box{flex:0 0 15vh;height:15vh;max-height:15vh;overflow:hidden;display:flex;flex-direction:column;border:1px solid color-mix(in srgb,CanvasText 32%,Canvas);border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:6px;overflow:visible}
+.detail-text{overflow-wrap:anywhere;flex:1 1 auto;min-height:0;overflow:auto}
 .detail-text h2{font-size:1.05em;margin:0 0 4px}
-.detail-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;position:relative}
+.detail-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;flex:0 0 auto;position:relative}
 .detail-actions button{flex:0 0 auto}
 /* 文献库下拉：向上弹出，选项用普通元素，背景与可点区域完全可控。 */
 .library-picker{position:relative;flex:1 1 180px;min-width:0}
