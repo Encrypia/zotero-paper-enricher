@@ -32,7 +32,9 @@ export interface RecommendWindowArguments {
   /** 当前文献库（下拉默认选中）。 */
   currentLibraryId?: number | null;
   /** 网络图补满一屏用的库内条目（标题/年份）。 */
-  networkItems?: Array<{ libraryId: number; itemKey: string; title: string; year: number | null; citationCount?: number | null }>;
+  networkItems?: Array<{ libraryId: number; itemKey: string; title: string; year: number | null; citationCount?: number | null; authors?: string[]; journal?: string | null; doi?: string | null }>;
+  /** 当前收藏夹（含子收藏夹）已有的条目键，用于状态判定。 */
+  collectionItemKeys?: string[];
 }
 
 export interface RecommendWindowOptions {
@@ -60,6 +62,7 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
       collection: args.collection ?? null,
       seeds: args.seeds ?? [],
       includeSubcollections: args.includeSubcollections ?? false,
+      collectionItemKeys: args.collectionItemKeys ?? [],
       // 推荐窗口自带批次：每点一次「推荐文献」就追加 10 篇，不沿用补全窗口的批量偏好。
       batchSize: args.batchSize ?? RECOMMEND_BATCH_SIZE,
     });

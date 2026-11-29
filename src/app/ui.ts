@@ -361,6 +361,10 @@ export function createUiBridge(options: UiBridgeOptions) {
       // 扫描窗口读 items/collection/mode；推荐窗口读 seeds/collection/batchSize。
       items,
       networkItems: contribution.window === 'recommend' ? await networkItems() : undefined,
+      // 当前收藏夹（含子收藏夹）已收录的条目键：推荐状态要据此判“已在当前收藏夹”。
+      collectionItemKeys: contribution.window === 'recommend' && collection
+        ? items.map((ref) => `${ref.libraryId}/${ref.itemKey}`)
+        : undefined,
       collection,
       collectionName: collection ? selectedCollectionName(win) : libraryName,
       mode: libraryMode

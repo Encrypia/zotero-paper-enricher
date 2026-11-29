@@ -433,7 +433,10 @@ export function createRecommendController(options: RecommendControllerOptions): 
           push(errorMessage(`推荐失败：${result.error?.message ?? result.note ?? '来源未返回结果'}`));
         } else {
           const known=new Set(append?state.candidates.map(v=>v.key):[]);
-          const views = result.value.map(row => toView({...row, provenance: row.provenance ?? result.provenance})).filter(v=>{if(known.has(v.key))return false;known.add(v.key);return true;});
+          const views = result.value.map(row => toView({...row, provenance: row.provenance ?? result.provenance})).filter(v=>{
+            // 「不在当前收藏夹」模式：已经在当前收藏夹（含子收藏夹）里的文献不再作为推荐出现。
+            if(v.status==='in_current_collection')return false;
+            if(known.has(v.key))return false;known.add(v.key);return true;});
           const combined=append?[...state.candidates,...views]:views;
           const directCount = (view: CandidateView) => new Set((view.reasonFacts ?? []).filter(f => f.kind === 'cited_by_collection_item').flatMap(f => f.relatedItemKeys)).size;
           combined.sort((a,b) => directCount(b)-directCount(a) || a.rank-b.rank);
