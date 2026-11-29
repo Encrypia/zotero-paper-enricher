@@ -432,24 +432,43 @@ export function createRecommendController(options: RecommendControllerOptions): 
           state = { ...state, phase: 'failed' };
           push(errorMessage(`推荐失败：${result.error?.message ?? result.note ?? '来源未返回结果'}`));
         } else {
-          const known=new Set(append?state.candidates.map(v=>v.key):[]);
-          const views = result.value.map(row => toView({...row, provenance: row.provenance ?? result.provenance})).filter(v=>{
-            // 「不在当前收藏夹」模式：已经在当前收藏夹（含子收藏夹）里的文献不再作为推荐出现。
-            if(v.status==='in_current_collection')return false;
-            if(known.has(v.key))return false;known.add(v.key);return true;});
-          const combined=append?[...state.candidates,...views]:views;
+          const known = new Set(append ? state.candidates.map((view) => view.key) : []);
+          /** 一页里命中“已在当前收藏夹”等的条目会被过滤，所以不足 5 条时继续翻页补齐。 */
+          const mapRows = (value: readonly Recommendation[]): CandidateView[] => {
+            const out: CandidateView[] = [];
+            for (const row of value) {
+              const view = toView({ ...row, provenance: row.provenance ?? result.provenance });
+              if (view.status === 'in_current_collection') continue;
+              if (known.has(view.key)) continue;
+              known.add(view.key);
+              out.push(view);
+            }
+            return out;
+          };
+          let views = mapRows(result.value);
+          let hasMorePages = Boolean(options.pageSource && result.value.length >= batchSize);
+          let guard = 0;
+          // 只要还没凑够一批“不在当前收藏夹”的候选，就继续向服务端要下一页（最多 10 页，防死循环）。
+          while (options.pageSource && views.length < batchSize && hasMorePages && guard < 10 && !controller.signal.aborted) {
+            guard += 1;
+            const more = await options.pageSource.next(request, ctx);
+            if (!more.value || !more.value.length) { hasMorePages = false; break; }
+            views.push(...mapRows(more.value));
+            hasMorePages = more.value.length >= batchSize;
+          }
+          const combined = append ? [...state.candidates, ...views] : views;
           const directCount = (view: CandidateView) => new Set((view.reasonFacts ?? []).filter(f => f.kind === 'cited_by_collection_item').flatMap(f => f.relatedItemKeys)).size;
-          combined.sort((a,b) => directCount(b)-directCount(a) || a.rank-b.rank);
+          combined.sort((a, b) => directCount(b) - directCount(a) || a.rank - b.rank);
           state = {
             ...state,
             phase: 'ready',
             candidates: combined,
-            hasMore: Boolean(options.pageSource && result.value.length>=batchSize && views.length),
+            hasMore: Boolean(options.pageSource && hasMorePages),
             batchSize,
             visibleCount: options.pageSource ? combined.length : Math.min(batchSize, views.length),
             progress: { ...state.progress, completed: 1, currentLabel: null },
           };
-          push(successMessage(options.pageSource ? `本批新增 ${views.length} 条候选。` : `本次返回 ${views.length} 条候选，先显示前 ${Math.min(batchSize, views.length)} 条。`));
+          push(successMessage(options.pageSource ? `本次新增 ${views.length} 条候选。` : `本次返回 ${views.length} 条候选，先显示前 ${Math.min(batchSize, views.length)} 条。`));
           if (result.status === 'partial' || result.note) push(warningMessage(result.note ?? '引文来源仅部分覆盖，图中关系可能不完整。'));
         }
       } catch (error) {
