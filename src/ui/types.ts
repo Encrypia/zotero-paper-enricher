@@ -243,6 +243,8 @@ export type ScanItemRoute = 'international' | 'chinese-journal' | 'thesis';
 
 export interface ScannedItem {
   newlyCreated?:boolean;
+  /** DOI 无效/示例测试/全来源无记录：补全跳过并标红。 */
+  identityIssue?: import('../contracts/identity.js').IdentityIssueKind | null;
   pdfVerified?:boolean;
   pdfIssue?:PdfIdentityIssue|null;
   unsupportedReason?: string | null;

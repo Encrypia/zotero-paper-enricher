@@ -8,6 +8,7 @@ import { missingInformation } from './scan-needs.js';
 import { mergeJournalMetrics, missingJournalSystems } from '../contracts/journal-cache.js';
 import type { FulltextCandidate } from '../contracts/fulltext.js';
 import type { ItemRef, WorkIdentity } from '../contracts/identity.js';
+import { doiIssueOf } from '../contracts/identity.js';
 import type { JournalMetric } from '../contracts/metrics.js';
 import type { JobContext } from '../contracts/jobs.js';
 import type { ProviderError } from '../contracts/errors.js';
@@ -37,6 +38,9 @@ export interface ScanDeps {
     journalTitle?: string | null;
     route?: ScanItemRoute | null;
     routeHint?: string | null;
+    /** 条目 DOI 与题名：补全前识别示例/测试 DOI，避免发起外部请求。 */
+    doi?: string | null;
+    title?: string | null;
     /** 条目已有的关键词标签（已去掉 `pe/kw:` 前缀）。 */
     keywordTags?: string[];
     cnSearch?: readonly { label: string; url: string }[];
@@ -60,6 +64,7 @@ function blankItem(item: ItemRef, label: string): ScannedItem {
   return {
     item,
     label,
+    identityIssue: null,
     year: null,
     journalTitle: null,
     journalName: null,
@@ -255,6 +260,16 @@ async function scanOne(
     existingKeywords: deps.localFacts?.[itemKeyOf(item)]?.keywordTags ?? [],
   };
 
+  // 示例/测试 DOI、明显测试条目：补全前直接跳过，不发起任何外部请求。
+  const identityIssue = doiIssueOf({
+    doi: identity?.doi ?? deps.localFacts?.[itemKeyOf(item)]?.doi ?? null,
+    title: identity?.title ?? deps.localFacts?.[itemKeyOf(item)]?.title ?? label,
+  });
+  if (identityIssue) {
+    scanned.identityIssue = identityIssue;
+    return scanned;
+  }
+
   if (!identity) {
     scanned.abstract = { ...notQueried<AbstractCandidate>() };
     return scanned;
@@ -314,6 +329,11 @@ async function scanLocalOne(item: ItemRef, ctx: JobContext, deps: ScanDeps): Pro
   const identityResult = await services.storage.resolveIdentity(item, ctx);
   const identity = identityResult.value;
   const label = deps.resolveLabel?.(item) ?? identity?.title ?? itemLabel(item);
+  const localFacts = deps.localFacts?.[itemKey];
+  const identityIssue = doiIssueOf({
+    doi: identity?.doi ?? localFacts?.doi ?? null,
+    title: identity?.title ?? localFacts?.title ?? label,
+  });
 
   const stored = await services.storage.readAbstract(item, ctx);
   const existingAbstract =
@@ -325,6 +345,7 @@ async function scanLocalOne(item: ItemRef, ctx: JobContext, deps: ScanDeps): Pro
   const facts = await readStoredFacts(item, identity ?? null, ctx, services);
   const scanned: ScannedItem = {
     ...empty,
+    identityIssue,
     year: identity?.year ?? null,
     journalTitle: identity?.journal.title ?? localJournalTitle,
     journalName: identity?.journal.title ?? localJournalTitle,

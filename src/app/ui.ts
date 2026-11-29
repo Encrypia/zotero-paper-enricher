@@ -390,6 +390,9 @@ export function createUiBridge(options: UiBridgeOptions) {
             fulltextPages: entry.fulltextPages ?? entry.material?.pageCount ?? null,
             // 期刊名称（publicationTitle）：列里只显示与补全无关，补全流程不写这个字段。
             journalTitle: entry.journalTitle ?? entry.identity?.journal.title ?? null,
+            // DOI 与题名：补全前识别示例/测试 DOI，避免对假条目发起外部请求。
+            doi: entry.identity?.doi ?? null,
+            title: entry.label ?? entry.identity?.title ?? null,
             route: entry.route ?? null,
             keywordTags: keywordTagsOf(entry.tags ?? []),
             routeHint: entry.route ? routeHintText(entry.route) : null,

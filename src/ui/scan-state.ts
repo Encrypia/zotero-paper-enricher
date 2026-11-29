@@ -37,6 +37,8 @@ export interface ItemWriteResult {
 }
 
 export interface RunItemOutcome {
+  /** 因 DOI 无效/示例测试/负缓存而跳过的条目（单独计数，不算失败）。 */
+  invalidDoi?:boolean;
   item: ItemRef;
   label: string;
   status: OutcomeStatus;
@@ -53,6 +55,8 @@ export interface RunSummary {
   failed: number;
   cancelledCount: number;
   pending: number;
+  /** 因 DOI 无效/示例测试/负缓存跳过的篇数。 */
+  invalidDoi: number;
   /** 引文仍未补齐（单元格带 +）的篇数：它们不是「跳过」，而是下次补全要继续。 */
   citationsPending: number;
   items: RunItemOutcome[];
@@ -309,7 +313,7 @@ export function reduceScan(state: ScanWindowState, action: ScanAction): ScanWind
         progress: { ...state.progress, currentLabel: null },
         messages: withMessage(state, {
           tone: action.summary.failed ? 'warning' : 'success',
-          text: `执行完成：写入 ${action.summary.written}，跳过 ${action.summary.skipped}，失败 ${action.summary.failed}。`,
+          text: `执行完成：写入 ${action.summary.written}，跳过 ${action.summary.skipped}，失败 ${action.summary.failed}${action.summary.invalidDoi ? `，DOI 无效 ${action.summary.invalidDoi}` : ''}。`,
         }),
       };
     }
@@ -405,6 +409,8 @@ export function statusLine(state: ScanWindowState): string {
     case 'completed':
       return state.summary
         ? `完成：写入 ${state.summary.written}，跳过 ${state.summary.skipped}，失败 ${state.summary.failed}${
+          state.summary.invalidDoi ? `，DOI 无效 ${state.summary.invalidDoi}` : ''
+        }${
           state.summary.citationsPending ? `，引文待续抓 ${state.summary.citationsPending} 篇（+）` : ''
         }`
         : '已完成';

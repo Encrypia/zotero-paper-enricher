@@ -20,14 +20,14 @@ function fixture(fetch:boolean,order:boolean,pendingInitially:boolean,finishFetc
 test('只勾文献续抓DOI列表，不核验/读取PDF，不调用排序服务',async()=>{
  const f=fixture(true,false,true);await f.controller.refreshLocal();await f.controller.fillGaps();assert.deepEqual(f.events,['fetch']);assert.equal(f.isOrdered(),false);f.controller.dispose();
 });
-test('只勾排序且文献已齐，只核验PDF和排序，不补抓关系或查询统计',async()=>{
- const f=fixture(false,true,false);await f.controller.refreshLocal();await f.controller.fillGaps();assert.deepEqual(f.events,['verify','order']);assert.equal(f.isOrdered(),true);f.controller.dispose();
+test('只勾排序且文献已齐：不比对 PDF，只按版面排序，不补抓关系或查询统计',async()=>{
+ const f=fixture(false,true,false);await f.controller.refreshLocal();await f.controller.fillGaps();assert.deepEqual(f.events,['order']);assert.equal(f.isOrdered(),true);f.controller.dispose();
 });
 test('只勾排序但带+时，不读PDF、不自动补抓文献',async()=>{
  const f=fixture(false,true,true);await f.controller.refreshLocal();await f.controller.fillGaps();assert.deepEqual(f.events,[]);assert.match(f.controller.state.rows[0]?.fieldMessages?.citations??'',/先勾选文献/);f.controller.dispose();
 });
-test('两项都勾先续抓完成，再核验PDF排序；已有内容再次执行不重读',async()=>{
- const f=fixture(true,true,true);await f.controller.refreshLocal();await f.controller.fillGaps();assert.deepEqual(f.events,['fetch','verify','order']);await f.controller.fillGaps();assert.deepEqual(f.events,['fetch','verify','order']);f.controller.dispose();
+test('两项都勾先续抓完成，再按版面排序；已有内容再次执行不重读',async()=>{
+ const f=fixture(true,true,true);await f.controller.refreshLocal();await f.controller.fillGaps();assert.deepEqual(f.events,['fetch','order']);await f.controller.fillGaps();assert.deepEqual(f.events,['fetch','order']);f.controller.dispose();
 });
 test('两项都勾但本轮未补完+时，不进入PDF排序',async()=>{
  const f=fixture(true,true,true,false);await f.controller.refreshLocal();await f.controller.fillGaps();assert.deepEqual(f.events,['fetch']);assert.equal(f.isOrdered(),false);f.controller.dispose();

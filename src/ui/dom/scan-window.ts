@@ -1,4 +1,5 @@
 import type { CollectionRef, ItemRef } from '../../contracts/identity.js';
+import { identityIssueReason } from '../../contracts/identity.js';
 import { missingJournalSystems } from '../../contracts/journal-cache.js';
 import {
   formatYear,
@@ -278,6 +279,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
   const cancelButton = requireElement(doc, 'btn-cancel');
   bindProgressItemLink(doc,'rows',()=>controller.state.activeItemKey);
   const resetButton = requireElement(doc, 'btn-reset-options');
+  const clearDoiCacheButton = doc.getElementById('btn-clear-doi-cache');
   // 期刊名称 / 分区 / IF 共用表头上的一个开关；其余列各自一个。
   const journalMetricInput = doc.getElementById('field-journalName')
     ?? doc.getElementById('field-metrics')
@@ -316,6 +318,10 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
 
   const render = (): void => {
     const state = controller.state;
+    if (clearDoiCacheButton) {
+      const cacheSize = controller.doiCacheSize();
+      clearDoiCacheButton.textContent = `清除无效 DOI 缓存${cacheSize ? `（${cacheSize}）` : ''}`;
+    }
     for (const { column, input } of fieldInputs) if (input) { input.checked = (JOURNAL_METRIC_COLUMNS as readonly string[]).includes(column) ? journalMetricColumnsEnabled(state.fields) : columnEnabled(state.fields, column); input.disabled = canCancel(state); }    fillButton.disabled = !canFill(state);
     cancelButton.disabled = !canCancel(state);
     const notice = statusLine(state);
@@ -337,7 +343,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
     }
     for (const [rowIndex, row] of state.rows.entries()) {
       const key = itemKeyOf(row.item);
-      const stamp = `${state.phase==='running'&&state.activeItemKey===key?'active':'idle'}|${state.activeItemKey === key ? state.activeFields.join(',') : ''}|${metricTemplate}|${JSON.stringify(row.fieldMessages)}|${pdfMessages.get(key)??''}`;
+      const stamp = `${state.phase==='running'&&state.activeItemKey===key?'active':'idle'}|${state.activeItemKey === key ? state.activeFields.join(',') : ''}|${metricTemplate}|${JSON.stringify(row.fieldMessages)}|${pdfMessages.get(key)??''}|${row.identityIssue??''}`;
       const previous = rendered.get(key);
       if (previous?.source === row && previous.stamp === stamp) {
         continue;
@@ -345,6 +351,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       const tr = doc.createElement('tr');
       tr.setAttribute('data-key', itemKeyOf(row.item));
       if(row.newlyCreated)tr.setAttribute('data-new-item','true');
+      if(row.identityIssue)tr.setAttribute('data-doi-issue',row.identityIssue);
       tr.setAttribute('data-row-parity', rowIndex % 2 ? 'odd' : 'even');
       const title = options.resolveTitle?.(row.item) ?? row.label;
       const titleNode = titleCell(doc, title, row.label, [formatYear(row.year), row.journalTitle ?? '期刊未知']);
@@ -461,6 +468,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       // 并放手动粘贴摘要的输入区。
       const sections = [
         { label: '完整标题', text: title },
+        { label: 'DOI', text: row.identityIssue ? identityIssueReason(row.identityIssue) : null },
         { label: '摘要', text: row.existingAbstract ?? null },
         { label: '关键词', text: keywordCell(row).hint ?? null },
         ...Object.entries(row.fieldMessages ?? {}).filter(([, message]) => Boolean(message)).map(([field, message]) => ({label: field === 'metrics' ? '期刊信息' : field === 'affiliation' ? '机构与国家' : '补全说明', text: message ?? null})),
@@ -629,6 +637,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
   });
   cancelButton.addEventListener('click', () => { controller.cancel(); render(); });
   resetButton.addEventListener('click', () => controller.resetOptions());
+  clearDoiCacheButton?.addEventListener('click', () => { controller.clearDoiCache(); render(); });
 
   const syncTemplate = async () => {
     if (!options.readMetricTemplate) return;

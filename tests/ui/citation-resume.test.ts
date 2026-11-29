@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';
+﻿import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setup,seedItem } from '../modules/storage/helpers.js';
 import { createCitationsService } from '../../src/modules/citations/service.js';
@@ -16,7 +16,7 @@ import { partial, succeeded } from '../../src/contracts/results.js';
 import { metric } from './helpers.js';
 
 test('补充缺失会续抓已有总次数的清单；停止落盘，下一次继续，只抓勾选方向',async()=>{
-  const fixture=setup();const ref=fixtureItemRef({libraryId:1,itemKey:'ITEM0001'});
+  const fixture=setup({items:[seedItem({fields:{DOI:'10.1234/abc'}})]});const ref=fixtureItemRef({libraryId:1,itemKey:'ITEM0001'});
   const identity=(await fixture.identity.resolve(ref,fixture.ctx)).value!;
   await fixture.storage.writeCitationGraph({identity,direction:'citations',edges:[edgeFor(identity,'citations',otherIdentity('10.9000/p0'),'openalex')],counts:[{provider:'openalex',count:3,fetchedAt:fixture.ctx.now()}],coverage:[{provider:'openalex',cursor:'1',fetched:1,exhausted:false,truncatedReason:'old cap'}],schemaVersion:CONTRACTS_VERSION},fixture.ctx);
   await fixture.storage.writeCitationGraph({identity,direction:'references',edges:[],counts:[{provider:'openalex',count:0,fetchedAt:fixture.ctx.now()}],coverage:[],schemaVersion:CONTRACTS_VERSION},fixture.ctx);
@@ -51,7 +51,7 @@ test('补充缺失会续抓已有总次数的清单；停止落盘，下一次�
 });
 
 test('所有所选引文接口停用后停止剩余批次并明确提示稍后再试',async()=>{
-  const fixture=setup({items:[seedItem(),seedItem({itemKey:'ITEM0002',fields:{DOI:'10.9000/second'}})]});
+  const fixture=setup({items:[seedItem({ fields: { DOI: '10.1234/abc' } }),seedItem({itemKey:'ITEM0002',fields:{DOI:'10.9000/second'}})]});
   const {services}=createMockServices();services.storage=fixture.storage;services.identity=fixture.identity;
   const settings=settingsStore([{id:'openalex'}]);services.settings.readModule=settings.readModule;
   const provider=createStubProvider({id:'openalex',pages(){throw new ProviderFailureError(citationError('rate_limited','HTTP429','openalex',429));}});
@@ -64,7 +64,7 @@ test('所有所选引文接口停用后停止剩余批次并明确提示稍后�
 });
 
 test('老记录没有覆盖信息但计数与关系齐全时不算待补全，补全不再重抓',async()=>{
-  const fixture=setup();const ref=fixtureItemRef({libraryId:1,itemKey:'ITEM0001'});
+  const fixture=setup({items:[seedItem({fields:{DOI:'10.1234/abc'}})]});const ref=fixtureItemRef({libraryId:1,itemKey:'ITEM0001'});
   const identity=(await fixture.identity.resolve(ref,fixture.ctx)).value!;
   await fixture.storage.writeCitationGraph({identity,direction:'citations',edges:[edgeFor(identity,'citations',otherIdentity('10.9000/p0'),'openalex'),edgeFor(identity,'citations',otherIdentity('10.9000/p1'),'openalex')],counts:[{provider:'openalex',count:2,fetchedAt:fixture.ctx.now()}],coverage:[],schemaVersion:CONTRACTS_VERSION},fixture.ctx);
   await fixture.storage.writeCitationGraph({identity,direction:'references',edges:[],counts:[{provider:'openalex',count:0,fetchedAt:fixture.ctx.now()}],coverage:[],schemaVersion:CONTRACTS_VERSION},fixture.ctx);
@@ -100,7 +100,7 @@ test('顶部状态行不再重复进度条里的数字与当前条目',async()=>
 });
 
 test('真实菜单旧接线即使忽略传入取消信号，控制器仍强制把停止传给服务',async()=>{
- const f=setup(),mock=createMockServices();let entered!:()=>void;const reached=new Promise<void>(r=>entered=r);let observed:AbortSignal|undefined;
+ const f=setup({items:[seedItem({fields:{DOI:'10.1234/abc'}})]}),mock=createMockServices();let entered!:()=>void;const reached=new Promise<void>(r=>entered=r);let observed:AbortSignal|undefined;
  mock.services.identity=f.identity;mock.services.storage=f.storage;mock.services.abstract.findAbstract=async(_id,ctx)=>{observed=ctx.signal;entered();await new Promise<void>(resolve=>ctx.signal.addEventListener('abort',()=>resolve(),{once:true}));return {status:'cancelled',value:null,error:null,provenance:null,note:null,attempts:[]}};
  const controller=createScanController({services:mock.services,initialScope:{mode:'selected_items',items:[{libraryId:1,itemKey:'ITEM0001'}],collection:null},initialFields:{abstract:true,fulltext:false,citations:false,metrics:false,affiliation:false},createContext:jobId=>({...f.ctx,jobId,signal:new AbortController().signal})});
  const running=controller.fillGaps();await reached;controller.cancel();assert.equal(observed?.aborted,true);await running;assert.equal(controller.state.phase,'cancelled');controller.dispose();

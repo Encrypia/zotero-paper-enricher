@@ -16,7 +16,8 @@ import type { ItemRef } from '../../contracts/identity.js';interface ScanArgs {
   readPdfIssue?:(item:ItemRef)=>Promise<import('../../ui/types.js').PdfIdentityIssue|null>;
   resolvePdfIssue?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;createdItems?:ItemRef[]}>;
   verifyPdf?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;hasPdf:boolean;pending?:boolean;createdItems?:ItemRef[]}>;
-  refreshLocalFacts?: (item:ItemRef)=>Promise<{hasFulltext:boolean;fulltextPages?:number|null;tags?:Array<{tag:string}>}>;
+  refreshLocalFacts?: (item:ItemRef)=>Promise<{hasFulltext:boolean;fulltextPages?:number|null;hasPdfRecord?:boolean;damagedPdfCount?:number;damagedPdfNames?:string[];doi?:string|null;title?:string|null;tags?:Array<{tag:string}>}>;
+  doiCache?:import('../../ui/doi-cache.js').DoiNegativeCacheLike;
   headerSelections?: HeaderSelectionStore;
   supportsItem?: (item: ItemRef) => Promise<boolean>;
   services: ServiceMap;
@@ -37,6 +38,9 @@ import type { ItemRef } from '../../contracts/identity.js';interface ScanArgs {
     /** 中文期刊/学位论文路线与说明，见 app/item-route.ts。 */
     route?: 'international' | 'chinese-journal' | 'thesis' | null;
     routeHint?: string | null;
+    /** 条目 DOI 与题名（补全前用于识别示例/测试 DOI）。 */
+    doi?: string | null;
+    title?: string | null;
     /** 中文库检索地址（已按学校代理包装）。 */
     cnSearch?: readonly { label: string; url: string }[];
     /** 条目已有的关键词标签（已去掉 `pe/kw:` 前缀）。 */
@@ -76,6 +80,7 @@ if (!services) {
     readPdfIssue:args?.readPdfIssue,
     resolvePdfIssue:args?.resolvePdfIssue,
     refreshLocalFacts: args?.refreshLocalFacts,
+    doiCache: args?.doiCache,
     verifyPdf:args?.verifyPdf,
     headerSelections: args?.headerSelections,
     services,

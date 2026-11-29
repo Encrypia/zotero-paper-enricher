@@ -2145,3 +2145,16 @@ UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器�
 - 验证：typecheck 通过；pdf-identity、scan-fulltext、scan-window 共 61 项通过。
 
 见 docs/release/0.6.26-abstract-from-pdf.md。
+
+## 0.6.35 无效 DOI 预检与负缓存（2026-11-29）
+
+用户要求：示例/测试 DOI 补全前跳过（不发请求）；全来源 404 记负缓存（TTL + 手动重查）；行内原因与汇总区分「标识无效/测试条目」；补全时 DOI 无效条目标红。
+
+- 新增 `src/contracts/identity.ts` 纯函数：`assessDoi`（valid/missing/malformed/placeholder，识别 10.1000、10.5555、10.0000 前缀与 test/dummy/fake/placeholder/self-test/zoterotest 等后缀）、`looksLikeTestItem`、`doiIssueOf`、`identityIssueReason`。不联网。
+- 新增 `src/app/doi-negative-cache.ts`：按规范化 DOI 记「全来源无记录」，默认 TTL 7 天、最多 500 条；`clearAll` 供窗口手动重查。
+- 补全窗口：`localFacts`/`refreshLocalFacts` 增加 doi/title；`scan.ts` 预览阶段与 `scan-controller.ts` 执行前都会判定，命中则整条跳过（不发任何外部请求），汇总单列 `invalidDoi`；全来源 404 且无写入时写负缓存；「清除无效 DOI 缓存（N）」按钮清除后重查。
+- UI：`ScannedItem.identityIssue`，行加 `data-doi-issue` 整行标红（scan.xhtml CSS），详情行新增 DOI 原因；`RunSummary.invalidDoi` 进入状态行与完成消息。
+- 测试：新增 doi-classification 3、doi-negative-cache 2、scan-doi-skip 3；UI 290（288 通过，2 项既有 XHTML 失败）、模块 558（557 通过，1 项既有失败）、集成 518（516 通过，2 项既有失败）。
+- 限制：`example/sample` 字样不再单独判示例（避免误伤真实文献），只认前缀与明确测试词；负缓存按 DOI 生效，同 DOI 的新真实条目也会被跳过到 TTL 到期或手动清除。
+
+见 docs/release/0.6.35-doi-guard.md。

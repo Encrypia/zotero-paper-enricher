@@ -5,6 +5,7 @@ import { CONTRACTS_VERSION } from '../contracts/version.js';
 import { keywordTagOf, keywordTagsOf } from '../contracts/abstract.js';
 import type { CitationDirection, CitationBudget } from '../contracts/citations.js';
 import type { WorkIdentity } from '../contracts/identity.js';
+import { assessDoi, doiIssueOf, identityIssueReason } from '../contracts/identity.js';
 import type { JobContext, JobProgress } from '../contracts/jobs.js';
 import type { ItemRef } from '../contracts/identity.js';
 import type { JobLogger } from '../contracts/logging.js';
@@ -62,7 +63,9 @@ export interface ScanControllerOptions {
   importLocalPdf?:(item:ItemRef,signal:AbortSignal)=>Promise<{ok:boolean;message:string}>;
   verifyPdf?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;hasPdf:boolean;pending?:boolean;createdItems?:ItemRef[]}>;
   /** 重读条目的本地事实；`tags` 用于刷新关键词列（写标签后文案以库里为准）。 */
-  refreshLocalFacts?: (item:ItemRef)=>Promise<{hasFulltext:boolean;fulltextPages?:number|null;hasPdfRecord?:boolean;damagedPdfCount?:number;damagedPdfNames?:string[];tags?:Array<{tag:string}>}>;
+  refreshLocalFacts?: (item:ItemRef)=>Promise<{hasFulltext:boolean;fulltextPages?:number|null;hasPdfRecord?:boolean;damagedPdfCount?:number;damagedPdfNames?:string[];doi?:string|null;title?:string|null;tags?:Array<{tag:string}>}>;
+  /** 「全来源无记录」DOI 负缓存；补全前跳过并允许手动清除。 */
+  doiCache?: import('./doi-cache.js').DoiNegativeCacheLike;
   headerSelections?: HeaderSelectionStore;
   supportsItem?: (item: ItemRef) => Promise<boolean>;
   services: ServiceMap;
@@ -79,6 +82,9 @@ export interface ScanControllerOptions {
     journalTitle?: string | null;
     /** 条目已有的关键词标签（已去掉 `pe/kw:` 前缀）。 */
     keywordTags?: string[];
+    /** 条目 DOI 与题名（补全前识别示例/测试 DOI）。 */
+    doi?: string | null;
+    title?: string | null;
     /** 中文期刊/学位论文路线与说明。 */
     route?: ScanItemRoute | null;
     routeHint?: string | null;
@@ -122,6 +128,10 @@ export interface ScanController {
   retry(): Promise<ScanWindowState>;
   /** 手动粘贴摘要并写入 abstractNote（用户从 DOI 页面复制的内容）。 */
   manualAbstract(input: ManualAbstractInput): Promise<ManualAbstractOutcome>;
+  /** 清除「全来源无记录」DOI 负缓存，返回清除条数。 */
+  clearDoiCache(): number;
+  /** 当前负缓存条目数（界面按钮提示用）。 */
+  doiCacheSize(): number;
   dispose(): void;
 }
 
@@ -205,9 +215,25 @@ function summarize(
     failed: totals.failed + outcomes.filter(outcome => outcome.status === 'failed' && !outcome.writes.some(write => write.status === 'failed' || write.status === 'denied')).length,
     cancelledCount,
     pending,
+    invalidDoi: outcomes.filter(outcome => outcome.invalidDoi).length,
     citationsPending,
     items: outcomes,
   };
+}
+
+/**
+ * 所有已尝试的元数据字段是否都以「无记录/404」结束。
+ * 仅用于决定是否写入 DOI 负缓存：任一字段有值、或被取消/取消类状态都不算。
+ */
+function looksAllSourcesNotFound(row: ScannedItem | null): boolean {
+  if (!row) return false;
+  const states = [row.abstract, row.keywords, row.citations, row.metrics, row.affiliation]
+    .filter(Boolean) as Array<{ status: string; value?: unknown; error?: { httpStatus?: number | null; code?: string } | null }>;
+  const attempted = states.filter(state => state.status !== 'not_requested');
+  if (!attempted.length) return false;
+  const has404 = attempted.some(state => state.status === 'failed' && (state.error?.httpStatus === 404 || state.error?.code === 'not_found'));
+  if (!has404) return false;
+  return attempted.every(state => state.status === 'failed' || state.status === 'not_found');
 }
 
 /**
@@ -809,6 +835,14 @@ export function createScanController(options: ScanControllerOptions): ScanContro
       }catch(error){return{ok:false,message:sanitizeForUser(String(error))}}
       finally{resolvingPdf=false;manualPdfController=null}
     },
+    clearDoiCache(){
+      const cleared=options.doiCache?.clearAll()??0;
+      dispatch({type:'message',message:{tone:'info',text:cleared?`已清除 ${cleared} 条无效 DOI 缓存，下次补全会重新查询。`:'没有需要清除的无效 DOI 缓存。'}});
+      return cleared;
+    },
+    doiCacheSize(){
+      return options.doiCache?.size()??0;
+    },
     get state() {
       return state;
     },
@@ -964,7 +998,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
             if(ctx.signal.aborted)break;
             const keywordTags=local.tags?keywordTagsOf(local.tags):null;
             options.localFacts??={};
-            options.localFacts[key]={...options.localFacts[key],hasFulltext:local.hasFulltext,fulltextPages:local.fulltextPages??null,...(keywordTags?{keywordTags}:{})};
+            options.localFacts[key]={...options.localFacts[key],hasFulltext:local.hasFulltext,fulltextPages:local.fulltextPages??null,...(keywordTags?{keywordTags}:{}),...(local.doi!==undefined?{doi:local.doi}:{}),...(local.title!==undefined?{title:local.title}:{})};
             if(knownRow){
               knownRow={...knownRow,localFulltext:local.hasFulltext,localFulltextPages:local.fulltextPages??null,...(keywordTags?{existingKeywords:keywordTags}:{})};
               dispatch({type:'item_updated',row:knownRow});
@@ -974,6 +1008,28 @@ export function createScanController(options: ScanControllerOptions): ScanContro
           try {
             let currentRow = state.rows.find(row => itemKeyOf(row.item) === key);
             if(!currentRow){const local=await scanLocalItems([item],itemCtx,{services:options.services,localFacts:options.localFacts,resolveLabel:labelOf,supportsItem:options.supportsItem});currentRow=local.items[0];if(currentRow)dispatch({type:'item_updated',row:currentRow});}
+            /**
+             * 示例/测试 DOI、格式无效 DOI、或负缓存命中：补全前直接跳过，不发起任何外部请求。
+             * 标红显示原因，并在汇总里单列「DOI 无效」而不是失败。
+             */
+            const factsRow = options.localFacts?.[key];
+            const doiValue = factsRow?.doi ?? currentRow?.identity.value?.doi ?? null;
+            const titleValue = factsRow?.title ?? currentRow?.identity.value?.title ?? currentRow?.label ?? null;
+            const doiAssessment = assessDoi(doiValue);
+            const preIssue = doiIssueOf({ doi: doiValue, title: titleValue });
+            const cacheHit = !preIssue && doiAssessment.validity === 'valid' && doiAssessment.normalized
+              ? Boolean(options.doiCache?.read(doiAssessment.normalized))
+              : false;
+            if(preIssue || cacheHit){
+              const issue = preIssue ?? 'unresolvable';
+              const reason = identityIssueReason(issue);
+              if(!currentRow){ reportDone(item, index); continue; }
+              currentRow = { ...currentRow, identityIssue: issue, fieldMessages: { ...currentRow.fieldMessages, abstract: reason } };
+              dispatch({type:'item_updated',row:currentRow});
+              outcomes.push({ item, label: currentRow.label ?? key, status: 'not_found', writes: [], messages: [reason], invalidDoi: true });
+              reportDone(item, index);
+              continue;
+            }
             const writes: RunItemOutcome['writes'] = [];
             const messages: string[] = [];
             let queryFailed = false;
@@ -1202,6 +1258,11 @@ export function createScanController(options: ScanControllerOptions): ScanContro
             if(currentRow&&options.readPdfIssue&&!ctx.signal.aborted){currentRow={...currentRow,pdfIssue:await options.readPdfIssue(item)};dispatch({type:'item_updated',row:currentRow});}
             if(currentRow&&options.readPdfVerified&&!ctx.signal.aborted){currentRow={...currentRow,pdfVerified:await options.readPdfVerified(item)};dispatch({type:'item_updated',row:currentRow});}
             const totals = tallyWrites(writes);
+            // 所有已尝试来源都返回「无记录/404」且没有写入：记负缓存，下一轮补全直接跳过。
+            if(!ctx.signal.aborted && doiAssessment.validity==='valid' && doiAssessment.normalized
+              && !totals.written && !totals.failed && looksAllSourcesNotFound(currentRow ?? null)){
+              options.doiCache?.write(doiAssessment.normalized,'所有来源无记录');
+            }
             outcomes.push({ item, label: currentRow?.label ?? key, writes, messages,
               // 引文单元格还带「+」时单独计数：这些不是跳过，而是下次补全要继续。
               citationPending: Boolean(currentRow?.stored.citationPending?.citing || currentRow?.stored.citationPending?.referenced),

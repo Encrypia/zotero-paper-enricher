@@ -32,14 +32,14 @@ function setup(options: {
   const mock = createMockServices({
     identity: {
       resolve: async (ref: ItemRef, _ctx: JobContext) =>
-        succeeded(fixtureIdentity({ item: ref, title: `题名 ${ref.itemKey}`, doi: '10.1000/k1' }), provenance),
+        succeeded(fixtureIdentity({ item: ref, title: `题名 ${ref.itemKey}`, doi: '10.1234/k1' }), provenance),
       resolveJournal: async () => succeeded(fixtureIdentity().journal, provenance),
     },
   });
   mock.services.storage.readAbstract = async () =>
     succeeded({ text: null, provenance: null, schemaVersion: '1.0.0' }, provenance);
   mock.services.storage.resolveIdentity = async (ref: ItemRef) =>
-    succeeded(fixtureIdentity({ item: ref, title: `题名 ${ref.itemKey}`, doi: '10.1000/k1' }), provenance);
+    succeeded(fixtureIdentity({ item: ref, title: `题名 ${ref.itemKey}`, doi: '10.1234/k1' }), provenance);
 
   const controller = createScanController({
     services: mock.services,
@@ -493,7 +493,7 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
     const main = table.children.find(row => row.getAttribute('data-key'))!;
     main.children[2]!.fire('click');
     table.buttonByText('打开 DOI 页面')?.fire('click');
-    assert.deepEqual(opened, ['https://doi.org/10.1000/k1']);
+    assert.deepEqual(opened, ['https://doi.org/10.1234/k1']);
     dispose();
   });
 
@@ -742,7 +742,7 @@ it('完成或停止后移除旧行处理中的蓝底标记',async()=>{
 });
 
 it('全文异常显示*，菜单与条目详情独立，取消拆分保留异常',async()=>{
- const issue={attachment:{libraryId:1,itemKey:'PDF'},itemTitle:'Original title',itemDoi:'10.1000/k1',pdfTitle:'Different PDF title',pdfDoi:null,checkedAt:'2026-10-28'};let requests=0;
+ const issue={attachment:{libraryId:1,itemKey:'PDF'},itemTitle:'Original title',itemDoi:'10.1234/k1',pdfTitle:'Different PDF title',pdfDoi:null,checkedAt:'2026-10-28'};let requests=0;
  const {doc,controller,dispose}=setup({localFacts:{'1/K1':{hasFulltext:true}},controller:{readPdfIssue:async()=>issue,resolvePdfIssue:async()=>{requests++;return{ok:false,message:'用户取消拆分'};}}});await controller.refreshLocal();
  const rows=node(doc,'rows');let main=rows.children.find(row=>row.getAttribute('data-key'))!;
  assert.ok(main.children[4]!.findAll(el=>el.textContent==='有*').length);assert.equal(requests,0);
@@ -843,7 +843,7 @@ it('缺PDF的全文格提供浏览器与导入入口，导入刷新原行不创�
  await controller.refreshLocal();const rows=node(doc,'rows');
  rows.children.find(row=>row.getAttribute('data-key'))!.children[4]!.fire('click');
  const menu=rows.findAll(el=>el.className==='pdf-issue-menu').at(-1)!;assert.equal(menu.hidden,false);
- menu.buttonByText('在浏览器中打开')!.fire('click');assert.deepEqual(opened,['https://doi.org/10.1000/k1']);
+ menu.buttonByText('在浏览器中打开')!.fire('click');assert.deepEqual(opened,['https://doi.org/10.1234/k1']);
  menu.buttonByText('导入已下载 PDF')!.fire('click');await new Promise(r=>setTimeout(r,0));
  assert.equal(imports,1);assert.equal(controller.state.rows.length,1);assert.equal(controller.state.rows[0]!.localFulltext,true);assert.equal(controller.state.rows[0]!.localFulltextPages,3);
  dispose();

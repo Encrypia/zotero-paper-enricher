@@ -73,6 +73,9 @@ input{accent-color:auto}
 thead label{display:inline-flex;align-items:center;gap:4px}
 .column-number,.cell-number{width:3em;font-variant-numeric:tabular-nums}
 html.pe-plugin-window table tbody tr[data-new-item="true"] td,html.pe-plugin-window table tbody tr[data-new-item="true"] td *{font-weight:600;color:light-dark(#0969da,#79b8ff)}
+/* DOI 无效/示例测试/全来源无记录：整行标红，提示补全已跳过。 */
+html.pe-plugin-window table tbody tr[data-doi-issue] td,html.pe-plugin-window table tbody tr[data-doi-issue] td *{color:light-dark(#b42318,#ff7b72)}
+html.pe-plugin-window table tbody tr[data-doi-issue] td.cell-number{font-weight:600}
 [data-change="added"]{font-weight:600;color:light-dark(#0969da,#79b8ff)}
 [data-change="updated"]{font-weight:600;color:light-dark(#167238,#75d596)}
 </style>
@@ -85,6 +88,7 @@ html.pe-plugin-window table tbody tr[data-new-item="true"] td,html.pe-plugin-win
 <button id="btn-fill" type="button" class="primary">信息补全</button>
 <button id="btn-cancel" type="button" disabled="disabled">停止</button>
 <button id="btn-reset-options" type="button">恢复默认选项</button>
+<button id="btn-clear-doi-cache" type="button" title="清除“所有来源无记录”的 DOI 缓存；清除后下次补全会重新查询">清除无效 DOI 缓存</button>
 <div class="progress-area"><progress id="progress-meter" value="0" max="1" aria-label="信息补全进度"></progress>
 <span class="progress" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">0/0</span>
 <a id="progress-log" class="progress-log" href="#" hidden="hidden" aria-label="定位正在处理的条目"></a>

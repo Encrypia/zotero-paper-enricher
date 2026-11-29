@@ -69,6 +69,7 @@ import {
   withStorageStores,
 } from './adapters/optional-stores.js';
 import { createMemoryPrefAccess, createZoteroPrefAccess, readJsonPref, writeJsonPref, type PrefAccess } from './adapters/prefs.js';
+import { createDoiNegativeCache } from './doi-negative-cache.js';
 import { createPrefsCustomSourceRegistry, createPrefsSettingsStore } from './adapters/settings-store.js';
 import { UI_PREFERENCES_KEY, createPrefsUiPreferenceStore } from './adapters/ui-prefs.js';
 import { createCollectionQuery, createZoteroLibraryGateway } from './adapters/zotero-library.js';
@@ -383,6 +384,8 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
  const createJobContextFrom = createJobContextFactory({ logger, events, now });
 
   const prefs: PrefAccess = options.inMemory ? createMemoryPrefAccess() : createZoteroPrefAccess(zotero);
+  /** 「全来源无记录」DOI 负缓存：补全前跳过，避免每轮重复 404。 */
+  const doiCache = createDoiNegativeCache(prefs);
   let invalidateMetricColumns = () => {};
   const settings: SettingsStore = options.overrides?.settings ?? createPrefsSettingsStore(prefs, moduleId => { if (moduleId === 'metrics') invalidateMetricColumns(); });
   const preferences = createPrefsUiPreferenceStore(prefs);
@@ -1014,6 +1017,7 @@ if(readJsonPref<boolean>(prefs,'fulltext.cstcloud.blockedSeededV1',false)!==true
           return {reset(){session=service.createSession?.();},next(request: import('../contracts/recommendations.js').RecommendationRequest,ctx:JobContext){return session?.next(request,ctx)??recommendations.recommend(request,ctx);}};
         },
         headerSelections: createHeaderSelectionStore(prefs),
+        doiCache,
         onItemSaved: (item: import('../contracts/identity.js').ItemRef) => itemColumns.invalidate([item]),
         // 「期刊信息」窗口的加入/移出 Top：只改名单偏好 + 同步已存指标的 Top 标识。
         journalTopList: {

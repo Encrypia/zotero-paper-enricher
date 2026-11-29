@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';
+﻿import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setup, seedItem } from '../modules/storage/helpers.js';
 import { createCitationsService } from '../../src/modules/citations/service.js';
@@ -12,7 +12,7 @@ import { citationGraphPending } from '../../src/contracts/citations.js';
 
 /** 一个来源已抓完、另一个来源被限流；两篇都还带 +。 */
 function twoItemsOneSourceDenied() {
-  const fixture = setup({ items: [seedItem(), seedItem({ itemKey: 'ITEM0002', fields: { DOI: '10.9000/second' } })] });
+  const fixture = setup({ items: [seedItem({ fields: { DOI: '10.1234/abc' } }), seedItem({ itemKey: 'ITEM0002', fields: { DOI: '10.9000/second' } })] });
   const refs = [fixtureItemRef({ itemKey: 'ITEM0001' }), fixtureItemRef({ itemKey: 'ITEM0002' })];
   const openalex = createStubProvider({ id: 'openalex', pages: () => ({ ...emptyPage(), exhausted: true, nextCursor: null, reportedCount: 0 }) });
   const semantic = createStubProvider({
@@ -58,7 +58,7 @@ test('一个来源限流不应把另一方向/另一篇的引文补全整篇跳�
 });
 
 test('两个来源都被停用时，后面的条目仍要各自尝试，而不是整轮静默跳过', async () => {
-  const fixture = setup({ items: [seedItem(), seedItem({ itemKey: 'ITEM0002', fields: { DOI: '10.9000/second' } })] });
+  const fixture = setup({ items: [seedItem({ fields: { DOI: '10.1234/abc' } }), seedItem({ itemKey: 'ITEM0002', fields: { DOI: '10.9000/second' } })] });
   const refs = [fixtureItemRef({ itemKey: 'ITEM0001' }), fixtureItemRef({ itemKey: 'ITEM0002' })];
   const deniedProvider = (id: 'openalex' | 'semantic_scholar', code: 'access_denied' | 'rate_limited') =>
     createStubProvider({
