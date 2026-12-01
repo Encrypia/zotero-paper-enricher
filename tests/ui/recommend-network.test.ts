@@ -5,7 +5,7 @@ import { createMockServices, fixtureItemRef, fixtureProvenance } from '../../src
 import { succeeded } from '../../src/contracts/results.js';
 import { createMemoryPreferenceStore } from '../../src/ui/settings-state.js';
 import { createRecommendController, type CandidateView, type SeedView } from '../../src/ui/recommend-controller.js';
-import { NETWORK_CAPACITY, buildRecommendationNetwork, citationRadius, hexSlots, layoutRecommendationNetwork } from '../../src/ui/recommend-network.js';
+import { NETWORK_CAPACITY, NETWORK_LABEL_SPACE, buildRecommendationNetwork, citationRadius, hexSlots, layoutRecommendationNetwork } from '../../src/ui/recommend-network.js';
 import { createNetworkView } from '../../src/ui/dom/recommend-network.js';
 import { FakeDocument } from './helpers/fake-dom.js';
 
@@ -96,6 +96,22 @@ test('网络内容在画布里居中，不贴左上角',()=>{
   assert.ok(minX>=0,`内容不应超出画布，实际最小 x=${minX}`);
   assert.ok(Math.abs((minX+maxX)/2-500)<10,`内容应水平居中，实际中心 ${((minX+maxX)/2).toFixed(1)}`);
   assert.equal(layout.height,600,'高度跟容器一致');
+});
+
+test('底边节点的名称标签不会被画布裁掉（容器 overflow:hidden）',()=>{
+  // 91 格填满：种子 + 90 条库内补位，覆盖最外圈。
+  const contextItems=Array.from({length:NETWORK_CAPACITY-1},(_,index)=>({
+    libraryId:1,itemKey:`CTX${index}`,title:`补位条目 ${index}`,year:2020+(index%5),citationCount:index*7,
+  }));
+  const graph=buildRecommendationNetwork({seeds:[seed('S1')],visibleCount:0,candidates:[]},{contextItems});
+  assert.equal(graph.nodes.length,NETWORK_CAPACITY);
+  for(const height of [260,360,600]){
+    const layout=layoutRecommendationNetwork(graph,1000,height);
+    const bottom=Math.max(...layout.nodes.map(node=>node.y+node.radius+NETWORK_LABEL_SPACE));
+    const top=Math.min(...layout.nodes.map(node=>node.y-node.radius));
+    assert.ok(bottom<=layout.height+0.5,`height=${height} 时底边标签超出画布：${bottom.toFixed(1)} > ${layout.height}`);
+    assert.ok(top>=-0.5,`height=${height} 时顶边节点超出画布：${top.toFixed(1)}`);
+  }
 });
 
 test('导入下拉按收藏夹树折叠，点箭头才展开子项',async()=>{

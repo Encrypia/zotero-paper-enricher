@@ -2,6 +2,13 @@
 
 状态：逻辑与状态机已实现并有自动化测试；DOM/XHTML 交互仅实现，尚未人工验收（见“未自动化”）。
 
+## 2026-12-02：修复引文网络底边节点名称被裁掉（0.7.1）
+
+- 现象：推荐窗口引文网络（蜂窝图）最外圈、尤其底边节点的名称标签被容器裁掉。
+- 根因：`#citation-network` 是 `overflow:hidden`，`layoutRecommendationNetwork` 只用节点半径计算画布高度与垂直居中，没有为节点下方标签预留空间。
+- 修法：`src/ui/recommend-network.ts` 新增 `NETWORK_LABEL_OFFSET`/`NETWORK_LABEL_SPACE`；`fits()` 高度判断加入标签空间；垂直居中改为按「含标签的视觉包围盒」居中。`src/ui/dom/recommend-network.ts` 的标签基线改用共享常量。
+- 回归：`tests/ui/recommend-network.test.ts` 新增「91 格填满 + 260/360/600 三种高度下标签不越界」，15/15 通过；ui 306/308（2 项既有 xhtml 失败）。
+
 ## 2026-12-02：补全窗口 `preview` 并入 `paused + awaiting_confirmation`
 
 - `ScanPhase` 删除 `'preview'`：预览就是“暂停、等用户确认执行”，统一为 `phase='paused'` + `pauseReason='awaiting_confirmation'`（v1.7.0 新增的可续跑原因），与“引文限流暂停”（`pauseReason='rate_limited'`）共用相位、用原因区分。

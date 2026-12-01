@@ -24,6 +24,14 @@ export interface RecommendationNetwork { nodes: NetworkNode[]; edges: NetworkEdg
 export const NETWORK_HEX_SIDE = 6;
 /** 一屏蜂窝容量：1+6+12+18+24+30 = 91。 */
 export const NETWORK_CAPACITY = 3 * NETWORK_HEX_SIDE * (NETWORK_HEX_SIDE - 1) + 1;
+/**
+ * 节点下方标签的基线偏移（相对节点半径）与需要预留的总高度。
+ *
+ * 标签画在 `y = radius + NETWORK_LABEL_OFFSET` 处，字号 6px；布局必须把这段
+ * 算进画布高度，否则最外圈节点（尤其是底边）的标签会被 `overflow:hidden` 的容器裁掉。
+ */
+export const NETWORK_LABEL_OFFSET = 9;
+export const NETWORK_LABEL_SPACE = 14;
 
 export function validCount(value: number | null | undefined): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
@@ -276,7 +284,8 @@ export function layoutRecommendationNetwork(graph:RecommendationNetwork, availab
   const fits = (value: number): boolean => {
     const probe = fit(value);
     const okWidth = probe.maxX - probe.minX + maxRadius * 2 <= available;
-    const okHeight = boxHeight === null || probe.maxY - probe.minY + maxRadius * 2 <= boxHeight;
+    // 高度要额外留出节点下方标签：只算 radius*2 会让底边标签被容器裁掉。
+    const okHeight = boxHeight === null || probe.maxY - probe.minY + maxRadius * 2 + NETWORK_LABEL_SPACE <= boxHeight;
     return okWidth && okHeight;
   };
   // 二分找“能塞下的最大间距”，把空余空间真正用起来；旧实现从固定初值只缩不放，图会挤在左上角。
@@ -302,10 +311,12 @@ export function layoutRecommendationNetwork(graph:RecommendationNetwork, availab
   }
   const box = fit(spacing);
   const spanY = box.maxY - box.minY;
-  // 居中：让最重要的那个节点落在画布正中（包围盒不对称时不会偏）。
-  // 用整体包围盒居中：不满一整圈时（部分层）也能全部落在画布内。
+  // 居中：按“含标签的视觉包围盒”居中，而不是只按节点圆心包围盒。
+  // 下方多出 NETWORK_LABEL_SPACE 时，整体上移半个标签高度，保证底边标签仍在画布内。
   const offsetX = width / 2 - (box.minX + box.maxX) / 2;
-  const offsetY = (boxHeight ?? Math.max(220, spanY + margin * 2)) / 2 - (box.minY + box.maxY) / 2;
+  const visualTop = box.minY - maxRadius;
+  const visualBottom = box.maxY + maxRadius + NETWORK_LABEL_SPACE;
+  const offsetY = (boxHeight ?? Math.max(220, spanY + margin * 2)) / 2 - (visualTop + visualBottom) / 2;
   const nodes: PositionedNode[] = ordered.filter(entry => slotFor.has(entry.node.id)).map((entry) => {
     const slot = slotFor.get(entry.node.id)!;
     const { x, y } = hexToPixel(slot, spacing);
