@@ -397,3 +397,155 @@ describe('任务队列', () => {
     assert.deepEqual(progress, [0, 1, 1, 2]);
   });
 });
+
+describe('任务队列的终态语义', () => {
+  it('已完成任务的幂等键可以再次提交', async () => {
+    const queue = createJobQueue({ logger: createNullLogger(), sleep: async () => undefined });
+    const first = await queue.submit({
+      idempotencyKey: 'same-key',
+      label: '甲',
+      provider: null,
+      run: async () => 'first',
+    });
+    const second = await queue.submit({
+      idempotencyKey: 'same-key',
+      label: '甲',
+      provider: null,
+      run: async () => 'second',
+    });
+    assert.equal(first, 'first');
+    assert.equal(second, 'second');
+    assert.equal(queue.stats().succeeded, 2);
+  });
+
+  it('排队中的同键仍然拒绝重复入队', async () => {
+    const queue = createJobQueue({ logger: createNullLogger(), sleep: async () => undefined });
+    let release: () => void = () => undefined;
+    const running = queue.submit({
+      idempotencyKey: 'running-key',
+      label: '运行中',
+      provider: null,
+      run: () => new Promise<void>((resolve) => (release = resolve)),
+    });
+    const queued = queue.submit({
+      idempotencyKey: 'queued-key',
+      label: '排队中',
+      provider: null,
+      run: async () => 'never',
+    });
+    await assert.rejects(
+      queue.submit({
+        idempotencyKey: 'queued-key',
+        label: '重复',
+        provider: null,
+        run: async () => 'duplicate',
+      }),
+      DuplicateTaskError,
+    );
+    queue.cancel('queued-key');
+    await assert.rejects(queued, TaskCancelledError);
+    release();
+    await running;
+  });
+
+  it('来源限流跳过时发 not_requested，而不是 failed', async () => {
+    const events = createEventBus<AppEvents>();
+    const finished: string[] = [];
+    events.on('job:finished', (payload) => finished.push(payload.status));
+    const limiter = createRateLimiter({ minIntervalMs: 0, now: () => 0 });
+    const queue = createJobQueue({
+      logger: createNullLogger(),
+      rateLimiter: limiter,
+      events,
+      sleep: async () => undefined,
+    });
+    limiter.block('crossref', 5000);
+    await assert.rejects(
+      queue.submit({
+        idempotencyKey: 'blocked',
+        label: '被限流',
+        provider: 'crossref',
+        run: async () => 'never',
+      }),
+      ProviderFailureError,
+    );
+    assert.deepEqual(finished, ['not_requested']);
+    assert.equal(queue.stats().skipped, 1);
+    assert.equal(queue.stats().failed, 0);
+  });
+});
+
+describe('模块生命周期相位', () => {
+  const makeContext = (): { services: ReturnType<typeof createServiceContainer>; logger: ReturnType<typeof createNullLogger> } => ({
+    services: createServiceContainer(),
+    logger: createNullLogger(),
+  });
+
+  it('stopAll 后 stopped 是当前视图，phase 可查询，且可再次启动', async () => {
+    const registry = createModuleRegistry();
+    const starts: string[] = [];
+    registry.register({
+      id: 'alpha',
+      requires: [],
+      start: () => void starts.push('alpha'),
+      stop: () => undefined,
+    });
+    const context = makeContext();
+
+    assert.equal(registry.phase('alpha'), 'registered');
+    assert.equal(registry.phase('missing'), null);
+
+    await registry.startAll(context);
+    assert.equal(registry.phase('alpha'), 'started');
+    assert.deepEqual(registry.state().stopped, []);
+
+    await registry.stopAll(context);
+    assert.equal(registry.phase('alpha'), 'stopped');
+    assert.deepEqual(registry.state().started, []);
+    assert.deepEqual(registry.state().stopped, ['alpha']);
+
+    await registry.startAll(context);
+    assert.equal(registry.phase('alpha'), 'started');
+    assert.deepEqual(registry.state().stopped, []);
+    assert.deepEqual(starts, ['alpha', 'alpha']);
+  });
+
+  it('重复 startAll 不重复启动已在运行的模块', async () => {
+    const registry = createModuleRegistry();
+    let started = 0;
+    registry.register({
+      id: 'once',
+      requires: [],
+      start: () => void (started += 1),
+      stop: () => undefined,
+    });
+    const context = makeContext();
+    await registry.startAll(context);
+    await registry.startAll(context);
+    assert.equal(started, 1);
+  });
+
+  it('启动失败时失败模块记为 failed，已启动模块被停止', async () => {
+    const registry = createModuleRegistry();
+    const stopped: string[] = [];
+    registry.register({
+      id: 'ok',
+      requires: [],
+      start: () => undefined,
+      stop: () => void stopped.push('ok'),
+    });
+    registry.register({
+      id: 'broken',
+      requires: [],
+      start: () => {
+        throw new Error('boom');
+      },
+      stop: () => void stopped.push('broken'),
+    });
+    await assert.rejects(registry.startAll(makeContext()), /broken 启动失败/);
+    assert.equal(registry.phase('ok'), 'stopped');
+    assert.equal(registry.phase('broken'), 'failed');
+    assert.deepEqual(registry.state().started, []);
+    assert.deepEqual(stopped, ['ok']);
+  });
+});

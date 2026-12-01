@@ -86,7 +86,7 @@ test('人机验证只暂停当前文献；继续从同一条开始，后续条�
  const calls:string[]=[],confirmed:boolean[]=[];let opened=0;
  const {access,prefs}=setup({async attempt(ref,_s,c){calls.push(ref.itemKey);confirmed.push(c);return{status:calls.length===1?'paused':'saved',label:ref.itemKey,provider:'Elsevier',message:'verify'}},openVerification(){opened++},dispose(){}});
  await access.startCurrentCollection();assert.deepEqual(calls,['A']);assert.equal(access.status().phase,'paused');assert.equal(access.status().completed,0);assert.equal(opened,1);
- await access.resume();assert.deepEqual(calls,['A','A','B']);assert.deepEqual(confirmed,[false,true,false]);assert.equal(access.status().saved,2);assert.equal(access.status().phase,'completed');
+ await access.resume();assert.deepEqual(calls,['A','A','B']);assert.deepEqual(confirmed,[false,true,false]);assert.equal(access.status().saved,2);assert.equal(access.status().phase,'done');
  assert.ok(!JSON.stringify([...prefs.values]).includes('https://'));
 });
 test('停止会中断请求，晚到成功结果不推进队列；重开后可从断点继续',async()=>{

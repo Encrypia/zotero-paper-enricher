@@ -15,12 +15,21 @@ import {
 import { createMockServices } from '../../src/contracts/mocks/index.js';
 import { succeeded } from '../../src/contracts/results.js';
 import type { Recommendation } from '../../src/contracts/recommendations.js';
-import { createAiController } from '../../src/ui/ai-controller.js';
+import {
+  AI_PHASE_LIFECYCLE,
+  aiLifecycleSnapshot,
+  createAiController,
+  type AiPhase,
+} from '../../src/ui/ai-controller.js';
 import {
   buildRecommendationRequest,
   classifyCandidate,
   createRecommendController,
+  RECOMMEND_PHASE_LIFECYCLE,
+  recommendLifecycleSnapshot,
+  type RecommendPhase,
 } from '../../src/ui/recommend-controller.js';
+import { LIFECYCLE_PHASES } from '../../src/contracts/state.js';
 import { createMemoryPreferenceStore } from '../../src/ui/settings-state.js';
 import { itemKeyOf } from '../../src/ui/types.js';
 import { mountAiWindow } from '../../src/ui/dom/ai-window.js';
@@ -294,6 +303,29 @@ describe('AI 窗口：预览与确认闸门', () => {
     assert.match(message, /逐篇发送/);
   });
 
+describe('AI 窗口：终态与确认作废', () => {
+  it('生成结束后作废预览与确认，避免下一次无预览直接发送', async () => {
+    const { controller, mock } = aiSetup();
+    controller.setItems([{ item: fixtureItemRef(), material: fixtureMaterial() }]);
+    await controller.startSummary();
+    assert.equal(controller.state.phase, 'completed');
+    assert.equal(controller.state.preview, null);
+    assert.equal(controller.state.confirmedAt, null);
+
+    const calls = mock.recorder.countOf('notes', 'buildNote');
+    await controller.run();
+    assert.equal(mock.recorder.countOf('notes', 'buildNote'), calls, '没有预览/确认时 run 不应发送');
+  });
+
+  it('全部已有简记时是完成，不是失败', async () => {
+    const { controller } = aiSetup();
+    controller.setItems([{ item: fixtureItemRef(), material: fixtureMaterial(), hasNote: true }]);
+    await controller.startSummary();
+    assert.equal(controller.state.phase, 'completed');
+    assert.match(controller.state.messages.at(-1)?.text ?? '', /没有需要生成/);
+  });
+});
+
 describe('推荐窗口：请求构造与状态标注', () => {
   const collection = { libraryId: 1, collectionKey: 'COLL1' };
   const seeds = [fixtureItemRef({ itemKey: 'S1' }), fixtureItemRef({ itemKey: 'S2' })];
@@ -406,6 +438,32 @@ describe('推荐窗口：请求构造与状态标注', () => {
     assert.equal(imported?.work.item?.itemKey, 'MOCK0001');
   });
 
+  it('取消后服务不响应时不永久卡在运行中，超时恢复为失败', async () => {
+    const mock = createMockServices();
+    const controller = createRecommendController({
+      services: mock.services,
+      preferences: createMemoryPreferenceStore({ batchSize: 2 }),
+      now: () => FIXTURE_TIME,
+      initialCollection: collection,
+      initialSeeds: seeds,
+      cancelWatchdogMs: 20,
+      pageSource: { reset: () => undefined, next: () => new Promise<never>(() => undefined) },
+      createContext: (jobId, signal, onProgress) =>
+        createMockJobContext({ jobId, signal, reportProgress: onProgress }),
+    });
+    const pending = controller.run();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(controller.state.phase, 'running');
+
+    controller.cancel();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.equal(controller.state.phase, 'failed');
+    assert.match(controller.state.messages.at(-1)?.text ?? '', /停止超时/);
+
+    controller.dispose();
+    void pending;
+  });
+
   it('在文献库中打开也能加入文献库；也可指定任意收藏夹', async () => {
     const results = [recommendation({ title: '候选一', itemKey: 'X1' }), recommendation({ title: '候选二' })];
     const mock = createMockServices({ recommendations: { recommend: async () => succeeded(results, provenance) } });
@@ -492,4 +550,69 @@ describe('AI 窗口：只补空缺', () => {
 
 
 });
+});
+
+describe('AI/推荐窗口相位并入 canonical 词汇', () => {
+  it('AI 相位映射完整；ready 是“等待确认”的可继续暂停', async () => {
+    for (const phase of Object.keys(AI_PHASE_LIFECYCLE) as AiPhase[]) {
+      assert.ok((LIFECYCLE_PHASES as readonly string[]).includes(AI_PHASE_LIFECYCLE[phase]), `${phase} 必须映射到 canonical 相位`);
+    }
+
+    const { controller } = aiSetup();
+    controller.setItems([{ item: fixtureItemRef(), material: fixtureMaterial() }]);
+    await controller.previewMaterials();
+    assert.equal(controller.state.phase, 'ready');
+    const ready = aiLifecycleSnapshot(controller.state, FIXTURE_TIME);
+    assert.equal(ready.state, 'paused');
+    assert.equal(ready.reason, 'awaiting_confirmation');
+    assert.equal(ready.canResume, true);
+    assert.equal(ready.outcome, null);
+
+    await controller.startSummary();
+    assert.equal(controller.state.phase, 'completed');
+    const done = aiLifecycleSnapshot(controller.state, FIXTURE_TIME);
+    assert.equal(done.state, 'done');
+    assert.equal(done.outcome, 'success');
+    assert.equal(done.canResume, false);
+  });
+
+  it('AI 失败/取消映射到 stopped，且不可自动继续', async () => {
+    const failedSetup = aiSetup({ limit: 5 });
+    failedSetup.controller.setItems([{ item: fixtureItemRef(), material: fixtureMaterial() }]);
+    await failedSetup.controller.startSummary();
+    assert.equal(failedSetup.controller.state.phase, 'failed');
+    const failed = aiLifecycleSnapshot(failedSetup.controller.state, FIXTURE_TIME);
+    assert.equal(failed.state, 'stopped');
+    assert.equal(failed.outcome, 'failed');
+    assert.equal(failed.canResume, false);
+
+    const cancelSetup = aiSetup();
+    cancelSetup.controller.setItems([{ item: fixtureItemRef(), material: fixtureMaterial() }]);
+    cancelSetup.controller.cancel();
+    assert.equal(aiLifecycleSnapshot({ ...cancelSetup.controller.state, phase: 'cancelled' }, FIXTURE_TIME).reason, 'user_cancelled');
+  });
+
+  it('推荐相位映射完整；ready 表示本批完成', async () => {
+    for (const phase of Object.keys(RECOMMEND_PHASE_LIFECYCLE) as RecommendPhase[]) {
+      assert.ok((LIFECYCLE_PHASES as readonly string[]).includes(RECOMMEND_PHASE_LIFECYCLE[phase]), `${phase} 必须映射到 canonical 相位`);
+    }
+    const mock = createMockServices({
+      recommendations: { recommend: async () => succeeded([], provenance) },
+    });
+    const controller = createRecommendController({
+      services: mock.services,
+      preferences: createMemoryPreferenceStore({ batchSize: 2 }),
+      now: () => FIXTURE_TIME,
+      initialSeeds: [fixtureItemRef()],
+      createContext: (jobId, signal, onProgress) =>
+        createMockJobContext({ jobId, signal, reportProgress: onProgress }),
+    });
+    await controller.run();
+    assert.equal(controller.state.phase, 'ready');
+    const ready = recommendLifecycleSnapshot(controller.state, FIXTURE_TIME);
+    assert.equal(ready.state, 'done');
+    assert.equal(ready.outcome, 'success');
+    assert.equal(ready.reason, null);
+    assert.equal(ready.machine, 'recommend-window');
+  });
 });

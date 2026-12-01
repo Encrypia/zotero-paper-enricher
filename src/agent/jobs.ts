@@ -3,6 +3,7 @@ import { interruptedByRestart } from '../contracts/jobs.js';
 import type { JobProgress } from '../contracts/jobs.js';
 import type { ProviderError } from '../contracts/errors.js';
 import { isTerminalStatus, type OutcomeStatus } from '../contracts/status.js';
+import { summarizeOutcomes } from '../contracts/state.js';
 import {
   DuplicateTaskError,
   TaskCancelledError,
@@ -46,18 +47,16 @@ export interface AgentJobExecutorOptions {
 }
 
 export function progressFor(items: readonly AgentJobItemResult[], currentLabel: string | null = null): JobProgress {
-  let completed = 0;
-  let succeeded = 0;
-  let failed = 0;
-  let skipped = 0;
-  for (const item of items) {
-    if (!isTerminalStatus(item.status)) continue;
-    completed += 1;
-    if (item.status === 'success' || item.status === 'partial') succeeded += 1;
-    else if (item.status === 'failed') failed += 1;
-    else skipped += 1;
-  }
-  return { total: items.length, completed, succeeded, failed, skipped, currentLabel };
+  const summary = summarizeOutcomes(items.map((item) => item.status));
+  return {
+    total: items.length,
+    completed: summary.completed,
+    succeeded: summary.succeeded,
+    failed: summary.failed,
+    // JobProgress 没有 cancelled 字段；沿用既有约定并入 skipped，条目总数不丢。
+    skipped: summary.skipped + summary.cancelled,
+    currentLabel,
+  };
 }
 
 /** 可重试的失败条目数：身份不匹配等不可重试错误不计入。 */
@@ -69,17 +68,11 @@ export function retryableFailedCount(record: AgentJobRecord): number {
 
 export function jobStatusFor(record: AgentJobRecord): OutcomeStatus {
   if (record.interruption) return 'cancelled';
-  if (record.items.some((item) => !isTerminalStatus(item.status))) return 'running';
-  const failed = record.items.filter((item) => item.status === 'failed').length;
-  const succeeded = record.items.filter(
-    (item) => item.status === 'success' || item.status === 'partial',
-  ).length;
-  const cancelledCount = record.items.filter((item) => item.status === 'cancelled').length;
-  if (failed > 0 && succeeded > 0) return 'partial';
-  if (failed > 0) return 'failed';
-  if (succeeded > 0) return 'success';
-  if (cancelledCount > 0) return 'cancelled';
-  return 'not_found';
+  const summary = summarizeOutcomes(record.items.map((item) => item.status));
+  // 还有条目未结束（running / not_requested）时任务仍在进行。
+  if (summary.pending > 0) return 'running';
+  // 终态聚合统一走 contracts/state.ts，避免“只有 partial 条目却报 success”的分歧。
+  return summary.status;
 }
 
 export function toAgentJobView(record: AgentJobRecord): AgentJobView {

@@ -1,5 +1,14 @@
 # 身份匹配、持久化与统一写入交接
 
+## 2026-12-01：契约 v1.7.0 新增 `state` 记录与 `StateMarkerStore`
+
+- `STORAGE_RECORD_KINDS` 增加 `state`；`StorageService` 增加可选能力 `state`：`readMarker` / `writeMarker` / `removeMarker` / `listMarkers`。
+- 状态标记只保存 key 与记录时间：记录载荷固定为 `{}`，时间取记录自身 `updatedAt`。原因：云同步对载荷做字段白名单清洗，任意结构无法安全跨设备传输；标记语义只需要“存在性 + 时间”，多端合并按 key 进行（新增为并集，不会产生载荷冲突或冲突归档）。
+- `writeMarker` 空 key 返回 `denied`；写入走统一 `run()` 包装（取消返回 `cancelled`、异常返回 `failed`），但不生成撤销快照与历史记录（内部状态，不是用户数据）。
+- `removeMarker` 不存在时返回 `skipped`，与会话约定一致。
+- 验证：新增 `tests/modules/storage/state-markers.test.ts` 3 项通过（写入/读取/列出/删除、载荷为空、跨服务实例持久、空 key 与取消）；storage 全套 120/121（1 项既有失败：引用排序图标 `🟨`/`*` 期望未随 v0.3.144 更新，与本次无关）。
+- 集成：`app/migration-ledger.ts` 优先使用该能力承载迁移台账；未提供时退回 prefs。`app/cloud-record-model.ts` 已把 `state` 纳入同步种类并校验 key 格式 `^(applied|attempted):…`、载荷必须为空。
+
 ## 2026-10-26：0.3.80 引文断点
 
 writeCitationGraph增加可选checkpoint写入：关系和游标同一记录持久化，写轻量checkpoint_citations历史，无逐页整图undo快照；相同记录跳过写入。普通写入保留原有审计/撤销。相关存储测试与引文断点失败恢复测试通过；真实对照原关系丢失0、计数改变0、其他记录改变0。契约1.3.6，详见docs/release/0.3.80-citation-resume.md。

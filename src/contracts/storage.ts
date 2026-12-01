@@ -23,6 +23,13 @@ export const STORAGE_RECORD_KINDS = [
   'provenance',
   'history',
   /**
+   * 插件内部状态标记（v1.7.0）：迁移台账等“某个状态点是否发生过”。
+   *
+   * 只保存 key 与记录时间，不保存任意业务值：云同步会对记录载荷做字段白名单清洗，
+   * 任意结构无法安全跨设备传输。状态标记因此可以随插件数据同步。
+   */
+  'state',
+  /**
    * 已废弃：AI 关键词索引在 0.4.24 被移除（只保留 OpenAlex/EuropePMC 的作者关键词）。
    *
    * 保留这个种类只为一次性清理旧记录，插件不再写入它，界面与同步也不再读取。
@@ -311,6 +318,35 @@ export interface MetricsStore {
 }
 
 /**
+ * 内部状态标记（v1.7.0）。
+ *
+ * 用途：记录“某个一次性动作已经发生”这类极小状态（例如迁移台账的
+ * `applied:<id>` / `attempted:<id>`），替代散落在 prefs 里的布尔。
+ *
+ * 为什么不是通用的 key-value 存储：
+ * - 云同步对记录载荷做字段白名单清洗（见 app/cloud-record-model.ts），
+ *   任意结构无法安全跨设备传输；
+ * - 台账只需要“存在性 + 时间”，用记录本身的 `updatedAt` 表达即可，
+ *   多端合并时不会产生载荷冲突与冲突归档。
+ */
+export interface StateMarker {
+  key: string;
+  /** 标记写入时间（ISO 8601），来自记录本身而不是载荷。 */
+  updatedAt: string;
+}
+
+export interface StateMarkerStore {
+  /** 读取单个标记；不存在返回 not_found。 */
+  readMarker(key: string, ctx: JobContext): Promise<ProviderResult<StateMarker | null>>;
+  /** 写入/刷新标记；重复写入视为更新（刷新 updatedAt）。 */
+  writeMarker(key: string, ctx: JobContext): Promise<ProviderResult<WriteOutcome>>;
+  /** 删除标记；不存在返回 skipped。 */
+  removeMarker(key: string, ctx: JobContext): Promise<ProviderResult<WriteOutcome>>;
+  /** 列出全部标记，供台账读取。 */
+  listMarkers(ctx: JobContext): Promise<ProviderResult<StateMarker[]>>;
+}
+
+/**
  * 唯一允许写入 Zotero 的服务。
  *
  * 约束：
@@ -393,4 +429,6 @@ export interface StorageService {
   recommendationState?: RecommendationStateStore;
   /** v1.1.3 可选能力：已保存指标读取。未提供时 UI 只能显示本次抓取结果。 */
   metrics?: MetricsStore;
+  /** v1.7.0 可选能力：插件内部状态标记（迁移台账）。未提供时调用方退回 prefs。 */
+  state?: StateMarkerStore;
 }

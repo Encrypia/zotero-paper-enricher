@@ -1,5 +1,15 @@
 import type {CollectionRef,ItemRef} from '../contracts/identity.js';
-export type CstPhase='idle'|'scanning'|'running'|'paused'|'stopped'|'completed';
+import type {LifecyclePhase} from '../contracts/state.js';
+
+/**
+ * 机构下载相位（v1.7.0）：统一采用 contracts/state.ts 的生命周期词汇。
+ *
+ * 旧值对应关系：`scanning` → `running`（“读取收藏夹”由 message 说明）、
+ * `completed` → `done`；`idle`/`running`/`paused`/`stopped` 保持不变。
+ * `as const satisfies` 保证这里的每个值都属于 canonical 相位。
+ */
+export const CST_PHASES = ['idle', 'running', 'paused', 'stopped', 'done'] as const satisfies readonly LifecyclePhase[];
+export type CstPhase = (typeof CST_PHASES)[number];
 export interface CstProgress {phase:CstPhase;total:number;completed:number;saved:number;existing:number;failed:number;pending:number;currentLabel:string;provider:string;message:string}
 export interface CstAccess {
  authenticationStatus?():{verified:boolean;checkedAt:number|null;message:string};

@@ -23,6 +23,7 @@ import {
   canRetry,
   canRun,
   canScan,
+  capabilities,
   createScanState,
   reduceScan,
   type RunItemOutcome,
@@ -93,6 +94,8 @@ export interface ScanControllerOptions {
   }>;
   /** 本地期刊信息目录：命中缓存就不再查指标接口。 */
   journalCache?: { freshMetrics(journalKey: string): Promise<JournalMetric[] | null> };
+  /** 停止看门狗时限（毫秒）；测试可调小，缺省 15 秒。 */
+  cancelWatchdogMs?: number;
   /** 测试注入；缺省用内部实现。 */
   createContext?: (
     jobId: string,
@@ -282,6 +285,8 @@ export function createScanController(options: ScanControllerOptions): ScanContro
   let currentJobId: string | null = null;
   let jobCounter = 0;
   let disposed = false;
+  /** 取消看门狗：见 cancel()。 */
+  let cancelWatchdog: ReturnType<typeof setTimeout> | null = null;
   const pausedCitationDirections = new Set<CitationDirection>();
   const citationPauseNotice = '所有可用引文接口本次已停用，请隔一会再尝试抓取。已抓取的数据和断点已保存。';
   const allCitationsPaused = () => (['references','citations'] as const).filter(direction=>columnEnabled(state.fields,direction==='references'?'referenced':'citing')).every(direction=>pausedCitationDirections.has(direction));
@@ -319,6 +324,38 @@ export function createScanController(options: ScanControllerOptions): ScanContro
     },
   };
 
+  /**
+   * 停止看门狗。
+   *
+   * 取消依赖底层 await 响应 abort；只要有一处不响应（历史问题：PDF 校验、全文刷新），
+   * 相位就会永远停在 cancelling，而 cancelling 下所有按钮都禁用 → 界面死锁。
+   * 超时后恢复为 failed 并明确告知“后台可能仍会写入”，用户至少能刷新/重试。
+   */
+  const CANCEL_WATCHDOG_MS = Math.max(1, options.cancelWatchdogMs ?? 15_000);
+  const clearCancelWatchdog = (): void => {
+    if (cancelWatchdog !== null) {
+      clearTimeout(cancelWatchdog);
+      cancelWatchdog = null;
+    }
+  };
+  const armCancelWatchdog = (): void => {
+    clearCancelWatchdog();
+    if (typeof setTimeout !== 'function') return;
+    cancelWatchdog = setTimeout(() => {
+      cancelWatchdog = null;
+      if (state.phase !== 'cancelling') return;
+      logger.warn('停止任务超时，界面已恢复', { timeoutMs: CANCEL_WATCHDOG_MS, jobId: currentJobId });
+      controller?.abort();
+      currentJobId = null;
+      controller = null;
+      dispatch({
+        type: 'run_failed',
+        message: `停止超时：任务未在 ${Math.round(CANCEL_WATCHDOG_MS / 1000)} 秒内响应，界面已恢复；后台可能仍会结束并写入，请稍后刷新确认。`,
+      });
+    }, CANCEL_WATCHDOG_MS);
+    (cancelWatchdog as unknown as { unref?: () => void }).unref?.();
+  };
+
   const notify = (): void => {
     for (const listener of [...listeners]) listener(state);
   };
@@ -327,6 +364,8 @@ export function createScanController(options: ScanControllerOptions): ScanContro
     const next = reduceScan(state, action);
     if (next === state) return;
     state = next;
+    // 离开“正在停止”即视为取消流程结束，撤掉看门狗。
+    if (state.phase !== 'cancelling') clearCancelWatchdog();
     if (action.type === 'field_toggled' || action.type === 'options_reset') options.headerSelections?.writeScan(state.fields);
     notify();
   };
@@ -750,9 +789,9 @@ export function createScanController(options: ScanControllerOptions): ScanContro
   let manualPdfController:AbortController|null=null;
   return {
     async editAffiliations(item,kind){
-      if(disposed||resolvingPdf||['running','scanning','cancelling'].includes(state.phase))return{ok:false,message:'请先停止当前任务再编辑列表'};
+      if(disposed||resolvingPdf||capabilities(state).busy)return{ok:false,message:'请先停止当前任务再编辑列表'};
       if(!options.editAffiliations)return{ok:false,message:'国家与机构编辑入口不可用'};
-      const phase=state.phase,progress=state.progress,key=itemKeyOf(item);controller=new AbortController();
+      const phase=state.phase,pauseReason=state.pauseReason,progress=state.progress,key=itemKeyOf(item);controller=new AbortController();
       const ctx=makeContext(`pe-affiliation-edit-${++jobCounter}`,controller.signal);
       dispatch({type:'reference_sort_started',key,label:labelOf(item)??key,activity:kind==='country'?'国家列表':'机构列表'});
       try{
@@ -761,12 +800,12 @@ export function createScanController(options: ScanControllerOptions): ScanContro
         if(row&&value)dispatch({type:'item_updated',row:{...row,stored:{...row.stored,affiliation:value}}});
         return result;
       }catch(error){return{ok:false,message:sanitizeForUser(String(error))}}
-      finally{controller=null;dispatch({type:'reference_sort_finished',phase,progress})}
+      finally{controller=null;dispatch({type:'reference_sort_finished',phase,pauseReason,progress})}
     },
     async editJournals(item){
-   if(disposed||resolvingPdf||['running','scanning','cancelling'].includes(state.phase))return{ok:false,message:'请先停止当前任务再编辑期刊'};
+   if(disposed||resolvingPdf||capabilities(state).busy)return{ok:false,message:'请先停止当前任务再编辑期刊'};
    if(!options.editJournals)return{ok:false,message:'期刊编辑入口不可用'};
-   const phase=state.phase,progress=state.progress,key=itemKeyOf(item),row=state.rows.find(value=>itemKeyOf(value.item)===key);
+   const phase=state.phase,pauseReason=state.pauseReason,progress=state.progress,key=itemKeyOf(item),row=state.rows.find(value=>itemKeyOf(value.item)===key);
    controller=new AbortController();
    const ctx=makeContext(`pe-journal-edit-${++jobCounter}`,controller.signal);
    dispatch({type:'reference_sort_started',key,label:labelOf(item)??key,activity:'期刊列表'});
@@ -774,12 +813,12 @@ export function createScanController(options: ScanControllerOptions): ScanContro
     const result=await options.editJournals(item,row?.identity?.value??null,ctx);
     return result;
    }catch(error){return{ok:false,message:sanitizeForUser(String(error))}}
-   finally{controller=null;dispatch({type:'reference_sort_finished',phase,progress})}
+   finally{controller=null;dispatch({type:'reference_sort_finished',phase,pauseReason,progress})}
    },
    async sortReferences(item,direction='references',sorting=false){
-      if(disposed||resolvingPdf||['running','scanning','cancelling'].includes(state.phase))return{ok:false,message:'请先停止当前任务再排序'};
+      if(disposed||resolvingPdf||capabilities(state).busy)return{ok:false,message:'请先停止当前任务再排序'};
       if(!options.sortReferences)return{ok:false,message:'手动排序入口不可用'};
-      const phase=state.phase,progress=state.progress,key=itemKeyOf(item);
+      const phase=state.phase,pauseReason=state.pauseReason,progress=state.progress,key=itemKeyOf(item);
       controller=new AbortController();const ctx=makeContext(`pe-manual-reference-order-${++jobCounter}`,controller.signal);
       dispatch({type:'reference_sort_started',key,label:labelOf(item)??key,...(direction==='citations'?{activity:'被引文献列表'}:{})});
       try{
@@ -791,10 +830,10 @@ export function createScanController(options: ScanControllerOptions): ScanContro
         }
         return result;
       }catch(error){return{ok:false,message:sanitizeForUser(String(error))}}
-      finally{controller=null;dispatch({type:'reference_sort_finished',phase,progress})}
+      finally{controller=null;dispatch({type:'reference_sort_finished',phase,pauseReason,progress})}
     },
     async resolvePdfIssue(item){
-      if(disposed||resolvingPdf||['running','scanning','cancelling'].includes(state.phase))return {ok:false,message:'请先停止当前任务再处理全文异常'};
+      if(disposed||resolvingPdf||capabilities(state).busy)return {ok:false,message:'请先停止当前任务再处理全文异常'};
       if(!options.resolvePdfIssue)return {ok:false,message:'PDF 拆分入口不可用'};
       resolvingPdf=true;
       try {
@@ -817,7 +856,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
       dispatch({type:'item_updated',row:{...row,localFulltext:facts.hasFulltext,localFulltextPages:facts.fulltextPages??null,fieldMessages:{...row.fieldMessages,fulltext:message}}});
     },
     async importLocalPdf(item){
-      if(disposed||resolvingPdf||['running','scanning','cancelling'].includes(state.phase))return {ok:false,message:'请先结束当前任务再导入 PDF'};
+      if(disposed||resolvingPdf||capabilities(state).busy)return {ok:false,message:'请先结束当前任务再导入 PDF'};
       if(!options.importLocalPdf)return {ok:false,message:'PDF 导入入口不可用'};
       resolvingPdf=true;
       const operation=new AbortController();manualPdfController=operation;
@@ -900,7 +939,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
     },
     async refreshLocal() {
       if (disposed) return state;
-      if (state.phase === 'scanning' || state.phase === 'running' || state.phase === 'cancelling') return state;
+      if (capabilities(state).busy) return state;
       jobCounter += 1;
       currentJobId = `pe-ui-local-${jobCounter}`;
       const localController = new AbortController();
@@ -1289,12 +1328,13 @@ export function createScanController(options: ScanControllerOptions): ScanContro
       return run();
     },
     cancel() {
-      if (state.phase !== 'scanning' && state.phase !== 'running') return;
+      if (!capabilities(state).canCancel) return;
       // 先中断（在途 HTTP 会被 cancellerReceiver 真正取消），再切状态，
       // 这样「补全中…」立刻消失、进度数字不再变化，用户马上看到「正在停止…」。
       controller?.abort();
       dispatch({ type: 'cancelling' });
       dispatch({ type: 'fields_active', fields: [] });
+      armCancelWatchdog();
     },
     async retry() {
       if (disposed || !canRetry(state) || !state.summary) return state;
@@ -1380,6 +1420,7 @@ export function createScanController(options: ScanControllerOptions): ScanContro
     },
     dispose() {
       disposed = true;
+      clearCancelWatchdog();
       controller?.abort();
       manualPdfController?.abort();
       listeners.clear();

@@ -1,5 +1,5 @@
 import type { AgentEnrichmentField, WorkIdentity } from '../../contracts/index.js';
-import { shouldWriteAbstract, createProviderError, CONTRACTS_VERSION } from '../../contracts/index.js';
+import { deriveOutcome, shouldWriteAbstract, createProviderError, CONTRACTS_VERSION } from '../../contracts/index.js';
 import { mergeJournalMetrics } from '../../contracts/journal-cache.js';
 import type { JobContext } from '../../contracts/jobs.js';
 import type { JobLogger } from '../../contracts/logging.js';
@@ -25,19 +25,6 @@ export interface AgentEnrichmentPortOptions {
 }
 
 const SUPPORTED_FIELDS: readonly AgentEnrichmentField[] = ['abstract', 'fulltext', 'metrics'];
-
-function combine(statuses: readonly OutcomeStatus[]): OutcomeStatus {
-  if (!statuses.length) return 'not_requested';
-  if (statuses.includes('failed')) {
-    return statuses.some((status) => status === 'success' || status === 'partial') ? 'partial' : 'failed';
-  }
-  if (statuses.includes('partial')) return 'partial';
-  if (statuses.includes('success')) return 'success';
-  if (statuses.includes('cancelled')) return 'cancelled';
-  if (statuses.includes('not_found')) return 'not_found';
-  if (statuses.includes('running')) return 'running';
-  return statuses[0] as OutcomeStatus;
-}
 
 /**
  * 补缺端口：唯一策略 `fill_missing`。
@@ -254,7 +241,7 @@ export function createAgentEnrichmentPort(options: AgentEnrichmentPortOptions): 
       }
 
       return {
-        status: combine(statuses),
+        status: deriveOutcome(statuses),
         provider,
         errors,
         note: notes.length ? notes.join('；') : null,

@@ -2,6 +2,24 @@ export { isAborted, sleepWithSignal, TaskCancelledError, throwIfAborted } from '
 export { createServiceContainer, ServiceRegistrationError, type MutableServiceContainer } from './container.js';
 export { createEventBus, type EventBus, type EventHandler, type EventName } from './events.js';
 export { failureFrom, ProviderFailureError } from './failure.js';
+export {
+  createStateMachine,
+  IllegalTransitionError,
+  toMermaid,
+  validateMachineDefinition,
+  type MachineDefinition,
+  type MachineOptions,
+  type StateMachine,
+  type TransitionInfo,
+} from './fsm.js';
+export {
+  createExclusiveTask,
+  EXCLUSIVE_MODES,
+  ExclusiveBusyError,
+  type ExclusiveMode,
+  type ExclusiveTask,
+  type ExclusiveTaskOptions,
+} from './exclusive.js';
 export { createLogger, createMemorySink, type LoggerOptions, type MemorySink } from './logger.js';
 export {
   ModuleLifecycleError,

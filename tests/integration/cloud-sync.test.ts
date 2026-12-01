@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createCloudSync, type SyncLocalData } from '../../src/app/cloud-sync.js';
+import { createCloudSync, SYNC_LIFECYCLE, type SyncLocalData } from '../../src/app/cloud-sync.js';
+import { LIFECYCLE_PHASES } from '../../src/contracts/state.js';
 import { createMemoryPrefAccess } from '../../src/app/adapters/prefs.js';
 import { encodeSyncDocument, mergeSync, parseSyncDocument, stable, type SyncSnapshot } from '../../src/app/cloud-sync-model.js';
 import type { CloudTransport, CloudResponse } from '../../src/app/adapters/cloud-webdav.js';
@@ -139,4 +140,43 @@ test('恢复前备份不被后续无变化同步覆盖；恢复失败不提交�
   const prefs = createMemoryPrefAccess();
   const failed = createCloudSync({ prefs, connect: async () => dav, local: { async capture() { return { 'ui:batchSize': 5 }; }, async apply() { throw new Error('test-only-write-failure'); } } });
   assert.equal((await failed.sync()).kind, 'error'); assert.equal(prefs.get('cloudSync.checkpoint'), null); assert.ok(prefs.get('cloudSync.backup'));
+});
+test('SyncStatus 的 phase/outcome/reason 由 kind 派生，词汇与 contracts/state.ts 一致', async () => {
+  for (const [kind, lifecycle] of Object.entries(SYNC_LIFECYCLE)) {
+    assert.ok((LIFECYCLE_PHASES as readonly string[]).includes(lifecycle.phase), `${kind} 的 phase 必须是 canonical 相位`);
+  }
+
+  const dav = new Dav(), pc = computer(dav), sync = pc.make();
+  await sync.sync(true);
+  const ok = sync.status();
+  assert.equal(ok.kind, 'ok');
+  assert.equal(ok.phase, 'done');
+  assert.equal(ok.outcome, 'success');
+  assert.equal(ok.reason, null);
+  assert.equal(ok.canResume, false);
+
+  sync.setEnabled(false);
+  await sync.sync();
+  const disabled = sync.status();
+  assert.equal(disabled.kind, 'disabled');
+  assert.equal(disabled.phase, 'idle');
+  assert.equal(disabled.outcome, 'not_requested');
+  assert.equal(disabled.canResume, false);
+
+  // 冲突是“可继续的暂停”，不是失败；空云端与失败分别映射到 done / stopped。
+  assert.equal(SYNC_LIFECYCLE.conflict.phase, 'paused');
+  assert.equal(SYNC_LIFECYCLE.conflict.reason, 'conflict');
+  assert.equal(SYNC_LIFECYCLE.empty.phase, 'done');
+  assert.equal(SYNC_LIFECYCLE.error.phase, 'stopped');
+
+  // 失败后的状态：phase stopped + outcome failed，且不提供继续入口。
+  const dav2 = new Dav(), pc2 = computer(dav2), sync2 = pc2.make();
+  await sync2.sync(true);
+  dav2.files.clear();
+  await sync2.sync(true);
+  const failed = sync2.status();
+  assert.equal(failed.kind, 'error');
+  assert.equal(failed.phase, 'stopped');
+  assert.equal(failed.outcome, 'failed');
+  assert.equal(failed.canResume, false);
 });

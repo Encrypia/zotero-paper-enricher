@@ -58,6 +58,30 @@ test('已经排队的相同请求不会再排第二次', async () => {
   assert.equal(queue.pending(), 0);
 });
 
+test('onSettled 抛错不会中断队列，后续任务仍会弹窗', async () => {
+  const asked: string[] = [];
+  const queue = createPdfConfirmationQueue({
+    ask: async (issue) => {
+      asked.push(String(issue.itemTitle));
+      return 'unknown';
+    },
+    createContext: (id: string) => createMockJobContext({ jobId: id }),
+    onSettled: () => {
+      throw new Error('observer boom');
+    },
+  });
+  const task = (id: string): PdfConfirmationTask => ({
+    id,
+    item: fixtureItemRef(),
+    issue: issueOf(id),
+    apply: async () => ({ ok: true, message: '' }),
+  });
+  queue.enqueue(task('a'));
+  queue.enqueue(task('b'));
+  await queue.idle();
+  assert.deepEqual(asked, ['a', 'b'], '观察者异常被隔离，第二条仍然处理');
+});
+
 test('补全遇到待确认 PDF 只入队就返回，用户选择后由队列完成拆分', async () => {
   const mock = createMockServices();
   const ctx = createMockJobContext();

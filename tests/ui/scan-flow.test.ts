@@ -26,7 +26,7 @@ interface Harness {
   counters: { writeAbstract: number; writeCitationGraph: number; writeMetrics: number };
 }
 
-function setup(): Harness {
+function setup(controllerOptions: { cancelWatchdogMs?: number } = {}): Harness {
   const mock = createMockServices({
     identity: {
       resolve: async (ref: ItemRef, _ctx: JobContext) =>
@@ -65,6 +65,7 @@ function setup(): Harness {
 
   let latestContext: MockJobContext | null = null;
   const controller = createScanController({
+    ...controllerOptions,
     services: mock.services,
     label: (item) => `文献 ${item.itemKey}`,
     now: () => '2026-01-02T03:04:05.000Z',
@@ -88,7 +89,9 @@ describe('补全窗口：范围 → 扫描 → 预览 → 执行', () => {
 
     await controller.scan();
     const preview = controller.state;
-    assert.equal(preview.phase, 'preview');
+    // v1.7.0：预览并入 paused + awaiting_confirmation。
+    assert.equal(preview.phase, 'paused');
+    assert.equal(preview.pauseReason, 'awaiting_confirmation');
     assert.equal(preview.rows.length, 3);
     assert.equal(counters.writeAbstract, 0, '扫描阶段不得写入');
     assert.equal(counters.writeCitationGraph, 0);
@@ -176,7 +179,8 @@ describe('补全窗口：范围 → 扫描 → 预览 → 执行', () => {
 
     await controller.refreshLocal();
     const local = controller.state;
-    assert.equal(local.phase, 'preview');
+    assert.equal(local.phase, 'paused');
+    assert.equal(local.pauseReason, 'awaiting_confirmation');
     assert.equal(local.rows.length, 3);
     assert.equal(mock.recorder.countOf('abstract', 'findAbstract'), 0, '载入本地状态不得联网');
     assert.equal(mock.recorder.countOf('fulltext', 'findFulltext'), 0);
@@ -193,7 +197,7 @@ describe('补全窗口：范围 → 扫描 → 预览 → 执行', () => {
   it('修改字段会作废预览，避免新旧配置混用', async () => {
     const { controller } = setup();
     await controller.scan();
-    assert.equal(controller.state.phase, 'preview');
+    assert.equal(controller.state.phase, 'paused');
     controller.toggleField('metrics', false);
     assert.equal(controller.state.phase, 'idle');
     assert.equal(controller.state.rows.length, 3, '改变处理字段保留文献列表');
@@ -266,7 +270,7 @@ describe('补全窗口：取消与重试', () => {
     };
 
     await controller.scan();
-    assert.equal(controller.state.phase, 'preview');
+    assert.equal(controller.state.phase, 'paused');
     await controller.run();
 
     const cancelled = controller.state;
@@ -311,11 +315,30 @@ describe('补全窗口：取消与重试', () => {
     });
     controller.setScope({ mode: 'selected_items', items, collection: null });
     await controller.scan();
-    assert.equal(controller.state.phase, 'idle');
+    // 取消扫描是终态 cancelled，不再回到 idle（idle 只表示“尚未开始/已作废”）。
+    assert.equal(controller.state.phase, 'cancelled');
     assert.equal(controller.state.rows.length, 0);
     assert.equal(mock.recorder.countOf('abstract', 'findAbstract'), 2, 'K3 不应被扫描');
     assert.equal(mock.recorder.countOf('fulltext', 'findFulltext'), 0, '补全不查询全文来源');
     assert.equal(mock.recorder.countOf('storage', 'writeAbstract'), 0);
+  });
+
+  it('停止超时后界面恢复，不再永久停在“正在停止…”', async () => {
+    const { controller, mock } = setup({ cancelWatchdogMs: 20 });
+    // 模拟不响应 abort 的服务：fillGaps 会一直等它。
+    mock.services.identity.resolve = () => new Promise<never>(() => undefined);
+    const pending = controller.fillGaps();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(controller.state.phase, 'running');
+
+    controller.cancel();
+    assert.equal(controller.state.phase, 'cancelling');
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.equal(controller.state.phase, 'failed');
+    assert.match(controller.state.messages.at(-1)?.text ?? '', /停止超时/);
+
+    controller.dispose();
+    void pending;
   });
 });
 

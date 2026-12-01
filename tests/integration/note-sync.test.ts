@@ -23,7 +23,7 @@ function fixture() {
     zotero, backend, enabled: () => true, now: () => '2026-11-10T01:00:00.000Z',
     state: { read: async key => store.get(key) ?? null, write: async (key, value) => { store.set(key, value); } },
   });
-  return { zotero, backend, sync };
+  return { zotero, backend, sync, store };
 }
 
 test('推送：条目记录写进该条目的唯一笔记，无归属记录进库级笔记', async () => {
@@ -260,4 +260,61 @@ test('引文 DOI 列表在笔记里压缩为换行字符串，还原后与原数
   await createNoteSync({ zotero, backend: fresh, enabled: () => true }).pull();
   const restored = await fresh.getRecord('citations', 'doi:10.1000/xyz|citations');
   assert.deepEqual((restored!.payload as { doiList: Array<string | null> }).doiList, doiList, '还原后 null 也要保留');
+});
+
+test('拉取中途失败不推进版本戳：下次仍会重试同一批笔记', async () => {
+  const f = fixture();
+  await f.backend.putRecord(record('affiliation', '1/K1', { affiliation: { institutions: [{ institutionName: 'Tsinghua' }], countries: [], manualEdited: false } }));
+  await f.sync.pushAll();
+
+  // 换一台空机器：第一次 putRecord 失败（模拟磁盘/存储异常）。
+  const fresh = createMemoryStorageBackend();
+  let failNext = true;
+  const originalPut = fresh.putRecord.bind(fresh);
+  fresh.putRecord = async (envelope) => {
+    if (failNext) {
+      failNext = false;
+      throw new Error('storage unavailable');
+    }
+    return originalPut(envelope);
+  };
+  const restore = createNoteSync({
+    zotero: f.zotero,
+    backend: fresh,
+    enabled: () => true,
+    now: () => '2026-11-10T03:00:00.000Z',
+    state: { read: async key => f.store.get(key) ?? null, write: async (key, value) => { f.store.set(key, value); } },
+  });
+
+  await assert.rejects(restore.pull(), /storage unavailable/);
+  assert.equal(f.store.get('pullStamps'), undefined, '失败时不得推进版本戳（否则该批笔记会被永久跳过）');
+
+  const retried = await restore.pull();
+  assert.equal(retried.applied, 1, '第二次仍会处理同一批笔记');
+  assert.ok(f.store.get('pullStamps'), '应用成功后才写入版本戳');
+});
+
+test('增量推送找不到宿主时回落全量，不静默丢更新', async () => {
+  const f = fixture();
+  await f.backend.putRecord(record('affiliation', '1/K1', { affiliation: { institutions: [], countries: [], manualEdited: false } }));
+  await f.sync.pushAll();
+
+  // 无归属记录（条目不在库）会让增量推送无法定位宿主 → 应回落全量。
+  await f.backend.putRecord(record('affiliation', '1/NOSUCH', { affiliation: { institutions: [], countries: [], manualEdited: false } }));
+  (f.sync as unknown as { schedule(delayMs?: number, touched?: { kind: string; key: string }): void })
+    .schedule(0, { kind: 'affiliation', key: '1/NOSUCH' });
+
+  const stats = await f.sync.push();
+  assert.ok(stats.records >= 2, '回落全量后处理了全部记录');
+  assert.equal(stats.skippedOrphans, 1, '无归属记录按全量规则跳过');
+  const k1 = await f.zotero.Items!.getByLibraryAndKeyAsync(1, 'K1') as import('../../src/app/runtime.js').RuntimeItem;
+  assert.equal((k1.getNotes?.() ?? []).length, 1, '全量重建后条目笔记仍在');
+});
+
+test('status 暴露 canonical 相位与待推送数量', async () => {
+  const f = fixture();
+  assert.deepEqual(f.sync.status(), { phase: 'idle', pendingRerun: false, dirty: 0 });
+  (f.sync as unknown as { schedule(delayMs?: number, touched?: { kind: string; key: string }): void })
+    .schedule(60_000, { kind: 'affiliation', key: '1/K1' });
+  assert.deepEqual(f.sync.status(), { phase: 'idle', pendingRerun: false, dirty: 1 });
 });

@@ -118,7 +118,7 @@ export function createCstBatch(options) {
                 emit({ completed: job.index, pending: job.items.length - job.index, saved: job.saved, existing: job.existing, failed: job.failed });
             }
             if (!signal.aborted && token === epoch)
-                emit({ phase: 'completed', message: `完成：保存 ${job.saved} 篇，已有 ${job.existing} 篇，未获取 ${job.failed} 篇` });
+                emit({ phase: 'done', message: `完成：保存 ${job.saved} 篇，已有 ${job.existing} 篇，未获取 ${job.failed} 篇` });
         }
         catch {
             if (!signal.aborted && token === epoch) {
@@ -147,7 +147,7 @@ export function createCstBatch(options) {
         await run();
     };
     const startCollection = async (collection) => { if (active)
-        throw Error('机构下载正在运行'); emit({ phase: 'scanning', message: '正在读取收藏夹' }); try {
+        throw Error('机构下载正在运行'); emit({ phase: 'running', message: '正在读取收藏夹' }); try {
         await startItems(await options.list(collection));
     }
     catch (e) {

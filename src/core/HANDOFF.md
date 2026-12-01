@@ -60,3 +60,71 @@
 
 暂无；公共文件不得由业务模块自行修改。业务模块需要的契约补充请写在本模块 HANDOFF 的“接口变更请求”，由本任务集中修订并提升 `CONTRACTS_VERSION`。
 
+## 隐式状态机治理（P0/P2，2026-12-01）
+
+背景与全景见 [docs/implicit-state-machines-review.md](../../docs/implicit-state-machines-review.md)。本次只做“新增词汇 + 收敛派生 + 修正核心状态语义”，未迁移 UI/云同步/笔记镜像。
+
+### 新增导出（纯新增，不破坏既有签名）
+
+- `src/contracts/state.ts`：
+  - `STOP_REASONS` / `StopReason` / `isStopReason()`：停止原因枚举（用户取消、进程重启、限流、拒绝访问、无材料、冲突、看门狗、网络、未知）。
+  - `canResumeFrom(reason)`：**唯一**的“能否继续”判断，供 UI 不再各自推断。
+  - `MachineSnapshot` / `createMachineSnapshot()`：可序列化的状态机快照（含 `canResume`）。
+  - `deriveOutcome(statuses)` / `summarizeOutcomes(statuses)` / `OutcomeSummary`：多结果聚合的唯一实现，取代分散的 `combine()` 等。
+- `src/core/fsm.ts`：`createStateMachine()`、`validateMachineDefinition()`、`toMermaid()`、`IllegalTransitionError`、`MachineDefinition`/`MachineOptions`/`StateMachine`/`TransitionInfo`。转移表是数据；`strict` 下非法转移抛错，生产下记录并保持原状态。
+- `AppEvents['state:transition']`：`{ machine, from, to, event, at }`，供调试面板/日志形成状态时间线。
+- `ModulePhase` / `ModuleEvent`、`ModuleRegistry.phase(id)`：可查询单个模块当前相位（未注册返回 `null`）。
+- `src/core/exclusive.ts`：`createExclusiveTask()`（`share` 共享进行中的 Promise / `reject` 拒绝新请求 / `coalesce` 立即返回占位值并通知补跑）、`EXCLUSIVE_MODES`、`ExclusiveBusyError`。用于统一各模块私有的“同一时刻只跑一个”，并让 busy 语义显式化。
+
+### 行为变更（集成方需注意）
+
+| 位置 | 变更 | 原因 |
+| --- | --- | --- |
+| `core/queue.ts` | 已完成/已取消/已跳过的幂等键**可以再次提交**；只有 `queued`/`running` 阻止重复入队 | 旧实现除 `failed` 外永久拒绝，长会话里同一篇文献无法重新补全，与注释“未完成期间不得重复入队”不符 |
+| `core/queue.ts` | `job:finished` 的 `skipped` 由 `failed` 改为 `not_requested` | “限流跳过”不是失败；旧实现让事件订阅方把跳过显示成错误，且与 `stats().skipped` 矛盾 |
+| `core/registry.ts` | `state().stopped` 改为**当前**相位视图（不再累计历史）；新增 `phase()`；重复 `startAll` 只补齐未启动模块；`stopAll` 即使某模块抛错也会清理启动顺序 | 旧实现无法回答“模块现在是否在运行”，`stopped` 只增不减 |
+| `agent/jobs.ts` | `jobStatusFor()` 终态聚合改用 `deriveOutcome()`：空条目 → `not_requested`（原 `not_found`）；仅 `partial` 条目 → `partial`（原 `success`） | 与契约 `partial` 语义对齐；`not_found` 表示“来源没有”，不表示“任务没有条目” |
+| `agent/jobs.ts` | `progressFor()` 改用 `summarizeOutcomes()`，计数口径保持不变（`cancelled` 仍并入 `skipped`，因 `JobProgress` 无该字段） | 去重实现，不改变可观察计数 |
+| `app/agent/enrichment.ts` | 删除本地 `combine()`，改用 `deriveOutcome()` | 语义完全等价，消除重复实现 |
+
+### 验证结果（本机，Node v24.22.1 / TypeScript 7.0.2）
+
+| 命令 | 结果 |
+| --- | --- |
+| `npm run typecheck` | 通过（exit 0） |
+| `npm run test:core` | 112 tests / 111 pass / 1 fail |
+| `node --test "dist-test/tests/agent/*.test.js"` | 163 / 163 pass |
+| `node --test "dist-test/tests/ui/job-events.test.js"` | 3 / 3 pass |
+| `node --test "dist-test/tests/integration/*.test.js"` | 486 tests / 481 pass / 5 fail |
+| `node --test "dist-test/tests/ui/*.test.js"` | 275 tests / 273 pass / 2 fail |
+
+既有失败（**与本次改动无关，已用 `git stash` 基线复跑确认**）：
+
+- `tests/core/contracts-v120.test.ts`：默认权限期望只有 `read`+`fill_missing`，实际含 `write_collection`（契约与实现不一致，待 01 决定改哪边）。
+- `tests/integration/{agent-material,automatic-pdf-policy,scenarios}.test.ts`：5 项 PDF 文本抽取/出版社停用策略/CST 交接断言失败（环境与夹具相关）。
+- `tests/ui/xhtml-scripts.test.ts`：`pdf-identity.xhtml`、`reference-order.xhtml` 的 `<script>` 位置断言失败。
+
+### 已知限制与待集成事项
+
+- `contracts/state.ts` 与 `core/fsm.ts` 已被 `agent/jobs.ts`、`app/agent/enrichment.ts`、`core/registry.ts` 使用；UI 的补全/AI/推荐相位已迁移（见 `src/ui/HANDOFF.md`）；云同步的 `SyncStatus` 枚举与笔记镜像的相位尚未统一到 `contracts/state.ts`。
+- `core/exclusive.ts` 已在 `app/cloud-sync.ts`（share）与 `app/note-sync.ts`（coalesce）落地；`cst-batch`（全局忙锁）与 `pdf-confirmation-queue`（串行队列）语义不同，未迁移（原因见 `src/app/HANDOFF.md`）。
+- 一次性迁移已收敛为台账：优先用 storage 的 `state` 标记记录（v1.7.0 契约，[src/app/migration-ledger.ts](../app/migration-ledger.ts)），未提供该能力时退回 prefs JSON；失败可查可重试，记录随插件数据跨设备同步。
+- 契约 v1.7.0（2026-12-01，纯新增）：`STORAGE_RECORD_KINDS` 增加 `state`；`StorageService.state?: StateMarkerStore`（`readMarker`/`writeMarker`/`removeMarker`/`listMarkers`）。状态标记载荷固定为空对象、时间在记录 `updatedAt`，云同步按 key 三路合并（多端新增为并集）。`CONTRACTS_VERSION` 同步为 `1.7.0`，`docs/ARCHITECTURE.md` 的数据边界不变。
+- 同版本新增流程相位词汇（`contracts/state.ts`）：`LIFECYCLE_PHASES`/`LifecyclePhase`、`isActivePhase()`、`isTerminalPhase()`、`phaseForOutcome()`、`LifecycleSnapshot`。云同步与机构下载已并入；云同步保留兼容字段 `kind`，由导出的 `SYNC_LIFECYCLE` 映射派生 phase/outcome/reason，机构下载 `CstPhase` 直接采用 canonical 值。
+- 本次为**纯新增契约文件**，未提升 `CONTRACTS_VERSION`；若要求版本化，请 01 决定是否记为 v1.3.0 增补。
+
+### 单飞原语与云同步落地（P3 增量，2026-12-01）
+
+- 新增 `tests/core/exclusive.test.ts`：覆盖 share 共享同一 Promise、reject 立即失败与自定义错误、coalesce 占位返回 + `onCoalesce` 通知、执行失败释放 busy、`idle()` 等待结束、coalesce 缺少占位值的编程错误。
+- `app/cloud-sync.ts` 私有 `running` 与手工单飞删除，改为 `createExclusiveTask<SyncStatus>({ mode: 'share' })`；`stop()` 用 `idle()`。
+- `app/note-sync.ts` 的 `pushing/pushAgain` 改为 `createExclusiveTask<NotePushStats>({ mode: 'coalesce' })`，`pushAgain` 仅保留为调用方补跑策略。
+- 验证：core **117/118**（新增 6 项，1 项既有失败）、`tests/integration/cloud-*.test.js` **72/72**、`note-sync*.test` + `pdf-confirmation-queue.test` **21/21**、integration 482/487、ui 286/288、agent 163/163 均为既有失败之外的通过。
+
+### 状态机文档与漂移校验（P6，2026-12-01）
+
+- `src/core/registry.ts` 导出 `MODULE_MACHINE`（模块生命周期转移表）、`src/ui/scan-state.ts` 导出 `ACTION_PHASES`（补全窗口动作-相位守卫表）、`src/core/exclusive.ts` 导出 `EXCLUSIVE_MODES`，供文档生成与外部校验读取。
+- 新增 `tests/core/state-docs.test.ts`：从上述数据与 `contracts/state.ts`、`contracts/status.ts` 生成 [docs/state-machines.md](../../docs/state-machines.md)，包含词表、模块生命周期 mermaid 图与转移表、补全窗口守卫矩阵、单飞语义。
+- 普通测试会比对文档内容：**源码改了而文档没更新就失败**，避免“文档说的和代码走的不是一回事”。更新命令：`$env:UPDATE_STATE_DOCS=1; node --test "dist-test/tests/core/state-docs.test.js"`。
+- 第 6 节“迁移现状”是人工维护段落，不参与漂移校验。
+- 验证：core **118/119**（新增 1 项，1 项既有失败）、ui 286/288、integration 482/487、agent 163/163。
+

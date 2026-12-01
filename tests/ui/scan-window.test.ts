@@ -54,7 +54,7 @@ function setup(options: {
   controller.setScope({ mode: 'selected_items', items, collection: null });
 
   const doc = new FakeDocument();
-  for (const id of ['config-status', 'progress', 'rows', 'btn-fill', 'btn-cancel', 'btn-reset-options', 'progress-log']) {
+  for (const id of ['config-status', 'progress', 'rows', 'btn-fill', 'btn-cancel', 'btn-retry', 'btn-reset-options', 'progress-log']) {
     doc.addElement(id);
   }
   for (const field of SCAN_FIELDS) doc.addElement(`field-${field}`, 'input');
@@ -873,4 +873,22 @@ it('被引、文献、国家、机构格打开专用列表，不展开通用详�
  const opened:string[]=[];const {doc,controller,dispose}=setup({controller:{sortReferences:async(_item,_ctx,direction)=>{opened.push(direction??'references');return{ok:false,message:'closed'}},editAffiliations:async(_item,kind)=>{opened.push(kind);return{ok:false,message:'closed'}}}});await controller.refreshLocal();
  for(const index of [5,6,9,10]){const row=node(doc,'rows').children[0]!;assert.equal(row.children[index]!.getAttribute('role'),'button');row.children[index]!.fire('click');for(let n=0;n<20&&controller.state.phase==='scanning';n++)await new Promise(r=>setTimeout(r,0));assert.notEqual(node(doc,'rows').children[0]!.getAttribute('data-expanded'),'true')}
  assert.deepEqual(opened,['citations','references','country','institution']);dispose();
+});
+
+it('有失败项时“重试未完成”可用，点击调用 retry；无失败项时保持禁用',async()=>{
+ const {doc,controller,dispose,mock}=setup();
+ const retryButton=node(doc,'btn-retry');
+ assert.equal(retryButton.disabled,true,'刚打开窗口时没有可重试项');
+ mock.services.abstract.findAbstract=async()=>{throw new Error('来源不可用')};
+ await controller.refreshLocal();
+ await controller.fillGaps();
+ assert.equal(controller.state.summary?.failed,1,'制造一条失败项');
+ assert.equal(retryButton.disabled,false,'有失败项时重试按钮可用');
+ let called=0;
+ const original=controller.retry.bind(controller);
+ controller.retry=()=>{called+=1;return original();};
+ retryButton.fire('click');
+ for(let n=0;n<20&&called===0;n++)await new Promise(r=>setTimeout(r,0));
+ assert.equal(called,1,'点击按钮调用控制器 retry');
+ dispose();
 });

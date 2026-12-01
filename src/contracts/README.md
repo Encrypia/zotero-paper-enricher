@@ -1,6 +1,10 @@
 # 公共契约 v1.1（已冻结）
 
-版本：`1.4.0`，见 [version.ts](version.ts) 的 `CONTRACTS_VERSION`。
+版本：`1.7.0`，见 [version.ts](version.ts) 的 `CONTRACTS_VERSION`。
+
+1.7.0（纯新增）：`STORAGE_RECORD_KINDS` 增加 `state`；`StorageService` 增加可选能力 `state`（`StateMarkerStore`：`readMarker`/`writeMarker`/`removeMarker`/`listMarkers`）。
+状态标记只保存 key 与记录时间（载荷固定为空对象，时间在记录 `updatedAt`），用于迁移台账等“某个状态点是否发生过”，并随插件数据跨设备同步：每条迁移独立成 key，多端新增是并集，不会互相覆盖。旧记录无需迁移；未提供该能力时调用方退回 prefs 台账。
+同版本还新增流程相位词汇：`LIFECYCLE_PHASES`/`LifecyclePhase`（idle/running/pausing/paused/stopping/stopped/done）、`isActivePhase()`、`isTerminalPhase()`、`phaseForOutcome()`、`LifecycleSnapshot`。云同步的 `SyncStatus` 仍保留兼容字段 `kind`，但 `phase`/`outcome`/`reason`/`canResume` 由 `SYNC_LIFECYCLE` 派生；机构下载 `CstPhase` 直接采用该词汇（旧 `scanning`→`running`、`completed`→`done`）。`StopReason` 增加 `awaiting_confirmation`（等用户确认，可继续），用于 AI 窗口 `ready` 这类展示子态。AI/推荐窗口保留自身展示相位，通过 `AI_PHASE_LIFECYCLE`/`RECOMMEND_PHASE_LIFECYCLE` 与 `aiLifecycleSnapshot()`/`recommendLifecycleSnapshot()` 派生 canonical 视图。
 
 1.4.0（破坏性）：移除 AI 关键词索引与词库，关键词只保留作者关键词（OpenAlex / EuropePMC，写成 `pe/kw:` 标签）。
 删除 `contracts/keywords.ts`（`KeywordIndex`/`KeywordTerm`/`KeywordQuery`/`EmbeddingProvider`）、

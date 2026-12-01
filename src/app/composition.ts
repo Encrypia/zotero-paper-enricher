@@ -4,6 +4,7 @@ import {createManualJournalList} from './adapters/manual-journal-list.js';
 import {createPdfMismatchHandler,createPdfIdentityWorkflow} from './adapters/pdf-identity.js';
 import {createPdfIdentityPrompt} from './adapters/pdf-identity-dialog.js';
 import {createPdfConfirmationQueue} from './pdf-confirmation-queue.js';
+import { createMigrationLedger, createPrefLedgerStore, createStorageLedgerStore, type MigrationLedger } from './migration-ledger.js';
 import {createPdfIssueStore} from './adapters/pdf-issues.js';
 import {createPdfVerificationRecorder,createPdfVerificationLookup,readPdfVerified,readPreferredPdf} from './adapters/pdf-verification.js';
 import {createPdfReferenceLayoutSource} from './adapters/pdf-reference-layout.js';
@@ -147,6 +148,8 @@ export interface PaperEnricherApp {
   readonly journalCatalog: ReturnType<typeof createJournalCatalog>;
   readonly container: MutableServiceContainer;
   readonly registry: ReturnType<typeof createModuleRegistry>;
+  /** 一次性迁移台账（诊断用）：哪些启动迁移已完成、哪些试过但失败。 */
+  readonly migrations: MigrationLedger;
   readonly events: EventBus<AppEvents>;
   readonly queue: JobQueue;
   readonly logger: JobLogger;
@@ -464,6 +467,40 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
     recommendationState: createPrefsRecommendationStateStore(prefs),
     metrics: createBackendMetricsStore(backend),
   });
+
+  /**
+   * 一次性迁移台账：统一记录“哪些启动迁移做过 / 试过”，替代散落的 prefs 布尔。
+   *
+   * 存储优先级（v1.7.0）：
+   * - storage 提供 `state` 标记时用它 —— 记录随插件数据跨设备同步；
+   * - 否则退回 prefs 单条 JSON（旧版本兼容 / 降级路径）。
+   *
+   * 兼容策略：旧 prefs 键继续写（降级回旧版本时不会重复执行），读取时旧键优先；
+   * 旧键为 true 时把该迁移采纳进台账，避免升级后重跑一次全量迁移。
+   */
+  const migrations = createMigrationLedger({
+    store: storage.state
+      ? createStorageLedgerStore({
+          state: storage.state,
+          createContext: () => createJobContextFrom('migration-ledger', new AbortController().signal),
+        })
+      : createPrefLedgerStore(prefs),
+    now,
+  });
+  const runMigrationOnce = async (
+    id: string,
+    legacyKey: string,
+    action: () => Promise<void> | void,
+  ): Promise<boolean> => {
+    if (prefs.get(legacyKey) === true) {
+      if (!(await migrations.applied(id))) await migrations.markApplied(id);
+      return false;
+    }
+    return migrations.runOnce(id, async () => {
+      await action();
+      prefs.set(legacyKey, true);
+    });
+  };
 
   /** 打开系统浏览器：两条通道依次尝试，并把失败写进日志（不静默）。 */
   const openInSystemBrowser=(url:string):boolean=>{
@@ -826,7 +863,7 @@ if(readJsonPref<boolean>(prefs,'fulltext.cstcloud.blockedSeededV1',false)!==true
   noteSyncRef = noteSync;
   /**
    * 一次性的迁移：把设置写进库级笔记，并把 WebDAV 快照里的设置键删掉。
-   * 只在开关打开时执行一次（`noteSync.webdavSettingsCleared` 记标记），失败下次重试。
+   * 是否已经做过由调用方的迁移台账（`note-sync-webdav-settings`）判断，失败下次重试。
    */
   const migrateSettingsToNotes = async (): Promise<{ note: boolean; pruned: number }> => {
     if (!noteSync) return { note: false, pruned: 0 };
@@ -836,7 +873,6 @@ if(readJsonPref<boolean>(prefs,'fulltext.cstcloud.blockedSeededV1',false)!==true
     const pruned = cloudSync
       ? await cloudSync.pruneWhere(key => key.startsWith('ui:') || key.startsWith('module:') || key.startsWith('term:') || key.startsWith('alias:') || key === 'pending')
       : { removed: 0, bytes: 0 };
-    prefs.set('noteSync.webdavSettingsCleared', true);
     // ?????????????????????? store.json ???????????????
     if (cloudSync && pruned.removed) await cloudSync.sync(false, 'local');
     return { note: true, pruned: pruned.removed };
@@ -868,7 +904,11 @@ if(readJsonPref<boolean>(prefs,'fulltext.cstcloud.blockedSeededV1',false)!==true
       setEnabled: async (value: boolean) => {
         prefs.set('noteSync.enabled', value);
         if (!value) return { migrated: false, pruned: 0 };
-        const migrated = await migrateSettingsToNotes();
+        let migrated = { note: false, pruned: 0 };
+        // 台账保证只迁移一次；首次启用时执行完整推送 + 清理 WebDAV 设置键。
+        await runMigrationOnce('note-sync-webdav-settings', 'noteSync.webdavSettingsCleared', async () => {
+          migrated = await migrateSettingsToNotes();
+        });
         // WebDAV ????? PDF???????????????????????
         cloudSync?.setEnabled(false);
         return { migrated: migrated.note, pruned: migrated.pruned };
@@ -1089,6 +1129,7 @@ if(readJsonPref<boolean>(prefs,'fulltext.cstcloud.blockedSeededV1',false)!==true
     cloudSync,
     container,
     registry,
+    migrations,
     events,
     queue,
     logger,
@@ -1128,23 +1169,21 @@ if(readJsonPref<boolean>(prefs,'fulltext.cstcloud.blockedSeededV1',false)!==true
                 applied: pulled.applied, kept: pulled.kept, conflicts: pulled.conflicts.length, ms: clock() - startedAt,
               });
             }
-            if (prefs.get('noteSync.webdavSettingsCleared') !== true) {
+            await runMigrationOnce('note-sync-webdav-settings', 'noteSync.webdavSettingsCleared', async () => {
               const migrated = await migrateSettingsToNotes();
               logger.info('设置已迁到 Zotero 笔记', { ...migrated, ms: clock() - startedAt });
-            }
+            });
             // 启动时不再做全量推送：平时只推变化的那几条笔记；
             // 需要重建全部笔记（笔记缺失、旧格式残留）时，用设置里的「完整推送」按钮。
             // 一次性清理历史遗留的无归属记录（条目已删/被合并、或作品从不在库）。
-            if (prefs.get('noteSync.legacyStateCleared') !== true) {
+            await runMigrationOnce('note-sync-legacy-state', 'noteSync.legacyStateCleared', async () => {
               const removed = await cleanupLegacySyncState();
-              prefs.set('noteSync.legacyStateCleared', true);
               logger.info('已清理历史遗留的同步状态', { removed, ms: clock() - startedAt });
-            }
-            if (prefs.get('noteSync.orphansPurged') !== true) {
+            });
+            await runMigrationOnce('note-sync-orphans', 'noteSync.orphansPurged', async () => {
               const purged = await noteSync.purgeOrphans();
-              prefs.set('noteSync.orphansPurged', true);
               logger.info('已清理无归属记录', { ...purged, ms: clock() - startedAt });
-            }
+            });
           } catch (error) {
             logger.warn('笔记同步后台任务失败，已跳过', { error: error instanceof Error ? error.message : String(error) });
           }
@@ -1222,6 +1261,22 @@ if(readJsonPref<boolean>(prefs,'fulltext.cstcloud.blockedSeededV1',false)!==true
       // 启动时已经打开的主窗口不会收到 onMainWindowLoad，这里补挂。
       for (const window of zotero.getMainWindows?.() ?? []) bindColumnPicker(window);
       started = true;
+      // 尝试标记只用于诊断“试过但没成功”，保留 90 天；已应用的迁移永久保留。
+      try {
+        const cutoff = new Date(Date.parse(now()) - 90 * 24 * 60 * 60 * 1000).toISOString();
+        const prunedAttempts = await migrations.pruneAttemptedBefore(cutoff);
+        if (prunedAttempts) logger.debug('已清理过期迁移尝试标记', { pruned: prunedAttempts, cutoff });
+      } catch (error) {
+        logger.warn('清理迁移尝试标记失败，下次启动重试', {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+      // 一次性迁移的完成/尝试情况：排障时先看这一条，不必逐个 grep prefs。
+      const ledger = await migrations.snapshot();
+      logger.debug('一次性迁移台账', {
+        applied: Object.keys(ledger.applied),
+        attemptedOnly: Object.keys(ledger.attempted).filter((id) => !(id in ledger.applied)),
+      });
       logger.debug('启动耗时', {
         cloudSyncMs: tCloud - t0,
         modulesMs: tModules - tCloud,
@@ -1233,15 +1288,15 @@ if(readJsonPref<boolean>(prefs,'fulltext.cstcloud.blockedSeededV1',false)!==true
         // 一次性清除历史遗留的 AI 关键词索引记录（0.4.24 起只保留作者关键词）。
         setTimeout(() => {
           void (async () => {
-            if (prefs.get('keywordIndexPurged') === true) return;
             try {
-              const rows = await backend.listRecords('keyword_index');
-              const keys = rows.map(row => row.key);
-              if (keys.length && typeof backend.deleteRecords === 'function') {
-                const removed = await backend.deleteRecords('keyword_index', keys);
-                logger.info('已清除 AI 关键词索引记录', { found: keys.length, removed, ms: clock() - tModules });
-              }
-              prefs.set('keywordIndexPurged', true);
+              await runMigrationOnce('keyword-index-purged', 'keywordIndexPurged', async () => {
+                const rows = await backend.listRecords('keyword_index');
+                const keys = rows.map(row => row.key);
+                if (keys.length && typeof backend.deleteRecords === 'function') {
+                  const removed = await backend.deleteRecords('keyword_index', keys);
+                  logger.info('已清除 AI 关键词索引记录', { found: keys.length, removed, ms: clock() - tModules });
+                }
+              });
             } catch (error) {
               logger.warn('清除 AI 关键词索引记录失败，下次启动重试', {
                 error: error instanceof Error ? error.message : String(error),

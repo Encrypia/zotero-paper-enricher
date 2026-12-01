@@ -1,5 +1,49 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-12-02：0.7.0 集成到 0.6.35（rebase）
+
+- 背景：本机分支基于旧的 0.6.8，`origin/main` 已推进到 0.6.35（另一个会话的 36 个提交）。发布前把本地 0.7.0 提交 rebase 到 0.6.35，保留安全分支 `backup/0.7.0-stale-base`。
+- 冲突（4 处，均手工解决）：
+  - `package.json` / `src/manifest.json`：只保留版本冲突 → 取 0.7.0，其余字段沿用 0.6.35；
+  - `src/app/HANDOFF.md`：两端都在文件末尾新增记录 → 两段都保留（0.6.35 的记录在前，本会话记录在后）；
+  - `src/ui/dom/scan-window.ts`：0.6.35 新增「清除无效 DOI 缓存」按钮与 `doiCacheSize()`，本版本把字段禁用改成 `capabilities(state).busy` → 两者合并保留。
+- 其余文件自动合并；合并后唯一的类型冲突是 0.6.35 给 `RunSummary` 新增 `invalidDoi`，本版本的 `scan-state` 测试补了该字段。
+- 验证：`npm run typecheck` 通过；集成后 core 121/122、ui 305/307、integration 527/531（另有 1 个既有挂起用例 `storage-worker` 大引文续抓，0.6.35 基线上同样挂起）、agent 163/163、modules 560/561。全部失败项均已在 0.6.35 基线上复现，非本次集成引入。
+- 注意：0.6.35 基线本身带 `todolist/14-state-machines.md`（另一会话的状态机计划，代码尚未落地）；本版本的 `contracts/state.ts`/`core/fsm.ts` 与该计划并行，后续若要合并两套状态模型需单独评审。
+
+## 2026-12-02：笔记镜像结构重构（拆分 + 相位 + 两处数据安全修复）
+
+背景：`note-sync.ts` 原来 639 行，混了「推送编排 / 设置合并 / 库级笔记写入 / 索引 / 清理」五件事，且有两处结构缺陷会让数据被静默跳过。本次只改**代码结构与执行顺序**，**不改笔记数据格式**（存量笔记与跨设备兼容不受影响）。
+
+### 拆分
+
+| 文件 | 职责 |
+| --- | --- |
+| `note-sync.ts` | 只做编排：脏集合、增量/全量推送、拉取还原、条目索引、孤儿清理、调度 |
+| `note-sync-settings.ts`（新） | 设置快照三方合并、`pullSettings`、基线 `settingsBase` 读写；`snapshot()` 在未注入设置通道时返回 `null` |
+| `note-sync-library.ts`（新） | 库级「期刊信息 / 设置」笔记写入（`pushLibrary` / `pushJournalPages` / `pushSettings`） |
+| `note-sync-types.ts`（新） | `NotePushStats` / `NotePullStats` / `NoteSyncStatus`，避免循环依赖；`note-sync.ts` 继续 re-export，外部导入路径不变 |
+
+### 相位并入 canonical
+
+- 新增 `NOTE_SYNC_LIFECYCLE`（`idle`/`running`）与 `NoteSync.status(): { phase, pendingRerun, dirty }`；`docs/state-machines.md` 已自动纳入第 6 节。
+- 镜像没有终态：推送是持续增量过程，空闲即 `idle`、正在推送即 `running`。
+
+### 两处数据安全修复
+
+1. **拉取版本戳顺序**：`pull()` 原先在应用记录**之前**写 `pullStamps`；任一条 `putRecord` 失败，这批笔记就被永久当成“已处理”跳过（静默丢数据）。现在改为**应用成功之后**才推进版本戳，失败时下次重新拉取（新增测试覆盖）。
+2. **增量推送回落**：`pushTargeted` 找不到宿主/索引不可用时返回 `null`，旧代码直接返回空统计，变更被静默丢弃。现在回落到全量推送（`runPushAll`），宁可多写一次也不丢更新（新增测试覆盖）。
+
+### 验证
+
+- `tests/integration/note-sync*.test.js` **19/19**（原 16 项 + 版本戳顺序、回落全量、status 三项新用例）；`note-sync-settings` 4/4。
+- 全量：integration **497/502**（5 项既有失败）、core 121/122、ui 290/292、agent 163/163、storage 120/121；`npm run typecheck`、`npm run check:imports` 通过。
+
+### 未做（需单独决策，涉及数据格式）
+
+- 删除传播/墓碑：镜像没有墓碑，跨设备删除可能被下一次推送写回；修复需要提升笔记 schema 版本并处理降级兼容。
+- 笔记布局（例如合并成索引笔记、减少每篇一条笔记的数量）会改变存量用户数据，未动。
+
 ## 2026-11-17：0.5.12 停用的引文来源不再撑着「+」
 
 - **现象**：补全后个别条目仍带「+」，再点补全像被跳过。例：`5CBCZEQR`
@@ -2158,3 +2202,42 @@ UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器�
 - 限制：`example/sample` 字样不再单独判示例（避免误伤真实文献），只认前缀与明确测试词；负缓存按 DOI 生效，同 DOI 的新真实条目也会被跳过到 TTL 到期或手动清除。
 
 见 docs/release/0.6.35-doi-guard.md。
+## 2026-12-01：隐式状态机治理 P3（单飞原语与云同步落地）
+
+背景见 [docs/implicit-state-machines-review.md](../../docs/implicit-state-machines-review.md) 第 5.3、6.3 节。
+
+- 新增 `src/core/exclusive.ts`（`createExclusiveTask`，三种语义：`share` 共享进行中的 Promise / `reject` 拒绝新请求 / `coalesce` 立即返回占位值并通知调用方安排补跑），由 core 导出。
+- `src/app/cloud-sync.ts`：删除私有 `running: Promise | null` 与 `sync()` 里的手工单飞，改用 `createExclusiveTask<SyncStatus>({ mode: 'share' })`；`stop()` 改为 `await syncTask.idle()`。行为不变：并发 `sync()` 仍拿到同一个结果，`stop()` 仍等待当前流程结束。
+- `src/app/note-sync.ts`：删除 `pushing` 布尔与手写 finally，`push()`/`pushAll()` 共用 `createExclusiveTask<NotePushStats>({ mode: 'coalesce' })`；`pushAgain` 保留为调用方策略（本次结束后 1 秒补跑一次），通过 `onCoalesce`/`onSettled` 接回原行为。为避免 `onSettled` 里拿不到 `this`，对象先赋给 `noteSyncApi` 再由闭包持有。
+- `src/app/pdf-confirmation-queue.ts`：**不是单飞**（是串行队列），未套用 `createExclusiveTask`；但修掉一个真实风险——`onSettled` 抛错会打断 drain 循环、让剩余已排队的确认永远不再弹窗，现在观察者异常被隔离并继续处理。
+- `src/app/adapters/cst-batch.ts`：**不是单飞**（是跨 `ensureFulltext`/`run`/`testAuthentication` 的全局忙锁，`epoch` 还负责丢弃过期轮次回调），且文件为 `// @ts-nocheck` 遗留实现，本次不改，避免在弱测试覆盖下改动机构下载流程。
+- 验证：`npm run typecheck` 通过；`note-sync*.test` + `pdf-confirmation-queue.test` **21 / 21**；全量 integration **482 / 487**（5 项既有失败）、core **117 / 118**（1 项既有权限断言）、ui **286 / 288**（2 项既有 xhtml 失败）；`cloud-*.test` 72/72。
+
+单飞收敛结论：4 处中 2 处真正是单飞（云同步 share、笔记镜像 coalesce，已迁移）；另外 2 处语义不同（机构下载是全局忙锁、PDF 确认是串行队列），强行套用会改变用户可见行为，保持原实现并记录理由。
+
+## 2026-12-01：隐式状态机治理 P4（一次性迁移台账）
+
+背景见 [docs/implicit-state-machines-review.md](../../docs/implicit-state-machines-review.md) 第 5.4 节。
+
+- 新增 `src/app/migration-ledger.ts`：`createMigrationLedger()`（`applied/lastAttempt/markApplied/runOnce/snapshot`）。台账是 `{ applied, attempted }` 的版本化视图；`runOnce` 先记 `attempted` 再执行，成功才写 `applied`；失败不写完成态，下次启动自然重试。
+  - 存储后端两种（v1.7.0 起优先前者）：`createStorageLedgerStore()` 用 storage 的 `state` 标记记录（每条迁移两个 key：`applied:<id>` / `attempted:<id>`，随插件数据跨设备同步）；`createPrefLedgerStore()` 保留为降级路径与旧版本兼容。
+  - 选择按 key 独立存储而不是整份 JSON：云同步按 key 三路合并，多端各自完成不同迁移时会自然取并集；整份 JSON 会互相覆盖。
+  - 读取失败时**抛错而不是当空台账**，避免把“读不到”误判成“没做过”而重跑全量迁移。
+- `composition.ts` 新增 `runMigrationOnce(id, legacyKey, action)`：
+  - 旧 prefs 键优先；旧键为 `true` 时把该迁移**采纳**进台账（不重复执行）；
+  - 执行成功后同时写台账与旧键——降级回旧版本时仍看到“已做过”，不会重跑。
+- 已接入 4 个长期迁移：`note-sync-webdav-settings`（设置迁到笔记）、`note-sync-legacy-state`、`note-sync-orphans`、`keyword-index-purged`。`migrateSettingsToNotes()` 不再自己写 prefs；`cloudSyncSettings.note.setEnabled(true)` 走台账，**第二次起不再重复全量推送**（一次性迁移的应有语义）。
+- 应用句柄新增 `migrations`（诊断用）；启动结束的 debug 日志输出 `applied` 与 `attemptedOnly`，排障先看这一条。
+- 未接入（记录理由，不强行统一）：
+  - `fulltext.stagingClearedV1`：0.7.0 计划删除的版本闸门临时段，迁移价值低于改动风险；
+  - `fulltext.cstcloud.blockedSeededV1`：在 `cst-batch`（`@ts-nocheck` 遗留实现）内部，且与认证探测耦合；
+  - `pairingUpgraded`：agent 设置读取是**同步**路径，异步台账无法直接接入；
+  - `retention.lastPruned`：按天节流的运行节奏，不是“只做一次”的迁移。
+- 契约 v1.7.0（2026-12-01，纯新增）：`STORAGE_RECORD_KINDS` 增加 `state`，`StorageService.state?: StateMarkerStore`；`app/cloud-record-model.ts` 的 `SYNC_RECORD_KINDS` 增加 `state`，并校验 key 必须匹配 `^(applied|attempted):[A-Za-z0-9._:-]{1,160}$`、载荷必须为空。同步文档会有新增的 `record:state:*` 键，三路合并按 key 处理。
+- 云同步状态并入 canonical 词汇：`SyncStatus` 新增 `phase`/`outcome`/`reason`/`canResume`，由导出的 `SYNC_LIFECYCLE` 从兼容字段 `kind` 派生（`syncing→running`、`ok→done`、`error→stopped+failed`、`conflict→paused+conflict`、`empty→done+not_found`、`disabled→idle+not_requested`）。旧字段 `kind` 标记为 deprecated，界面/测试仍可读，但不再作为唯一真相。
+- 迁移台账 `attempted` 清理策略（2026-12-02）：`pruneAttemptedBefore(cutoff)` 只删过期尝试标记、`applied` 永久保留；启动时按 90 天保留期清理一次（`composition.start()`，失败只 warn 不阻断）。`MigrationLedgerStore` 增加 `remove()`：prefs 后端从 JSON 删除键，storage 后端调用 `state.removeMarker()`（标记不存在视为成功）。
+  - 这样“试过但失败”的诊断信息不会无限增长，也不会长期占用云同步记录；清理不影响重试语义（失败迁移下次仍会重试）。
+  - 测试：`tests/integration/migration-ledger.test.ts` 新增 prefs/storage 两种后端的清理用例与非法时间用例。
+- 验证：`tests/integration/migration-ledger.test.ts` **9/9**（含 storage 标记台账并集、读取失败抛错、云同步记录校验）；`tests/modules/storage/state-markers.test.ts` **3/3**；integration **491/496**（5 项既有失败）；core 118/119、ui 286/288、agent 163/163；storage 模块 120/121（1 项既有图标期望失败）；`npm run typecheck`、`npm run check:imports` 通过。
+
+

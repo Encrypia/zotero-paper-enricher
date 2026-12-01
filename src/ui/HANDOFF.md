@@ -2,6 +2,78 @@
 
 状态：逻辑与状态机已实现并有自动化测试；DOM/XHTML 交互仅实现，尚未人工验收（见“未自动化”）。
 
+## 2026-12-02：补全窗口 `preview` 并入 `paused + awaiting_confirmation`
+
+- `ScanPhase` 删除 `'preview'`：预览就是“暂停、等用户确认执行”，统一为 `phase='paused'` + `pauseReason='awaiting_confirmation'`（v1.7.0 新增的可续跑原因），与“引文限流暂停”（`pauseReason='rate_limited'`）共用相位、用原因区分。
+- 变更点：
+  - `local_loaded` / `scan_succeeded` / `retry_prepared` 都落到 `paused + awaiting_confirmation`；
+  - `ACTION_PHASES`：`run_started` 只允许从 `paused` 开始，具体是否可执行由 `capabilities().canRun` 判断（`pauseReason` 必须是 `awaiting_confirmation` 且有写入计划）——限流暂停不能直接执行旧计划；
+  - `reference_sort_finished` 增加 `pauseReason` 字段，排序/编辑结束后连同原因一起恢复相位（避免出现“paused 但没有原因”）；
+  - `statusLine`：等确认时留空（按钮说明下一步），限流暂停仍显示原因文案；
+  - 状态机文档与 `ACTION_PHASES` 漂移测试已同步重新生成。
+- 测试：`tests/ui/scan-state.test.ts`、`scan-flow.test.ts` 的预览断言改为 `paused + awaiting_confirmation`；扫描窗口相关 5 个测试文件 81/81 通过。
+- 兼容性：仓库内已无按 `phase === 'preview'` 的分支；如外部代码仍判断该值需改为 `phase === 'paused' && pauseReason === 'awaiting_confirmation'`。
+
+## 2026-12-02：重试入口与 AI/推荐相位并入 canonical 词汇
+
+- **补全窗口新增「重试未完成」按钮**：`src/ui/content/scan.xhtml` 增加 `btn-retry`；`dom/scan-window.ts` 按 `canRetry(state)` 控制禁用，点击调用 `controller.retry()`（只重试上次失败/未完成/引文待续的条目）。此前 `retry()` 只有 API、界面无入口。
+  - 测试：`tests/ui/scan-window.test.ts` 新增「有失败项时按钮可用并调用 retry；刚打开窗口时禁用」；`scan-route-display.test.ts` 与 `scan-window.test.ts` 的假 DOM id 列表补 `btn-retry`。
+- **AI/推荐窗口展示相位并入 canonical 词汇**：窗口保留 `previewing`/`ready` 这类展示子态（它们决定渲染，不适合塞进 canonical），但新增派生视图：
+  - `AI_PHASE_LIFECYCLE` + `aiLifecycleSnapshot()`：`previewing→running`、`ready→paused + awaiting_confirmation`（可继续）、`completed→done+success`、`failed/cancelled→stopped`。
+  - `RECOMMEND_PHASE_LIFECYCLE` + `recommendLifecycleSnapshot()`：`ready→done+success`（本批完成，`hasMore` 单独表达）、`failed/cancelled→stopped`。
+  - 契约 `StopReason` 新增 `awaiting_confirmation`（可继续），用于“等用户确认”而不是失败。
+- 验证：`tests/ui/ai-recommend.test.ts` 新增 3 项映射/快照用例；`tests/ui/scan-window.test.ts` 全量通过；ui 290/292（2 项既有 xhtml 脚本位置失败）。
+
+## 2026-12-01：机构下载相位并入 canonical 词汇（契约 v1.7.0）
+
+- `src/ui/cst-access.ts`：`CstPhase` 不再是独立词表，改为 `contracts/state.ts` 的 canonical 相位子集——`CST_PHASES = ['idle','running','paused','stopped','done'] as const satisfies readonly LifecyclePhase[]`。
+- `src/app/adapters/cst-batch.ts` 的 `emit` 同步改值：`scanning → running`（“正在读取收藏夹”由 `message` 说明）、`completed → done`；`idle`/`running`/`paused`/`stopped` 不变。
+- 界面消费面：`CstProgress.phase` 在 `src/ui` 内没有分支判断（设置窗口只读 `message`），因此没有额外 UI 改动；受影响的是 `tests/integration/cst-access.test.ts` 里“完成”断言由 `completed` 改为 `done`。
+- 旧值兼容：如其它代码仍按 `scanning`/`completed` 判断 `phase`，现在会失效——仓库内已全部核对（仅上述测试）。
+
+## 2026-12-01：隐式状态机治理 P5（界面状态与取消语义）
+
+背景与全景见 [docs/implicit-state-machines-review.md](../../docs/implicit-state-machines-review.md) 第 6.5、7.1 节。本批只改界面层的状态语义与守卫，不动数据流与网络逻辑。
+
+### 新增/导出（`src/ui/scan-state.ts`）
+
+- `capabilities(state)`：**唯一**的“当前能做什么”判断，返回 `busy/canScan/canFill/canRun/canCancel/canRetry/canPreviewAgain/pauseReason/canResume/blockedReason`。`canScan()` 等旧函数保留为它的薄包装，DOM 不再各自组合相位条件。
+- `ScanPhase` 新增 `'paused'`；`ScanWindowState` 新增 `pauseReason: StopReason | null`。
+- `ACTION_PHASES` 守卫表：每个动作声明允许的相位，`reduceScan` 入口统一校验；各 case 内不再各自写 `if (busy) return state`。未列出的动作（`message`、`item_updated`、`fields_active`）不受相位限制。
+- `canRetry()` 现在把 `summary.citationsPending > 0` 也算作可重试：引文断点未抓完时不再没有入口。
+
+### 行为变更（集成方需注意）
+
+| 位置 | 变更 | 原因 |
+| --- | --- | --- |
+| 扫描取消 | 相位由 `idle` 改为 `cancelled` | 与运行取消一致；`idle` 只表示“尚未开始/选项已作废”，且旧文案会显示“正在读取本地状态…”而实际上没有任何任务在跑 |
+| 引文来源全部暂停 | 由 `failed` 改为 `paused` + `pauseReason='rate_limited'` | 限流不是失败；`canResume=true`，用户可直接再次补全 |
+| 参考排序/编辑入口 | 由内联相位数组改为 `capabilities(state).busy` | 修掉 `cancelling` 时按钮反而解禁的问题 |
+| 状态行 idle 文案 | 不再固定显示“正在读取本地状态…” | 改为“最近一条提示或空”，避免取消/改选项后谎报加载 |
+| `scan-controller.cancel()` | 新增 15 秒看门狗（`cancelWatchdogMs` 可注入） | 任一 `await` 不响应 abort 时，界面不再永久停在 `cancelling`（取消按钮禁用 → 死锁） |
+| AI 生成结束 | 清空 `preview` 与 `confirmedAt` | 防止旧确认被下一次 `run()` 复用；现在没有预览/确认就拒绝发送 |
+| AI 全部已有简记 | 相位 `completed`（原 `failed`） | “无事可做”不是失败；只有“需要生成但无材料”仍为 `failed`，并提示先补全摘要或勾选全文 |
+| 推荐取消 | 新增 15 秒看门狗（`cancelWatchdogMs` 可注入） | 推荐服务不响应 abort 时不再永久停在 `running` |
+| 推荐导入 | 同一候选并发导入直接忽略 | 两次点击/两个窗口不会重复建条目 |
+
+### 验证结果（本机，Node v24.22.1 / TypeScript 7.0.2）
+
+| 命令 | 结果 |
+| --- | --- |
+| `npm run typecheck` | 通过（exit 0） |
+| `node --test "dist-test/tests/ui/*.test.js"` | 288 tests / 286 pass / 2 fail |
+| `node --test "dist-test/tests/core/*.test.js"` | 112 / 111 pass / 1 fail |
+| `node --test "dist-test/tests/agent/*.test.js"` | 163 / 163 pass |
+| `node --test "dist-test/tests/integration/*.test.js"` | 486 / 481 pass / 5 fail |
+
+失败项均为既有问题（已用 `git stash` 基线复跑确认）：2 个 xhtml `<script>` 位置断言、1 个 `contracts-v120` 默认权限断言、5 个 PDF/出版社策略集成夹具。本次新增 `tests/ui/scan-state.test.ts`（守卫/能力/状态行）与 `scan-flow`、`ai-recommend` 中的看门狗、确认作废、无操作完成态用例。
+
+### 已知限制
+
+- 云同步、笔记镜像、机构下载的单飞/取消仍未迁移（属 P3）。
+- 扫描窗口的 `retry()` 仍无界面按钮（只在 API 层可用），本次未新增入口。
+- DOM/XHTML 仍按“人工验收项”处理，未做真实 Zotero 窗口验收。
+
 ## 2026-11-09：0.3.158 中文期刊/学位论文在扫描窗口的显示与机构检索按钮
 
 - `ScannedItem` 增加 `route`/`routeHint`/`cnSearch`（`ScanItemRoute` 是 ui 侧同形联合类型，

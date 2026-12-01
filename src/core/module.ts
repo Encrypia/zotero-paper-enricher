@@ -27,9 +27,21 @@ export interface ModuleDefinition {
 
 export interface LifecycleState {
   registered: string[];
+  /** 当前处于 started 的模块（不是历史累计）。 */
   started: string[];
+  /** 当前处于 stopped 的模块；重启插件是新建注册表，不会与历史混淆。 */
   stopped: string[];
 }
+
+/**
+ * 单个模块的相位。
+ *
+ * 过去注册表只维护 `started`/`stopped` 两个数组，无法回答“模块 X 现在到底在不在运行”。
+ * 现在每个模块有一个显式状态机（core/fsm.ts），数组只是从相位派生出来的视图。
+ */
+export type ModulePhase = 'registered' | 'starting' | 'started' | 'stopping' | 'stopped' | 'failed';
+
+export type ModuleEvent = 'start' | 'started' | 'stop' | 'stopped' | 'failed';
 
 export class ModuleRegistrationError extends Error {
   constructor(message: string) {

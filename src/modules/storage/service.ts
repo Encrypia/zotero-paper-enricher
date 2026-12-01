@@ -32,7 +32,7 @@ import {
 import type { JobContext } from '../../contracts/jobs.js';
 import type { WorkAffiliation } from '../../contracts/affiliation.js';
 import { mergeJournalMetrics, sameJournal } from '../../contracts/journal-cache.js';
-import type { AffiliationStore, MetadataFillOutcome, StoredAffiliation, StoredCitationSummary } from '../../contracts/storage.js';
+import type { AffiliationStore, MetadataFillOutcome, StateMarker, StateMarkerStore, StoredAffiliation, StoredCitationSummary } from '../../contracts/storage.js';
 import type { NoteVariant } from '../../contracts/notes.js';
 import { createProvenance, type Provenance } from '../../contracts/provenance.js';
 import { cancelled, failed, notFound, partial, succeeded, type ProviderResult } from '../../contracts/results.js';
@@ -1709,8 +1709,60 @@ export function createStorageService(options: StorageServiceOptions): StorageSer
     },
   };
 
+  /**
+   * 内部状态标记（v1.7.0）：迁移台账等“某个状态点是否发生过”。
+   *
+   * 载荷固定为空对象：云同步只做字段白名单清洗，时间放在记录自身的
+   * `updatedAt`，多端合并时不会产生载荷冲突或冲突归档。
+   */
+  const stateStore: StateMarkerStore = {
+    async readMarker(key, ctx) {
+      return run('storage', ctx, async () => {
+        if (!key.trim()) return notFound<StateMarker>([], '状态标记 key 不能为空');
+        const record = await backend.getRecord('state', key);
+        if (!record) return notFound<StateMarker>([], '没有该状态标记');
+        return succeeded<StateMarker>(
+          { key: record.key, updatedAt: record.updatedAt },
+          localProvenance(ctx, 'plugin-state'),
+        );
+      });
+    },
+    async writeMarker(key, ctx) {
+      return run('storage', ctx, async () => {
+        const normalized = key.trim();
+        const provenance = localProvenance(ctx, 'plugin-state');
+        if (!normalized) return succeeded(deniedOutcome('状态标记 key 不能为空'), provenance);
+        await backend.putRecord({
+          kind: 'state',
+          key: normalized,
+          schemaVersion: RECORD_SCHEMA_VERSION,
+          payload: {},
+          updatedAt: ctx.now(),
+        });
+        return succeeded(writtenOutcome([], null), provenance);
+      });
+    },
+    async removeMarker(key, ctx) {
+      return run('storage', ctx, async () => {
+        const provenance = localProvenance(ctx, 'plugin-state');
+        const removed = await backend.deleteRecord('state', key);
+        return succeeded(removed ? writtenOutcome([], null) : skippedOutcome('状态标记不存在'), provenance);
+      });
+    },
+    async listMarkers(ctx) {
+      return run('storage', ctx, async () => {
+        const records = await backend.listRecords('state');
+        return succeeded<StateMarker[]>(
+          records.map((record) => ({ key: record.key, updatedAt: record.updatedAt })),
+          localProvenance(ctx, 'plugin-state'),
+        );
+      });
+    },
+  };
+
   service.extra = extraStore;
   service.affiliations = affiliationStore;
+  service.state = stateStore;
 
   return service;
 }

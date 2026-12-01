@@ -54,6 +54,20 @@ export function createPdfConfirmationQueue(options: PdfConfirmationQueueOptions)
     for (const listener of listeners) listener();
   };
 
+  /**
+   * 观察者异常隔离。
+   *
+   * `onSettled` 是给调用方记状态/写日志的回调；它抛错只会打断 drain 循环，
+   * 让后面已排队的确认永远不再弹窗。这里吞掉异常，队列继续。
+   */
+  const settle = (task: PdfConfirmationTask, outcome: PdfConfirmationOutcome | null, error: unknown): void => {
+    try {
+      options.onSettled?.(task, outcome, error);
+    } catch {
+      // 队列的职责是继续处理下一条，不因观察者失败而停摆。
+    }
+  };
+
   const run = async (): Promise<void> => {
     if (running) return;
     running = true;
@@ -64,9 +78,9 @@ export function createPdfConfirmationQueue(options: PdfConfirmationQueueOptions)
         try {
           const answer = await options.ask(task.issue, ctx);
           const outcome = ctx.signal.aborted ? null : await task.apply(answer, ctx);
-          options.onSettled?.(task, outcome, null);
+          settle(task, outcome, null);
         } catch (error) {
-          options.onSettled?.(task, null, error);
+          settle(task, null, error);
         } finally {
           known.delete(task.id);
         }

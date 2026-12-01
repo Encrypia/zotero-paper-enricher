@@ -15,6 +15,13 @@ import {
   type RecommendationStatusFlag,
 } from '../contracts/recommendations.js';
 import type { ServiceMap } from '../contracts/services.js';
+import {
+  createLifecycleSnapshot,
+  type LifecyclePhase,
+  type LifecycleSnapshot,
+  type StopReason,
+} from '../contracts/state.js';
+import type { OutcomeStatus } from '../contracts/status.js';
 import type { UiPreferenceStore } from './settings-state.js';
 import { describeImportStatus } from './display.js';
 import { errorMessage, infoMessage, successMessage, warningMessage, type UiMessage } from './messages.js';
@@ -68,6 +75,35 @@ export interface SeedView extends SeedMetrics {
 }
 
 export type RecommendPhase = 'idle' | 'running' | 'ready' | 'failed' | 'cancelled';
+
+/**
+ * 推荐窗口相位 → canonical 生命周期（v1.7.0）。
+ *
+ * `ready` 表示“本批已完成、结果已显示”，对应 `done`；
+ * 是否还能加载下一批由 `hasMore` 表达，不混进相位语义。
+ */
+export const RECOMMEND_PHASE_LIFECYCLE: Readonly<Record<RecommendPhase, LifecyclePhase>> = {
+  idle: 'idle',
+  running: 'running',
+  ready: 'done',
+  failed: 'stopped',
+  cancelled: 'stopped',
+};
+
+/** 供 UI/日志/诊断读取的 canonical 视图。 */
+export function recommendLifecycleSnapshot(state: RecommendWindowState, at: string): LifecycleSnapshot {
+  const reason: StopReason | null =
+    state.phase === 'cancelled' ? 'user_cancelled' : state.phase === 'failed' ? 'unknown' : null;
+  const outcome: OutcomeStatus | null =
+    state.phase === 'ready'
+      ? 'success'
+      : state.phase === 'cancelled'
+        ? 'cancelled'
+        : state.phase === 'failed'
+          ? 'failed'
+          : null;
+  return createLifecycleSnapshot('recommend-window', RECOMMEND_PHASE_LIFECYCLE[state.phase], outcome, reason, at);
+}
 
 export interface RecommendWindowState {
   hasMore: boolean;
@@ -188,6 +224,8 @@ export interface RecommendControllerOptions {
   initialSeeds?: readonly ItemRef[];
   /** 当前收藏夹内已收录的条目键（libraryId/itemKey），由接线层提供。 */
   collectionItemKeys?: readonly string[];
+  /** 取消看门狗时限（毫秒）；测试可调小，缺省 15 秒。 */
+  cancelWatchdogMs?: number;
   createContext?: (jobId: string, signal: AbortSignal, onProgress: (update: Partial<JobProgress>) => void) => JobContext;
 }
 
@@ -227,6 +265,10 @@ export function createRecommendController(options: RecommendControllerOptions): 
   let starting = false;
   /** 正在补齐种子基本信息；run() 会先等它完成。 */
   let refreshing: Promise<RecommendWindowState> | null = null;
+  /** 取消看门狗：推荐服务不响应 abort 时，界面不能永久停在“正在寻找”。 */
+  let cancelWatchdog: ReturnType<typeof setTimeout> | null = null;
+  /** 正在导入的候选键：防止同一候选被并发导入两次。 */
+  const importing = new Set<string>();
   let state: RecommendWindowState = {
     hasMore: false,
     phase: 'idle',
@@ -254,6 +296,27 @@ export function createRecommendController(options: RecommendControllerOptions): 
   function push(message: UiMessage): void {
     state = { ...state, messages: [...state.messages, message].slice(-20) };
   }
+
+  /** 取消后超过这个时间仍未结束，就恢复界面，避免取消按钮失效造成死锁。 */
+  const CANCEL_WATCHDOG_MS = Math.max(1, options.cancelWatchdogMs ?? 15_000);
+  const clearCancelWatchdog = (): void => {
+    if (cancelWatchdog !== null) {
+      clearTimeout(cancelWatchdog);
+      cancelWatchdog = null;
+    }
+  };
+  const armCancelWatchdog = (): void => {
+    clearCancelWatchdog();
+    if (typeof setTimeout !== 'function') return;
+    cancelWatchdog = setTimeout(() => {
+      cancelWatchdog = null;
+      if (state.phase !== 'running') return;
+      state = { ...state, phase: 'failed' };
+      push(errorMessage(`停止超时：推荐服务未在 ${Math.round(CANCEL_WATCHDOG_MS / 1000)} 秒内响应，界面已恢复，可重新发起推荐。`));
+      notify();
+    }, CANCEL_WATCHDOG_MS);
+    (cancelWatchdog as unknown as { unref?: () => void }).unref?.();
+  };
 
   function makeContext(jobId: string, signal: AbortSignal): JobContext {
     return (
@@ -475,6 +538,7 @@ export function createRecommendController(options: RecommendControllerOptions): 
         state = { ...state, phase: 'failed' };
         push(errorMessage(`推荐失败：${String(error)}`));
       }
+      clearCancelWatchdog();
       controller = null;
       starting = false;
       notify();
@@ -494,6 +558,9 @@ export function createRecommendController(options: RecommendControllerOptions): 
     async importCandidate(key, target?: { libraryId?: number | null; collectionId?: string | null }) {
       const candidate = state.candidates.find((entry) => entry.key === key);
       if (!candidate) return state;
+      // 同一候选正在导入时不重复发起：两个窗口/两次点击可能撞在一起。
+      if (importing.has(key)) return state;
+      importing.add(key);
       /**
        * 目标：
        * - `libraryId` 省略 → 用打开窗口时的目标收藏夹（或默认库）；
@@ -551,6 +618,8 @@ export function createRecommendController(options: RecommendControllerOptions): 
         }
       } catch (error) {
         push(errorMessage(`导入失败：${String(error)}`));
+      } finally {
+        importing.delete(key);
       }
       notify();
       return state;
@@ -560,8 +629,10 @@ export function createRecommendController(options: RecommendControllerOptions): 
       controller?.abort();
       push(warningMessage('正在停止推荐…'));
       notify();
+      armCancelWatchdog();
     },
     dispose() {
+      clearCancelWatchdog();
       controller?.abort();
       listeners.clear();
     },

@@ -1,5 +1,8 @@
 import type { PrefAccess } from './adapters/prefs.js';
 import { readJsonPref, writeJsonPref } from './adapters/prefs.js';
+import { canResumeFrom, type LifecyclePhase, type StopReason } from '../contracts/state.js';
+import type { OutcomeStatus } from '../contracts/status.js';
+import { createExclusiveTask } from '../core/index.js';
 import { checkCloudStatus, strongEtag, verifyConditionalWrites, type CloudTransport } from './adapters/cloud-webdav.js';
 import { encodeSyncDocument, mergeSync, mergeExpandedSync, parseSyncDocument, stable, validateSnapshot, type SyncSnapshot } from './cloud-sync-model.js';
 import { readIncrementalRemote, writeIncrementalRemote, type RemoteHead } from './cloud-sync-incremental.js';
@@ -10,7 +13,45 @@ export interface SyncLocalData {
   /** Must reject if local content no longer equals expected. */
   apply(data: SyncSnapshot, expected: SyncSnapshot): Promise<void>;
 }
-export interface SyncStatus { kind: 'idle' | 'syncing' | 'ok' | 'error' | 'conflict' | 'empty' | 'disabled'; message: string; conflicts: string[]; lastSuccess: string | null; revision: number }
+/** 云同步的旧状态词汇：界面与测试仍读它，但不再作为唯一真相。 */
+export type SyncKind = 'idle' | 'syncing' | 'ok' | 'error' | 'conflict' | 'empty' | 'disabled';
+
+/**
+ * 旧状态 → canonical 生命周期（v1.7.0）。
+ *
+ * 这张表是“并入 contracts/state.ts 词汇”的唯一翻译点：
+ * 状态机、UI、日志统一读 `phase`/`outcome`/`reason`，旧 `kind` 由它派生，
+ * 因此不会出现“同一件事在两套词表里各有一个说法”。
+ */
+export const SYNC_LIFECYCLE: Readonly<
+  Record<SyncKind, { phase: LifecyclePhase; outcome: OutcomeStatus | null; reason: StopReason | null }>
+> = {
+  idle: { phase: 'idle', outcome: null, reason: null },
+  syncing: { phase: 'running', outcome: null, reason: null },
+  ok: { phase: 'done', outcome: 'success', reason: null },
+  // 同步失败的具体原因在 message 里；canonical 原因用 unknown，表示不可自动继续。
+  error: { phase: 'stopped', outcome: 'failed', reason: 'unknown' },
+  conflict: { phase: 'paused', outcome: null, reason: 'conflict' },
+  empty: { phase: 'done', outcome: 'not_found', reason: 'no_material' },
+  disabled: { phase: 'idle', outcome: 'not_requested', reason: null },
+};
+
+export interface SyncStatus {
+  /** @deprecated v1.7.0：请读 `phase`/`outcome`/`reason`；该字段仅保留兼容。 */
+  kind: SyncKind;
+  /** 生命周期相位（contracts/state.ts）。 */
+  phase: LifecyclePhase;
+  /** 最近一次结果；同步中/未开始为 null。 */
+  outcome: OutcomeStatus | null;
+  /** 停止或暂停原因；决定 `canResume`。 */
+  reason: StopReason | null;
+  /** 由 reason 推导，界面不必再判断一次。 */
+  canResume: boolean;
+  message: string;
+  conflicts: string[];
+  lastSuccess: string | null;
+  revision: number;
+}
 interface Checkpoint { identity: string; base: SyncSnapshot; revision?: number; fingerprint?: string | null }
 export interface CloudSyncOptions {
   prefs: PrefAccess;
@@ -25,15 +66,28 @@ export function createCloudSync(options: CloudSyncOptions) {
   const name = 'settings-v1.json';
   const readState = async (key: string) => options.state ? options.state.read(key) : readJsonPref(prefs, `cloudSync.${key}`, null);
   const writeState = async (key: string, value: unknown) => { if (options.state) await options.state.write(key, value); else writeJsonPref(prefs, `cloudSync.${key}`, value); };
-  let status: SyncStatus = { kind: 'idle', message: '尚未同步', conflicts: [], lastSuccess: null, revision: 0 };
+  let status: SyncStatus = (() => {
+    const lifecycle = SYNC_LIFECYCLE.idle;
+    return {
+      kind: 'idle',
+      ...lifecycle,
+      canResume: canResumeFrom(lifecycle.reason),
+      message: '尚未同步',
+      conflicts: [],
+      lastSuccess: null,
+      revision: 0,
+    };
+  })();
   const listeners = new Set<(status: SyncStatus) => void>();
-  let running: Promise<SyncStatus> | null = null;
+  /** 同一时刻只跑一个同步流程；并发调用拿到同一个结果，而不是各跑一遍。 */
+  const syncTask = createExclusiveTask<SyncStatus>({ mode: 'share' });
   let stopped = false;
   let timer: ReturnType<typeof setInterval> | null = null;
   let verifiedIdentity: string | null = null;
   const enabled = () => prefs.get('cloudSync.enabled') !== false;
-  const publish = (kind: SyncStatus['kind'], message: string, conflicts: string[] = []) => {
-    status = { ...status, kind, message, conflicts };
+  const publish = (kind: SyncKind, message: string, conflicts: string[] = []) => {
+    const lifecycle = SYNC_LIFECYCLE[kind];
+    status = { ...status, kind, ...lifecycle, canResume: canResumeFrom(lifecycle.reason), message, conflicts };
     for (const listener of [...listeners]) { try { listener({ ...status, conflicts: [...conflicts] }); } catch { /* observers cannot abort syncing */ } }
     return status;
   };
@@ -187,11 +241,8 @@ export function createCloudSync(options: CloudSyncOptions) {
       return publish('error', error instanceof Error ? error.message : '同步失败，请稍后重试');
     }
   }
-  const sync = (initialize = false, choice?: 'local' | 'remote'): Promise<SyncStatus> => {
-    if (running) return running;
-    running = perform(initialize, choice).finally(() => { running = null; });
-    return running;
-  };
+  const sync = (initialize = false, choice?: 'local' | 'remote'): Promise<SyncStatus> =>
+    syncTask.run(() => perform(initialize, choice));
   /**
    * 清理冲突归档并重写云端快照。
    *
@@ -252,7 +303,7 @@ export function createCloudSync(options: CloudSyncOptions) {
       // Runs on hot installation too; no dependency on a past Zotero sync event.
       return sync(options.expanded === true, choice);
     },
-    async stop() { stopped = true; if (timer) clearInterval(timer); timer = null; if (running) await running; },
+    async stop() { stopped = true; if (timer) clearInterval(timer); timer = null; await syncTask.idle(); },
   };
 }
 export type CloudSync = ReturnType<typeof createCloudSync>;

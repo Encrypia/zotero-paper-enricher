@@ -40,7 +40,7 @@ function setup() {
   controller.setScope({ mode: 'selected_items', items, collection: null });
 
   const doc = new FakeDocument();
-  for (const id of ['config-status', 'progress', 'rows', 'btn-fill', 'btn-cancel', 'btn-reset-options', 'progress-log']) {
+  for (const id of ['config-status', 'progress', 'rows', 'btn-fill', 'btn-cancel', 'btn-retry', 'btn-reset-options', 'progress-log']) {
     doc.addElement(id);
   }
   for (const field of SCAN_FIELDS) doc.addElement(`field-${field}`, 'input');

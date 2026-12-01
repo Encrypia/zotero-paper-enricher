@@ -11,6 +11,8 @@ export interface AppEvents {
   'module:started': { moduleId: string };
   'module:stopped': { moduleId: string };
   'provider:skipped': { provider: string; reason: string };
+  /** 任一显式状态机发生转移；订阅它可得到完整状态时间线，排障不再靠猜。 */
+  'state:transition': { machine: string; from: string; to: string; event: string; at: string };
 }
 
 export type EventName = keyof AppEvents;

@@ -13,7 +13,7 @@ import {
 import type { CellView, StatusLike } from '../display.js';
 import {REFERENCE_ORDER_ICONS} from '../reference-order.js';
 import type { ScanController } from '../scan-controller.js';
-import { canCancel, canFill, statusLine } from '../scan-state.js';
+import { canCancel, canFill, canRetry, capabilities, statusLine } from '../scan-state.js';
 import { JOURNAL_METRIC_COLUMNS, SCAN_COLUMNS, columnEnabled, itemKeyOf, journalMetricColumnsEnabled, type ScanColumn, type ScanField, type ScopeMode, type ScannedItem } from '../types.js';
 import type { DomDocument, DomElement, DomWindow } from './dom-types.js';
 import { currentDocument, currentWindow, requireElement } from './dom-types.js';
@@ -277,6 +277,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
   const rows = requireElement(doc, 'rows');
   const fillButton = requireElement(doc, 'btn-fill');
   const cancelButton = requireElement(doc, 'btn-cancel');
+  const retryButton = requireElement(doc, 'btn-retry');
   bindProgressItemLink(doc,'rows',()=>controller.state.activeItemKey);
   const resetButton = requireElement(doc, 'btn-reset-options');
   const clearDoiCacheButton = doc.getElementById('btn-clear-doi-cache');
@@ -322,8 +323,9 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       const cacheSize = controller.doiCacheSize();
       clearDoiCacheButton.textContent = `清除无效 DOI 缓存${cacheSize ? `（${cacheSize}）` : ''}`;
     }
-    for (const { column, input } of fieldInputs) if (input) { input.checked = (JOURNAL_METRIC_COLUMNS as readonly string[]).includes(column) ? journalMetricColumnsEnabled(state.fields) : columnEnabled(state.fields, column); input.disabled = canCancel(state); }    fillButton.disabled = !canFill(state);
+    for (const { column, input } of fieldInputs) if (input) { input.checked = (JOURNAL_METRIC_COLUMNS as readonly string[]).includes(column) ? journalMetricColumnsEnabled(state.fields) : columnEnabled(state.fields, column); input.disabled = capabilities(state).busy; }    fillButton.disabled = !canFill(state);
     cancelButton.disabled = !canCancel(state);
+    retryButton.disabled = !canRetry(state);
     const notice = statusLine(state);
     setStatusLine(status, notice);
     status.title = notice;
@@ -508,7 +510,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
         const message=createElement(doc,'p',{className:'pdf-issue-message'});message.textContent=pdfMessages.get(key)??'';
         pdfMenu.append(browser);
         if(!row.localFulltext){
-          const importPdf=createElement(doc,'button',{text:'导入已下载 PDF'});importPdf.setAttribute('type','button');importPdf.disabled=canCancel(state);
+          const importPdf=createElement(doc,'button',{text:'导入已下载 PDF'});importPdf.setAttribute('type','button');importPdf.disabled=capabilities(state).busy;
           importPdf.addEventListener('click',()=>{importPdf.disabled=true;void controller.importLocalPdf(row.item).then(result=>{pdfMessages.set(key,result.message);render();importPdf.disabled=false;});});
           pdfMenu.append(importPdf);
         }
@@ -636,6 +638,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
     void controller.fillGaps();
   });
   cancelButton.addEventListener('click', () => { controller.cancel(); render(); });
+  retryButton.addEventListener('click', () => { void controller.retry(); });
   resetButton.addEventListener('click', () => controller.resetOptions());
   clearDoiCacheButton?.addEventListener('click', () => { controller.clearDoiCache(); render(); });
 

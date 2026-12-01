@@ -112,7 +112,9 @@ export function createJobQueue(options: QueueOptions): JobQueue {
 
     options.events?.emit('job:finished', {
       jobId: entry.jobId,
-      status: state === 'success' ? 'success' : state === 'cancelled' ? 'cancelled' : 'failed',
+      // skipped 表示“本次没有真正执行”（例如来源限流）；它不是失败，
+      // 也不能丢弃这个区别，否则事件订阅方会把“跳过”显示成错误。
+      status: state === 'success' ? 'success' : state === 'cancelled' ? 'cancelled' : state === 'skipped' ? 'not_requested' : 'failed',
     });
 
     if (state === 'success') entry.resolve(value);
@@ -221,7 +223,15 @@ export function createJobQueue(options: QueueOptions): JobQueue {
 
   return {
     submit<T>(task: QueueTask<T>): Promise<T> {
-      if (entries.some((entry) => entry.task.idempotencyKey === task.idempotencyKey && entry.state !== 'failed')) {
+      // 只有“未结束”的任务才构成重复；已成功/已取消/已跳过的键可以再次提交，
+      // 否则同一篇文献在一个长会话里永远无法重新补全。
+      if (
+        entries.some(
+          (entry) =>
+            entry.task.idempotencyKey === task.idempotencyKey &&
+            (entry.state === 'queued' || entry.state === 'running'),
+        )
+      ) {
         return Promise.reject(new DuplicateTaskError(task.idempotencyKey));
       }
       counters.submitted += 1;

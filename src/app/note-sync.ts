@@ -1,17 +1,30 @@
 import type { RuntimeItem, RuntimeZotero } from './runtime.js';
 import type { StorageBackend, StoredRecordEnvelope } from '../modules/storage/index.js';
 import {
-  buildNoteData, canonicalJson, createNoteMirror, isSharedRecord, NOTE_TITLE, type NoteData, type NoteMirror, type NoteRecord,
+  buildNoteData, createNoteMirror, isSharedRecord, NOTE_TITLE,
+  type NoteData, type NoteMirror, type NoteRecord,
 } from './adapters/zotero-note-mirror.js';
 import type { SyncLocalData } from './cloud-sync.js';
 import { planRestore, type MirroredRecord } from './note-restore.js';
-import { mergeSync, type SyncSnapshot } from './cloud-sync-model.js';
+import { createExclusiveTask } from '../core/index.js';
+import { createNoteSettingsSync } from './note-sync-settings.js';
+import { createNoteLibraryWriter, type NoteLibraryRecord } from './note-sync-library.js';
+import type { LifecyclePhase } from '../contracts/state.js';
+import type { NotePushStats, NotePullStats, NoteSyncStatus } from './note-sync-types.js';
 
 /** 参与笔记同步的记录类型（与计划一致：条目的全部记录）。 */
 export const NOTE_RECORD_KINDS = ['affiliation', 'ai_note', 'abstract', 'citations', 'metrics'] as const;
 
-/** 设置快照的稳定比较：键排序后序列化。 */
-const stableSnapshot = (value: unknown): string => canonicalJson(value ?? null);
+/**
+ * 笔记镜像的相位映射（v1.7.0）。
+ *
+ * 镜像没有终态：推送是持续的增量过程，空闲即 `idle`、正在推送即 `running`。
+ * 导出它是为了让状态文档与诊断读同一份定义，而不是各自写死字符串。
+ */
+export const NOTE_SYNC_LIFECYCLE: Readonly<Record<'idle' | 'running', LifecyclePhase>> = {
+  idle: 'idle',
+  running: 'running',
+};
 
 /** 让出一次事件循环：批量写笔记时给 Zotero 主线程留出处理时间。 */
 const yieldToEventLoop = (): Promise<void> => new Promise(resolve => {
@@ -51,9 +64,6 @@ function expandNoteData(data: NoteData): NoteData {
   return { ...data, records };
 }
 
-export interface NotePushStats { notes: number; written: number; skipped: number; records: number; orphans: number; skippedOrphans: number }
-export interface NotePullStats { notes: number; applied: number; kept: number; conflicts: string[]; protectedKeys: string[] }
-
 export interface NoteSync {
   enabled(): boolean;
   /** 本机记录 → 笔记（每个条目一条 + 一条库级）。 */
@@ -75,7 +85,7 @@ export interface NoteSync {
   /** 删除本库全部镜像笔记，返回删除条数。 */
   cleanup(): Promise<number>;
   /** 库级笔记：孤儿记录 + 设置快照。 */
-  pushLibrary(libraryId: number, orphanRecords: Array<{ kind: string; key: string; schemaVersion: string; updatedAt: string; payload: Record<string, unknown> }>): Promise<{ written: boolean; noteId: number | null } | null>;
+  pushLibrary(libraryId: number, orphanRecords: NoteLibraryRecord[]): Promise<{ written: boolean; noteId: number | null } | null>;
   /** 只推送设置（模块设置/界面偏好/词库）到库级笔记。 */
   pushSettings(): Promise<{ written: boolean; conflicts: string[] }>;
   /** 只从库级笔记还原设置。 */
@@ -83,6 +93,8 @@ export interface NoteSync {
   /** 清理无归属记录（条目已删/被合并、或作品从不在库）。 */
   purgeOrphans(): Promise<{ removed: number; byKind: Record<string, number> }>;
   mirror(): NoteMirror;
+  /** v1.7.0：canonical 相位视图（诊断用，不参与推送逻辑）。 */
+  status(): NoteSyncStatus;
 }
 
 function normalizeDoi(value: string | null | undefined): string | null {
@@ -91,10 +103,9 @@ function normalizeDoi(value: string | null | undefined): string | null {
 }
 
 function normalizeIssn(value: string | null | undefined): string[] {
-  const out: string[] = [];
-  const clean = (value ?? '').toUpperCase();
-  for (const match of clean.match(/\d{4}-?\d{3}[\dX]/g) ?? []) out.push(`${match.slice(0, 4)}-${match.slice(-4)}`);
-  return out;
+  if (!value) return [];
+  const found = value.toUpperCase().match(/\d{4}-\d{3}[\dX]/g) ?? [];
+  return [...new Set(found)];
 }
 
 interface HostIndex {
@@ -103,6 +114,15 @@ interface HostIndex {
   byJournal: Map<string, RuntimeItem[]>;
 }
 
+/**
+ * 笔记镜像：把插件自己的记录镜像成 Zotero 笔记，借 Zotero 同步跨设备。
+ *
+ * 结构（2026-12-02 重构后）：
+ * - 本文件只做**编排**：脏集合、增量/全量推送、拉取还原、索引、清理；
+ * - 设置合并与库级设置写入在 `note-sync-settings.ts`；
+ * - 库级「期刊信息 / 设置」笔记写入在 `note-sync-library.ts`；
+ * - 笔记编解码与 Zotero 交互在 `adapters/zotero-note-mirror.ts`。
+ */
 export function createNoteSync(options: {
   zotero: RuntimeZotero;
   backend: StorageBackend;
@@ -115,16 +135,50 @@ export function createNoteSync(options: {
 }): NoteSync {
   const mirror = createNoteMirror(options.zotero);
   const now = options.now ?? (() => new Date().toISOString());
+  const settingsSync = createNoteSettingsSync({
+    zotero: options.zotero,
+    mirror,
+    settings: options.settings,
+    state: options.state,
+  });
+  const libraryWriter = createNoteLibraryWriter({
+    zotero: options.zotero,
+    mirror,
+    backend: options.backend,
+    settings: settingsSync,
+    now,
+  });
+
   let timer: ReturnType<typeof setTimeout> | null = null;
-  /** 正在推送：重叠调用只记标记，避免同时计算全库。 */
-  let pushing = false;
   let pushAgain = false;
   /** 条目索引缓存：每次推送都重建要遍历上千条目，改成带 TTL 的缓存。 */
   let indexCache: { libraryId: number; at: number; index: HostIndex } | null = null;
   const INDEX_TTL_MS = 30_000;
   let purgeTimer: ReturnType<typeof setTimeout> | null = null;
-  /** ???????putRecord ???????????????????????? */
+  /** 待推送的变更记录：`putRecord` 钩子只记键，推送时再按需读记录。 */
   const dirty = new Map<string, { kind: string; key: string }>();
+  let api: NoteSync | null = null;
+  const emptyPushStats = (): NotePushStats => ({
+    notes: 0, written: 0, skipped: 0, records: 0, orphans: 0, skippedOrphans: 0,
+  });
+
+  /**
+   * 推送单飞。
+   *
+   * 推送会读全库记录并逐条写笔记，绝不允许重叠；并发调用只记一次“稍后补跑”，
+   * 由 `onSettled` 在本次结束后安排（与旧的 `pushing/pushAgain` 行为一致）。
+   */
+  const pushTask = createExclusiveTask<NotePushStats>({
+    mode: 'coalesce',
+    onCoalesce: () => {
+      pushAgain = true;
+    },
+    onSettled: () => {
+      if (!pushAgain) return;
+      pushAgain = false;
+      api?.schedule(1000);
+    },
+  });
 
   const libraries = (): number[] => {
     const all = options.zotero.Libraries?.getAll?.() ?? [];
@@ -152,7 +206,6 @@ export function createNoteSync(options: {
     return index;
   };
 
-  /** ???????????????????????? DOI/????? */
   const invalidateIndex = (): void => { indexCache = null; };
 
   const readRecords = async (): Promise<StoredRecordEnvelope[]> => {
@@ -164,85 +217,6 @@ export function createNoteSync(options: {
     return out;
   };
 
-  const SETTINGS_BASE_KEY = 'settingsBase';
-
-  /**
-   * 已停止同步的设置项：关键词词库、词条别名、待处理新词。
-   *
-   * 该功能不再维护，笔记里也不该再占位置；但本机偏好保留原样，不被还原流程清空。
-   */
-  const DROPPED_SETTING_PREFIXES = ['term:', 'alias:'];
-  const isDroppedSetting = (key: string): boolean => key === 'pending' || DROPPED_SETTING_PREFIXES.some(prefix => key.startsWith(prefix));
-  const withoutDroppedSettings = (snapshot: SyncSnapshot): SyncSnapshot =>
-    Object.fromEntries(Object.entries(snapshot).filter(([key]) => !isDroppedSetting(key)));
-  const onlyDroppedSettings = (snapshot: SyncSnapshot): SyncSnapshot =>
-    Object.fromEntries(Object.entries(snapshot).filter(([key]) => isDroppedSetting(key)));
-
-  const readSettingsBase = async (): Promise<SyncSnapshot> => {
-    if (!options.state) return {};
-    const saved = await options.state.read(SETTINGS_BASE_KEY);
-    return (saved && typeof saved === 'object' ? saved : {}) as SyncSnapshot;
-  };
-
-  const saveSettingsBase = async (snapshot: SyncSnapshot): Promise<void> => {
-    if (!options.state) return;
-    await options.state.write(SETTINGS_BASE_KEY, snapshot);
-  };
-
-  /**
-   * 设置合并规则：
-   * - 有基线 → 三方合并（双端都改同一项时保留本机并记冲突）；
-   * - 没有基线（第一次开启 / 新机器）→ **以笔记为准**：本机此时通常只是默认值，
-   *   这也是「打开开关就能拿到另一台机器的设置」的预期行为。
-   */
-  const mergeSettings = (base: SyncSnapshot, local: SyncSnapshot, remote: SyncSnapshot): { data: SyncSnapshot; conflicts: string[] } => {
-    if (Object.keys(base).length) return mergeSync(base, local, remote);
-    if (Object.keys(remote).length) return { data: remote, conflicts: [] };
-    return { data: local, conflicts: [] };
-  };
-
-  /** 本机设置快照；有库级笔记时按上面规则合并。 */
-  const settingsSnapshot = async (): Promise<{ local: SyncSnapshot; merged: SyncSnapshot; conflicts: string[] }> => {
-    const local = withoutDroppedSettings((await options.settings!.capture()) as SyncSnapshot);
-    const libraryId = options.zotero.Libraries?.userLibraryID ?? 1;
-    const existing = await mirror.readLibrary(libraryId);
-    const remote = withoutDroppedSettings((existing?.data.settings ?? {}) as SyncSnapshot);
-    const base = withoutDroppedSettings(await readSettingsBase());
-    const merged = mergeSettings(base, local, remote);
-    return { local, merged: withoutDroppedSettings(merged.data), conflicts: merged.conflicts };
-  };
-
-  const pullSettings = async (): Promise<{ applied: boolean; conflicts: string[] }> => {
-    if (!options.settings) return { applied: false, conflicts: [] };
-    const libraryId = options.zotero.Libraries?.userLibraryID ?? 1;
-    const existing = await mirror.readLibrary(libraryId);
-    const remote = existing?.data.settings ? withoutDroppedSettings(existing.data.settings as SyncSnapshot) : null;
-    if (!remote) return { applied: false, conflicts: [] };
-    const current = (await options.settings.capture()) as SyncSnapshot;
-    const local = withoutDroppedSettings(current);
-    const base = withoutDroppedSettings(await readSettingsBase());
-    const merged = mergeSettings(base, local, remote);
-    // 停止同步的项按本机原值回填，避免还原流程把它们当成"要删除"。
-    const target = { ...withoutDroppedSettings(merged.data), ...onlyDroppedSettings(current) };
-    if (stableSnapshot(target) !== stableSnapshot(current)) {
-      await options.settings.apply(target, current);
-    }
-    await saveSettingsBase(withoutDroppedSettings(merged.data));
-    return { applied: true, conflicts: merged.conflicts };
-  };
-
-  /**
-   * 增量推送：只重建「被写入的那条记录」所属的笔记。
-   *
-   * 之前每次 `push()` 都会读全库记录 + 重建全部笔记；其实我们已经在 `putRecord` 钩子里
-   * 拿到了变更的 `{kind, key}`，可以只动受影响的宿主：
-   * - 条目作用域记录（affiliation / ai_note / keyword_index / abstract）→ 按 key 直接找到条目；
-   * - 引文图（共享记录）→ 按 DOI 找到宿主，并只让 itemKey 最小的那个持有；
-   * - 期刊指标属于库级分页笔记，需要全局重排，直接回落全量推送。
-   *
-   * 返回 null 表示"这次不能增量"（找不到宿主 / 涉及库级笔记 / 索引缺失），由调用方回落全量。
-   */
-  /** ???????????????????????????? */
   const PULL_STAMPS_KEY = 'pullStamps';
   const readPullStamps = async (): Promise<Map<number, string>> => {
     try {
@@ -266,6 +240,12 @@ export function createNoteSync(options: {
     }
   };
 
+  /**
+   * 增量推送：只重建「被写入的那条记录」所属的笔记。
+   *
+   * 返回 null 表示"这次不能增量"（找不到宿主 / 涉及库级笔记 / 索引缺失），
+   * 由 `runPush` 回落全量推送——宁可多写一次，也不静默丢更新。
+   */
   const pushTargeted = async (batch: Array<{ kind: string; key: string }>): Promise<NotePushStats | null> => {
     if (!batch.length) return null;
     // 期刊指标会改变库级分页，交给全量推送处理。
@@ -340,182 +320,104 @@ export function createNoteSync(options: {
     return entries;
   };
 
-  return {
+  /** 增量推送实现；找不到宿主时回落全量（见 pushTargeted 注释）。 */
+  async function runPush(): Promise<NotePushStats> {
+    const batch = [...dirty.values()];
+    dirty.clear();
+    if (!batch.length) return emptyPushStats();
+    let stats: NotePushStats | null = null;
+    const itemBatch = batch.filter(entry => entry.kind !== 'metrics');
+    if (itemBatch.length) {
+      stats = await pushTargeted(itemBatch);
+      // 回落全量：全量会重建所有条目笔记 + 库级分页，脏记录自然被覆盖。
+      if (stats === null) return runPushAll();
+    }
+    if (batch.some(entry => entry.kind === 'metrics')) {
+      // 期刊指标属于库级分页笔记：只重写库级，不碰条目笔记。
+      const journals = await libraryWriter.pushJournalPages();
+      stats = stats
+        ? { ...stats, notes: stats.notes + journals.notes, written: stats.written + journals.written, skipped: stats.skipped + journals.skipped, orphans: stats.orphans + journals.orphans }
+        : journals;
+    }
+    return stats ?? emptyPushStats();
+  }
+
+  /** 全量推送实现：读全库记录、重建全部笔记。 */
+  async function runPushAll(): Promise<NotePushStats> {
+    dirty.clear();
+    const records = await readRecords();
+    const stats: NotePushStats = { notes: 0, written: 0, skipped: 0, records: records.length, orphans: 0, skippedOrphans: 0 };
+    const libraryId = options.zotero.Libraries?.userLibraryID ?? 1;
+    const index = await indexOf(libraryId);
+    const perItem = new Map<RuntimeItem, MirroredRecord[]>();
+    const journalRecords: StoredRecordEnvelope[] = [];
+
+    for (const record of records) {
+      // 摘要正文已经写在条目的 abstractNote 字段里（Zotero 自己同步），笔记里再存一份是纯冗余。
+      if (record.kind === 'abstract') continue;
+      const entry: MirroredRecord = {
+        kind: record.kind, key: record.key,
+        schemaVersion: record.schemaVersion ?? '1.0.0',
+        updatedAt: record.updatedAt ?? now(),
+        payload: compactPayload(record.kind, record.payload as Record<string, unknown>),
+      };
+      // 期刊指标是期刊维度的数据：全部进库级「期刊信息」，不再散落到论文笔记里。
+      if (record.kind === 'metrics') { journalRecords.push(record); continue; }
+      const hosts = hostsOf(entry, index);
+      if (!hosts.length) {
+        // 无归属记录（条目已删/被合并，或作品从不在库）不写进笔记：库级只放期刊信息与设置。
+        stats.skippedOrphans += 1;
+        continue;
+      }
+      // 同一 DOI 的引文图会匹配到多个条目：只让 itemKey 最小的那个当所有者，避免重复。
+      const targets = isSharedRecord(record.kind) ? [ownerOf(hosts)] : hosts;
+      for (const host of targets) perItem.set(host, [...(perItem.get(host) ?? []), entry]);
+    }
+
+    let processed = 0;
+    for (const [item, entries] of perItem) {
+      const data = buildNoteData({
+        host: { kind: 'item', libraryId: item.libraryID, itemKey: item.key },
+        records: entries, writtenAt: now(),
+      });
+      const result = await mirror.write(item, data, { writtenAt: now() });
+      stats.notes += 1;
+      if (result.written) stats.written += 1; else stats.skipped += 1;
+      // 每条笔记都是一次 saveTx：上千条连着写会把 Zotero 主线程占满、同步指示器长时间常亮，
+      // 所以每 20 条让出一次事件循环。
+      processed += 1;
+      if (processed % 20 === 0) await yieldToEventLoop();
+    }
+
+    const library = await libraryWriter.pushLibrary(libraryId, journalRecords.map(record => ({
+      kind: record.kind, key: record.key,
+      schemaVersion: record.schemaVersion ?? '1.0.0',
+      updatedAt: record.updatedAt ?? now(),
+      payload: record.payload as Record<string, unknown>,
+    })));
+    stats.orphans = journalRecords.length;
+    if (library) {
+      stats.notes += 1;
+      if (library.written) stats.written += 1; else stats.skipped += 1;
+    }
+
+    return stats;
+  }
+
+  const noteSyncApi: NoteSync = {
     enabled: options.enabled,
     mirror: () => mirror,
 
-    /**
-     * 增量推送：只重建脏集合里那些记录所属的笔记。
-     *
-     * 没有脏记录就什么都不做——全量重建只由设置里的「完整推送」触发（`pushAll()`）。
-     */
     async push() {
-      const empty: NotePushStats = { notes: 0, written: 0, skipped: 0, records: 0, orphans: 0, skippedOrphans: 0 };
-      if (pushing) {
-        pushAgain = true;
-        return empty;
-      }
-      const batch = [...dirty.values()];
-      dirty.clear();
-      if (!batch.length) return empty;
-      pushing = true;
-      try {
-        let stats: NotePushStats | null = null;
-        const itemBatch = batch.filter(entry => entry.kind !== 'metrics');
-        if (itemBatch.length) stats = await pushTargeted(itemBatch);
-        if (batch.some(entry => entry.kind === 'metrics')) {
-          // 期刊指标属于库级分页笔记：只重写库级，不碰条目笔记。
-          const journals = await this.pushJournalPages();
-          stats = stats
-            ? { ...stats, notes: stats.notes + journals.notes, written: stats.written + journals.written, skipped: stats.skipped + journals.skipped, orphans: stats.orphans + journals.orphans }
-            : journals;
-        }
-        return stats ?? empty;
-      } finally {
-        pushing = false;
-        if (pushAgain) { pushAgain = false; this.schedule(1000); }
-      }
+      return pushTask.run(runPush, emptyPushStats);
     },
 
-    /** 只重写库级「期刊信息」分页笔记（指标记录变化时用）。 */
-    async pushJournalPages(): Promise<NotePushStats> {
-      const journalRecords = await options.backend.listRecords('metrics', {});
-      const libraryId = options.zotero.Libraries?.userLibraryID ?? 1;
-      const library = await this.pushLibrary(libraryId, journalRecords.map(record => ({
-        kind: record.kind, key: record.key,
-        schemaVersion: record.schemaVersion ?? '1.0.0',
-        updatedAt: record.updatedAt ?? now(),
-        payload: record.payload as Record<string, unknown>,
-      })));
-      return {
-        notes: library ? 1 : 0,
-        written: library?.written ? 1 : 0,
-        skipped: library && !library.written ? 1 : 0,
-        records: journalRecords.length,
-        orphans: journalRecords.length,
-        skippedOrphans: 0,
-      };
-    },
-
-    /** 全量推送：读全库记录、重建全部笔记。只由「完整推送」按钮与首次迁移调用。 */
     async pushAll() {
-      if (pushing) {
-        // 上一次还在推：记下标记，等它结束后补一次，不重叠算。
-        pushAgain = true;
-        return { notes: 0, written: 0, skipped: 0, records: 0, orphans: 0, skippedOrphans: 0 };
-      }
-      pushing = true;
-      try {
-      dirty.clear();
-      const records = await readRecords();
-      const stats: NotePushStats = { notes: 0, written: 0, skipped: 0, records: records.length, orphans: 0, skippedOrphans: 0 };
-      const libraryId = options.zotero.Libraries?.userLibraryID ?? 1;
-      const index = await indexOf(libraryId);
-      const perItem = new Map<RuntimeItem, MirroredRecord[]>();
-      const journalRecords: StoredRecordEnvelope[] = [];
-
-      for (const record of records) {
-        // 摘要正文已经写在条目的 abstractNote 字段里（Zotero 自己同步），笔记里再存一份是纯冗余。
-        if (record.kind === 'abstract') continue;
-        const entry: MirroredRecord = {
-          kind: record.kind, key: record.key,
-          schemaVersion: record.schemaVersion ?? '1.0.0',
-          updatedAt: record.updatedAt ?? now(),
-          payload: compactPayload(record.kind, record.payload as Record<string, unknown>),
-        };
-        // 期刊指标是期刊维度的数据：全部进库级「期刊信息」，不再散落到论文笔记里。
-        if (record.kind === 'metrics') { journalRecords.push(record); continue; }
-        const hosts = hostsOf(entry, index);
-        if (!hosts.length) {
-          // 无归属记录（条目已删/被合并，或作品从不在库）不写进笔记：库级只放期刊信息与设置。
-          stats.skippedOrphans += 1;
-          continue;
-        }
-        // 同一 DOI 的引文图会匹配到多个条目：只让 itemKey 最小的那个当所有者，避免重复。
-        const targets = isSharedRecord(record.kind) ? [ownerOf(hosts)] : hosts;
-        for (const host of targets) perItem.set(host, [...(perItem.get(host) ?? []), entry]);
-      }
-
-      let processed = 0;
-      for (const [item, entries] of perItem) {
-        const data = buildNoteData({
-          host: { kind: 'item', libraryId: item.libraryID, itemKey: item.key },
-          records: entries, writtenAt: now(),
-        });
-        const result = await mirror.write(item, data, { writtenAt: now() });
-        stats.notes += 1;
-        if (result.written) stats.written += 1; else stats.skipped += 1;
-        // 每条笔记都是一次 saveTx：上千条连着写会把 Zotero 主线程占满、同步指示器长时间常亮，
-        // 所以每 20 条让出一次事件循环。
-        processed += 1;
-        if (processed % 20 === 0) await yieldToEventLoop();
-      }
-
-      const library = await this.pushLibrary(libraryId, journalRecords.map(record => ({
-        kind: record.kind, key: record.key,
-        schemaVersion: record.schemaVersion ?? '1.0.0',
-        updatedAt: record.updatedAt ?? now(),
-        payload: record.payload as Record<string, unknown>,
-      })));
-      stats.orphans = journalRecords.length;
-      if (library) {
-        stats.notes += 1;
-        if (library.written) stats.written += 1; else stats.skipped += 1;
-      }
-
-      return stats;
-      } finally {
-        pushing = false;
-        if (pushAgain) { pushAgain = false; this.schedule(1000); }
-      }
+      return pushTask.run(runPushAll, emptyPushStats);
     },
 
-    /**
-     * 清理无归属记录（一次性维护动作）。
-     *
-     * "无归属"= 记录键指向的条目已不存在，或引文记录的 DOI 在库里找不到任何条目。
-     * 只删插件自己的记录，不动 Zotero 条目；删除失败会在结果里反映为 0。
-     */
-    async purgeOrphans() {
-      const libraryId = options.zotero.Libraries?.userLibraryID ?? 1;
-      const index = await indexOf(libraryId);
-      const records = await readRecords();
-      const byKind: Record<string, number> = {};
-      let removed = 0;
-      for (const record of records) {
-        if (!isOrphan(record, index)) continue;
-        const deleted = await options.backend.deleteRecord(record.kind, record.key);
-        if (!deleted) continue;
-        removed += 1;
-        byKind[record.kind] = (byKind[record.kind] ?? 0) + 1;
-      }
-      return { removed, byKind };
-    },
-
-    /** 库级笔记：孤儿记录 + 设置/界面偏好/词库。 */
-    async pushLibrary(libraryId: number, orphanRecords: Array<{ kind: string; key: string; schemaVersion: string; updatedAt: string; payload: Record<string, unknown> }>) {
-      const settings = options.settings ? await settingsSnapshot() : null;
-      if (!orphanRecords.length && !settings) return null;
-      const data = buildNoteData({ host: { kind: 'library', libraryId }, records: orphanRecords, writtenAt: now() });
-      const result = await mirror.writeLibrary(libraryId, data, { writtenAt: now(), ...(settings ? { settings: settings.merged } : {}) });
-      if (settings) await saveSettingsBase(settings.merged);
-      return { written: result.written, noteId: result.noteId };
-    },
-
-    /** 把本机设置写进库级笔记（三方合并，冲突时保留本机）。 */
-    async pushSettings() {
-      const libraryId = options.zotero.Libraries?.userLibraryID ?? 1;
-      const settings = await settingsSnapshot();
-      if (!settings) return { written: false, conflicts: [] as string[] };
-      const result = await mirror.writeLibrary(libraryId, buildNoteData({ host: { kind: 'library', libraryId }, records: [], writtenAt: now() }), {
-        writtenAt: now(), settings: settings.merged,
-      });
-      await saveSettingsBase(settings.merged);
-      return { written: result.written, conflicts: settings.conflicts };
-    },
-
-    async pullSettings() {
-      return pullSettings();
+    async pushJournalPages() {
+      return libraryWriter.pushJournalPages();
     },
 
     async pull() {
@@ -523,7 +425,6 @@ export function createNoteSync(options: {
       // 只解码变化过的笔记：上次扫描的版本戳存在偏好里，没变的直接跳过。
       const stamps = await readPullStamps();
       const scanned = await mirror.scanWithStamps(libraryId, stamps);
-      await writePullStamps(scanned.stamps);
       const notes = scanned.notes.map(expandNoteData);
       if (!notes.length) {
         // 没有任何笔记变化：不必重算、也不必读本机记录。
@@ -545,7 +446,10 @@ export function createNoteSync(options: {
           payload: write.payload,
         } as StoredRecordEnvelope);
       }
-      const settings = await pullSettings();
+      const settings = await settingsSync.pull();
+      // 版本戳在**应用成功之后**才推进：中途失败时下次会重新拉取这些笔记，
+      // 而不是把它们当成“已处理”永久跳过（旧实现的顺序会静默丢数据）。
+      await writePullStamps(scanned.stamps);
       return {
         notes: notes.length, applied: plan.writes.length, kept: plan.kept.length,
         conflicts: [...plan.conflicts, ...settings.conflicts.map(key => `settings:${key}`)],
@@ -596,7 +500,53 @@ export function createNoteSync(options: {
       }
       return removed;
     },
+
+    /** 库级笔记：孤儿记录 + 设置/界面偏好/词库。 */
+    async pushLibrary(libraryId, orphanRecords) {
+      return libraryWriter.pushLibrary(libraryId, orphanRecords);
+    },
+
+    /** 把本机设置写进库级笔记（三方合并，冲突时保留本机）。 */
+    async pushSettings() {
+      return libraryWriter.pushSettings();
+    },
+
+    async pullSettings() {
+      return settingsSync.pull();
+    },
+
+    /**
+     * 清理无归属记录（一次性维护动作）。
+     *
+     * "无归属"= 记录键指向的条目已不存在，或引文记录的 DOI 在库里找不到任何条目。
+     * 只删插件自己的记录，不动 Zotero 条目；删除失败会在结果里反映为 0。
+     */
+    async purgeOrphans() {
+      const libraryId = options.zotero.Libraries?.userLibraryID ?? 1;
+      const index = await indexOf(libraryId);
+      const records = await readRecords();
+      const byKind: Record<string, number> = {};
+      let removed = 0;
+      for (const record of records) {
+        if (!isOrphan(record, index)) continue;
+        const deleted = await options.backend.deleteRecord(record.kind, record.key);
+        if (!deleted) continue;
+        removed += 1;
+        byKind[record.kind] = (byKind[record.kind] ?? 0) + 1;
+      }
+      return { removed, byKind };
+    },
+
+    status() {
+      return {
+        phase: pushTask.busy() ? NOTE_SYNC_LIFECYCLE.running : NOTE_SYNC_LIFECYCLE.idle,
+        pendingRerun: pushAgain,
+        dirty: dirty.size,
+      };
+    },
   };
+  api = noteSyncApi;
+  return noteSyncApi;
 
   /** 无归属判定：条目键指向的条目不存在，或引文 DOI 在库里没有条目。 */
   function isOrphan(record: StoredRecordEnvelope, index: HostIndex): boolean {
@@ -615,7 +565,8 @@ export function createNoteSync(options: {
     return best;
   }
 
-  function hostsOf(record: MirroredRecord, index: HostIndex): RuntimeItem[] {    if (record.kind === 'citations') {
+  function hostsOf(record: MirroredRecord, index: HostIndex): RuntimeItem[] {
+    if (record.kind === 'citations') {
       const doi = normalizeDoi(record.key.split('|')[0]!.replace(/^doi:/, ''));
       return doi ? index.byDoi.get(doi) ?? [] : [];
     }
@@ -631,4 +582,5 @@ export function createNoteSync(options: {
 }
 
 export type { NoteData, NoteRecord };
+export type { NotePushStats, NotePullStats, NoteSyncStatus } from './note-sync-types.js';
 export { NOTE_TITLE };

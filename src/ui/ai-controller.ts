@@ -7,6 +7,12 @@ import type { ItemRef } from '../contracts/identity.js';
 import { materialCoverage, type MaterialCoverage, type PaperMaterial } from '../contracts/material.js';
 import type { ServiceMap } from '../contracts/services.js';
 import type { OutcomeStatus } from '../contracts/status.js';
+import {
+  createLifecycleSnapshot,
+  type LifecyclePhase,
+  type LifecycleSnapshot,
+  type StopReason,
+} from '../contracts/state.js';
 import type { WriteStatus } from '../contracts/storage.js';
 import type { UiPreferenceStore, UiPreferences } from './settings-state.js';
 import { errorMessage, infoMessage, successMessage, warningMessage, type UiMessage } from './messages.js';
@@ -22,6 +28,44 @@ import { buildMaterial } from './material.js';
  * 3. 材料字符数超过用量上限时拒绝预览。
  */
 export type AiPhase = 'idle' | 'previewing' | 'ready' | 'running' | 'completed' | 'cancelled' | 'failed';
+
+/**
+ * AI 窗口相位 → canonical 生命周期（v1.7.0）。
+ *
+ * `previewing` / `ready` 是界面**展示子态**，不另造一套状态语义：
+ * - `previewing`：仍在准备材料 → `running`；
+ * - `ready`：材料已就绪、等用户确认发送 → `paused` + `awaiting_confirmation`（可继续）。
+ */
+export const AI_PHASE_LIFECYCLE: Readonly<Record<AiPhase, LifecyclePhase>> = {
+  idle: 'idle',
+  previewing: 'running',
+  ready: 'paused',
+  running: 'running',
+  completed: 'done',
+  cancelled: 'stopped',
+  failed: 'stopped',
+};
+
+/** 供 UI/日志/诊断读取的 canonical 视图；不参与渲染逻辑，避免两套状态互相覆盖。 */
+export function aiLifecycleSnapshot(state: AiWindowState, at: string): LifecycleSnapshot {
+  const reason: StopReason | null =
+    state.phase === 'ready'
+      ? 'awaiting_confirmation'
+      : state.phase === 'cancelled'
+        ? 'user_cancelled'
+        : state.phase === 'failed'
+          ? 'unknown'
+          : null;
+  const outcome: OutcomeStatus | null =
+    state.phase === 'completed'
+      ? 'success'
+      : state.phase === 'cancelled'
+        ? 'cancelled'
+        : state.phase === 'failed'
+          ? 'failed'
+          : null;
+  return createLifecycleSnapshot('ai-window', AI_PHASE_LIFECYCLE[state.phase], outcome, reason, at);
+}
 
 export interface AiWindowItem {
   pdfVerified?:boolean;
@@ -403,6 +447,9 @@ export function createAiController(options: AiControllerOptions): AiController {
         results,
         phase: signal.aborted ? 'cancelled' : 'completed',
         activeItemKey: null,
+        // 一次生成结束必须作废预览与确认：否则下一次 run() 会带着旧确认直接发送。
+        preview: null,
+        confirmedAt: null,
         progress: { ...state.progress, currentLabel: null },
       };
       push(
@@ -417,6 +464,22 @@ export function createAiController(options: AiControllerOptions): AiController {
     async startSummary(useFulltext = false) {
       if (starting || state.phase === 'running') return state;
       if (!state.outputs.note) { push(warningMessage('请勾选简记。')); notify(); return state; }
+      // 没有需要生成的条目不是失败：全部已有简记时直接给出完成态。
+      const needsNote = selectedItems().filter((entry) => entry.needsNote);
+      if (!needsNote.length) {
+        state = { ...state, phase: 'completed', preview: null, confirmedAt: null, activeItemKey: null };
+        push(infoMessage('所选条目都已补齐简记，本次没有需要生成的内容。'));
+        notify();
+        return state;
+      }
+      // 需要生成但没有任何材料（摘要/全文都没有）才是失败，并说明该先做什么。
+      const actionable = needsNote.filter((entry) => entry.material !== null || (useFulltext && options.loadMaterial));
+      if (!actionable.length) {
+        state = { ...state, phase: 'failed', preview: null, confirmedAt: null };
+        push(errorMessage('所选条目没有可用材料；请先补全摘要或勾选「使用全文」后重试。'));
+        notify();
+        return state;
+      }
       starting = true;
       controller = new AbortController();
       const preparationSignal = controller.signal;

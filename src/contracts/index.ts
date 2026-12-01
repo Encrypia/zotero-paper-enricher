@@ -19,6 +19,7 @@ export * from './recommendations.js';
 export * from './results.js';
 export * from './services.js';
 export * from './settings.js';
+export * from './state.js';
 export * from './status.js';
 export * from './storage.js';
 export * from './version.js';
