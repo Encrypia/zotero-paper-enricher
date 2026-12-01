@@ -50,9 +50,8 @@ export function createNetworkView(
     if(!host||!detail)return;
     // 默认选中第一篇推荐文献：这样一打开就能在详情里看到「加入文献库」。
     if(!activeId&&controller.state.candidates.length){const first=controller.state.candidates[0];if(first){activeId=`candidate:${first.key}`;options.onSelect?.(activeId);}}
-    // 图上只画已选文献 + 当前选中的那一篇候选；其余推荐文献留在右栏列表里。
-    const focusKey=activeId?.startsWith('candidate:')?activeId.slice('candidate:'.length):null;
-    const graph=buildRecommendationNetwork(controller.state,{focusCandidateKey:focusKey,contextItems:options.networkItems,maxNodes:NETWORK_CAPACITY});
+    // 图上画已选文献 + 当前批次的全部候选（候选排在原始文献右上角、与蜂窝网格对齐）。
+    const graph=buildRecommendationNetwork(controller.state,{contextItems:options.networkItems,maxNodes:NETWORK_CAPACITY});
     if(!graph.nodes.some(n=>n.id===activeId))activeId=graph.nodes.find(n=>!n.selected)?.id??graph.nodes.find(n=>n.selected)?.id??graph.nodes[0]?.id??null;
     const active=graph.nodes.find(n=>n.id===activeId);
     const sized=host as DomElement & {clientWidth?:number; clientHeight?:number};

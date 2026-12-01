@@ -102,14 +102,16 @@ export function buildRecommendationNetwork(
   }
   // 一屏容量：种子/候选之后用库内条目补齐，优先年份新的；只画点，不猜关系。
   const capacity = options.maxNodes ?? NETWORK_CAPACITY;
-  // 六边形固定放 91 个库内条目（种子 + 补位）；候选是额外节点，放在六边形外面。
+  // 候选占右上边格位（边长 6 时最多 6 格），库内条目只能铺剩下的格子，总节点数仍是一屏容量。
+  const candidateDrawn = Math.min(nodes.filter(node => node.candidate).length, NETWORK_HEX_SIDE);
+  const libraryCapacity = Math.max(0, capacity - candidateDrawn);
   const libraryCount = nodes.filter(node => !node.candidate).length;
-  if (libraryCount < capacity) {
+  if (libraryCount < libraryCapacity) {
     const known = new Set(nodes.map(node => node.work.item ? itemRefKey(node.work.item) : node.id));
     const context = [...(options.contextItems ?? [])]
       .filter(entry => !known.has(itemRefKey({ libraryId: entry.libraryId, itemKey: entry.itemKey })))
       .sort((a, b) => ((b.citationCount ?? -1) - (a.citationCount ?? -1)) || ((b.year ?? -1) - (a.year ?? -1)))
-      .slice(0, capacity - libraryCount);
+      .slice(0, libraryCapacity - libraryCount);
     for (const entry of context) {
       nodes.push({
         id: `context:${itemRefKey({ libraryId: entry.libraryId, itemKey: entry.itemKey })}`,
@@ -170,7 +172,7 @@ export function relevanceScore(reasons: readonly { kind: string; count: number |
   return Math.round((weight / (1 + weight)) * 100);
 }
 
-export interface PositionedNode extends NetworkNode { x:number; y:number; radius:number; heat:number|null; relevance:number|null; ring:number }
+export interface PositionedNode extends NetworkNode { x:number; y:number; radius:number; heat:number|null; relevance:number|null; ring:number; q:number; r:number }
 export interface NetworkLayout { nodes:PositionedNode[]; width:number; height:number; center:{x:number;y:number} }
 
 /** 蜂窝网格的一个格位（轴向坐标 q/r）；ring 是离中心的层数。 */
@@ -236,32 +238,32 @@ export function layoutRecommendationNetwork(graph:RecommendationNetwork, availab
   });
   const count = ordered.length;
   if (!count) return { nodes: [], width, height: 220, center: { x: width / 2, y: 110 } };
-  // 候选不占六边形格位：六边形只放种子与库内补位条目，候选沿右上边向外单独排一行。
-  // 右上边外侧只排一行候选（最多与边长相同的 5–6 个），其余候选留在右侧列表里。
-  const OUTSIDE_ROW_LIMIT = 5;
-  const candidateEntries = ordered.filter(entry => entry.node.candidate && !entry.node.selected).slice(0, OUTSIDE_ROW_LIMIT);
+  // 候选不再排在六边形外：一批候选同时画在**右上边**上，与边长 6 的蜂窝网格严格对齐。
+  // 右上边 = 第 maxRing 圈的 q=maxRing、r 从 -maxRing 到 0 的那一排格位（边长 6 时 6 格）。
+  const candidateEntries = ordered.filter(entry => entry.node.candidate && !entry.node.selected);
   const hexEntries = ordered.filter(entry => !(entry.node.candidate && !entry.node.selected));
-  const slots = hexSlots(hexEntries.length);
-  const maxRing = slots.length ? Math.max(...slots.map(slot => slot.ring)) : 0;
-  // 右上边外侧：q = maxRing + 1，r 从 -maxRing 递增，与那条边平行地排一行。
-  const outsideSlots: HexSlot[] = candidateEntries.map((_, index) => ({
-    q: maxRing + 1,
-    r: -maxRing + index,
-    ring: maxRing + 1,
-    angle: 0,
-  }));
-  const allSlots = [...slots, ...outsideSlots];
+  // 库内条目按蜂窝铺开；候选要占右上边，所以环数至少能放下这批候选（最多到边长-1=5）。
+  const slotsForTotal = hexSlots(Math.max(1, Math.min(NETWORK_CAPACITY, hexEntries.length + candidateEntries.length)));
+  const libraryRing = slotsForTotal.length ? Math.max(...slotsForTotal.map(slot => slot.ring)) : 0;
+  const candidateRing = Math.min(NETWORK_HEX_SIDE - 1, Math.max(0, candidateEntries.length - 1));
+  const maxRing = Math.max(libraryRing, candidateRing);
+  const edgeSlots: HexSlot[] = [];
+  for (let r = -maxRing; r <= 0; r += 1) edgeSlots.push({ q: maxRing, r, ring: maxRing, angle: 0 });
+  // 一批最多画到右上边能放下的数量；其余候选仍留在右侧列表里。
+  const candidateSlots = edgeSlots.slice(0, candidateEntries.length);
+  const slotKey = (slot: HexSlot): string => `${slot.q},${slot.r}`;
+  const reserved = new Set(candidateSlots.map(slotKey));
+  const librarySlots = hexSlots(3 * maxRing * (maxRing + 1) + 1).filter(slot => !reserved.has(slotKey(slot)));
+  const allSlots = [...candidateSlots, ...librarySlots.slice(0, hexEntries.length)];
   const slotFor = new Map<string, HexSlot>();
-  let hexIndex = 0, outsideIndex = 0;
-  for (const entry of ordered) {
-    const isCandidate = entry.node.candidate && !entry.node.selected;
-    if (isCandidate) {
-      // 只画右上边那一行的候选；其余候选留在右侧列表，不塞进六边形。
-      if (outsideIndex < outsideSlots.length) slotFor.set(entry.node.id, outsideSlots[outsideIndex++]!);
-      continue;
-    }
-    if (hexIndex < slots.length) slotFor.set(entry.node.id, slots[hexIndex++]!);
-  }
+  candidateEntries.forEach((entry, index) => {
+    const slot = candidateSlots[index];
+    if (slot) slotFor.set(entry.node.id, slot);
+  });
+  hexEntries.forEach((entry, index) => {
+    const slot = librarySlots[index];
+    if (slot) slotFor.set(entry.node.id, slot);
+  });
   const radiusOf = (entry: typeof positioned[number]): number => citationRadius(entry.node.citationCount);
   const maxRadius = Math.max(...ordered.map(radiusOf), 6);
   // 间距：先给一个紧凑默认值（约两个最大半径 + 6px），放不下再整体缩小。
@@ -328,6 +330,8 @@ export function layoutRecommendationNetwork(graph:RecommendationNetwork, availab
       heat: entry.heat,
       relevance: entry.relevance,
       ring: slot.ring,
+      q: slot.q,
+      r: slot.r,
     };
   });
   const height = boxHeight ?? Math.max(220, spanY + margin * 2);

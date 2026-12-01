@@ -5,7 +5,7 @@ import { createMockServices, fixtureItemRef, fixtureProvenance } from '../../src
 import { succeeded } from '../../src/contracts/results.js';
 import { createMemoryPreferenceStore } from '../../src/ui/settings-state.js';
 import { createRecommendController, type CandidateView, type SeedView } from '../../src/ui/recommend-controller.js';
-import { NETWORK_CAPACITY, NETWORK_LABEL_SPACE, buildRecommendationNetwork, citationRadius, hexSlots, layoutRecommendationNetwork } from '../../src/ui/recommend-network.js';
+import { NETWORK_CAPACITY, NETWORK_HEX_SIDE, NETWORK_LABEL_SPACE, buildRecommendationNetwork, citationRadius, hexSlots, layoutRecommendationNetwork } from '../../src/ui/recommend-network.js';
 import { createNetworkView } from '../../src/ui/dom/recommend-network.js';
 import { FakeDocument } from './helpers/fake-dom.js';
 
@@ -209,11 +209,18 @@ test('密集网状：高被引已选文献居中，候选按关联度由内向�
   const centerSeed=layout.nodes.find(n=>n.id===`seed:1/S1`)!;
   assert.equal(dist(centerSeed),0,'被引最高的已选文献在圆心');
   assert.ok(dist(layout.nodes.find(n=>n.id==='seed:1/S2')!)>0,'其余已选文献在第一圈');
-  // 候选现在不占六边形格位，统一排在右上边外侧一行。
-  const outside=layout.nodes.filter(n=>n.candidate&&!n.selected);
-  assert.equal(outside.length,5,'外侧一行最多 5 个');
-  const hexMaxRing=Math.max(...layout.nodes.filter(n=>!n.candidate).map(n=>n.ring));
-  for(const node of outside) assert.equal(node.ring,hexMaxRing+1,'候选在外侧一行');
+  // 一批候选同时画在六边形的右上边上（不再只画选中的那一篇，也不再排到六边形外）。
+  const edge=layout.nodes.filter(n=>n.candidate&&!n.selected);
+  assert.equal(edge.length,NETWORK_HEX_SIDE,'右上边最多画 6 篇候选');
+  const maxRing=Math.max(...layout.nodes.map(n=>n.ring));
+  assert.equal(maxRing,NETWORK_HEX_SIDE-1,'边长 6 的蜂窝到第 5 圈');
+  for(const node of edge){
+    assert.equal(node.ring,maxRing,'候选在六边形最外圈');
+    assert.equal(node.q,maxRing,'候选在右上边（q = maxRing）');
+    assert.ok(node.x>layout.center.x,'候选在原始文献右侧');
+    // 右上边从正北偏东到正东：r=0 是正东那格，r<0 才在右上。
+    if(node.r<0) assert.ok(node.y<layout.center.y,'r<0 的候选在原始文献右上方');
+  }
   for(const n of layout.nodes){assert.ok(n.x-n.radius>=0);assert.ok(n.x+n.radius<=layout.width);assert.ok(n.y-n.radius>=0);assert.ok(n.y+n.radius<=layout.height);}
   assert.ok(layout.height<900,'未给高度上限时允许按宽度放大间距');
   assert.equal(layout.nodes.filter(n=>n.selected).length,2);
@@ -257,7 +264,7 @@ test('点击节点与选择框切换实际详情和连线，不触发 AI 或导�
   services.recommendations.recommend=async()=>succeeded([{work:createWorkIdentity({doi:'10.1000/c',title:'真实返回的标题',year:2023}),rank:1,totalScore:0,scoreParts:[{name:'cited_by',weight:1,rawValue:128,normalizedValue:1}],reasons:[{kind:'cited_by_collection_item',direction:'references',count:1,relatedItemKeys:['S1']}],algorithmVersion:'test',missingData:[],coverageNotes:['来源分页未完成'],statusFlags:[]}],fixtureProvenance());
   const controller=createRecommendController({services,preferences:createMemoryPreferenceStore()});controller.setContext({seeds:[seed('S1')]});
   const view=createNetworkView(doc.asDomDocument(),controller,{libraries:[{libraryId:1,name:'My Library'},{libraryId:2,name:'Group Lib'}],currentLibraryId:1});view.render();await controller.run();
-  // 图上默认只有已选文献；选中右栏某篇候选后，图上才出现那一篇。
+  // 一批候选会同时出现在右上边；选中右栏某篇候选后高亮并显示详情。
   view.select('candidate:10.1000/c');view.render();
   const host=doc.getElementById('citation-network')!,detail=doc.getElementById('network-detail')!;
   const node=host.findAll(n=>n.getAttribute('data-node-id')==='candidate:10.1000/c')[0]!;
@@ -332,7 +339,7 @@ test('补位条目按缓存被引数优先，其次年份新', () => {
   assert.equal(withAuthors?.work.doi, '10.1000/a');
 });
 
-test('六边形先铺满 91 个库内条目，候选放到右上边外侧一行', () => {
+test('一批五篇候选同时画在原始文献右上边，正好占满边长 6 蜂窝的右上边格位', () => {
   const seeds = [seed('S1'), seed('S2')];
   const candidates = Array.from({ length: 5 }, (_, i) =>
     candidate({ key: `C${i}`, work: createWorkIdentity({ doi: `10.1000/c${i}`, title: `Cand ${i}`, year: 2024 }) }),
@@ -347,16 +354,20 @@ test('六边形先铺满 91 个库内条目，候选放到右上边外侧一行'
       })),
     },
   );
-  assert.equal(graph.nodes.filter(node => !node.candidate).length, 91, '六边形应铺满 91 个库内条目');
-  assert.equal(graph.nodes.length, 96, '候选是额外节点');
+  // 候选占右上边 5 格后，库内条目只铺剩下的 86 格，整屏仍是 91 格。
+  assert.equal(graph.nodes.filter(node => !node.candidate).length, 86, '库内条目铺剩下 86 格');
+  assert.equal(graph.nodes.length, 91, '整屏正好 91 格');
   const layout = layoutRecommendationNetwork(graph, 1200, 800);
   const hexNodes = layout.nodes.filter(node => !node.candidate);
-  const outside = layout.nodes.filter(node => node.candidate);
-  assert.equal(hexNodes.length, 91);
-  assert.equal(outside.length, 5);
+  const edge = layout.nodes.filter(node => node.candidate);
+  assert.equal(hexNodes.length, 86);
+  assert.equal(edge.length, 5, '一批五篇全部画出');
   assert.equal(Math.max(...hexNodes.map(node => node.ring)), 5, '六边形到第 5 圈');
-  for (const node of outside) {
-    assert.equal(node.ring, 6, '候选在外侧一行');
-    assert.ok(node.x > layout.center.x && node.y < layout.center.y, '候选位于右上方向外侧');
+  for (const node of edge) {
+    assert.equal(node.ring, 5, '候选在六边形最外圈');
+    assert.equal(node.q, 5, '候选在右上边（q = maxRing）');
+    assert.ok(node.r >= -5 && node.r <= 0, 'r 落在右上边范围内');
+    assert.ok(node.x > layout.center.x && node.y < layout.center.y, '候选位于原始文献右上方');
   }
+  assert.deepEqual(edge.map(node => node.r).sort((a, b) => a - b), [-5, -4, -3, -2, -1], '五篇占右上边连续格位');
 });
