@@ -10,6 +10,8 @@
 - 其余文件自动合并；合并后唯一的类型冲突是 0.6.35 给 `RunSummary` 新增 `invalidDoi`，本版本的 `scan-state` 测试补了该字段。
 - 验证：`npm run typecheck` 通过；集成后 core 121/122、ui 305/307、integration 527/531（另有 1 个既有挂起用例 `storage-worker` 大引文续抓，0.6.35 基线上同样挂起）、agent 163/163、modules 560/561。全部失败项均已在 0.6.35 基线上复现，非本次集成引入。
 - 注意：0.6.35 基线本身带 `todolist/14-state-machines.md`（另一会话的状态机计划，代码尚未落地）；本版本的 `contracts/state.ts`/`core/fsm.ts` 与该计划并行，后续若要合并两套状态模型需单独评审。
+- 发布与安装（2026-12-02）：rebase 后提交 `2462377` 已推送到 `origin/main`；GitHub Release `v0.7.0` 已创建并上传 `paper-enricher-0.7.0.xpi`（SHA256 `d0d4c7169c74e1dfb01fe63af9bac42467acdf6ae09376b0be74294baa3c274d`）。本机 Zotero 已安装同一构建并验证启动日志 `[paper-enricher] 已启动 0.7.0（模块 11 个）`、插件库版本 0.7.0、`active=true`。
+- 手工替换 XPI 的坑（已实测）：Zotero 会用 `profile/addonStartup.json.lz4` 缓存插件清单，直接替换 `extensions/<id>.xpi` 后重启仍可能按旧版本加载；删除该缓存文件（可先备份）再启动，才会重新扫描并加载新版本。旧版插件已备份在 `work/install-backup/`。
 
 ## 2026-12-02：笔记镜像结构重构（拆分 + 相位 + 两处数据安全修复）
 
