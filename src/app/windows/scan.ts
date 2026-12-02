@@ -16,6 +16,8 @@ import type { ItemRef } from '../../contracts/identity.js';interface ScanArgs {
   readPdfIssue?:(item:ItemRef)=>Promise<import('../../ui/types.js').PdfIdentityIssue|null>;
   resolvePdfIssue?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;createdItems?:ItemRef[]}>;
   verifyPdf?:(item:ItemRef,ctx:JobContext)=>Promise<{ok:boolean;message:string;hasPdf:boolean;pending?:boolean;createdItems?:ItemRef[]}>;
+  /** 展开条目时校验 DOI 能否真正解析；结果供详情里的 DOI 行显示。 */
+  checkDoi?:(doi:string)=>Promise<{status:'valid'|'not_found'|'invalid'|'unknown';reason:string|null}>;
   refreshLocalFacts?: (item:ItemRef)=>Promise<{hasFulltext:boolean;fulltextPages?:number|null;hasPdfRecord?:boolean;damagedPdfCount?:number;damagedPdfNames?:string[];doi?:string|null;title?:string|null;tags?:Array<{tag:string}>}>;
   doiCache?:import('../../ui/doi-cache.js').DoiNegativeCacheLike;
   headerSelections?: HeaderSelectionStore;
@@ -106,6 +108,7 @@ if (!services) {
     resolveTitle: (item) => titles[`${item.libraryId}/${item.itemKey}`] ?? null,
     openExternal: args?.openExternal ?? null,
     openFulltext: args?.institutionAccess?.openFulltext,
+    checkDoi: args?.checkDoi,
   });
   const unsubscribeFulltext=args?.institutionAccess?.subscribeFulltext?.(event=>{void controller.refreshFulltext(event.item,event.message)});
   currentWindow()?.addEventListener('unload',()=>{unsubscribeFulltext?.();dispose()});

@@ -53,6 +53,8 @@ export interface ScanWindowOptions {
   /** 在系统浏览器里打开链接（窗口脚本用 Zotero.launchURL 提供）；返回 false 表示打不开。 */
   openExternal?: ((url: string) => boolean) | null;
   openFulltext?:(item:ItemRef,position:{number:number;total:number})=>Promise<void>;
+  /** 校验 DOI 能否真正解析（doi.org handle API）；展开条目时才调用。 */
+  checkDoi?:(doi:string)=>Promise<{status:'valid'|'not_found'|'invalid'|'unknown';reason:string|null}>;
 }
 
 export function readScanArguments(win: DomWindow | null): ScanWindowArguments {
@@ -87,6 +89,27 @@ function keywordCell(row: ScannedItem): CellView {
 function doiUrlOf(row: ScannedItem): string | null {
   const doi = row.identity.value?.doi?.trim();
   return doi ? `https://doi.org/${doi}` : null;
+}
+
+/** 详情里 DOI 行：DOI 本体 + 校验结论（有结论才追加，避免只显示一串数字）。 */
+function doiDetailText(
+  doi: string | null,
+  issue: import('../../contracts/identity.js').IdentityIssueKind | null | undefined,
+  checked: { status: 'valid' | 'not_found' | 'invalid' | 'unknown'; reason: string | null } | undefined,
+): string | null {
+  if (!doi) return issue ? identityIssueReason(issue) : null;
+  if (issue) return `${doi} — ${identityIssueReason(issue)}`;
+  if (!checked) return `${doi} — 正在校验…`;
+  switch (checked.status) {
+    case 'valid':
+      return `${doi} — 可解析`;
+    case 'not_found':
+      return `${doi} — doi.org 未找到（可能写错或未注册）`;
+    case 'invalid':
+      return `${doi} — ${checked.reason ?? '无效'}`;
+    default:
+      return `${doi} — 暂时无法确认（网络问题，可稍后再试）`;
+  }
 }
 
 /**
@@ -305,6 +328,9 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
   const manualBaselines = new Map<string, string | null>();
   /** 已展开的条目：重画列表后仍保持展开，正在粘贴的输入框不会被收起。 */
   const expandedKeys = new Set<string>();
+  /** 展开条目后查到的 DOI 可解析性结论（只对展开过的条目查，避免对整表发请求）。 */
+  const doiChecks = new Map<string, { status: 'valid' | 'not_found' | 'invalid' | 'unknown'; reason: string | null }>();
+  const doiChecking = new Set<string>();
   const manualKeys = new Set<string>();
   const pdfMenuKeys=new Set<string>();
   const pdfMessages=new Map<string,string>();
@@ -345,7 +371,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
     }
     for (const [rowIndex, row] of state.rows.entries()) {
       const key = itemKeyOf(row.item);
-      const stamp = `${state.phase==='running'&&state.activeItemKey===key?'active':'idle'}|${state.activeItemKey === key ? state.activeFields.join(',') : ''}|${metricTemplate}|${JSON.stringify(row.fieldMessages)}|${pdfMessages.get(key)??''}|${row.identityIssue??''}`;
+      const stamp = `${state.phase==='running'&&state.activeItemKey===key?'active':'idle'}|${state.activeItemKey === key ? state.activeFields.join(',') : ''}|${metricTemplate}|${JSON.stringify(row.fieldMessages)}|${pdfMessages.get(key)??''}|${row.identityIssue??''}|${doiChecks.get(key)?.status??''}`;
       const previous = rendered.get(key);
       if (previous?.source === row && previous.stamp === stamp) {
         continue;
@@ -394,6 +420,23 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       };
       const hasAbstract = Boolean(row.existingAbstract?.trim());
       const doiUrl = doiUrlOf(row);
+      const doiValue = row.identity.value?.doi?.trim() ?? null;
+      /**
+       * 向 doi.org 确认 DOI 能不能解析。
+       *
+       * 只看格式会把 `10.1364/col.17.020007` 这种「格式合法但没注册」的 DOI 当成有效，
+       * 用户点链接才发现「DOI 未找到」。示例/测试 DOI（如 `10.1000/zoterotest`）由
+       * `assessDoi()` 直接判为无效，不查网络。展开条目时才查，避免对整表发请求。
+       */
+      const ensureDoiChecked = (): void => {
+        if (!doiValue || !options.checkDoi || doiChecks.has(key) || doiChecking.has(key)) return;
+        doiChecking.add(key);
+        void options.checkDoi(doiValue)
+          .then((result) => { doiChecks.set(key, result); })
+          .catch(() => { doiChecks.set(key, { status: 'unknown', reason: null }); })
+          .finally(() => { doiChecking.delete(key); render(); });
+      };
+      if (doiValue && expandedKeys.has(key)) ensureDoiChecked();
       const abstractView = abstractCell(row);
       const fulltextView = fulltextCell(row);
 
@@ -470,7 +513,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       // 并放手动粘贴摘要的输入区。
       const sections = [
         { label: '完整标题', text: title },
-        { label: 'DOI', text: row.identityIssue ? identityIssueReason(row.identityIssue) : null },
+        { label: 'DOI', text: doiDetailText(doiValue, row.identityIssue, doiChecks.get(key)) },
         { label: '摘要', text: row.existingAbstract ?? null },
         { label: '关键词', text: keywordCell(row).hint ?? null },
         ...Object.entries(row.fieldMessages ?? {}).filter(([, message]) => Boolean(message)).map(([field, message]) => ({label: field === 'metrics' ? '期刊信息' : field === 'affiliation' ? '机构与国家' : '补全说明', text: message ?? null})),
@@ -488,6 +531,9 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       detail.cell.querySelector('.pdf-issue-menu')?.remove();
       let pdfMenu:DomElement|null=null;
       const browser=createElement(doc,'button',{text:'在浏览器中打开'});browser.setAttribute('type','button');browser.disabled=!doiUrl||(!options.openExternal&&!options.openFulltext);
+      // 已知 DOI 解析不了时，别让用户以为点开就能看到文章。
+      const doiCheck=doiChecks.get(key);
+      if(doiCheck&&(doiCheck.status==='not_found'||doiCheck.status==='invalid'))browser.title='该 DOI 在 doi.org 无法解析，打开可能显示“DOI 未找到”';
       browser.addEventListener('click',()=>{
         if(options.openFulltext){browser.disabled=true;void options.openFulltext(row.item,{number:rowIndex+1,total:state.rows.length}).catch(error=>{pdfMessages.set(key,String(error));render();}).finally(()=>{browser.disabled=false});}
         else if(doiUrl&&!options.openExternal?.(doiUrl))browser.title='无法打开浏览器';
@@ -590,6 +636,8 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
         manualKeys.delete(key);
         if (manual) manual.element.hidden = true;
         setOpen(open);
+        // 展开后才校验 DOI：列表里每一行都查会白跑一遍网络。
+        if (open) ensureDoiChecked();
       });
       // 仅替换当前变化的主行；输入框所属的详情行保留在原处。
       setOpen(expandedKeys.has(key));

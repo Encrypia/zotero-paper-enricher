@@ -28,6 +28,7 @@ function setup(options: {
   win?: DomWindow;
   localFacts?: Record<string, { hasFulltext: boolean; journalTitle?: string | null }>;
   controller?:Partial<ScanControllerOptions>;
+  checkDoi?:(doi:string)=>Promise<{status:'valid'|'not_found'|'invalid'|'unknown';reason:string|null}>;
 } = {}) {
   const mock = createMockServices({
     identity: {
@@ -67,6 +68,7 @@ function setup(options: {
     controller,
     doc: doc.asDomDocument(),
     win: options.win ?? null,
+    ...(options.checkDoi ? { checkDoi: options.checkDoi } : {}),
     openExternal: (url) => {
       opened.push(url);
       return true;
@@ -128,6 +130,27 @@ describe('补全窗口：摘要为空时的手动粘贴入口', () => {
     assert.equal(node(doc, 'rows').findAll(node => node.textContent === '补全中…').length, 0);
     dispose();
   });
+  it('展开条目时校验 DOI：未注册的 DOI 在详情里写明，且只查一次', async () => {
+    const calls: string[] = [];
+    const { doc, controller, dispose } = setup({
+      checkDoi: async (doi) => {
+        calls.push(doi);
+        return { status: 'not_found', reason: null };
+      },
+    });
+    await controller.refreshLocal();
+    const table = node(doc, 'rows');
+    const main = table.children.find(row => row.getAttribute('data-key'))!;
+    main.fire('click');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const lines = table.findAll(row => row.className === 'detail-line').map(line => line.textContent ?? '');
+    const doiLine = lines.find(line => line.startsWith('DOI：'))!;
+    assert.match(doiLine, /10\.1234\/k1/, '详情里要显示 DOI 本体');
+    assert.match(doiLine, /未找到/, '要写明 doi.org 查不到，而不是让用户点开才发现');
+    assert.deepEqual(calls, ['10.1234/k1'], '展开一次只查一次；重画不重复请求');
+    dispose();
+  });
+
   it('左键展开后整行详情可见，刷新后仍保持展开', async () => {
     const { doc, controller, dispose } = setup();
     await controller.refreshLocal();

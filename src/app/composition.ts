@@ -70,6 +70,7 @@ import {
   withStorageStores,
 } from './adapters/optional-stores.js';
 import { createMemoryPrefAccess, createZoteroPrefAccess, readJsonPref, writeJsonPref, type PrefAccess } from './adapters/prefs.js';
+import { createDoiResolutionChecker } from './adapters/doi-resolution.js';
 import { createDoiNegativeCache } from './doi-negative-cache.js';
 import { createPrefsCustomSourceRegistry, createPrefsSettingsStore } from './adapters/settings-store.js';
 import { UI_PREFERENCES_KEY, createPrefsUiPreferenceStore } from './adapters/ui-prefs.js';
@@ -395,6 +396,7 @@ export function createPaperEnricherApp(options: CompositionOptions): PaperEnrich
   const customSources = createPrefsCustomSourceRegistry(prefs);
   const credentials = createCredentialStore({ zotero, services: options.services });
   const http = options.http ?? createZoteroHttpClient(zotero);
+  const doiResolution = createDoiResolutionChecker({ http, prefs });
   const sourceCredentials=createSourceCredentialManager(credentials,settings,http);
 
   const reader = createZoteroLibraryGateway(zotero);
@@ -1028,6 +1030,8 @@ if(readJsonPref<boolean>(prefs,'fulltext.cstcloud.blockedSeededV1',false)!==true
     cnSearchProxy: (url: string) => applyInstitutionProxy(institutionAccess.read(), url),
     extraWindowArgs: () =>
       ({
+        // 补全窗口：展开条目时校验 DOI 能否真正解析（doi.org handle API，结果缓存）。
+        checkDoi:(doi:string)=>doiResolution.check(doi),
         sortReferences:manualReferenceOrder,
         editAffiliations:manualAffiliationList,
       editJournals:manualJournalList,

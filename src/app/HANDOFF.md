@@ -1,5 +1,20 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-12-02：0.7.6 补全窗口校验 DOI 能否解析
+
+- **背景**：用户指出 `10.1364/COL.17.020007` 与 `10.1000/zoterotest` 都是无效 DOI，插件却没识别，
+  点链接才发现 doi.org 404。查证：前者格式合法、原逻辑判 `valid`（从不联网确认）；后者其实已被
+  `assessDoi()` 判为 `placeholder` 并跳过补全，只是**界面从未显示**这个结论。
+- **修法**：新增 `app/adapters/doi-resolution.ts`（`createDoiResolutionChecker`），用 doi.org handle API
+  判定 200/404/其它（其它与异常记 `unknown` 且不缓存），示例/格式错误不发请求；结论缓存 prefs
+  `doi.resolution` 30 天。经 `extraWindowArgs.checkDoi` → `windows/scan.ts` → `dom/scan-window.ts` 接线，
+  **展开条目时**才校验，写入详情 DOI 行（可解析 / doi.org 未找到 / 示例测试 DOI / 暂时无法确认），
+  并给「在浏览器中打开」加无效提示；行变化标记纳入校验状态，结论到达即刷新。
+- 验证：新增 `tests/integration/doi-resolution.test.ts` 6 项（含缓存、不缓存 unknown、过期重查、跨实例持久化）
+  与 1 项补全窗口 DOM 用例（展开后写明「未找到」且只查一次）。`tests/ui/*` + DOI 测试共 318 项 316 通过，
+  2 项为既有 xhtml 脚本顺序基线；`tsc` src/test 通过。
+- 未做：真实 doi.org 请求的实机目视（测试全部用注入的 HTTP 假实现）；安装由用户发起。
+
 ## 2026-12-02：0.7.5 推荐窗口第二页崩掉网络与列表
 
 - **现象**：加入第一页 5 篇后加载第二页，右侧列表不更新、左侧网络整块消失，之后点击也不恢复。
