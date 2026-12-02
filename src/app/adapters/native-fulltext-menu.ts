@@ -5,6 +5,7 @@ import { isSupportedItemType } from '../item-route.js';
 import { openProgressWindow, type ProgressHandle } from './progress-dialog.js';
 import { ExternalFulltextQueue } from './external-fulltext-queue.js';
 import { findNewPdf, detectDownloadDir } from './download-dir.js';
+import { adoptRecognizedDownload, countWorkPdfs } from './downloaded-pdf-adopt.js';
 import { ensureStagingSearch, markStagingItem, clearStagingItem, clearMergedStagingTags } from './staging-search.js';
 
 /**
@@ -13,7 +14,7 @@ import { ensureStagingSearch, markStagingItem, clearStagingItem, clearMergedStag
  * 规则：
  *  - 逐条处理，同一时刻只有一条显示「已在Zotero窗口打开」；
  *  - 需要外部浏览器的条目最多同时 3 条在飞，其余排队；
- *  - 完成判定：该条目出现新 PDF（Connector 保存/合并后）→「已完成」；
+ *  - 完成判定：该条目（同 DOI 的整篇文献，含识别出的副本、合并后的主条目）出现新 PDF →「已完成」；
  *  - 行内「取消」立即结束该条，不需要等任何超时。
  */
 export function bindNativeFulltextMenu(
@@ -27,24 +28,6 @@ export function bindNativeFulltextMenu(
   const ensure = access.ensureFulltext;
   let controller: AbortController | undefined;
   let active: Promise<unknown> | undefined;
-
-  const countPdfs = async (item: RuntimeItem): Promise<number> => {
-    try {
-      const items = (z as unknown as { Items?: { getByLibraryAndKeyAsync?: (lib: number, key: string) => Promise<RuntimeItem | null>; getAsync?: (id: number) => Promise<unknown> } }).Items;
-      const fresh = await items?.getByLibraryAndKeyAsync?.(item.libraryID, item.key);
-      if (!fresh || Array.isArray(fresh)) return 0;
-      await (fresh as RuntimeItem & { loadDataType?: (type: string) => Promise<void> }).loadDataType?.('childItems');
-      const ids = (fresh as RuntimeItem & { getAttachments?: () => number[] }).getAttachments?.() ?? [];
-      let count = 0;
-      for (const id of ids) {
-        const child = (await items?.getAsync?.(id)) as { deleted?: boolean; attachmentContentType?: string } | null;
-        if (child && !child.deleted && child.attachmentContentType === 'application/pdf') count += 1;
-      }
-      return count;
-    } catch {
-      return 0;
-    }
-  };
 
   /** 把新导入的条目自动加入当前收藏夹（运行期间生效）。 */
   const registerCollectionFiler = (): (() => void) => {
@@ -159,42 +142,6 @@ export function bindNativeFulltextMenu(
     }
   };
 
-  /**
-   * 同 DOI 的文献已经有 PDF 时，不再保留刚导入的这份副本：
-   * 否则“下载检测”导入的独立 PDF 再被合并回去，同一篇就会出现两个 PDF。
-   */
-  const dropDuplicateOfExisting = async (created: RuntimeItem): Promise<boolean> => {
-    try {
-      const doi = String((created as { getField?: (field: string) => string }).getField?.('DOI') ?? '').trim();
-      if (!doi) return false;
-      const api = z as unknown as {
-        Search?: new () => { libraryID?: number; addCondition?(condition: string, operator: string, value: unknown): void; search?(): Promise<number[]> };
-        Items?: { getAsync?(id: number): Promise<unknown>; trashTx?(ids: number | number[]): Promise<unknown> };
-      };
-      if (!api.Search || !api.Items?.getAsync) return false;
-      const search = new api.Search();
-      search.libraryID = created.libraryID ?? 1;
-      search.addCondition?.('DOI', 'is', doi);
-      const ids = (await search.search?.()) ?? [];
-      for (const id of ids) {
-        if (id === created.id) continue;
-        const item = (await api.Items.getAsync(id)) as { deleted?: boolean; getAttachments?(): number[] } | null;
-        if (!item || item.deleted) continue;
-        for (const childId of item.getAttachments?.() ?? []) {
-          const child = (await api.Items.getAsync(childId)) as { deleted?: boolean; attachmentContentType?: string } | null;
-          if (child && !child.deleted && child.attachmentContentType === 'application/pdf') {
-            await api.Items.trashTx?.(created.id);
-            stagingIds.delete(created.id);
-            return true;
-          }
-        }
-      }
-    } catch {
-      // 查询失败时保留导入结果，不影响主流程。
-    }
-    return false;
-  };
-
   const wrapped = async function (this: unknown, items: RuntimeItem[], options?: unknown): Promise<unknown> {
     const journals = items.filter((item) => !item.deleted && isSupportedItemType(item.itemType));
     if (options !== undefined || !journals.length) return original.call(this, items, options);
@@ -264,6 +211,8 @@ export function bindNativeFulltextMenu(
     const pollPending = async (): Promise<void> => {
       // 每轮只扫一次下载目录：把所有“尚未导入”的新 PDF 都导入文库（不做归属判断）。
       if (downloadEnabled && downloadDir && pending.size > 0) {
+        // 本次任务里的条目优先接住同 DOI 的下载；没有同 DOI 条目时才按最早入库的条目归位。
+        const preferredIds = new Set<number>([...pending.keys(), ...journals.map((item) => item.id)]);
         for (let guard = 0; guard < 5; guard += 1) {
           const found = await findNewPdf(downloadDir, scanStartedAt);
           if (!found || importedFiles.has(found.file)) break;
@@ -272,7 +221,10 @@ export function bindNativeFulltextMenu(
           const created = await importPdfToLibrary(found.file);
           if (created) {
             await recognizePdfMetadata(created);
-            await dropDuplicateOfExisting(created);
+            // 识别出的副本可能是文库里已有条目的重复：并回已有条目（或丢弃重复下载），
+            // 不能再留一份独立副本，否则原条目永远等不到新 PDF，进度窗口会一直卡住。
+            const outcome = await adoptRecognizedDownload(z, created, { preferredIds });
+            if (outcome !== 'none') stagingIds.delete(created.id);
           }
         }
       }
@@ -284,7 +236,8 @@ export function bindNativeFulltextMenu(
         }
         const entry = pending.get(id);
         if (!entry) continue;
-        const pdfs = await countPdfs(entry.item);
+        // 按同一 DOI 的整篇文献统计：识别出的副本、或已被合并到别的条目时也能看到新 PDF。
+        const pdfs = await countWorkPdfs(z, entry.item);
         if (pdfs > entry.baseline) {
           // 合并成功：清掉可能被并入原条目的「待合并」标签，虚拟收藏夹只保留未合并的。
           try { await clearStagingItem(entry.item); } catch { }
@@ -337,7 +290,7 @@ export function bindNativeFulltextMenu(
           dialog.updateRow(item.id, 'failed', '');
           continue;
         }
-        const baseline = await countPdfs(item);
+        const baseline = await countWorkPdfs(z, item);
         dialog.updateRow(item.id, 'pending', '正在处理');
         // 外部 open 只在这里登记；内部尚未结束的条目不占外部名额。
         const applyResult = (result: { ok?: boolean; pending?: boolean; externalUrl?: string }): void => {
