@@ -1,5 +1,23 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-12-02：0.7.5 推荐窗口第二页崩掉网络与列表
+
+- **现象**：加入第一页 5 篇后加载第二页，右侧列表不更新、左侧网络整块消失，之后点击也不恢复。
+- **根因**：两批累计 10 条候选 > 右上边 6 个格位。`layoutRecommendationNetwork()` 只把
+  `edgeSlots.slice(0, 候选数)` 分给候选，落位时 `filter(slotFor.has(...))` 把没格位的候选**静默丢弃**，
+  但 `buildRecommendationNetwork()` 的边仍指向它们；绘制里 `positions.get(edge.from)!` 取到 undefined
+  后读 `.x` 抛 `TypeError`。异常发生在画布 `replaceChildren()` 之后、列表更新之前，于是画布空了、
+  列表停住；每次重绘再抛一次，窗口直到重开都坏着。
+- **修法**：① 剩余节点（超格位候选、多于空闲格位的库内条目）依次填入六边形空闲格位，
+  保留“右上边最多 6 篇候选”的视觉约定；② `allSlots` 改为按最终 `slotFor` 生成，补位候选参与自适应缩放；
+  ③ 绘制跳过端点未落位的边，单条坏边不再能拖垮整图与列表。
+- 验证：新增 `tests/ui/recommend-layout-overflow.test.ts`（2 项）、`tests/ui/recommend-second-page.test.ts`
+  （1 项端到端；修复前必然失败，错误即上述 TypeError）；更新 `tests/ui/recommend-network.test.ts`
+  密集图用例（30 条候选全部画出，6 条仍在右上边）。`tests/ui/*` 311 项 309 通过，2 项为既有
+  xhtml 脚本顺序基线；`tsc -p tsconfig.test.json` 通过。
+- 收尾：发布前本地 `main` 落后于 `origin/main`（远端已到 0.7.4），先 stash 本次改动、快进到 44fcd0b
+  再 pop，避免把 0.7.3/0.7.4 的修复回退。未做：真实 Zotero 重新安装后的目视复测。
+
 ## 2026-12-02：0.7.0 集成到 0.6.35（rebase）
 
 - 背景：本机分支基于旧的 0.6.8，`origin/main` 已推进到 0.6.35（另一个会话的 36 个提交）。发布前把本地 0.7.0 提交 rebase 到 0.6.35，保留安全分支 `backup/0.7.0-stale-base`。

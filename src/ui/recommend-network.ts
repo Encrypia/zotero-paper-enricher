@@ -249,12 +249,12 @@ export function layoutRecommendationNetwork(graph:RecommendationNetwork, availab
   const maxRing = Math.max(libraryRing, candidateRing);
   const edgeSlots: HexSlot[] = [];
   for (let r = -maxRing; r <= 0; r += 1) edgeSlots.push({ q: maxRing, r, ring: maxRing, angle: 0 });
-  // 一批最多画到右上边能放下的数量；其余候选仍留在右侧列表里。
+  // 右上边最多放 NETWORK_HEX_SIDE 个候选；放不下的候选仍然要画进蜂窝，
+  // 否则「有节点、有边，却没有落位」会让绘制阶段找不到端点而抛错（整张图与右侧列表一起消失）。
   const candidateSlots = edgeSlots.slice(0, candidateEntries.length);
   const slotKey = (slot: HexSlot): string => `${slot.q},${slot.r}`;
   const reserved = new Set(candidateSlots.map(slotKey));
   const librarySlots = hexSlots(3 * maxRing * (maxRing + 1) + 1).filter(slot => !reserved.has(slotKey(slot)));
-  const allSlots = [...candidateSlots, ...librarySlots.slice(0, hexEntries.length)];
   const slotFor = new Map<string, HexSlot>();
   candidateEntries.forEach((entry, index) => {
     const slot = candidateSlots[index];
@@ -264,6 +264,21 @@ export function layoutRecommendationNetwork(graph:RecommendationNetwork, availab
     const slot = librarySlots[index];
     if (slot) slotFor.set(entry.node.id, slot);
   });
+  /** 还没落位的节点（候选超过右上边格位、或库内条目比空闲格位多）依次填进剩余格位。 */
+  const usedSlots = new Set([...slotFor.values()].map(slotKey));
+  const takeFreeSlot = (): HexSlot | undefined => {
+    const free = librarySlots.find(slot => !usedSlots.has(slotKey(slot)));
+    if (free) usedSlots.add(slotKey(free));
+    return free;
+  };
+  for (const entry of ordered) {
+    if (slotFor.has(entry.node.id)) continue;
+    const slot = takeFreeSlot();
+    if (!slot) break; // 格位用尽（到容量上限）才会剩下节点，绘制阶段会跳过对应边。
+    slotFor.set(entry.node.id, slot);
+  }
+  // 用“最终落位”的格位计算包围盒：补进蜂窝的候选也要算进自适应缩放里，避免被画到画布外。
+  const allSlots = [...slotFor.values()];
   const radiusOf = (entry: typeof positioned[number]): number => citationRadius(entry.node.citationCount);
   const maxRadius = Math.max(...ordered.map(radiusOf), 6);
   // 间距：先给一个紧凑默认值（约两个最大半径 + 6px），放不下再整体缩小。

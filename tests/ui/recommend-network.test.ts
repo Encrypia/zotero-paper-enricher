@@ -210,10 +210,13 @@ test('密集网状：高被引已选文献居中，候选按关联度由内向�
   assert.equal(dist(centerSeed),0,'被引最高的已选文献在圆心');
   assert.ok(dist(layout.nodes.find(n=>n.id==='seed:1/S2')!)>0,'其余已选文献在第一圈');
   // 一批候选同时画在六边形的右上边上（不再只画选中的那一篇，也不再排到六边形外）。
-  const edge=layout.nodes.filter(n=>n.candidate&&!n.selected);
-  assert.equal(edge.length,NETWORK_HEX_SIDE,'右上边最多画 6 篇候选');
+  // 累计候选超过右上边格位时，多出来的仍然要画进蜂窝——丢节点会让边指向不存在的端点。
+  const drawn=layout.nodes.filter(n=>n.candidate&&!n.selected);
+  assert.equal(drawn.length,30,'超过右上边格位的候选也要画出来，不能丢弃节点');
   const maxRing=Math.max(...layout.nodes.map(n=>n.ring));
   assert.equal(maxRing,NETWORK_HEX_SIDE-1,'边长 6 的蜂窝到第 5 圈');
+  const edge=drawn.filter(n=>n.ring===maxRing);
+  assert.equal(edge.length,NETWORK_HEX_SIDE,'右上边最多画 6 篇候选');
   for(const node of edge){
     assert.equal(node.ring,maxRing,'候选在六边形最外圈');
     assert.equal(node.q,maxRing,'候选在右上边（q = maxRing）');

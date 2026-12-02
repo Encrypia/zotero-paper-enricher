@@ -71,7 +71,9 @@ export function createNetworkView(
     marker.append(svgElement('path',{d:'M0,-3L7,0L0,3',fill:'currentColor'}));defs.append(marker);svg.append(defs);
     const positions=new Map(layout.nodes.map(n=>[n.id,n]));
     const linked=new Set(graph.edges.flatMap(e=>e.from===activeId?[e.to]:e.to===activeId?[e.from]:[]));
-    for(const edge of graph.edges){const a=positions.get(edge.from)!,b=positions.get(edge.to)!;
+    for(const edge of graph.edges){
+      // 端点可能因为容量上限没有落位：跳过这条边，绝不能让绘制抛错把整张图与右侧列表一起清空。
+      const a=positions.get(edge.from),b=positions.get(edge.to);if(!a||!b)continue;
       const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);if(!len)continue;
       const near=edge.from===activeId||edge.to===activeId;
       const path=svgElement('path',{d:`M${a.x+dx/len*(a.radius+2)},${a.y+dy/len*(a.radius+2)} L${b.x-dx/len*(b.radius+5)},${b.y-dy/len*(b.radius+5)}`,class:near?'citation-edge is-connected':'citation-edge','marker-end':'url(#network-arrow)','data-from':edge.from,'data-to':edge.to});svg.append(path);
