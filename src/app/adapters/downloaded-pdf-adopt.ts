@@ -4,21 +4,19 @@ import { clearStagingItem } from './staging-search.js';
 /**
  * 「查找全文」下载检测到的 PDF 如何归位，以及“这条文献算不算已经有全文”的判定。
  *
- * 背景：下载目录里出现的新 PDF 先作为独立附件导入文库，再交给 Zotero 的
- * PDF 识别器识别元数据。识别成功时 Zotero 会**新建一个条目**并把 PDF 挂到它下面；
- * 这个新条目通常就是文库里已有条目的副本（DOI 相同）。如果放着不管，就会出现：
+ * 背景：下载目录里出现的新 PDF 先作为独立附件导入文库。归位有两条路：
  *
- *  - 文库里多出一份重复条目；
- *  - 「查找全文」只盯着原条目的子附件，永远等不到新 PDF，进度窗口一直卡在“等待下载的 PDF”；
- *  - 即使后来手工合并，被合并的条目已经进回收站，按 id/子附件也判定不到“已完成”。
+ *  1. **先看 PDF 自己的 DOI**（{@link adoptDownloadByTextDoi}）：从正文前两页取 DOI，
+ *     文库里已有同 DOI 条目时直接把附件挂到该条目下——不新建条目、不触发重复条目插件，
+ *     原条目的 key/笔记/数据都不动。
+ *  2. 取不到 DOI 或文库里没有这篇文献时，才交给 Zotero 的 PDF 识别器；识别成功会新建
+ *     条目，再由 {@link adoptRecognizedDownload} 把副本并回已有条目（或丢弃重复下载）。
  *
- * 这里的两个能力：
+ * 完成判定用 {@link countWorkPdfs}：按“同一 DOI 的整篇文献”统计 PDF（原条目 + 识别出的
+ * 副本 + 合并后的主条目），条目被合并进别的条目后也能看到新 PDF。
  *
- *  - {@link adoptRecognizedDownload}：识别出的副本如果和已有条目 DOI 相同，
- *    就用 Zotero 官方合并把它并回已有条目（PDF、集合、标签、关系一起过去，副本进回收站）；
- *    已有条目本来就有 PDF 时直接丢弃这份重复下载。
- *  - {@link countWorkPdfs}：按“同一 DOI 的整篇文献”统计 PDF 数（原条目 + 识别出的副本），
- *    作为「已完成」判定的基线与后续检查，避免条目被合并后统计不到。
+ * 注意：不要只数原条目自己的子附件——识别/合并之后原条目可能已经进回收站，
+ * 那样「查找全文」会永远停在“等待下载的 PDF”。
  */
 
 interface AdoptableItem {
@@ -50,10 +48,16 @@ interface AdoptableApi {
     addCondition?(condition: string, operator: string, value: unknown): void;
     search?(): Promise<number[]>;
   };
+  PDFWorker?: {
+    getFullText?(itemID: number, maxPages?: number | null): Promise<{ text?: string } | null>;
+  };
 }
 
-/** 一次“归位”的结果：并回已有条目 / 作为重复副本丢弃 / 未处理（交给「全文待合并」流程）。 */
+/** 识别后归位的结果：并回已有条目 / 作为重复副本丢弃 / 未处理（交给「全文待合并」流程）。 */
 export type DownloadAdoptOutcome = 'attached' | 'dropped' | 'none';
+
+/** 按 PDF 正文 DOI 归位的结果：已挂到条目 / 丢弃重复副本 / 无法判断（交给识别器）。 */
+export type DownloadDoiAdoptOutcome = 'attached' | 'dropped' | 'unknown';
 
 export interface DownloadAdoptOptions {
   /**
@@ -61,6 +65,17 @@ export interface DownloadAdoptOptions {
    * 同一 DOI 有多个候选条目时优先把 PDF 挂到这些条目上，保证用户眼前那几条能变成“已完成”。
    */
   preferredIds?: ReadonlySet<number>;
+}
+
+/** 从 PDF 正文里取第一个像样的 DOI（`10.xxxx/...`），统一小写。 */
+export function extractDoiFromText(text: string): string | null {
+  const matches = String(text ?? '').match(/10\.\d{4,9}\/[^\s"'<>]+/gi) ?? [];
+  for (const match of matches) {
+    const doi = match.replace(/[.,;:)\]}'"]+$/, '').toLowerCase();
+    if (!/^10\.\d{4,9}\/\S+$/.test(doi) || doi.length <= 9) continue;
+    return doi;
+  }
+  return null;
 }
 
 async function loadItem(api: AdoptableApi, id: number): Promise<AdoptableItem | null> {
@@ -80,13 +95,24 @@ async function saveItem(item: AdoptableItem): Promise<void> {
   if (typeof item.save === 'function') await item.save();
 }
 
+async function clearStagingTag(attachment: AdoptableItem): Promise<void> {
+  try {
+    await clearStagingItem(attachment);
+  } catch {
+    // 摘标签失败不影响 PDF 归属。
+  }
+}
+
 /** 统计条目下未删除的 PDF 子附件数量（按最新数据重新读，避免用到缓存的旧子条目列表）。 */
 export async function countPdfAttachments(zotero: RuntimeZotero, item: RuntimeItem): Promise<number> {
   const api = zotero as unknown as AdoptableApi;
   try {
     let target: AdoptableItem | null = null;
     if (typeof item.libraryID === 'number' && typeof item.key === 'string' && api.Items?.getByLibraryAndKeyAsync) {
-      const fresh = (await api.Items.getByLibraryAndKeyAsync(item.libraryID, item.key)) as AdoptableItem | null | undefined;
+      const fresh = (await api.Items.getByLibraryAndKeyAsync(item.libraryID, item.key)) as
+        | AdoptableItem
+        | null
+        | undefined;
       if (fresh && typeof fresh === 'object' && !Array.isArray(fresh)) target = fresh;
     }
     if (!target) target = item as unknown as AdoptableItem;
@@ -139,6 +165,46 @@ export async function countWorkPdfs(zotero: RuntimeZotero, item: RuntimeItem): P
   }
 }
 
+/** 找文库里同 DOI、未删除、且不是给定 id 的普通条目。 */
+async function sameDoiCandidates(
+  api: AdoptableApi,
+  doi: string,
+  libraryId: number,
+  excludeIds: ReadonlySet<number>,
+): Promise<AdoptableItem[]> {
+  if (!api.Search) return [];
+  const search = new api.Search();
+  try {
+    search.libraryID = libraryId;
+  } catch {
+    // 某些版本在构造时已绑定文库。
+  }
+  search.addCondition?.('DOI', 'is', doi);
+  const ids = (await search.search?.()) ?? [];
+  const candidates: AdoptableItem[] = [];
+  for (const id of ids) {
+    if (excludeIds.has(id)) continue;
+    const item = await loadItem(api, id);
+    if (!item || item.deleted) continue;
+    if (item.isRegularItem && !item.isRegularItem()) continue;
+    candidates.push(item);
+  }
+  return candidates;
+}
+
+/** 本次任务正在处理的条目优先，其次最早入库的那条。 */
+function pickTarget(
+  candidates: AdoptableItem[],
+  preferred: ReadonlySet<number> | undefined,
+): AdoptableItem | null {
+  if (!candidates.length) return null;
+  const sorted = [...candidates].sort((a, b) => {
+    const rank = (candidate: AdoptableItem): number => (preferred?.has(candidate.id) ? 0 : 1);
+    return rank(a) - rank(b) || a.id - b.id;
+  });
+  return sorted[0] ?? null;
+}
+
 /** 丢弃识别出来的副本：有副本条目就整条进回收站（子附件跟着走），否则丢弃独立附件。 */
 async function discardRecognized(
   api: AdoptableApi,
@@ -150,6 +216,49 @@ async function discardRecognized(
     else await api.Items?.trashTx?.(attachment.id);
   } catch {
     // 丢弃失败也不影响主流程：最多留下一份待合并 PDF。
+  }
+}
+
+/**
+ * 下载的 PDF 先按**自身正文 DOI**归位：文库里已有同 DOI 条目时直接把附件挂过去。
+ *
+ * 这条路完全不新建条目，因此不触发重复条目插件、也不会让原条目的 key/笔记/数据错位，
+ * 是「查找全文」下载最常见的情况（我们要找的这篇本来就在文库）。
+ *
+ * 取不到 DOI、或文库里没有同 DOI 条目时返回 `unknown`，调用方再走 Zotero 的 PDF 识别器。
+ * 目标条目本来就有 PDF 时，这份下载是重复副本，直接丢弃。
+ */
+export async function adoptDownloadByTextDoi(
+  zotero: RuntimeZotero,
+  created: RuntimeItem,
+  options: DownloadAdoptOptions = {},
+): Promise<DownloadDoiAdoptOutcome> {
+  const api = zotero as unknown as AdoptableApi;
+  try {
+    const attachment = created as unknown as AdoptableItem;
+    const worker = api.PDFWorker;
+    if (!worker?.getFullText) return 'unknown';
+    const full = await worker.getFullText(attachment.id, 2);
+    const doi = extractDoiFromText(String(full?.text ?? ''));
+    if (!doi) return 'unknown';
+    const candidates = await sameDoiCandidates(
+      api,
+      doi,
+      attachment.libraryID ?? 1,
+      new Set([attachment.id]),
+    );
+    const target = pickTarget(candidates, options.preferredIds);
+    if (!target) return 'unknown';
+    if ((await countPdfAttachments(zotero, target as unknown as RuntimeItem)) > 0) {
+      await discardRecognized(api, null, attachment);
+      return 'dropped';
+    }
+    attachment.parentItemID = target.id;
+    await saveItem(attachment);
+    await clearStagingTag(attachment);
+    return 'attached';
+  } catch {
+    return 'unknown';
   }
 }
 
@@ -170,7 +279,7 @@ export async function adoptRecognizedDownload(
 ): Promise<DownloadAdoptOutcome> {
   const api = zotero as unknown as AdoptableApi;
   try {
-    if (!api.Search || !api.Items?.getAsync) return 'none';
+    if (!api.Items?.getAsync) return 'none';
     const attachment = created as unknown as AdoptableItem;
     const parentId = Number(attachment.parentItemID ?? 0) || null;
     const recognized = parentId ? await loadItem(api, parentId) : null;
@@ -178,30 +287,10 @@ export async function adoptRecognizedDownload(
     const doi = String(doiSource.getField?.('DOI') ?? '').trim();
     if (!doi) return 'none';
 
-    const search = new api.Search();
-    try {
-      search.libraryID = attachment.libraryID ?? 1;
-    } catch {
-      // 某些版本在构造时已绑定文库。
-    }
-    search.addCondition?.('DOI', 'is', doi);
-    const ids = (await search.search?.()) ?? [];
-    const candidates: AdoptableItem[] = [];
-    for (const id of ids) {
-      if (id === attachment.id || (recognized && id === recognized.id)) continue;
-      const item = await loadItem(api, id);
-      if (!item || item.deleted) continue;
-      if (item.isRegularItem && !item.isRegularItem()) continue;
-      candidates.push(item);
-    }
-    if (!candidates.length) return 'none';
-
-    const preferred = options.preferredIds;
-    candidates.sort((a, b) => {
-      const rank = (candidate: AdoptableItem): number => (preferred?.has(candidate.id) ? 0 : 1);
-      return rank(a) - rank(b) || a.id - b.id;
-    });
-    const target = candidates[0];
+    const exclude = new Set<number>([attachment.id]);
+    if (recognized) exclude.add(recognized.id);
+    const candidates = await sameDoiCandidates(api, doi, attachment.libraryID ?? 1, exclude);
+    const target = pickTarget(candidates, options.preferredIds);
     if (!target) return 'none';
 
     if ((await countPdfAttachments(zotero, target as unknown as RuntimeItem)) > 0) {
@@ -222,12 +311,7 @@ export async function adoptRecognizedDownload(
       attachment.parentItemID = target.id;
       await saveItem(attachment);
     }
-    // PDF 已挂到条目下，不再属于「全文待合并」。
-    try {
-      await clearStagingItem(attachment);
-    } catch {
-      // 摘标签失败不影响 PDF 归属。
-    }
+    await clearStagingTag(attachment);
     return 'attached';
   } catch {
     return 'none';

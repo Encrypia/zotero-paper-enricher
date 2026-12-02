@@ -5,7 +5,7 @@ import { isSupportedItemType } from '../item-route.js';
 import { openProgressWindow, type ProgressHandle } from './progress-dialog.js';
 import { ExternalFulltextQueue } from './external-fulltext-queue.js';
 import { findNewPdf, detectDownloadDir } from './download-dir.js';
-import { adoptRecognizedDownload, countWorkPdfs } from './downloaded-pdf-adopt.js';
+import { adoptDownloadByTextDoi, adoptRecognizedDownload, countWorkPdfs } from './downloaded-pdf-adopt.js';
 import { ensureStagingSearch, markStagingItem, clearStagingItem, clearMergedStagingTags } from './staging-search.js';
 
 /**
@@ -220,11 +220,18 @@ export function bindNativeFulltextMenu(
           importedFiles.add(found.file);
           const created = await importPdfToLibrary(found.file);
           if (created) {
-            await recognizePdfMetadata(created);
-            // 识别出的副本可能是文库里已有条目的重复：并回已有条目（或丢弃重复下载），
-            // 不能再留一份独立副本，否则原条目永远等不到新 PDF，进度窗口会一直卡住。
-            const outcome = await adoptRecognizedDownload(z, created, { preferredIds });
-            if (outcome !== 'none') stagingIds.delete(created.id);
+            // 先用 PDF 正文里的 DOI 直接归位到已有条目：不新建条目，也就不会触发重复条目插件
+            // 的“保留新条目”自动合并（否则原条目会被合并进新条目、进回收站）。
+            const byDoi = await adoptDownloadByTextDoi(z, created, { preferredIds });
+            if (byDoi === 'unknown') {
+              await recognizePdfMetadata(created);
+              // 识别出的副本可能是文库里已有条目的重复：并回已有条目（或丢弃重复下载），
+              // 不能再留一份独立副本，否则原条目永远等不到新 PDF，进度窗口会一直卡住。
+              const outcome = await adoptRecognizedDownload(z, created, { preferredIds });
+              if (outcome !== 'none') stagingIds.delete(created.id);
+            } else {
+              stagingIds.delete(created.id);
+            }
           }
         }
       }

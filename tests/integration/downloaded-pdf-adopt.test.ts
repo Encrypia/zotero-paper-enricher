@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  adoptDownloadByTextDoi,
   adoptRecognizedDownload,
   countPdfAttachments,
   countWorkPdfs,
+  extractDoiFromText,
 } from '../../src/app/adapters/downloaded-pdf-adopt.js';
 import { STAGING_TAG } from '../../src/app/adapters/staging-search.js';
 import type { RuntimeItem, RuntimeZotero } from '../../src/app/runtime.js';
@@ -41,6 +43,8 @@ interface FakeSpec {
 class FakeWorld {
   readonly items = new Map<number, FakeItem>();
   readonly log: string[] = [];
+  /** 附件 item id 在 getFullText 时返回的 PDF 正文（缺省表示抽不出文本）。 */
+  readonly pdfText = new Map<number, string>();
 
   add(spec: FakeSpec): FakeItem {
     const item: FakeItem = {
@@ -124,7 +128,16 @@ class FakeWorld {
           .map((item) => item.id);
       }
     }
-    return { Items: this.itemsApi, Search: FakeSearch } as unknown as RuntimeZotero;
+    return {
+      Items: this.itemsApi,
+      Search: FakeSearch,
+      PDFWorker: {
+        getFullText: async (itemID: number) => {          const text = world.pdfText.get(itemID);
+          if (text === undefined) throw new Error('没有可抽取的文本');
+          return { text };
+        },
+      },
+    } as unknown as RuntimeZotero;
   }
 }
 
@@ -215,4 +228,53 @@ test('没有 DOI 时只看条目自己的 PDF', async () => {
   world.add({ id: 500, type: 'attachment', parent: 400 });
   const zotero = world.zotero();
   assert.equal(await countWorkPdfs(zotero, item as unknown as RuntimeItem), 1);
+});
+
+test('从 PDF 正文取 DOI：去掉尾部标点并统一小写', () => {
+  assert.equal(extractDoiFromText('引用格式：https://doi.org/10.1016/J.ABC.2021.168506.'), '10.1016/j.abc.2021.168506');
+  assert.equal(extractDoiFromText('DOI: 10.1000/xyz)'), '10.1000/xyz');
+  assert.equal(extractDoiFromText('没有 DOI 的扫描件'), null);
+  assert.equal(extractDoiFromText(''), null);
+});
+
+test('PDF 正文 DOI 命中已有条目：直接把附件挂过去，不新建条目也不走识别器', async () => {
+  const world = new FakeWorld();
+  const existing = world.add({ id: 400, doi: '10.1016/j.abc.2021.168506' });
+  const attachment = world.add({ id: 500, type: 'attachment', tags: [STAGING_TAG] });
+  world.pdfText.set(500, 'Optik 252 (2022) 168506\nhttps://doi.org/10.1016/j.abc.2021.168506');
+
+  const outcome = await adoptDownloadByTextDoi(world.zotero(), attachment as unknown as RuntimeItem, {
+    preferredIds: new Set([400]),
+  });
+
+  assert.equal(outcome, 'attached');
+  assert.equal(attachment.parentItemID, existing.id);
+  assert.equal(attachment.tags.includes(STAGING_TAG), false);
+  assert.equal(await countPdfAttachments(world.zotero(), existing as unknown as RuntimeItem), 1);
+  assert.equal(world.log.some(entry => entry.startsWith('merge:')), false);
+});
+
+test('PDF 正文 DOI 命中但目标条目已有 PDF：丢弃这份重复下载', async () => {
+  const world = new FakeWorld();
+  const existing = world.add({ id: 400, doi: '10.1016/j.abc.2021.168506' });
+  world.add({ id: 700, type: 'attachment', parent: 400 });
+  const attachment = world.add({ id: 500, type: 'attachment', tags: [STAGING_TAG] });
+  world.pdfText.set(500, 'DOI 10.1016/j.abc.2021.168506');
+
+  const outcome = await adoptDownloadByTextDoi(world.zotero(), attachment as unknown as RuntimeItem);
+
+  assert.equal(outcome, 'dropped');
+  assert.equal(attachment.deleted, true);
+  assert.equal(await countPdfAttachments(world.zotero(), existing as unknown as RuntimeItem), 1);
+});
+
+test('PDF 抽不出文本或 DOI 不在文库：返回 unknown，交给识别器', async () => {
+  const world = new FakeWorld();
+  const scanned = world.add({ id: 500, type: 'attachment' });
+  assert.equal(await adoptDownloadByTextDoi(world.zotero(), scanned as unknown as RuntimeItem), 'unknown');
+
+  const unknownPaper = world.add({ id: 501, type: 'attachment' });
+  world.pdfText.set(501, 'DOI 10.9999/not-in-library');
+  assert.equal(await adoptDownloadByTextDoi(world.zotero(), unknownPaper as unknown as RuntimeItem), 'unknown');
+  assert.equal(unknownPaper.parentItemID, null);
 });

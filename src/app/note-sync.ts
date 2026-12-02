@@ -75,6 +75,11 @@ export interface NoteSync {
   pushJournalPages(): Promise<NotePushStats>;
   /** 笔记 → 本机记录（按 updatedAt 合并，保护人工编辑）。 */
   pull(): Promise<NotePullStats>;
+  /**
+   * 条目被合并过（笔记挂在主条目下、但笔记里的宿主 key 还是旧条目）时：
+   * 把宿主 key 校正为实际父条目，并把笔记里的记录补回合并后的条目。
+   */
+  repairMergedNoteHosts(): Promise<{ repaired: number; restored: number }>;
   /** 记录写入后调用：合并成一次延后写入，避免每条记录都 save 一次。 */
   /** `touched` 传变更过的记录：有它就走增量推送，只重建受影响的笔记。 */
   schedule(delayMs?: number, touched?: { kind: string; key: string }): void;
@@ -455,6 +460,30 @@ export function createNoteSync(options: {
         conflicts: [...plan.conflicts, ...settings.conflicts.map(key => `settings:${key}`)],
         protectedKeys: plan.protectedKeys,
       };
+    },
+
+    async repairMergedNoteHosts() {
+      const libraryId = options.zotero.Libraries?.userLibraryID ?? 1;
+      const notes = await mirror.repairItemHosts(libraryId);
+      if (!notes.length) return { repaired: 0, restored: 0 };
+      const repaired = notes.filter(entry => entry.rewritten).length;
+      const local = await readRecords();
+      const plan = planRestore(notes.map(repair => expandNoteData(repair.data)), local.map(record => ({
+        kind: record.kind, key: record.key,
+        schemaVersion: record.schemaVersion ?? '1.0.0',
+        updatedAt: record.updatedAt ?? '',
+        payload: record.payload as Record<string, unknown>,
+      } satisfies MirroredRecord)));
+      for (const write of plan.writes) {
+        await options.backend.putRecord({
+          kind: write.kind as StoredRecordEnvelope['kind'],
+          key: write.key,
+          schemaVersion: write.schemaVersion,
+          updatedAt: write.updatedAt,
+          payload: write.payload,
+        } as StoredRecordEnvelope);
+      }
+      return { repaired, restored: plan.writes.length };
     },
 
     schedule(delayMs = 5000, touched) {

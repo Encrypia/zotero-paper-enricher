@@ -307,6 +307,19 @@ export interface NoteRuntimeItem extends RuntimeItem {
 
 export interface NoteWriteResult { written: boolean; noteId: number | null; reason: string }
 
+/** 条目笔记的宿主 key 被校正过一次的结果（条目合并后补正）。 */
+export interface NoteHostRepair {
+  /** 校正后的笔记数据（host 已指向实际父条目）。 */
+  data: NoteData;
+  noteId: number | null;
+  /** 笔记里原来记的条目 key（可能已是主条目 key）。 */
+  oldItemKey: string;
+  /** 笔记实际挂着的条目 key（合并后的主条目）。 */
+  newItemKey: string;
+  /** 是否真的重写了笔记（host 不一致才写）。 */
+  rewritten: boolean;
+}
+
 export interface NoteMirror {
   /** 读该条目已有的镜像笔记；没有或格式不符时返回 null。 */
   read(item: RuntimeItem): Promise<{ data: NoteData; note: NoteRuntimeItem } | null>;
@@ -322,6 +335,14 @@ export interface NoteMirror {
   writeLibrary(libraryId: number, data: NoteData, options?: { writtenAt?: string; settings?: Record<string, unknown>; title?: string; tag?: string }): Promise<NoteWriteResult>;
   /** 删除该条目的镜像笔记（清理入口用）。 */
   remove(item: RuntimeItem): Promise<number>;
+  /**
+   * 列出“合并后的主条目”下挂的插件数据笔记（host 已对齐到主条目），供调用方把记录补回主条目。
+   *
+   * 条目被合并后，Zotero 会把笔记移到主条目下，但只改写 HTML 里的条目链接；笔记 base64 里的
+   * `host.itemKey` 可能仍是旧条目的 key。host 不一致时这里会重写笔记（`rewritten: true`）；
+   * 一致时只返回数据。只处理带 `dc:replaces` 关系的主条目，避免每次启动解压全库笔记。
+   */
+  repairItemHosts(libraryId: number): Promise<NoteHostRepair[]>;
 }
 
 export function createNoteMirror(zotero: RuntimeZotero, options: { maxChars?: number; gzip?: GzipApi | null } = {}): NoteMirror {
@@ -480,6 +501,20 @@ export function createNoteMirror(zotero: RuntimeZotero, options: { maxChars?: nu
   };
 
   /**
+   * 笔记实际挂在条目 A 下、但 host 里记着旧条目 key（条目被合并过）时，按父条目纠正。
+   * 只改内存里的数据，落盘由 `write` 或 `repairItemHosts` 负责。
+   */
+  const alignHostToParent = async (data: NoteData, notes: NoteRuntimeItem[]): Promise<NoteData> => {
+    if (data.host.kind !== 'item' || !data.host.itemKey) return data;
+    const parentID = (notes[0] as { parentItemID?: number | null } | undefined)?.parentItemID ?? null;
+    if (!parentID) return data;
+    const parent = items?.get(parentID) as (NoteRuntimeItem & { key?: string }) | false | undefined;
+    if (!parent || !parent.key || parent.key === data.host.itemKey) return data;
+    const host: NoteHost = { ...data.host, itemKey: parent.key };
+    return { ...data, host, hash: noteHash(host, data.records) };
+  };
+
+  /**
    * 写入一份数据：超过 `NOTE_MAX_CHARS` 就切成多段笔记，读完再拼。
    *
    * 超长笔记会被 Zotero 服务端拒收（413），同步会一直卡在那一条上，所以必须切段。
@@ -546,6 +581,85 @@ export function createNoteMirror(zotero: RuntimeZotero, options: { maxChars?: nu
     return { written: true, noteId: firstId, reason: total > 1 ? `${options.createdReason}（${total} 段）` : options.createdReason };
   };
 
+  /**
+   * 把“笔记挂在条目 A 下、host 却记着条目 B（已被合并掉）”的笔记补正为 A。
+   *
+   * 只在真正不一致时才重写笔记；已经一致的库每次扫描都很快。
+   */
+  /** 条目是否“替换过别的条目”（即 Zotero 合并后留下的主条目）。 */
+  const isMergeMaster = (item: unknown): boolean => {
+    try {
+      const relations = (item as { getRelations?(): Record<string, unknown> }).getRelations?.();
+      if (!relations || typeof relations !== "object") return false;
+      return Object.keys(relations).some(predicate => predicate === "dc:replaces" || predicate.endsWith("replaces"));
+    } catch {
+      return false;
+    }
+  };
+
+  /**
+   * 只处理合并后的主条目：Zotero 合并会把笔记挪到主条目下，笔记里的宿主 key 可能还是旧条目。
+   * 返回这些笔记的数据（host 已对齐到主条目），供调用方把记录补回合并后的条目。
+   *
+   * 先按笔记的父条目筛，只有“替换过别的条目”的主条目才继续解码，避免每次启动把全库
+   * 上千条笔记都解压一遍。
+   */
+  const repairItemHosts = async (libraryId: number): Promise<NoteHostRepair[]> => {
+    const repairs: NoteHostRepair[] = [];
+    const notes = await notesInLibrary(libraryId, NOTE_TAG);
+    const byParent = new Map<number, NoteRuntimeItem[]>();
+    for (const note of notes) {
+      const parentID = (note as { parentItemID?: number | null }).parentItemID ?? null;
+      if (!parentID) continue;
+      byParent.set(parentID, [...(byParent.get(parentID) ?? []), note]);
+    }
+    const Ctor = zotero.Item;
+    for (const [parentID, group] of byParent) {
+      const parent = items?.get(parentID) as (NoteRuntimeItem & { key?: string }) | false | undefined;
+      if (!parent || typeof parent !== "object" || !parent.key) continue;
+      if (!isMergeMaster(parent)) continue;
+      const assembled = await readFrom(group);
+      if (!assembled) continue;
+      const { data } = assembled;
+      if (data.host.kind !== "item" || !data.host.itemKey) continue;
+      const mismatch = data.host.itemKey !== parent.key;
+      if (!mismatch) {
+        repairs.push({
+          data,
+          noteId: null,
+          oldItemKey: data.host.itemKey,
+          newItemKey: parent.key,
+          rewritten: false,
+        });
+        continue;
+      }
+      const host: NoteHost = { ...data.host, itemKey: parent.key };
+      const fixed: NoteData = { ...data, host, hash: noteHash(host, data.records) };
+      const written = await writeInto({
+        notes: group,
+        data: fixed,
+        writtenAt: data.writtenAt || new Date().toISOString(),
+        create: () => {
+          if (!Ctor) throw new Error("Zotero.Item 构造器不可用，无法写入笔记");
+          const note = new Ctor("note") as unknown as NoteRuntimeItem;
+          note.parentItemID = parentID;
+          note.libraryID = libraryId;
+          return note;
+        },
+        tag: NOTE_TAG,
+        createdReason: "已校正条目归属",
+      });
+      repairs.push({
+        data: fixed,
+        noteId: written.noteId ?? null,
+        oldItemKey: data.host.itemKey,
+        newItemKey: parent.key,
+        rewritten: true,
+      });
+    }
+    return repairs;
+  };
+
   return {
     read: async (item) => readFrom(notesOf(item)),
 
@@ -595,7 +709,7 @@ export function createNoteMirror(zotero: RuntimeZotero, options: { maxChars?: nu
       for (const group of byHost.values()) {
         if (unchanged(group)) continue;
         const assembled = await readFrom(group);
-        if (assembled) out.push(assembled.data);
+        if (assembled) out.push(await alignHostToParent(assembled.data, group));
       }
       const libraryNotes = await libraryGroups(libraryId);
       for (const note of [...libraryNotes.settings, ...libraryNotes.journals]) next.set(note.id, stampOf(note));
@@ -719,6 +833,8 @@ export function createNoteMirror(zotero: RuntimeZotero, options: { maxChars?: nu
       }
       return removed;
     },
+
+    repairItemHosts,
   };
 }
 

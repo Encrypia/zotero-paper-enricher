@@ -1159,10 +1159,20 @@ if(readJsonPref<boolean>(prefs,'fulltext.cstcloud.blockedSeededV1',false)!==true
        * 还会让 Zotero 的同步指示器一直亮着。所以放到界面挂好之后，在后台跑。
        */
       const runNoteSyncInBackground = (): void => {
-        if (options.inMemory || !noteSync?.enabled()) return;
+        // 合并条目的笔记归属补正与“笔记同步是否开启”无关：它只修本地记录归属，
+        // 所以同步关闭时也要跑一次。
+        if (options.inMemory) return;
         void (async () => {
           const startedAt = clock();
           try {
+            // 此前合并过的条目：笔记里的宿主 key 还是旧条目的 key（Zotero 合并只改写 HTML 链接，
+            // 看不到 base64 里的数据）。先按实际父条目校正，再把记录补回合并后的条目，
+            // 否则合并后的条目在插件里会“看不到”原条目的引文/AI 简记/机构数据。
+            const repaired = await noteSync.repairMergedNoteHosts();
+            if (repaired.repaired || repaired.restored) {
+              logger.info('已补正合并条目的笔记归属', { ...repaired, ms: clock() - startedAt });
+            }
+            if (!noteSync.enabled()) return;
             const pulled = await noteSync.pull();
             if (pulled.applied || pulled.conflicts.length) {
               logger.info('已从 Zotero 笔记还原插件数据', {

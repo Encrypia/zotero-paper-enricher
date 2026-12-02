@@ -257,6 +257,7 @@ export class FakeItem implements RuntimeItem {
   readonly fields = new Map<string, string>();
   creators: RuntimeCreator[] = [];
   readonly tags = new Set<string>();
+  readonly relations: Record<string, string[]> = {};
   readonly collectionIds = new Set<number>();
   readonly attachmentIds: number[] = [];
   /** 附件是否有本地文件（由 init.attachments[].fileExists 决定）。 */
@@ -334,6 +335,14 @@ export class FakeItem implements RuntimeItem {
 
   async fileExists(): Promise<boolean> {
     return this.hasLocalFile;
+  }
+
+  getRelations(): Record<string, string[]> {
+    return this.relations;
+  }
+
+  addRelation(predicate: string, object: string): void {
+    (this.relations[predicate] ??= []).push(object);
   }
 
   getTags(): Array<{ tag: string }> {
