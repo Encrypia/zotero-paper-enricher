@@ -15,7 +15,8 @@ import { ensureStagingSearch, markStagingItem, clearStagingItem, clearMergedStag
  *
  * 规则：
  *  - 逐条处理，同一时刻只有一条显示「已在Zotero窗口打开」；
- *  - 需要外部浏览器的条目最多同时 N 条在飞（设置里可调，默认 3），其余排队；
+ *  - **分析不阻塞**：先把所有条目分析完，需要外部浏览器的 DOI 全部交给队列；
+ *    队列只同时打开 N 个浏览器（设置里可调，默认 3），其余排队，名额空出自动打开下一条；
  *  - 完成判定：该条目（同 DOI 的整篇文献，含识别出的副本、合并后的主条目）出现新 PDF →「已完成」；
  *  - 行内「取消」立即结束该条，不需要等任何超时，并把该条记进「手动取消黑名单」；
  *  - 进度窗口勾选「跳过失败项目」时，跳过黑名单里的文献；不勾选则照旧完整扫描。
@@ -191,8 +192,10 @@ export function bindNativeFulltextMenu(
       try { downloadDir = await detectDownloadDir(); } catch { downloadDir = ''; }
     }
 
-    // 等待外部浏览器的条目：id -> 基线与 ref
-    const pending = new Map<number, { item: RuntimeItem; baseline: number; since?: number }>();
+    // 等待外部浏览器的条目：id -> 基线与 ref；`opened` 表示浏览器已经打开（排队中的还没开）
+    const pending = new Map<number, { item: RuntimeItem; baseline: number; since?: number; opened?: boolean }>();
+    /** 已经打开外部浏览器的条目 id：完成判定只查这些，排队中的不查库（几百条时也不拖慢）。 */
+    const openedExternal = new Set<number>();
     const queuedExternal = new Set<number>();
     const externalConcurrency = Math.max(1, Math.min(10, Math.round(access.externalConcurrency?.() ?? 3)));
     const externalQueue = new ExternalFulltextQueue(externalConcurrency);
@@ -208,6 +211,7 @@ export function bindNativeFulltextMenu(
       cancelled.add(id);
       dialog.updateRow(id, 'failed', '已取消');
       pending.delete(id);
+      openedExternal.delete(id);
       externalQueue.finish(String(id));
       queuedExternal.delete(id);
     };
@@ -273,14 +277,18 @@ export function bindNativeFulltextMenu(
           }
         }
       }
-      for (const id of [...pending.keys()]) {
+      for (const id of [...openedExternal]) {
         if (cancelled.has(id)) {
           dialog.updateRow(id, 'failed', '已取消');
           pending.delete(id);
+          openedExternal.delete(id);
           continue;
         }
         const entry = pending.get(id);
-        if (!entry) continue;
+        if (!entry) {
+          openedExternal.delete(id);
+          continue;
+        }
         // 按同一 DOI 的整篇文献统计：识别出的副本、或已被合并到别的条目时也能看到新 PDF。
         const pdfs = await countWorkPdfs(z, entry.item);
         if (pdfs > entry.baseline) {
@@ -290,6 +298,7 @@ export function bindNativeFulltextMenu(
           blacklist.remove({ libraryId: entry.item.libraryID, itemKey: entry.item.key });
           dialog.updateRow(id, 'ok', '已完成');
           pending.delete(id);
+          openedExternal.delete(id);
           externalQueue.finish(String(id));
           queuedExternal.delete(id);
           continue;
@@ -317,15 +326,8 @@ export function bindNativeFulltextMenu(
           dialog.updateRow(item.id, 'skipped', '已跳过（此前手动取消过）');
           continue;
         }
-        // 外部页签上限可在设置里调（默认 3）：占满时等其中一条结束。
-        while (pending.size >= externalConcurrency) {
-          if (run.signal.aborted) break;
-          if (dialog.isCancelled()) { run.abort(); break; }
-          await new Promise((resolve) => setTimeout(resolve, 500));
-          await pollPending();
-          drainCancels();
-          if (dialog.isCancelled()) { run.abort(); break; }
-        }
+        // 分析不阻塞：外部浏览器占满时继续分析后续条目，外部 URL 全部交给队列排队，
+        // 名额空出（PDF 检测完成/取消）时队列自动打开下一条。
         if (cancelled.has(item.id)) continue;
         if (run.signal.aborted) break;
         // 没有 DOI：直接判失败，不打开浏览器、不占外部名额（中文文献需手动检索）。
@@ -348,16 +350,18 @@ export function bindNativeFulltextMenu(
             dialog.updateRow(item.id, 'ok', '已完成');
             externalQueue.finish(String(item.id));
             pending.delete(item.id);
+            openedExternal.delete(item.id);
             return;
           }
           if (result.externalUrl) {
             dialog.updateRow(item.id, 'pending', '排队等待外部浏览器');
-            pending.set(item.id, { item, baseline, since: Date.now() });
+            pending.set(item.id, { item, baseline, since: Date.now(), opened: false });
             queuedExternal.add(item.id);
             externalQueue.enqueue(String(item.id), () => {
               // 排队期间被取消：不打开浏览器。
               if (cancelled.has(item.id) || run.signal.aborted) {
                 pending.delete(item.id);
+                openedExternal.delete(item.id);
                 externalQueue.finish(String(item.id));
                 return;
               }
@@ -365,10 +369,14 @@ export function bindNativeFulltextMenu(
                 const opener = access as InstitutionAccess & { openUrl?: (url: string) => void };
                 if (!opener.openUrl) throw Error('外部浏览器打开通道不可用');
                 opener.openUrl(result.externalUrl!);
+                const entry = pending.get(item.id);
+                if (entry) entry.opened = true;
+                openedExternal.add(item.id);
                 dialog.updateRow(item.id, 'pending', '已在外部浏览器打开');
               } catch {
                 dialog.updateRow(item.id, 'failed', '');
                 pending.delete(item.id);
+                openedExternal.delete(item.id);
                 externalQueue.finish(String(item.id));
               }
             });
@@ -377,6 +385,7 @@ export function bindNativeFulltextMenu(
           // 真正失败：不占用外部名额。
           dialog.updateRow(item.id, 'failed', '');
           pending.delete(item.id);
+          openedExternal.delete(item.id);
         };
         try {
           // 内部流程可能很久：15 秒后先推进批次，但任务继续，结束后再回填该行。

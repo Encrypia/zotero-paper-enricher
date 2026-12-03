@@ -37,7 +37,7 @@ interface Harness {
   opened(): string[];
 }
 
-function harness(mode: 'ok' | 'external'): Harness {
+function harness(mode: 'ok' | 'external', options: { concurrency?: number } = {}): Harness {
   let captured: ProgressArgs | null = null;
   let ensureCalls = 0;
   const opened: string[] = [];
@@ -62,10 +62,10 @@ function harness(mode: 'ok' | 'external'): Harness {
     Attachments: attachments,
   } as unknown as RuntimeZotero;
   const access = {
-    ensureFulltext: async () => {
+    ensureFulltext: async (ref: { libraryId: number; itemKey: string }) => {
       ensureCalls += 1;
       return mode === 'external'
-        ? ({ ok: false, added: false, message: '等待外部浏览器', pending: true, externalUrl: 'https://example.test/pdf' } as unknown as {
+        ? ({ ok: false, added: false, message: '等待外部浏览器', pending: true, externalUrl: `https://example.test/${ref.itemKey}` } as unknown as {
             ok: boolean;
             added: boolean;
             message: string;
@@ -75,7 +75,7 @@ function harness(mode: 'ok' | 'external'): Harness {
     openUrl: (url: string) => {
       opened.push(url);
     },
-    externalConcurrency: () => 3,
+    externalConcurrency: () => options.concurrency ?? 3,
   } as unknown as InstitutionAccess;
   return {
     zotero,
@@ -174,5 +174,32 @@ test('整体「取消」立即中止任务，但不把条目写进黑名单', as
   const stored = readJsonPref<Array<{ k: string }>>(h.prefs, BLACKLIST_PREF, []);
   assert.deepEqual(stored, [], '整体取消不写黑名单');
   assert.equal(readJsonPref(h.prefs, SKIP_FAILED_PREF, false), false);
+  unbind();
+});
+
+test('外部浏览器满额后继续分析后续条目，DOI 入队等待，名额空出自动打开下一条', async () => {
+  const h = harness('external', { concurrency: 2 });
+  const items = ['AAAA0001', 'BBBB0002', 'CCCC0003', 'DDDD0004'].map((key, index) => journalItem(2000 + index, key));
+  const attachments = h.zotero.Attachments as unknown as { addAvailableFiles: (items: RuntimeItem[]) => Promise<unknown> };
+  const unbind = bindNativeFulltextMenu(h.zotero, h.access, jobContext, h.prefs);
+
+  const run = attachments.addAvailableFiles(items);
+  await waitFor(() => h.opened().length === 2);
+  // 关键：闸门去掉后，4 条都在“开门”之前就分析完了（旧的实现会停在 2 条）。
+  await waitFor(() => h.ensureCalls() === 4);
+  assert.equal(h.opened().length, 2, '只同时打开上限数量的浏览器');
+  const rows = h.progress()?.state.rows ?? [];
+  assert.ok(rows.some((row) => row.text === '排队等待外部浏览器'), '其余条目标记为排队等待');
+
+  // 取消一个已经打开的条目 → 名额空出 → 队首自动打开。
+  const openedKey = h.opened()[0] ?? '';
+  const openedItem = items.find((item) => `https://example.test/${item.key}` === openedKey);
+  assert.ok(openedItem);
+  h.progress()?.cancelRow?.(openedItem.id);
+  await waitFor(() => h.opened().length === 3, 8000);
+  assert.equal(h.progress()?.state.rows.find((row) => row.id === openedItem.id)?.text, '已取消');
+
+  h.progress()?.cancelAll?.();
+  await run;
   unbind();
 });
