@@ -1,33 +1,82 @@
 import type { RuntimeZotero } from '../runtime.js';
-import type { ProgressArgs, ProgressRow } from '../windows/progress.js';
+import type { ProgressArgs, ProgressRow, ProgressState } from '../windows/progress.js';
 
 /**
  * 自绘「查找全文」进度窗口。
  *
  * 为什么要自绘：Zotero 原生 ProgressQueue 不支持行内按钮，也没法显示自定义状态，
  * 用户需要"每行一个 × 手动取消"。这里用一个可变 state 对象与窗口脚本通信。
+ *
+ * 取消必须**立刻生效**：窗口脚本点「取消」时通过 `onCancelRow` / `onCancelAll` 直接回调
+ * 打开方（同进程），不再只靠 300ms 轮询去捞 `cancelledIds`——否则用户在等待外部浏览器
+ * 或收尾结算阶段点取消，会像“点了没反应”。
  */
 export interface ProgressHandle {
   addRow(item: { id: number; label: string }): void;
   updateRow(id: number, status: ProgressRow['status'], text: string): void;
-  /** 用户点了某行的 ×：返回该行 id（没有则 null）。 */
+  /**
+   * 取出一个“行内取消”的条目 id（没有则 null）。
+   * 正常路径已由 `onCancelRow` 即时处理，这里保留给轮询兜底。
+   */
   takeCancelled(): number | null;
   /** 用户点了整体「取消」。 */
   isCancelled(): boolean;
+  /** 「跳过失败项目」当前是否勾选（打开方每个条目处理前读取）。 */
+  skipFailed(): boolean;
+  /** 全部结束：启用「关闭」按钮。 */
   finish(): void;
   close(): void;
 }
 
-export function openProgressWindow(zotero: RuntimeZotero, title = '查找全文'): ProgressHandle {
-  const state: ProgressArgs['state'] = { rows: [], cancelled: false, cancelledIds: [], done: false };
+export interface ProgressWindowOptions {
+  /** 窗口打开时「跳过失败项目」的初始勾选状态。 */
+  skipFailed?: boolean;
+  /** 用户切换「跳过失败项目」时回调（用于持久化）。 */
+  onSkipFailedChange?: (value: boolean) => void;
+  /** 用户点了某行的「取消」：立即回调（不再只等轮询）。 */
+  onCancelRow?: (id: number) => void;
+  /** 用户点了整体「取消」：立即回调（用来立刻 abort 任务）。 */
+  onCancelAll?: () => void;
+}
+
+export function openProgressWindow(
+  zotero: RuntimeZotero,
+  title = '查找全文',
+  options: ProgressWindowOptions = {},
+): ProgressHandle {
+  const state: ProgressState = {
+    rows: [],
+    cancelled: false,
+    cancelledIds: [],
+    done: false,
+    skipFailed: options.skipFailed === true,
+  };
   const args: ProgressArgs = {
     title,
     state,
     cancelRow: (id) => {
       if (!state.cancelledIds.includes(id)) state.cancelledIds.push(id);
+      try {
+        options.onCancelRow?.(id);
+      } catch {
+        // 回调失败时仍靠轮询兜底。
+      }
     },
     cancelAll: () => {
       state.cancelled = true;
+      try {
+        options.onCancelAll?.();
+      } catch {
+        // 同上。
+      }
+    },
+    onSkipFailedChange: (value) => {
+      state.skipFailed = value === true;
+      try {
+        options.onSkipFailedChange?.(state.skipFailed);
+      } catch {
+        // 持久化失败不影响本次运行。
+      }
     },
   };
   const win = zotero.getMainWindow?.() as
@@ -62,6 +111,9 @@ export function openProgressWindow(zotero: RuntimeZotero, title = '查找全文'
     },
     isCancelled() {
       return state.cancelled === true;
+    },
+    skipFailed() {
+      return state.skipFailed === true;
     },
     finish() {
       state.done = true;

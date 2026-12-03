@@ -21,8 +21,11 @@ button:disabled{opacity:.5;cursor:default}
 .row[data-state="ok"] .icon{color:#2f7d32}
 .row[data-state="pending"] .icon{color:#0969da}
 .row[data-state="failed"] .icon{color:#cf222e}
+.row[data-state="skipped"] .icon{color:GrayText}
 .row .cancel{padding:2px 10px;line-height:1.4;border-radius:4px;justify-self:end}
 .row.done .cancel{visibility:hidden}
+.skip{display:inline-flex;align-items:center;gap:5px;color:GrayText;white-space:nowrap;cursor:pointer;user-select:none}
+.skip input{accent-color:auto;margin:0}
 .foot{padding:8px 14px;border-top:1px solid color-mix(in srgb, CanvasText 20%, Canvas);display:flex;justify-content:flex-end}
 </style>
 <link rel="stylesheet" href="chrome://paper-enricher/content/controls.css"/>
@@ -31,6 +34,7 @@ button:disabled{opacity:.5;cursor:default}
 <div class="bar">
 <span class="state" id="state">正在处理</span>
 <div class="progress"><div id="bar"></div></div>
+<label class="skip" title="勾选后跳过之前手动取消过的文献（黑名单）；不勾选则照旧完整扫描"><input id="skip-failed" type="checkbox"/>跳过失败项目</label>
 <button id="cancel-all" type="button">取消</button>
 </div>
 <div class="list" id="list"></div>

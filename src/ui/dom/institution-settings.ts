@@ -154,6 +154,27 @@ export function institutionSettings(doc:DomDocument,access:InstitutionAccess):Do
  downloadRow.append(downloadLabel,downloadDirText,downloadRefresh,downloadHint);
  host.append(downloadRow);
 
+ // —— 「查找全文」同时打开的外部浏览器数量（1–10，默认 3）——
+ const concurrencyHint='同时打开的外部浏览器数量（1–10，默认 3）';
+ const concurrency=createElement(doc,'input',{ariaLabel:concurrencyHint});
+ concurrency.setAttribute('type','number');
+ concurrency.setAttribute('min','1');
+ concurrency.setAttribute('max','10');
+ concurrency.setAttribute('step','1');
+ concurrency.setAttribute('style','width:100%;box-sizing:border-box');
+ concurrency.setAttribute('title',concurrencyHint);
+ const clampConcurrency=():number=>{const raw=Math.round(Number(concurrency.value));return Number.isFinite(raw)?Math.min(10,Math.max(1,raw)):3};
+ concurrency.value=String(access.externalConcurrency?.()??3);
+ concurrency.addEventListener('change',()=>{
+  const next=clampConcurrency();
+  concurrency.value=String(next);
+  try{access.setExternalConcurrency?.(next)}catch{}
+ });
+ const concurrencyRow=row('外部浏览器',concurrency,null);
+ concurrencyRow.setAttribute('title',concurrencyHint);
+ concurrencyRow.setAttribute('id','external-concurrency-row');
+ host.append(concurrencyRow);
+
  renderDownload();sync();
  if(access.cst)subscriptions.set(access.cst,access.cst.subscribe(()=>sync()));
  return host;

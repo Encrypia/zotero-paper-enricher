@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { openProgressWindow } from '../../src/app/adapters/progress-dialog.js';
+import type { RuntimeZotero } from '../../src/app/runtime.js';
+import type { ProgressArgs } from '../../src/app/windows/progress.js';
+
+function fakeZotero(capture: { args: ProgressArgs | null; closed: boolean }): RuntimeZotero {
+  return {
+    getMainWindow: () => ({
+      openDialog: (_url: string, _name: string, _features: string, args: ProgressArgs) => {
+        capture.args = args;
+        return { close: () => { capture.closed = true; } };
+      },
+    }),
+  } as unknown as RuntimeZotero;
+}
+
+test('进度窗口参数：初始「跳过失败项目」、行状态与即时取消回调', () => {
+  const capture: { args: ProgressArgs | null; closed: boolean } = { args: null, closed: false };
+  const calls: number[] = [];
+  let cancelAllCalls = 0;
+  let skipChanges: boolean[] = [];
+  const handle = openProgressWindow(fakeZotero(capture), '查找全文', {
+    skipFailed: true,
+    onCancelRow: (id) => calls.push(id),
+    onCancelAll: () => { cancelAllCalls += 1; },
+    onSkipFailedChange: (value) => skipChanges.push(value),
+  });
+
+  assert.ok(capture.args);
+  assert.equal(capture.args?.title, '查找全文');
+  assert.equal(capture.args?.state.skipFailed, true);
+  assert.equal(handle.skipFailed(), true);
+
+  handle.addRow({ id: 7, label: '一篇文献' });
+  handle.updateRow(7, 'skipped', '已跳过（此前手动取消过）');
+  assert.equal(capture.args?.state.rows[0]?.status, 'skipped');
+  assert.equal(capture.args?.state.rows[0]?.text, '已跳过（此前手动取消过）');
+
+  // 窗口脚本切换「跳过失败项目」→ 立即写回状态并回调持久化。
+  capture.args!.state.skipFailed = false;
+  capture.args!.onSkipFailedChange?.(false);
+  assert.equal(handle.skipFailed(), false);
+  assert.deepEqual(skipChanges, [false]);
+
+  // 行内取消：立即回调（不再只等轮询），同时保留轮询兜底队列。
+  capture.args!.cancelRow?.(7);
+  assert.deepEqual(calls, [7]);
+  assert.equal(handle.takeCancelled(), 7);
+  assert.equal(handle.takeCancelled(), null);
+
+  // 整体取消：立即通知打开方。
+  capture.args!.cancelAll?.();
+  assert.equal(handle.isCancelled(), true);
+  assert.equal(cancelAllCalls, 1);
+
+  handle.finish();
+  assert.equal(capture.args?.state.done, true);
+  handle.close();
+  assert.equal(capture.closed, true);
+});

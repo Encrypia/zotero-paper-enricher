@@ -11,4 +11,7 @@ export interface InstitutionAccess {
  openLogin():void;
  findSelected():Promise<string>;
  stop():void;
+ /** 「查找全文」同时打开的外部浏览器数量（1–10，默认 3）。 */
+ externalConcurrency?():number;
+ setExternalConcurrency?(value:number):void;
 }

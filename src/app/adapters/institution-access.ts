@@ -9,6 +9,17 @@ import {automaticPdfDisabled,AUTOMATIC_PDF_DISABLED_MESSAGE} from './cst-policy.
 import {isSupportedItemType} from '../item-route.js';
 
 export const INSTITUTION_KEY='fulltext.institution';
+/** 「查找全文」同时打开的外部浏览器数量；默认 3。 */
+export const EXTERNAL_CONCURRENCY_KEY='fulltext.externalConcurrency';
+export const DEFAULT_EXTERNAL_CONCURRENCY=3;
+export const MIN_EXTERNAL_CONCURRENCY=1;
+export const MAX_EXTERNAL_CONCURRENCY=10;
+/** 夹到 1–10 的整数；非法值回退默认 3。 */
+export function normalizeExternalConcurrency(value:unknown):number{
+ const number=typeof value==='number'?value:Number(value);
+ if(!Number.isFinite(number))return DEFAULT_EXTERNAL_CONCURRENCY;
+ return Math.min(MAX_EXTERNAL_CONCURRENCY,Math.max(MIN_EXTERNAL_CONCURRENCY,Math.round(number)));
+}
 const defaults:InstitutionConfig={provider:'none',openDoi:true,loginUrl:'',proxyTemplate:''};
 const portals={cstcloud:'https://aai.cstcloud.net/',carsi:'https://www.carsi.edu.cn/'};
 function httpsUrl(value:string):string {
@@ -107,6 +118,8 @@ const items=selected.filter(i=>i.itemType==='journalArticle'&&!i.deleted);if(!it
   }}finally{busy=false;record('find_selected',{provider:config.provider,total:items.length,saved,existing,failed,stopped});}
   return `${stopped?'已停止；':''}已添加 ${saved} 篇，已有全文 ${existing} 篇，未获取 ${failed} 篇${failed?'；请通过出版社完成机构登录并确认订购权限后重试':''}`;
  },
+ externalConcurrency(){return normalizeExternalConcurrency(readJsonPref<unknown>(prefs,EXTERNAL_CONCURRENCY_KEY,DEFAULT_EXTERNAL_CONCURRENCY))},
+ setExternalConcurrency(value){writeJsonPref(prefs,EXTERNAL_CONCURRENCY_KEY,normalizeExternalConcurrency(value))},
  stop(){stopped=true;cst?.stop();},
  };
  return {...access,openUrl(url:string){const config=read();let target=url;if(config.openDoi&&config.provider!=='none'){const match=/^https:\/\/(?:dx\.)?doi\.org\/(.+)$/i.exec(url);if(match)target=institutionDoiUrl(config,match[1]!);}if(!zotero.launchURL)throw Error('浏览器打开通道不可用');zotero.launchURL(target);}};

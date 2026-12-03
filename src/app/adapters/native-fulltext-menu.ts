@@ -6,6 +6,8 @@ import { openProgressWindow, type ProgressHandle } from './progress-dialog.js';
 import { ExternalFulltextQueue } from './external-fulltext-queue.js';
 import { findNewPdf, detectDownloadDir } from './download-dir.js';
 import { adoptDownloadByTextDoi, adoptRecognizedDownload, countWorkPdfs } from './downloaded-pdf-adopt.js';
+import { createFulltextBlacklist, readSkipFailed, writeSkipFailed } from './fulltext-blacklist.js';
+import { createMemoryPrefAccess, type PrefAccess } from './prefs.js';
 import { ensureStagingSearch, markStagingItem, clearStagingItem, clearMergedStagingTags } from './staging-search.js';
 
 /**
@@ -13,19 +15,22 @@ import { ensureStagingSearch, markStagingItem, clearStagingItem, clearMergedStag
  *
  * 规则：
  *  - 逐条处理，同一时刻只有一条显示「已在Zotero窗口打开」；
- *  - 需要外部浏览器的条目最多同时 3 条在飞，其余排队；
+ *  - 需要外部浏览器的条目最多同时 N 条在飞（设置里可调，默认 3），其余排队；
  *  - 完成判定：该条目（同 DOI 的整篇文献，含识别出的副本、合并后的主条目）出现新 PDF →「已完成」；
- *  - 行内「取消」立即结束该条，不需要等任何超时。
+ *  - 行内「取消」立即结束该条，不需要等任何超时，并把该条记进「手动取消黑名单」；
+ *  - 进度窗口勾选「跳过失败项目」时，跳过黑名单里的文献；不勾选则照旧完整扫描。
  */
 export function bindNativeFulltextMenu(
   z: RuntimeZotero,
   access: InstitutionAccess,
   context: (id: string, signal: AbortSignal) => JobContext,
+  preferences?: PrefAccess,
 ): () => void {
   const attachments = z.Attachments as { addAvailableFiles?(items: RuntimeItem[], options?: unknown): Promise<unknown> } | undefined;
   const original = attachments?.addAvailableFiles;
   if (!attachments || !original || !access.ensureFulltext) return () => {};
   const ensure = access.ensureFulltext;
+  const prefAccess: PrefAccess = preferences ?? createMemoryPrefAccess();
   let controller: AbortController | undefined;
   let active: Promise<unknown> | undefined;
 
@@ -152,7 +157,16 @@ export function bindNativeFulltextMenu(
     }
     const run = new AbortController();
     controller = run;
-    const dialog: ProgressHandle = openProgressWindow(z, '查找全文');
+    /** 行内取消的即时处理入口；等 pending/队列建好后再赋值。 */
+    let cancelRowRequest: ((id: number) => void) | null = null;
+    const dialog: ProgressHandle = openProgressWindow(z, '查找全文', {
+      skipFailed: readSkipFailed(prefAccess),
+      onSkipFailedChange: (value) => writeSkipFailed(prefAccess, value),
+      // 取消必须立即生效：窗口点「取消」时直接回调，不再只靠轮询去捞 id。
+      onCancelRow: (id) => cancelRowRequest?.(id),
+      // 整体「取消」立刻中止任务（等待外部浏览器/收尾阶段也能马上停）。
+      onCancelAll: () => run.abort(),
+    });
     const stopFiler = registerCollectionFiler();
     const ctx = context(`paper-enricher-find-file-${Date.now()}`, run.signal);
     /** 本次任务的启动时间：下载目录里只有晚于它的 PDF 才算“本次下载”。 */
@@ -180,9 +194,33 @@ export function bindNativeFulltextMenu(
     // 等待外部浏览器的条目：id -> 基线与 ref
     const pending = new Map<number, { item: RuntimeItem; baseline: number; since?: number }>();
     const queuedExternal = new Set<number>();
-    const externalQueue = new ExternalFulltextQueue(3);
+    const externalConcurrency = Math.max(1, Math.min(10, Math.round(access.externalConcurrency?.() ?? 3)));
+    const externalQueue = new ExternalFulltextQueue(externalConcurrency);
     const cancelled = new Set<number>();
+    const blacklist = createFulltextBlacklist(prefAccess);
     const importedFiles = new Set<string>();
+
+    /** 行内「取消」：立即结束该条、从等待队列移除，并记进手动取消黑名单。 */
+    const cancelItem = (id: number): void => {
+      const target = journals.find((entry) => entry.id === id);
+      if (target) blacklist.add({ libraryId: target.libraryID, itemKey: target.key });
+      if (cancelled.has(id) && !pending.has(id)) return;
+      cancelled.add(id);
+      dialog.updateRow(id, 'failed', '已取消');
+      pending.delete(id);
+      externalQueue.finish(String(id));
+      queuedExternal.delete(id);
+    };
+    cancelRowRequest = cancelItem;
+
+    /** 取走所有已登记的取消 id（即时回调之外的轮询兜底）。 */
+    const drainCancels = (): void => {
+      for (let guard = 0; guard < 100; guard += 1) {
+        const id = dialog.takeCancelled();
+        if (id === null) return;
+        cancelItem(id);
+      }
+    };
 
     /** 本次运行内已导入的下载文件去重键（去副本后缀的文件名 + 大小）。 */
     const importedDownloads = new Set<string>();
@@ -248,6 +286,8 @@ export function bindNativeFulltextMenu(
         if (pdfs > entry.baseline) {
           // 合并成功：清掉可能被并入原条目的「待合并」标签，虚拟收藏夹只保留未合并的。
           try { await clearStagingItem(entry.item); } catch { }
+          // 已经拿到全文，不再算“手动取消失败”的条目。
+          blacklist.remove({ libraryId: entry.item.libraryID, itemKey: entry.item.key });
           dialog.updateRow(id, 'ok', '已完成');
           pending.delete(id);
           externalQueue.finish(String(id));
@@ -269,23 +309,22 @@ export function bindNativeFulltextMenu(
       for (const [index, item] of journals.entries()) {
         if (run.signal.aborted) break;
         await pollPending();
-        const cancelHit = dialog.takeCancelled();
-        if (cancelHit !== null) {
-          cancelled.add(cancelHit);
-          dialog.updateRow(cancelHit, 'failed', '已取消');
-          pending.delete(cancelHit);
-          externalQueue.finish(String(cancelHit));
-          queuedExternal.delete(cancelHit);
-        }
+        drainCancels();
         if (cancelled.has(item.id)) continue;
         if (dialog.isCancelled()) { run.abort(); break; }
-        // 外部页签上限 3：占满时等其中一条结束
-        while (pending.size >= 3) {
+        // 「跳过失败项目」勾选时才跳过黑名单；不勾选就照旧完整扫描。
+        if (dialog.skipFailed() && blacklist.has({ libraryId: item.libraryID, itemKey: item.key })) {
+          dialog.updateRow(item.id, 'skipped', '已跳过（此前手动取消过）');
+          continue;
+        }
+        // 外部页签上限可在设置里调（默认 3）：占满时等其中一条结束。
+        while (pending.size >= externalConcurrency) {
           if (run.signal.aborted) break;
-          await new Promise((resolve) => setTimeout(resolve, 1000));
+          if (dialog.isCancelled()) { run.abort(); break; }
+          await new Promise((resolve) => setTimeout(resolve, 500));
           await pollPending();
-          const again = dialog.takeCancelled();
-          if (again !== null) { cancelled.add(again); dialog.updateRow(again, 'failed', '已取消'); pending.delete(again); externalQueue.finish(String(again)); queuedExternal.delete(again); }
+          drainCancels();
+          if (dialog.isCancelled()) { run.abort(); break; }
         }
         if (cancelled.has(item.id)) continue;
         if (run.signal.aborted) break;
@@ -304,6 +343,8 @@ export function bindNativeFulltextMenu(
           // 已取消或已中止的条目，迟到的结果一律忽略（不能再去打开网页）。
           if (run.signal.aborted || cancelled.has(item.id)) return;
           if (result.ok === true) {
+            // 已经拿到全文，从手动取消黑名单里移除。
+            blacklist.remove({ libraryId: item.libraryID, itemKey: item.key });
             dialog.updateRow(item.id, 'ok', '已完成');
             externalQueue.finish(String(item.id));
             pending.delete(item.id);
@@ -364,14 +405,9 @@ export function bindNativeFulltextMenu(
       while (pending.size > 0 && !run.signal.aborted) {
         await new Promise((resolve) => setTimeout(resolve, 1500));
         await pollPending();
-        const again = dialog.takeCancelled();
-        if (again !== null) {
-          cancelled.add(again);
-          dialog.updateRow(again, 'failed', '已取消');
-          pending.delete(again);
-          externalQueue.finish(String(again));
-          queuedExternal.delete(again);
-        }
+        drainCancels();
+        // 整体「取消」/窗口关闭后不能再干等，立刻结束。
+        if (dialog.isCancelled()) { run.abort(); break; }
       }
       // 结束后清掉“已合并但还带标签”的残留（附件已有父条目即视为已合并）。
       try { await clearMergedStagingTags(z); } catch { }
