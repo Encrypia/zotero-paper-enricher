@@ -30,6 +30,8 @@ export interface ProgressState {
   done: boolean;
   /** 「跳过失败项目」勾选状态；打开方每个条目处理前读取。 */
   skipFailed: boolean;
+  /** 状态行下方的补充说明（如下载了但归不了位、跳过了黑名单等）。 */
+  note: string;
 }
 
 export interface ProgressArgs {
@@ -144,6 +146,11 @@ function render(): void {
     stateNode.textContent = state.cancelled ? '已取消' : `正在处理 ${done}/${total}`;
     stateNode.setAttribute('title', '点击跳到最上面的正在处理条目');
     stateNode.setAttribute('style', 'cursor:pointer;text-decoration:underline dotted');
+  }
+  const noteNode = el('note');
+  if (noteNode) {
+    noteNode.textContent = state.note;
+    noteNode.hidden = !state.note;
   }
   const bar = el('bar');
   if (bar && total) bar.setAttribute('style', `width:${Math.round((done / total) * 100)}%`);

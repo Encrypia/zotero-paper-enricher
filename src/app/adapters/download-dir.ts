@@ -165,6 +165,41 @@ export async function findNewPdf(
   return picked ? { file: picked.name, time: picked.time } : null;
 }
 
+/**
+ * 列出本次任务启动后写入的全部 PDF（新的在前）。
+ *
+ * `findNewPdf()` 每次只给最新的一个；如果用户一次下载了多个 PDF，最新的那个导完后，
+ * 轮询又会一直拿到它，导致更早下载的 PDF 永远排不上队。这里一次给出全部候选，
+ * 由调用方按 `已导入` 集合过滤，逐个处理。
+ */
+export async function listNewPdfs(
+  dir: string,
+  startedAt: number,
+): Promise<Array<{ file: string; time: number }>> {
+  const api = fs();
+  if (!api || !dir) return [];
+  let names: string[] = [];
+  try {
+    names = await api.getChildren(dir);
+  } catch {
+    return [];
+  }
+  const entries: DownloadEntry[] = [];
+  for (const name of names) {
+    if (!/\.pdf$/i.test(name)) continue;
+    try {
+      const time = (await api.stat(name)).lastModified ?? 0;
+      if (!(time > startedAt)) continue;
+      entries.push({ name, time });
+    } catch {
+      // 单个文件读不到状态就跳过。
+    }
+  }
+  return entries
+    .sort((left, right) => right.time - left.time)
+    .map((entry) => ({ file: entry.name, time: entry.time }));
+}
+
 /** 目录是否可读（存在且能列出内容）。 */
 export async function isDirReadable(dir: string): Promise<boolean> {
   const api = fs();

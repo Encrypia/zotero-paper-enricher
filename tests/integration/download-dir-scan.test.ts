@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { pickNewestAfter, type DownloadEntry } from '../../src/app/adapters/download-dir.js';
+import { pickNewestAfter, listNewPdfs, type DownloadEntry } from '../../src/app/adapters/download-dir.js';
 
 const START = Date.UTC(2026, 10, 27, 5, 0, 0);
 
@@ -34,4 +34,41 @@ test('多个本次新文件取最新的一份', () => {
 test('非 PDF 与空目录返回 null', () => {
   assert.equal(pickNewestAfter([{ name: 'notes.txt', time: START + 1_000 }], START), null);
   assert.equal(pickNewestAfter([], START), null);
+});
+
+test('listNewPdfs 一次返回全部本次新 PDF（新的在前，忽略历史文件与非 PDF）', async () => {
+  const globals = globalThis as unknown as Record<string, unknown>;
+  const saved = {
+    ChromeUtils: globals.ChromeUtils,
+    PathUtils: globals.PathUtils,
+    IOUtils: globals.IOUtils,
+    Services: globals.Services,
+  };
+  const files = [
+    { name: '/dl/old.pdf', time: START - 1_000 },
+    { name: '/dl/first.pdf', time: START + 2_000 },
+    { name: '/dl/second.PDF', time: START + 5_000 },
+    { name: '/dl/notes.txt', time: START + 9_000 },
+  ];
+  globals.ChromeUtils = {
+    importESModule: (url: string) =>
+      url.includes('PathUtils')
+        ? { PathUtils: { join: (...parts: string[]) => parts.join('/'), homeDir: '/home' } }
+        : {
+            IOUtils: {
+              getChildren: async () => files.map((entry) => entry.name),
+              stat: async (path: string) => ({ lastModified: files.find((entry) => entry.name === path)?.time ?? 0 }),
+              readUTF8: async () => '{}',
+            },
+          },
+  };
+  try {
+    const list = await listNewPdfs('/dl', START);
+    assert.deepEqual(list.map((entry) => entry.file), ['/dl/second.PDF', '/dl/first.pdf']);
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete globals[key];
+      else globals[key] = value;
+    }
+  }
 });

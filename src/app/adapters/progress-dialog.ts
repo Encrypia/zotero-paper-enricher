@@ -25,6 +25,8 @@ export interface ProgressHandle {
   skipFailed(): boolean;
   /** 全部结束：启用「关闭」按钮。 */
   finish(): void;
+  /** 状态行下方的补充说明（空串清除）。 */
+  note(text: string): void;
   close(): void;
 }
 
@@ -50,6 +52,7 @@ export function openProgressWindow(
     cancelledIds: [],
     done: false,
     skipFailed: options.skipFailed === true,
+    note: '',
   };
   const args: ProgressArgs = {
     title,
@@ -117,6 +120,9 @@ export function openProgressWindow(
     },
     finish() {
       state.done = true;
+    },
+    note(text) {
+      state.note = String(text ?? '');
     },
     close() {
       try {

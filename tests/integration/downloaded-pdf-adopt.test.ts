@@ -148,8 +148,10 @@ test('识别出的副本并回已有的同 DOI 条目：PDF 挂到原条目，�
   const attachment = world.add({ id: 500, type: 'attachment', parent: 501, tags: [STAGING_TAG] });
   const zotero = world.zotero();
 
+  const targets: Array<{ libraryId: number; itemKey: string }> = [];
   const outcome = await adoptRecognizedDownload(zotero, attachment as unknown as RuntimeItem, {
     preferredIds: new Set([400]),
+    onAdoptTarget: (target) => targets.push(target),
   });
 
   assert.equal(outcome, 'attached');
@@ -158,6 +160,7 @@ test('识别出的副本并回已有的同 DOI 条目：PDF 挂到原条目，�
   assert.equal(attachment.tags.includes(STAGING_TAG), false);
   assert.equal(await countPdfAttachments(zotero, existing as unknown as RuntimeItem), 1);
   assert.ok(world.log.includes('merge:400'));
+  assert.deepEqual(targets, [{ libraryId: 1, itemKey: 'K400' }], '归位后立即回报目标条目');
 });
 
 test('已有同 DOI 条目本来就有 PDF 时，丢弃这份重复下载，不重复合并', async () => {
@@ -174,6 +177,22 @@ test('已有同 DOI 条目本来就有 PDF 时，丢弃这份重复下载，不�
   assert.equal(recognized.deleted, true);
   assert.equal(world.log.some((entry) => entry.startsWith('merge:')), false);
   assert.equal(await countPdfAttachments(zotero, existing as unknown as RuntimeItem), 1);
+});
+
+test('丢弃重复下载时也回报目标条目（用于立刻把该行标完成）', async () => {
+  const world = new FakeWorld();
+  world.add({ id: 400, doi: '10.1/abc' });
+  world.add({ id: 700, type: 'attachment', parent: 400 });
+  world.add({ id: 501, doi: '10.1/abc' });
+  world.add({ id: 500, type: 'attachment', parent: 501 });
+  const targets: Array<{ libraryId: number; itemKey: string }> = [];
+
+  const outcome = await adoptRecognizedDownload(world.zotero(), world.items.get(500) as unknown as RuntimeItem, {
+    onAdoptTarget: (target) => targets.push(target),
+  });
+
+  assert.equal(outcome, 'dropped');
+  assert.deepEqual(targets, [{ libraryId: 1, itemKey: 'K400' }]);
 });
 
 test('同一 DOI 有多个候选时，优先挂到本次任务正在处理的条目上', async () => {

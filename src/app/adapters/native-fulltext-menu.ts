@@ -4,8 +4,8 @@ import type { RuntimeItem, RuntimeZotero } from '../runtime.js';
 import { isSupportedItemType } from '../item-route.js';
 import { openProgressWindow, type ProgressHandle } from './progress-dialog.js';
 import { ExternalFulltextQueue } from './external-fulltext-queue.js';
-import { findNewPdf, detectDownloadDir } from './download-dir.js';
-import { adoptDownloadByTextDoi, adoptRecognizedDownload, countWorkPdfs } from './downloaded-pdf-adopt.js';
+import { listNewPdfs, detectDownloadDir } from './download-dir.js';
+import { adoptDownloadByTextDoi, adoptRecognizedDownload, countPdfAttachments, countWorkPdfs } from './downloaded-pdf-adopt.js';
 import { createFulltextBlacklist, readSkipFailed, writeSkipFailed } from './fulltext-blacklist.js';
 import { createMemoryPrefAccess, type PrefAccess } from './prefs.js';
 import { ensureStagingSearch, markStagingItem, clearStagingItem, clearMergedStagingTags } from './staging-search.js';
@@ -203,10 +203,33 @@ export function bindNativeFulltextMenu(
     const blacklist = createFulltextBlacklist(prefAccess);
     const importedFiles = new Set<string>();
 
+    /** 轻量运行日志：排查“下载了但没反应”时可直接看数据目录下的 fulltext-run.log。 */
+    const runLogLines: string[] = [];
+    const runLogPath = z.DataDirectory?.dir ? `${z.DataDirectory.dir}/paper-enricher/fulltext-run.log` : null;
+    const appendRunLog = (event: string, fields: Record<string, unknown> = {}): void => {
+      try {
+        if (!runLogPath) return;
+        runLogLines.push(JSON.stringify({ at: new Date().toISOString(), event, ...fields }));
+        if (runLogLines.length > 500) runLogLines.splice(0, runLogLines.length - 500);
+        const file = (z as unknown as { File?: { putContentsAsync?(path: string, text: string): Promise<unknown> } }).File;
+        void file?.putContentsAsync?.(runLogPath, runLogLines.join('\n'));
+      } catch {
+        // 日志失败不影响主流程。
+      }
+    };
+    const shortName = (file: string): string => String(file).split(/[\\/]/).pop() ?? String(file);
+    appendRunLog('run_start', {
+      items: journals.length,
+      concurrency: externalConcurrency,
+      downloadEnabled,
+      downloadDir,
+    });
+
     /** 行内「取消」：立即结束该条、从等待队列移除，并记进手动取消黑名单。 */
     const cancelItem = (id: number): void => {
       const target = journals.find((entry) => entry.id === id);
       if (target) blacklist.add({ libraryId: target.libraryID, itemKey: target.key });
+      appendRunLog('cancel_row', { id, itemKey: target?.key ?? null });
       if (cancelled.has(id) && !pending.has(id)) return;
       cancelled.add(id);
       dialog.updateRow(id, 'failed', '已取消');
@@ -216,6 +239,30 @@ export function bindNativeFulltextMenu(
       queuedExternal.delete(id);
     };
     cancelRowRequest = cancelItem;
+
+    /** 等待中的行拿到 PDF：标成已完成并释放外部名额。 */
+    const completePending = (id: number, reason: string): void => {
+      const entry = pending.get(id);
+      if (!entry) return;
+      appendRunLog('complete', { id, itemKey: entry.item.key, reason });
+      blacklist.remove({ libraryId: entry.item.libraryID, itemKey: entry.item.key });
+      dialog.updateRow(id, 'ok', '已完成');
+      pending.delete(id);
+      openedExternal.delete(id);
+      externalQueue.finish(String(id));
+      queuedExternal.delete(id);
+    };
+
+    /** PDF 归位到某个条目后，立刻完成对应的等待行（不用等下一轮轮询）。 */
+    const completePendingForTarget = (target: { libraryId: number; itemKey: string }): void => {
+      for (const id of [...pending.keys()]) {
+        const entry = pending.get(id);
+        if (!entry) continue;
+        if (entry.item.libraryID === target.libraryId && entry.item.key === target.itemKey) {
+          completePending(id, '已归位 PDF');
+        }
+      }
+    };
 
     /** 取走所有已登记的取消 id（即时回调之外的轮询兜底）。 */
     const drainCancels = (): void => {
@@ -228,53 +275,77 @@ export function bindNativeFulltextMenu(
 
     /** 本次运行内已导入的下载文件去重键（去副本后缀的文件名 + 大小）。 */
     const importedDownloads = new Set<string>();
-    const isDuplicateDownload = async (file: string, seen: Set<string>): Promise<boolean> => {
+
+    /** 下载文件去重键：去掉“ (1)”这类副本后缀的文件名 + 大小。 */
+    const downloadKey = async (file: string): Promise<string | null> => {
       try {
-        const api = z as unknown as {
-          IOUtils?: { stat?(path: string): Promise<{ size?: number }> };
-        };
-        const base = String(file).split(/[\\/]/).pop() ?? String(file);
-        const normalized = base.replace(/\s*\(\d+\)(?=\.[^.]+$)/, '').trim();
+        const api = z as unknown as { IOUtils?: { stat?(path: string): Promise<{ size?: number }> } };
+        const normalized = shortName(file).replace(/\s*\(\d+\)(?=\.[^.]+$)/, '').trim();
         let size = 0;
         try {
           size = (await api.IOUtils?.stat?.(file))?.size ?? 0;
         } catch {
           size = 0;
         }
-        const key = `${normalized}|${size}`;
-        if (seen.has(key)) return true;
-        seen.add(key);
-        return false;
+        return `${normalized}|${size}`;
       } catch {
-        return false;
+        return null;
       }
+    };
+    /** 只判断，不记录：导入失败的文件不该被当成“已处理”。 */
+    const isDuplicateDownload = async (file: string): Promise<boolean> => {
+      const key = await downloadKey(file);
+      return key !== null && importedDownloads.has(key);
+    };
+    const rememberDownload = async (file: string): Promise<void> => {
+      const key = await downloadKey(file);
+      if (key) importedDownloads.add(key);
     };
 
     const pollPending = async (): Promise<void> => {
-      // 每轮只扫一次下载目录：把所有“尚未导入”的新 PDF 都导入文库（不做归属判断）。
+      // 每轮扫描下载目录：把“本次任务启动后新写入、尚未导入”的 PDF 全部导入。
       if (downloadEnabled && downloadDir && pending.size > 0) {
         // 本次任务里的条目优先接住同 DOI 的下载；没有同 DOI 条目时才按最早入库的条目归位。
         const preferredIds = new Set<number>([...pending.keys(), ...journals.map((item) => item.id)]);
-        for (let guard = 0; guard < 5; guard += 1) {
-          const found = await findNewPdf(downloadDir, scanStartedAt);
-          if (!found || importedFiles.has(found.file)) break;
-          if (await isDuplicateDownload(found.file, importedDownloads)) break;
-          importedFiles.add(found.file);
-          const created = await importPdfToLibrary(found.file);
-          if (created) {
-            // 先用 PDF 正文里的 DOI 直接归位到已有条目：不新建条目，也就不会触发重复条目插件
-            // 的“保留新条目”自动合并（否则原条目会被合并进新条目、进回收站）。
-            const byDoi = await adoptDownloadByTextDoi(z, created, { preferredIds });
-            if (byDoi === 'unknown') {
-              await recognizePdfMetadata(created);
-              // 识别出的副本可能是文库里已有条目的重复：并回已有条目（或丢弃重复下载），
-              // 不能再留一份独立副本，否则原条目永远等不到新 PDF，进度窗口会一直卡住。
-              const outcome = await adoptRecognizedDownload(z, created, { preferredIds });
-              if (outcome !== 'none') stagingIds.delete(created.id);
-            } else {
+        const found = await listNewPdfs(downloadDir, scanStartedAt);
+        let handled = 0;
+        for (const entry of found) {
+          if (handled >= 10) break;
+          if (importedFiles.has(entry.file)) continue;
+          importedFiles.add(entry.file);
+          if (await isDuplicateDownload(entry.file)) continue;
+          const created = await importPdfToLibrary(entry.file);
+          appendRunLog('import', { file: entry.file, attachmentId: created?.id ?? null });
+          if (!created) continue;
+          // 先用 PDF 正文里的 DOI 直接归位到已有条目：不新建条目，也就不会触发重复条目插件
+          // 的“保留新条目”自动合并（否则原条目会被合并进新条目、进回收站）。
+          const byDoi = await adoptDownloadByTextDoi(z, created, {
+            preferredIds,
+            onAdoptTarget: completePendingForTarget,
+          });
+          appendRunLog('adopt_doi', { file: entry.file, outcome: byDoi });
+          if (byDoi === 'unknown') {
+            await recognizePdfMetadata(created);
+            // 识别出的副本可能是文库里已有条目的重复：并回已有条目（或丢弃重复下载），
+            // 不能再留一份独立副本，否则原条目永远等不到新 PDF，进度窗口会一直卡住。
+            const outcome = await adoptRecognizedDownload(z, created, {
+              preferredIds,
+              onAdoptTarget: completePendingForTarget,
+            });
+            appendRunLog('adopt_recognized', { file: entry.file, outcome });
+            if (outcome !== 'none') {
               stagingIds.delete(created.id);
+            } else {
+              dialog.note(`已下载「${shortName(entry.file)}」，但没能自动归位：可在「全文待合并」里手动合并`);
+            }
+          } else {
+            stagingIds.delete(created.id);
+            if (byDoi === 'dropped') {
+              dialog.note(`「${shortName(entry.file)}」文库里已有同篇 PDF，已忽略重复下载`);
             }
           }
+          await rememberDownload(entry.file);
+          handled += 1;
         }
       }
       for (const id of [...openedExternal]) {
@@ -289,23 +360,26 @@ export function bindNativeFulltextMenu(
           openedExternal.delete(id);
           continue;
         }
+        // 条目自己已经有 PDF：立刻算完成（不依赖基线，避免“下载后一直不完成”）。
+        const own = await countPdfAttachments(z, entry.item);
+        if (own > 0) {
+          try { await clearStagingItem(entry.item); } catch { }
+          completePending(id, '条目已有 PDF');
+          continue;
+        }
         // 按同一 DOI 的整篇文献统计：识别出的副本、或已被合并到别的条目时也能看到新 PDF。
         const pdfs = await countWorkPdfs(z, entry.item);
         if (pdfs > entry.baseline) {
           // 合并成功：清掉可能被并入原条目的「待合并」标签，虚拟收藏夹只保留未合并的。
           try { await clearStagingItem(entry.item); } catch { }
-          // 已经拿到全文，不再算“手动取消失败”的条目。
-          blacklist.remove({ libraryId: entry.item.libraryID, itemKey: entry.item.key });
-          dialog.updateRow(id, 'ok', '已完成');
-          pending.delete(id);
-          openedExternal.delete(id);
-          externalQueue.finish(String(id));
-          queuedExternal.delete(id);
+          completePending(id, '同 DOI 文献出现新 PDF');
           continue;
         }
         // 下载文件统一在每轮开头整体导入（见 pollPending 开头），这里只更新等待文案。
         if (downloadEnabled && !downloadDir) {
           dialog.updateRow(id, 'pending', '未设置浏览器下载目录');
+        } else if (entry.since && Date.now() - entry.since > 10 * 60 * 1000) {
+          dialog.updateRow(id, 'pending', '等待超时（未检测到 PDF，可取消该行）');
         } else if (entry.since && Date.now() - entry.since > 20000 && !importedFiles.size) {
           dialog.updateRow(id, 'pending', '等待下载的 PDF（可点取消）');
         }
@@ -341,9 +415,17 @@ export function bindNativeFulltextMenu(
         const baseline = await countWorkPdfs(z, item);
         dialog.updateRow(item.id, 'pending', '正在处理');
         // 外部 open 只在这里登记；内部尚未结束的条目不占外部名额。
-        const applyResult = (result: { ok?: boolean; pending?: boolean; externalUrl?: string }): void => {
+        const applyResult = (result: { ok?: boolean; pending?: boolean; externalUrl?: string; message?: string }): void => {
           // 已取消或已中止的条目，迟到的结果一律忽略（不能再去打开网页）。
           if (run.signal.aborted || cancelled.has(item.id)) return;
+          appendRunLog('ensure_result', {
+            id: item.id,
+            itemKey: item.key,
+            ok: result.ok === true,
+            external: Boolean(result.externalUrl),
+            pending: result.pending === true,
+            message: result.message ?? '',
+          });
           if (result.ok === true) {
             // 已经拿到全文，从手动取消黑名单里移除。
             blacklist.remove({ libraryId: item.libraryID, itemKey: item.key });
@@ -420,6 +502,7 @@ export function bindNativeFulltextMenu(
       }
       // 结束后清掉“已合并但还带标签”的残留（附件已有父条目即视为已合并）。
       try { await clearMergedStagingTags(z); } catch { }
+      appendRunLog('run_end', { aborted: run.signal.aborted, pendingLeft: pending.size });
       dialog.finish();
       const others = items.filter((item) => !journals.includes(item));
       if (others.length && !run.signal.aborted) await original.call(this, others);

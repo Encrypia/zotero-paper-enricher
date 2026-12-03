@@ -27,6 +27,7 @@ button:disabled{opacity:.5;cursor:default}
 .skip{display:inline-flex;align-items:center;gap:5px;color:GrayText;white-space:nowrap;cursor:pointer;user-select:none}
 .skip input{accent-color:auto;margin:0}
 .foot{padding:8px 14px;border-top:1px solid color-mix(in srgb, CanvasText 20%, Canvas);display:flex;justify-content:flex-end}
+.note{padding:4px 14px;color:GrayText;font-size:12px;overflow-wrap:anywhere;border-bottom:1px solid color-mix(in srgb, CanvasText 10%, Canvas)}
 </style>
 <link rel="stylesheet" href="chrome://paper-enricher/content/controls.css"/>
 </head>
@@ -37,6 +38,7 @@ button:disabled{opacity:.5;cursor:default}
 <label class="skip" title="勾选后跳过之前手动取消过的文献（黑名单）；不勾选则照旧完整扫描"><input id="skip-failed" type="checkbox"/>跳过失败项目</label>
 <button id="cancel-all" type="button">取消</button>
 </div>
+<div class="note" id="note" hidden="hidden"></div>
 <div class="list" id="list"></div>
 <div class="foot"><button id="close" type="button" disabled="disabled">关闭</button></div>
 <script src="chrome://paper-enricher/content/progress-window.js"></script>

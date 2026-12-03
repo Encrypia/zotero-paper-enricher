@@ -35,12 +35,16 @@ interface Harness {
   progress(): ProgressArgs | null;
   ensureCalls(): number;
   opened(): string[];
+  /** 模拟“下载归位/手动合并后条目多出 PDF”。 */
+  addPdf(itemKey: string): void;
 }
 
 function harness(mode: 'ok' | 'external', options: { concurrency?: number } = {}): Harness {
   let captured: ProgressArgs | null = null;
   let ensureCalls = 0;
   const opened: string[] = [];
+  const pdfs = new Map<string, Set<number>>();
+  let nextPdfId = 9000;
   const attachments: { addAvailableFiles?: (items: RuntimeItem[], options?: unknown) => Promise<unknown> } = {
     addAvailableFiles: async () => undefined,
   };
@@ -60,6 +64,20 @@ function harness(mode: 'ok' | 'external', options: { concurrency?: number } = {}
       set: () => undefined,
     },
     Attachments: attachments,
+    Items: {
+      getByLibraryAndKeyAsync: async (_libraryId: number, key: string) => {
+        if (!pdfs.has(key)) return null;
+        return {
+          key,
+          libraryID: 1,
+          deleted: false,
+          getField: () => '',
+          loadDataType: async () => undefined,
+          getAttachments: () => [...(pdfs.get(key) ?? [])],
+        };
+      },
+      getAsync: async (_id: number) => ({ deleted: false, attachmentContentType: 'application/pdf' }),
+    },
   } as unknown as RuntimeZotero;
   const access = {
     ensureFulltext: async (ref: { libraryId: number; itemKey: string }) => {
@@ -84,6 +102,11 @@ function harness(mode: 'ok' | 'external', options: { concurrency?: number } = {}
     progress: () => captured,
     ensureCalls: () => ensureCalls,
     opened: () => opened,
+    addPdf: (itemKey: string) => {
+      const set = pdfs.get(itemKey) ?? new Set<number>();
+      set.add(nextPdfId++);
+      pdfs.set(itemKey, set);
+    },
   };
 }
 
@@ -198,6 +221,26 @@ test('外部浏览器满额后继续分析后续条目，DOI 入队等待，名�
   h.progress()?.cancelRow?.(openedItem.id);
   await waitFor(() => h.opened().length === 3, 8000);
   assert.equal(h.progress()?.state.rows.find((row) => row.id === openedItem.id)?.text, '已取消');
+
+  h.progress()?.cancelAll?.();
+  await run;
+  unbind();
+});
+
+test('条目自己出现 PDF 后立刻标完成，不再依赖基线（下载归位/手动合并都能收尾）', async () => {
+  const h = harness('external');
+  const item = journalItem(3001, 'EEEE0001');
+  const attachments = h.zotero.Attachments as unknown as { addAvailableFiles: (items: RuntimeItem[]) => Promise<unknown> };
+  const unbind = bindNativeFulltextMenu(h.zotero, h.access, jobContext, h.prefs);
+
+  const run = attachments.addAvailableFiles([item]);
+  await waitFor(() => (h.progress()?.state.rows[0]?.text ?? '').includes('外部浏览器'));
+  assert.equal(h.progress()?.state.rows[0]?.status, 'pending');
+
+  // 模拟 PDF 已经挂到条目下（外部浏览器下载完成被归位，或用户手动合并）。
+  h.addPdf('EEEE0001');
+  await waitFor(() => h.progress()?.state.rows[0]?.text === '已完成', 8000);
+  assert.equal(h.progress()?.state.rows[0]?.status, 'ok');
 
   h.progress()?.cancelAll?.();
   await run;

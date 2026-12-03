@@ -65,6 +65,24 @@ export interface DownloadAdoptOptions {
    * 同一 DOI 有多个候选条目时优先把 PDF 挂到这些条目上，保证用户眼前那几条能变成“已完成”。
    */
   preferredIds?: ReadonlySet<number>;
+  /**
+   * 确定了归位目标（挂上 / 判定为重复丢弃）时回调。
+   * 调用方可以据此立刻把对应条目标成已完成，不必等下一轮轮询。
+   */
+  onAdoptTarget?: (target: { libraryId: number; itemKey: string }) => void;
+}
+
+function notifyTarget(
+  options: DownloadAdoptOptions,
+  target: AdoptableItem,
+): void {
+  try {
+    const itemKey = typeof target.key === 'string' ? target.key : '';
+    if (!itemKey) return;
+    options.onAdoptTarget?.({ libraryId: target.libraryID ?? 1, itemKey });
+  } catch {
+    // 回调失败不影响归位本身。
+  }
 }
 
 /** 从 PDF 正文里取第一个像样的 DOI（`10.xxxx/...`），统一小写。 */
@@ -249,6 +267,7 @@ export async function adoptDownloadByTextDoi(
     );
     const target = pickTarget(candidates, options.preferredIds);
     if (!target) return 'unknown';
+    notifyTarget(options, target);
     if ((await countPdfAttachments(zotero, target as unknown as RuntimeItem)) > 0) {
       await discardRecognized(api, null, attachment);
       return 'dropped';
@@ -292,6 +311,7 @@ export async function adoptRecognizedDownload(
     const candidates = await sameDoiCandidates(api, doi, attachment.libraryID ?? 1, exclude);
     const target = pickTarget(candidates, options.preferredIds);
     if (!target) return 'none';
+    notifyTarget(options, target);
 
     if ((await countPdfAttachments(zotero, target as unknown as RuntimeItem)) > 0) {
       await discardRecognized(api, recognized, attachment);

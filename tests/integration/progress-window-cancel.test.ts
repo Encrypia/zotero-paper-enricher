@@ -37,6 +37,13 @@ test('进度窗口参数：初始「跳过失败项目」、行状态与即时�
   assert.equal(capture.args?.state.rows[0]?.status, 'skipped');
   assert.equal(capture.args?.state.rows[0]?.text, '已跳过（此前手动取消过）');
 
+  // 补充说明：下载了但归不了位、忽略重复下载等提示。
+  assert.equal(capture.args?.state.note, '');
+  handle.note('「x.pdf」文库里已有同篇 PDF，已忽略重复下载');
+  assert.equal(capture.args?.state.note, '「x.pdf」文库里已有同篇 PDF，已忽略重复下载');
+  handle.note('');
+  assert.equal(capture.args?.state.note, '');
+
   // 窗口脚本切换「跳过失败项目」→ 立即写回状态并回调持久化。
   capture.args!.state.skipFailed = false;
   capture.args!.onSkipFailedChange?.(false);
