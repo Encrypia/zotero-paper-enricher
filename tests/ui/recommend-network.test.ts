@@ -212,17 +212,19 @@ test('密集网状：高被引已选文献居中，候选按关联度由内向�
   // 一批候选同时画在六边形的右上边上（不再只画选中的那一篇，也不再排到六边形外）。
   // 累计候选超过右上边格位时，多出来的仍然要画进蜂窝——丢节点会让边指向不存在的端点。
   const drawn=layout.nodes.filter(n=>n.candidate&&!n.selected);
-  assert.equal(drawn.length,30,'超过右上边格位的候选也要画出来，不能丢弃节点');
-  const maxRing=Math.max(...layout.nodes.map(n=>n.ring));
-  assert.equal(maxRing,NETWORK_HEX_SIDE-1,'边长 6 的蜂窝到第 5 圈');
-  const edge=drawn.filter(n=>n.ring===maxRing);
-  assert.equal(edge.length,NETWORK_HEX_SIDE,'右上边最多画 6 篇候选');
-  for(const node of edge){
-    assert.equal(node.ring,maxRing,'候选在六边形最外圈');
-    assert.equal(node.q,maxRing,'候选在右上边（q = maxRing）');
+  assert.equal(drawn.length,30,'候选全部要画出来，不能丢弃节点');
+  const hexNodes=layout.nodes.filter(n=>!(n.candidate&&!n.selected));
+  const hexMaxRing=Math.max(...hexNodes.map(n=>n.ring));
+  assert.ok(hexNodes.every(n=>n.ring<=hexMaxRing),'六边形内部节点都在最外圈以内');
+  assert.ok(drawn.every(n=>n.ring>hexMaxRing),'候选画在六边形外面，不再占用蜂窝格位');
+  // 第一行最多 5 个候选：q=hexMaxRing+1，r=-hexMaxRing..-hexMaxRing+4。
+  const firstRow=drawn.filter(n=>n.ring===hexMaxRing+1);
+  assert.ok(firstRow.length<=5,'候选第一行最多 5 个');
+  for(const node of firstRow){
+    assert.equal(node.q,hexMaxRing+1,'候选在六边形外的第一行');
+    assert.ok(node.r>=-hexMaxRing && node.r<=-hexMaxRing+4,'沿右上边排开');
     assert.ok(node.x>layout.center.x,'候选在原始文献右侧');
-    // 右上边从正北偏东到正东：r=0 是正东那格，r<0 才在右上。
-    if(node.r<0) assert.ok(node.y<layout.center.y,'r<0 的候选在原始文献右上方');
+    if(node.r<0) assert.ok(node.y<layout.center.y,'r<0 的候选在原始文献上方');
   }
   for(const n of layout.nodes){assert.ok(n.x-n.radius>=0);assert.ok(n.x+n.radius<=layout.width);assert.ok(n.y-n.radius>=0);assert.ok(n.y+n.radius<=layout.height);}
   assert.ok(layout.height<900,'未给高度上限时允许按宽度放大间距');
@@ -342,7 +344,7 @@ test('补位条目按缓存被引数优先，其次年份新', () => {
   assert.equal(withAuthors?.work.doi, '10.1000/a');
 });
 
-test('一批五篇候选同时画在原始文献右上边，正好占满边长 6 蜂窝的右上边格位', () => {
+test('一批五篇候选画在六边形外面的右上侧，六边形内部保留完整 91 格', () => {
   const seeds = [seed('S1'), seed('S2')];
   const candidates = Array.from({ length: 5 }, (_, i) =>
     candidate({ key: `C${i}`, work: createWorkIdentity({ doi: `10.1000/c${i}`, title: `Cand ${i}`, year: 2024 }) }),
@@ -357,20 +359,54 @@ test('一批五篇候选同时画在原始文献右上边，正好占满边长 6
       })),
     },
   );
-  // 候选占右上边 5 格后，库内条目只铺剩下的 86 格，整屏仍是 91 格。
-  assert.equal(graph.nodes.filter(node => !node.candidate).length, 86, '库内条目铺剩下 86 格');
-  assert.equal(graph.nodes.length, 91, '整屏正好 91 格');
-  const layout = layoutRecommendationNetwork(graph, 1200, 800);
+  // 候选不占蜂窝格位：六边形内部仍是一整屏 91 格（种子 + 库内补位），5 个候选画在外面一行。
+  assert.equal(graph.nodes.filter(node => !node.candidate).length, 91, '六边形内部仍是 91 格');
+  assert.equal(graph.nodes.length, 96, '整屏 91 格 + 外面 5 个推荐');
+  const layout = layoutRecommendationNetwork(graph, 1200, 900);
   const hexNodes = layout.nodes.filter(node => !node.candidate);
-  const edge = layout.nodes.filter(node => node.candidate);
-  assert.equal(hexNodes.length, 86);
-  assert.equal(edge.length, 5, '一批五篇全部画出');
-  assert.equal(Math.max(...hexNodes.map(node => node.ring)), 5, '六边形到第 5 圈');
-  for (const node of edge) {
-    assert.equal(node.ring, 5, '候选在六边形最外圈');
-    assert.equal(node.q, 5, '候选在右上边（q = maxRing）');
-    assert.ok(node.r >= -5 && node.r <= 0, 'r 落在右上边范围内');
+  const outside = layout.nodes.filter(node => node.candidate);
+  assert.equal(hexNodes.length, 91);
+  assert.equal(outside.length, 5, '一批五篇全部画在外面');
+  const hexMaxRing = Math.max(...hexNodes.map(node => node.ring));
+  assert.equal(hexMaxRing, 5, '六边形到第 5 圈完整保留');
+  for (const node of outside) {
+    assert.equal(node.ring, hexMaxRing + 1, '候选在六边形外一行');
+    assert.equal(node.q, hexMaxRing + 1, '候选紧贴右上边外侧');
+    assert.ok(node.r >= -hexMaxRing && node.r <= -hexMaxRing + 4, '沿右上边外侧排开');
     assert.ok(node.x > layout.center.x && node.y < layout.center.y, '候选位于原始文献右上方');
   }
-  assert.deepEqual(edge.map(node => node.r).sort((a, b) => a - b), [-5, -4, -3, -2, -1], '五篇占右上边连续格位');
+  assert.deepEqual(outside.map(node => node.r).sort((a, b) => a - b), [-5, -4, -3, -2, -1], '五篇占外侧连续格位');
+});
+
+test('推荐条目画在六边形外面：六边形保留完整一屏，外面单独一行 5 个', () => {
+  const contextItems=Array.from({length:NETWORK_CAPACITY-1},(_,index)=>({
+    libraryId:1,itemKey:`CTX${index}`,title:`补位条目 ${index}`,year:2020+(index%5),citationCount:index*7,
+  }));
+  const candidates=Array.from({length:5},(_,index)=>candidate({
+    key:`R${index}`,
+    work:createWorkIdentity({doi:`10.1000/r${index}`,title:`推荐 ${index}`,year:2023}),
+    citationCount:10+index,
+    reasonFacts:[{kind:'cited_by_collection_item',direction:'references',count:1,relatedItemKeys:['S1']}],
+  }));
+  const graph=buildRecommendationNetwork({seeds:[seed('S1')],visibleCount:5,candidates},{contextItems});
+  assert.equal(graph.nodes.filter(node=>!node.candidate).length,NETWORK_CAPACITY,'六边形内部仍有一屏 91 个节点');
+  const layout=layoutRecommendationNetwork(graph,1100,720);
+  const hex=layout.nodes.filter(node=>!node.candidate);
+  assert.equal(hex.length,NETWORK_CAPACITY);
+  const hexMaxRing=Math.max(...hex.map(node=>node.ring));
+  assert.equal(hexMaxRing,NETWORK_HEX_SIDE-1,'六边形边长 6（第 5 圈）完整保留');
+  const outside=layout.nodes.filter(node=>node.candidate);
+  assert.equal(outside.length,5,'外面新增 5 个推荐条目');
+  const q=hexMaxRing+1;
+  assert.deepEqual(outside.map(node=>node.q),[q,q,q,q,q],'推荐条目紧贴右上边外侧');
+  assert.deepEqual(outside.map(node=>node.r).sort((a,b)=>a-b),[-hexMaxRing,-hexMaxRing+1,-hexMaxRing+2,-hexMaxRing+3,-hexMaxRing+4]);
+  for(const node of outside){
+    assert.equal(node.ring,q,'推荐条目在六边形外');
+    assert.ok(node.x>layout.center.x,'在原始文献右侧');
+    assert.ok(node.y<layout.center.y,'在原始文献上方');
+  }
+  const ids=new Set(layout.nodes.map(node=>node.id));
+  for(const edge of graph.edges){
+    assert.ok(ids.has(edge.from)&&ids.has(edge.to),'边的两端都必须有落位');
+  }
 });

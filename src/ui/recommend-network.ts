@@ -100,11 +100,9 @@ export function buildRecommendationNetwork(
     }
     if(missing)node.associationCount=null;
   }
-  // 一屏容量：种子/候选之后用库内条目补齐，优先年份新的；只画点，不猜关系。
+  // 一屏容量：候选画在六边形**外面**，六边形内部始终保留完整一屏（种子 + 库内补位）。
   const capacity = options.maxNodes ?? NETWORK_CAPACITY;
-  // 候选占右上边格位（边长 6 时最多 6 格），库内条目只能铺剩下的格子，总节点数仍是一屏容量。
-  const candidateDrawn = Math.min(nodes.filter(node => node.candidate).length, NETWORK_HEX_SIDE);
-  const libraryCapacity = Math.max(0, capacity - candidateDrawn);
+  const libraryCapacity = Math.max(0, capacity);
   const libraryCount = nodes.filter(node => !node.candidate).length;
   if (libraryCount < libraryCapacity) {
     const known = new Set(nodes.map(node => node.work.item ? itemRefKey(node.work.item) : node.id));
@@ -238,45 +236,31 @@ export function layoutRecommendationNetwork(graph:RecommendationNetwork, availab
   });
   const count = ordered.length;
   if (!count) return { nodes: [], width, height: 220, center: { x: width / 2, y: 110 } };
-  // 候选不再排在六边形外：一批候选同时画在**右上边**上，与边长 6 的蜂窝网格严格对齐。
-  // 右上边 = 第 maxRing 圈的 q=maxRing、r 从 -maxRing 到 0 的那一排格位（边长 6 时 6 格）。
+  // 候选画在六边形**外面**：六边形内部仍铺满 91 格（种子 + 库内条目），
+  // 候选沿右上边向外再排一行（默认一行 5 个）；超过一行的候选继续向外加行。
+  const OUTSIDE_ROW_LIMIT = 5;
   const candidateEntries = ordered.filter(entry => entry.node.candidate && !entry.node.selected);
   const hexEntries = ordered.filter(entry => !(entry.node.candidate && !entry.node.selected));
-  // 库内条目按蜂窝铺开；候选要占右上边，所以环数至少能放下这批候选（最多到边长-1=5）。
-  const slotsForTotal = hexSlots(Math.max(1, Math.min(NETWORK_CAPACITY, hexEntries.length + candidateEntries.length)));
-  const libraryRing = slotsForTotal.length ? Math.max(...slotsForTotal.map(slot => slot.ring)) : 0;
-  const candidateRing = Math.min(NETWORK_HEX_SIDE - 1, Math.max(0, candidateEntries.length - 1));
-  const maxRing = Math.max(libraryRing, candidateRing);
-  const edgeSlots: HexSlot[] = [];
-  for (let r = -maxRing; r <= 0; r += 1) edgeSlots.push({ q: maxRing, r, ring: maxRing, angle: 0 });
-  // 右上边最多放 NETWORK_HEX_SIDE 个候选；放不下的候选仍然要画进蜂窝，
-  // 否则「有节点、有边，却没有落位」会让绘制阶段找不到端点而抛错（整张图与右侧列表一起消失）。
-  const candidateSlots = edgeSlots.slice(0, candidateEntries.length);
-  const slotKey = (slot: HexSlot): string => `${slot.q},${slot.r}`;
-  const reserved = new Set(candidateSlots.map(slotKey));
-  const librarySlots = hexSlots(3 * maxRing * (maxRing + 1) + 1).filter(slot => !reserved.has(slotKey(slot)));
+  const librarySlots = hexSlots(Math.max(1, Math.min(NETWORK_CAPACITY, hexEntries.length)));
+  const maxRing = librarySlots.length ? Math.max(...librarySlots.map(slot => slot.ring)) : 0;
   const slotFor = new Map<string, HexSlot>();
-  candidateEntries.forEach((entry, index) => {
-    const slot = candidateSlots[index];
-    if (slot) slotFor.set(entry.node.id, slot);
-  });
   hexEntries.forEach((entry, index) => {
     const slot = librarySlots[index];
     if (slot) slotFor.set(entry.node.id, slot);
   });
-  /** 还没落位的节点（候选超过右上边格位、或库内条目比空闲格位多）依次填进剩余格位。 */
-  const usedSlots = new Set([...slotFor.values()].map(slotKey));
-  const takeFreeSlot = (): HexSlot | undefined => {
-    const free = librarySlots.find(slot => !usedSlots.has(slotKey(slot)));
-    if (free) usedSlots.add(slotKey(free));
-    return free;
-  };
-  for (const entry of ordered) {
-    if (slotFor.has(entry.node.id)) continue;
-    const slot = takeFreeSlot();
-    if (!slot) break; // 格位用尽（到容量上限）才会剩下节点，绘制阶段会跳过对应边。
-    slotFor.set(entry.node.id, slot);
-  }
+  // 六边形格位不够时（已选文献超过一屏）多出来的节点也排到外面，避免丢节点导致边指向空端点。
+  const leftoverEntries = hexEntries.filter(entry => !slotFor.has(entry.node.id));
+  const outsideEntries = [...candidateEntries, ...leftoverEntries];
+  outsideEntries.forEach((entry, index) => {
+    const row = Math.floor(index / OUTSIDE_ROW_LIMIT);
+    const column = index % OUTSIDE_ROW_LIMIT;
+    slotFor.set(entry.node.id, {
+      q: maxRing + 1 + row,
+      r: -maxRing + column,
+      ring: maxRing + 1 + row,
+      angle: 0,
+    });
+  });
   // 用“最终落位”的格位计算包围盒：补进蜂窝的候选也要算进自适应缩放里，避免被画到画布外。
   const allSlots = [...slotFor.values()];
   const radiusOf = (entry: typeof positioned[number]): number => citationRadius(entry.node.citationCount);

@@ -18,6 +18,8 @@ import { currentWindow, type DomElement } from '../../ui/dom/dom-types.js';
 export interface ProgressRow {
   id: number;
   label: string;
+  /** 有 DOI 时点击标题打开外部浏览器。 */
+  url?: string;
   status: 'pending' | 'ok' | 'failed' | 'skipped';
   text: string;
   cancel?: boolean;
@@ -43,6 +45,8 @@ export interface ProgressArgs {
   cancelAll?: () => void;
   /** 「跳过失败项目」被用户切换时回调（用于持久化）。 */
   onSkipFailedChange?: (value: boolean) => void;
+  /** 点击行标题里的 DOI 链接：在外部浏览器打开。 */
+  openUrl?: (url: string) => void;
 }
 
 interface RowNodes {
@@ -80,6 +84,18 @@ function createRowNode(row: ProgressRow): RowNodes | null {
   const label = doc.createElement('span');
   label.className = 'label';
   label.textContent = row.label;
+  if (row.url) {
+    label.setAttribute('data-url', row.url);
+    label.setAttribute('title', '在外部浏览器打开 DOI');
+    label.setAttribute('style', 'cursor:pointer;text-decoration:underline dotted;text-underline-offset:2px');
+    label.addEventListener('click', () => {
+      try {
+        args?.openUrl?.(row.url!);
+      } catch {
+        // 打开失败不影响进度窗口。
+      }
+    });
+  }
   const text = doc.createElement('span');
   text.className = 'text';
   const cancel = doc.createElement('button');

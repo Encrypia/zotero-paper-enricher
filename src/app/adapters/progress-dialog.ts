@@ -12,7 +12,7 @@ import type { ProgressArgs, ProgressRow, ProgressState } from '../windows/progre
  * 或收尾结算阶段点取消，会像“点了没反应”。
  */
 export interface ProgressHandle {
-  addRow(item: { id: number; label: string }): void;
+  addRow(item: { id: number; label: string; url?: string }): void;
   updateRow(id: number, status: ProgressRow['status'], text: string): void;
   /**
    * 取出一个“行内取消”的条目 id（没有则 null）。
@@ -39,6 +39,8 @@ export interface ProgressWindowOptions {
   onCancelRow?: (id: number) => void;
   /** 用户点了整体「取消」：立即回调（用来立刻 abort 任务）。 */
   onCancelAll?: () => void;
+  /** 点击行标题里的 DOI：在外部浏览器打开。 */
+  openUrl?: (url: string) => void;
 }
 
 export function openProgressWindow(
@@ -73,6 +75,13 @@ export function openProgressWindow(
         // 同上。
       }
     },
+    openUrl: (url) => {
+      try {
+        options.openUrl?.(url);
+      } catch {
+        // 打开失败不影响进度窗口。
+      }
+    },
     onSkipFailedChange: (value) => {
       state.skipFailed = value === true;
       try {
@@ -99,7 +108,7 @@ export function openProgressWindow(
 
   return {
     addRow(item) {
-      state.rows.push({ id: item.id, label: item.label, status: 'pending', text: '' });
+      state.rows.push({ id: item.id, label: item.label, ...(item.url ? { url: item.url } : {}), status: 'pending', text: '' });
     },
     updateRow(id, status, text) {
       const row = state.rows.find((entry) => entry.id === id);

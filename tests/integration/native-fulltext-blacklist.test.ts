@@ -37,6 +37,7 @@ interface Harness {
   progress(): ProgressArgs | null;
   ensureCalls(): number;
   opened(): string[];
+  openedUrls(): string[];
   /** 模拟“下载归位/手动合并后条目多出 PDF”。 */
   addPdf(itemKey: string): void;
   /** 模拟 Zotero Notifier 的 item 事件。 */
@@ -53,6 +54,7 @@ function harness(
   let captured: ProgressArgs | null = null;
   let ensureCalls = 0;
   const opened: string[] = [];
+  const openedUrls: string[] = [];
   let observer: { notify(event: string, type: string, ids: number[]): void } | null = null;
   const pdfs = new Map<string, Set<number>>();
   let nextPdfId = 9000;
@@ -112,6 +114,7 @@ function harness(
     },
     openUrl: (url: string) => {
       opened.push(url);
+      openedUrls.push(url);
     },
     externalConcurrency: () => options.concurrency ?? 3,
   } as unknown as InstitutionAccess;
@@ -123,6 +126,7 @@ function harness(
     progress: () => captured,
     ensureCalls: () => ensureCalls,
     opened: () => opened,
+    openedUrls: () => openedUrls,
     addPdf: (itemKey: string) => {
       const set = pdfs.get(itemKey) ?? new Set<number>();
       set.add(nextPdfId++);
@@ -364,6 +368,22 @@ test('打开浏览器前已检测到 PDF：不再打开页面，直接标已完�
     assert.equal(h.opened().length, 0, '已经检测到 PDF 就不该再打开浏览器');
     assert.equal(h.progress()?.state.rows[0]?.text, '已完成');
     assert.equal(h.progress()?.state.rows[0]?.status, 'ok');
+  } finally {
+    unbind();
+  }
+});
+
+test('进度窗口行标题带 DOI，点击标题走外部浏览器打开', async () => {
+  const h = harness('ok');
+  const item = journalItem(8001, 'DOITEST1');
+  const attachments = h.zotero.Attachments as unknown as { addAvailableFiles: (items: RuntimeItem[]) => Promise<unknown> };
+  const unbind = bindNativeFulltextMenu(h.zotero, h.access, jobContext, h.prefs, h.checkDoi);
+  try {
+    await attachments.addAvailableFiles([item]);
+    const row = h.progress()?.state.rows[0];
+    assert.equal(row?.url, 'https://doi.org/10.1000/doitest1', '行标题带 doi.org 链接');
+    h.progress()?.openUrl?.('https://doi.org/10.1000/doitest1');
+    assert.deepEqual(h.openedUrls(), ['https://doi.org/10.1000/doitest1'], '点击标题调用外部浏览器打开渠道');
   } finally {
     unbind();
   }

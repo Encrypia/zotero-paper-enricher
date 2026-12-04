@@ -166,6 +166,16 @@ export function bindNativeFulltextMenu(
     const dialog: ProgressHandle = openProgressWindow(z, '查找全文', {
       skipFailed: readSkipFailed(prefAccess),
       onSkipFailedChange: (value) => writeSkipFailed(prefAccess, value),
+      // 点行标题的 DOI：直接用系统浏览器打开（走机构代理配置，若已设置）。
+      openUrl: (url) => {
+        try {
+          const opener = access as InstitutionAccess & { openUrl?: (value: string) => void };
+          if (opener.openUrl) opener.openUrl(url);
+          else z.launchURL?.(url);
+        } catch {
+          // 打开失败不影响主流程。
+        }
+      },
       // 取消必须立即生效：窗口点「取消」时直接回调，不再只靠轮询去捞 id。
       onCancelRow: (id) => cancelRowRequest?.(id),
       // 整体「取消」立刻中止任务（等待外部浏览器/收尾阶段也能马上停）。
@@ -491,7 +501,14 @@ export function bindNativeFulltextMenu(
     const stopNotifier = startNotifier();
     startFallbackPoll();
     active = (async () => {
-      for (const item of journals) dialog.addRow({ id: item.id, label: String(item.getField('title') ?? '') });
+      for (const item of journals) {
+      const doi = String(item.getField('DOI') ?? '').trim();
+      dialog.addRow({
+        id: item.id,
+        label: String(item.getField('title') ?? ''),
+        ...(doi ? { url: `https://doi.org/${doi}` } : {}),
+      });
+    }
       for (const [index, item] of journals.entries()) {
         if (run.signal.aborted) break;
         await pollPending();
