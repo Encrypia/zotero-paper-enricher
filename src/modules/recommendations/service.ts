@@ -38,7 +38,7 @@ import { describeRecommendation } from './explain.js';
 import { addRecommendationToLibrary, planLibraryAdd } from './library.js';
 import { buildCandidates, collectionLinkStrength, directSeedCount, dedupeEdges, type SeedGraph } from './graph.js';
 import { mergeMetadata, workNeedsMetadata } from './metadata.js';
-import { orderRecommendations, resolveRecommendationWeights, scoreCandidate } from './scoring.js';
+import { resolveRecommendationWeights, scoreCandidate } from './scoring.js';
 import {
   DEFAULT_ALGORITHM_VERSION,
   DEFAULT_RECOMMENDATION_SETTINGS,
@@ -82,12 +82,7 @@ interface SnapshotResult {
   note: string | null;
 }
 
-interface ExpansionResult {
-  citingWorkReferences: Map<string, CitationEdge[]>;
-  referencedWorkCitations: Map<string, CitationEdge[]>;
-  truncated: boolean;
-  fetches: number;
-}
+
 
 interface MetricLookup {
   journalKnown: boolean;
@@ -108,6 +103,8 @@ interface CitationCountLookup {
 
 /** 本地初筛保留多少个候选进入精算（引用关系已在本地，只对这批抓被引与期刊指标）。 */
 export const PREFILTER_LIMIT = 30;
+/** 候选池上限：一次推荐会话最多保留 100 个候选，每次取前 5 个有效。 */
+export const RECOMMENDATION_POOL_LIMIT = 100;
 
 /** ??????????????????????????????? */
 const yieldToEventLoop = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0));
@@ -339,76 +336,6 @@ export function createRecommendationsService(
     };
   }
 
-  async function expandNeighbors(
-    graphs: readonly SeedGraph[],
-    graphBudget: CitationBudget,
-    ctx: JobContext,
-    attempts: ProviderAttempt[],
-    notes: string[],
-  ): Promise<ExpansionResult> {
-    const citingWorkReferences = new Map<string, CitationEdge[]>();
-    const referencedWorkCitations = new Map<string, CitationEdge[]>();
-    const visited = new Set<string>();
-    let truncated = false;
-    let fetches = 0;
-
-    const expand = async (
-      work: WorkIdentity,
-      direction: 'references' | 'citations',
-      target: Map<string, CitationEdge[]>,
-    ): Promise<void> => {
-      const key = workKeyOrTitle(work);
-      const visitKey = `${direction}:${key}`;
-      if (visited.has(visitKey)) return;
-      visited.add(visitKey);
-      const result = await callService(
-        'citations',
-        () => deps.citations.fetchEdges(work, direction, graphBudget, ctx),
-        attempts,
-        notes,
-      );
-      fetches += 1;
-      if (hasUsableValue(result.status) && result.value) {
-        target.set(key, dedupeEdges(result.value.edges));
-      }
-    };
-
-    for (const graph of graphs) {
-      if (ctx.signal.aborted) break;
-      const citingWorks = dedupeWorks(
-        graph.citations
-          .filter((edge) => !edge.unresolved && identitiesMatch(edge.citedWork, graph.seed))
-          .map((edge) => edge.citingWork),
-      );
-      let expanded = 0;
-      for (const work of citingWorks) {
-        if (expanded >= settings.maxNeighborExpansions) {
-          truncated = true;
-          break;
-        }
-        expanded += 1;
-        await expand(work, 'references', citingWorkReferences);
-      }
-
-      const referencedWorks = dedupeWorks(
-        graph.references
-          .filter((edge) => !edge.unresolved && identitiesMatch(edge.citingWork, graph.seed))
-          .map((edge) => edge.citedWork),
-      );
-      expanded = 0;
-      for (const work of referencedWorks) {
-        if (expanded >= settings.maxNeighborExpansions) {
-          truncated = true;
-          break;
-        }
-        expanded += 1;
-        await expand(work, 'citations', referencedWorkCitations);
-      }
-    }
-
-    return { citingWorkReferences, referencedWorkCitations, truncated, fetches };
-  }
-
   async function lookupMetrics(
     work: WorkIdentity,
     ctx: JobContext,
@@ -622,6 +549,7 @@ export function createRecommendationsService(
       return seeds.some((seed) => identitiesMatch(seed, work));
     };
 
+    ctx.reportProgress({ phaseLabel: '扫描选中文献引用关系', total: seeds.length, completed: 0, currentLabel: null });
     const graphBudget: CitationBudget = {
       depth: 1,
       maxEdges: Math.max(50, budget.maxCandidates * 5),
@@ -631,7 +559,7 @@ export function createRecommendationsService(
     let truncatedSources = 0;
     let graphFailures = 0;
 
-    for (const seed of seeds) {
+    for (const [seedIndex, seed] of seeds.entries()) {
       if (ctx.signal.aborted) return cancelled<Recommendation[]>(attempts);
       const references = await callService(
         'citations',
@@ -656,6 +584,12 @@ export function createRecommendationsService(
         seed,
         references: hasUsableValue(references.status) ? dedupeEdges(references.value?.edges ?? []) : [],
         citations: hasUsableValue(citations.status) ? dedupeEdges(citations.value?.edges ?? []) : [],
+      });
+      ctx.reportProgress({
+        phaseLabel: '扫描选中文献引用关系',
+        total: seeds.length,
+        completed: seedIndex + 1,
+        currentLabel: seed.title ?? null,
       });
     }
 
@@ -683,9 +617,8 @@ export function createRecommendationsService(
       degradations.push(note);
     }
 
-    const expansion = prefilter
-      ? { citingWorkReferences: new Map<string, CitationEdge[]>(), referencedWorkCitations: new Map<string, CitationEdge[]>(), truncated: false }
-      : await expandNeighbors(usableGraphs, graphBudget, ctx, attempts, notes);
+    // 不对外部文献做二跳扩展：只用种子的一跳引用/被引，按引用数/被引数排序。
+    const expansion = { citingWorkReferences: new Map<string, CitationEdge[]>(), referencedWorkCitations: new Map<string, CitationEdge[]>(), truncated: false };
     if (ctx.signal.aborted) return cancelled<Recommendation[]>(attempts);
 
     const built = buildCandidates({
@@ -752,7 +685,6 @@ export function createRecommendationsService(
     }
 
     candidates = candidates.filter(candidate => !seen.has(workKeyOrTitle(candidate.work)));
-    const poolSize = candidates.length;
     candidates.sort((left, right) => {
       const directDiff = directSeedCount(right.reasons) - directSeedCount(left.reasons);
       if (directDiff !== 0) return directDiff;
@@ -761,14 +693,19 @@ export function createRecommendationsService(
       return left.key < right.key ? -1 : left.key > right.key ? 1 : 0;
     });
 
-    if (prefilter && candidates.length > PREFILTER_LIMIT) {
-      candidates = candidates.slice(0, PREFILTER_LIMIT);
-      const note = `本地初筛：候选池 ${poolSize} → 只对前 ${PREFILTER_LIMIT} 篇抓取被引与期刊指标`;
+    const capped = candidates.slice(0, RECOMMENDATION_POOL_LIMIT);
+    if (capped.length < candidates.length) {
+      const note = `候选池超过上限 ${RECOMMENDATION_POOL_LIMIT}，已截断（原有 ${candidates.length} 个）`;
       notes.push(note);
       degradations.push(note);
-    } else if (prefilter) {
-      notes.push(`本地初筛：候选池 ${poolSize} 篇全部进入精算（未超 ${PREFILTER_LIMIT}）`);
     }
+    candidates = capped;
+    ctx.reportProgress({
+      phaseLabel: '生成候选池',
+      total: RECOMMENDATION_POOL_LIMIT,
+      completed: Math.min(candidates.length, RECOMMENDATION_POOL_LIMIT),
+      currentLabel: null,
+    });
 
     const metricCache = new Map<string, ProviderResult<JournalMetric[]>>();
     const statusFlagsByKey = new Map<string, RecommendationStatusFlag[]>();
@@ -797,6 +734,12 @@ export function createRecommendationsService(
         continue;
       }
       visible.push(candidate);
+      ctx.reportProgress({
+        phaseLabel: '补充候选信息',
+        total: budget.maxCandidates,
+        completed: visible.length,
+        currentLabel: candidate.work.title ?? null,
+      });
     }
     if (inspected < candidates.length) {
       const note = `候选数超过预算 ${budget.maxCandidates}，已按收藏夹内连接强度截断（原有 ${candidates.length} 个）`;
@@ -907,8 +850,8 @@ export function createRecommendationsService(
       return notFound<Recommendation[]>(attempts, notes.join('；') || '没有符合条件的新候选');
     }
 
-    // 先看与多少篇已选论文直接相连，旧评分只作同关联数下的次级排序。
-    const ordered = orderRecommendations(recommendations).sort((a,b) => directSeedCount(b.reasons)-directSeedCount(a.reasons));
+    // 候选池已经按「直接连接的已选篇数 → 引用/被引条数」排好序；返回时不再按评分重排。
+    const ordered = [...recommendations];
     ordered.forEach((recommendation, index) => {
       recommendation.rank = index + 1;
     });

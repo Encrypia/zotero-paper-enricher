@@ -94,18 +94,16 @@ describe('收藏夹模式（not_in_collection）', () => {
   });
 
 
-  it('默认先用本地引文图初筛：只读缓存、不做邻居扩展', async () => {
+  it('只做一跳引文：读种子引文图，不做邻居扩展（关闭初筛也一样）', async () => {
     const cached = buildTestWorld(worldConfig());
     await cached.service.recommend(collectionRequest(), testContext());
     const seedOnly = cached.citations.fetchCalls.every((call) => call.key.includes('10.1000/s'));
-    assert.equal(seedOnly, true, `初筛阶段只应读种子的引文图：${JSON.stringify(cached.citations.fetchCalls)}`);
+    assert.equal(seedOnly, true, `只应读种子的引文图：${JSON.stringify(cached.citations.fetchCalls)}`);
 
     const full = buildTestWorld(worldConfig());
     await full.service.recommend(collectionRequest({ prefilter: false }), testContext());
-    assert.ok(
-      full.citations.fetchCalls.some((call) => !call.key.includes('10.1000/s')),
-      '关闭初筛后应恢复邻居扩展（会读非种子的引文图）',
-    );
+    const stillSeedOnly = full.citations.fetchCalls.every((call) => call.key.includes('10.1000/s'));
+    assert.equal(stillSeedOnly, true, '关闭初筛也不再对邻居做二次抓取');
   });
 
   it('相同输入重复执行得到完全相同的顺序与分数', async () => {
@@ -158,7 +156,7 @@ describe('收藏夹模式（not_in_collection）', () => {
     assert.ok((p3.totalScore ?? 0) > 0);
   });
 
-  it('权重变化会改变顺序', async () => {
+  it('顺序只按引用/被引连接数，不受评分权重影响', async () => {
     const collectionWeight: Record<RecommendationScoreName, number> = {
       collection_link: 1,
       cited_by: 0,
@@ -171,7 +169,6 @@ describe('收藏夹模式（not_in_collection）', () => {
       impact_factor: 0,
       top_journal: 0,
     };
-
     const byCollection = await buildTestWorld(worldConfig({ weights: collectionWeight })).service.recommend(
       collectionRequest(),
       testContext(),
@@ -180,15 +177,13 @@ describe('收藏夹模式（not_in_collection）', () => {
       collectionRequest(),
       testContext(),
     );
-
-    assert.equal((byCollection.value ?? [])[0]?.work.doi, '10.1000/p2', '连接强度 2 > 1');
-    assert.equal((byCitations.value ?? [])[0]?.work.doi, '10.1000/p2', 'P2 被引最多');
+    const links = (byCollection.value ?? []).map((item) => item.work.doi);
+    assert.deepEqual(links, ['10.1000/p2', '10.1000/p1', '10.1000/p3'], 'P2 连接 2 篇种子，排在连接 1 篇的前面');
     assert.deepEqual(
-      (byCollection.value ?? []).map((item) => item.work.doi),
-      ['10.1000/p2', '10.1000/p3', '10.1000/p1'],
-      '只按连接加权时，同为一跳连接的 P3（2020）按年份排在 P1（2018）之前',
+      (byCitations.value ?? []).map((item) => item.work.doi),
+      links,
+      '换权重不改变候选顺序（纯引用/被引排序）',
     );
-    assert.equal((byCitations.value ?? []).at(-1)?.work.doi, '10.1000/p3', '被引最少排在最后');
   });
 
   it('每条推荐都带算法版本、四项分项与覆盖说明', async () => {

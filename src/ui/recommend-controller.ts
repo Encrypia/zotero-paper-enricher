@@ -116,6 +116,8 @@ export interface RecommendWindowState {
   visibleCount: number;
   messages: UiMessage[];
   importedKeys: string[];
+  /** 有效/选中条目数（信息不全的种子被忽略，仅用于网络左上角提示）。 */
+  seedStats: { valid: number; total: number };
   progress: JobProgress;
 }
 
@@ -230,7 +232,6 @@ export interface RecommendControllerOptions {
 }
 
 /** ?????????????????/??/???????????????? */
-export const SEED_FACT_LIMIT = 10;
 
 export interface RecommendController {
   readonly state: RecommendWindowState;
@@ -253,18 +254,24 @@ export interface RecommendController {
   dispose(): void;
 }
 
+/** 种子是否信息完整（题名/年份/期刊）；缺这些的条目直接忽略，被引数缺失不算不完整。 */
+function seedIsComplete(seed: SeedView): boolean {
+  const work = seed.identity;
+  // 身份尚未解析时先放行（服务端会再解析）；已解析但缺题名/年份/标识的才算“信息不全”。
+  if (!work) return true;
+  if (!work.title || work.year === null) return false;
+  return Boolean(work.doi || work.arxivId || work.pmid || work.openAlexId || work.semanticScholarId);
+}
+
 export function createRecommendController(options: RecommendControllerOptions): RecommendController {
   const now = options.now ?? (() => new Date().toISOString());
   const listeners = new Set<(state: RecommendWindowState) => void>();
   let collectionItemKeys = new Set<string>(options.collectionItemKeys ?? []);
   let controller: AbortController | null = null;
   let jobCounter = 0;
-  let appendPage = false;
   /** setContext 显式给出批次后，不再被全局「补全批量」偏好覆盖。 */
   let batchPinned = false;
   let starting = false;
-  /** 正在补齐种子基本信息；run() 会先等它完成。 */
-  let refreshing: Promise<RecommendWindowState> | null = null;
   /** 取消看门狗：推荐服务不响应 abort 时，界面不能永久停在“正在寻找”。 */
   let cancelWatchdog: ReturnType<typeof setTimeout> | null = null;
   /** 正在导入的候选键：防止同一候选被并发导入两次。 */
@@ -286,6 +293,7 @@ export function createRecommendController(options: RecommendControllerOptions): 
     visibleCount: 0,
     messages: [infoMessage('选择文献后点击“发现关联文献”；每次加载一批，按直接关联的已选篇数优先。')],
     importedKeys: [],
+    seedStats: { valid: 0, total: 0 },
     progress: createJobProgress(0),
   };
 
@@ -373,6 +381,24 @@ export function createRecommendController(options: RecommendControllerOptions): 
       if (input.batchSize !== undefined) batchPinned = true;
       options.pageSource?.reset();
       collectionItemKeys = new Set(input.collectionItemKeys ?? [...collectionItemKeys]);
+      const nextSeeds = input.seeds
+        ? input.seeds.map((entry) => ({
+            item: entry.item,
+            identity: entry.identity ?? null,
+            citationEdges: entry.citationEdges ?? [],
+            citationSource: entry.citationSource ?? null,
+            citationFetchedAt: entry.citationFetchedAt ?? null,
+            label: entry.label ?? itemKeyOf(entry.item),
+            coverage: entry.coverage ?? 'none',
+            hasKeywords: entry.hasKeywords ?? false,
+            abstractCharacters: entry.abstractCharacters ?? null,
+            referencesCount: entry.referencesCount ?? null,
+            citationsCount: entry.citationsCount ?? null,
+            keywordCount: entry.keywordCount ?? null,
+            note: entry.note ?? null,
+          }))
+        : state.seeds;
+      const validSeedCount = nextSeeds.filter(seedIsComplete).length;
       state = {
         ...state,
         phase: 'idle',
@@ -380,23 +406,8 @@ export function createRecommendController(options: RecommendControllerOptions): 
         includeSubcollections: input.includeSubcollections ?? state.includeSubcollections,
         batchSize: Math.max(1, Math.trunc(input.batchSize ?? state.batchSize)),
         visibleCount: 0,
-        seeds: input.seeds
-          ? input.seeds.map((entry) => ({
-              item: entry.item,
-              identity: entry.identity ?? null,
-              citationEdges: entry.citationEdges ?? [],
-              citationSource: entry.citationSource ?? null,
-              citationFetchedAt: entry.citationFetchedAt ?? null,
-              label: entry.label ?? itemKeyOf(entry.item),
-              coverage: entry.coverage ?? 'none',
-              hasKeywords: entry.hasKeywords ?? false,
-              abstractCharacters: entry.abstractCharacters ?? null,
-              referencesCount: entry.referencesCount ?? null,
-              citationsCount: entry.citationsCount ?? null,
-              keywordCount: entry.keywordCount ?? null,
-              note: entry.note ?? null,
-            }))
-          : state.seeds,
+        seeds: nextSeeds,
+        seedStats: { valid: validSeedCount, total: nextSeeds.length },
         candidates: [],
         hasMore: false,
       };
@@ -409,50 +420,13 @@ export function createRecommendController(options: RecommendControllerOptions): 
      * 被引数用引文统计补（每个种子至多一次请求）。失败不阻断推荐。
      */
     async refreshSeeds(): Promise<RecommendWindowState> {
-      if (state.phase === 'running' || refreshing) return refreshing ?? state;
-      const missing = state.seeds.filter(seed =>
-        !seed.identity?.title || seed.identity.year === null || !seed.identity.journal.title || seed.citationsCount === null);
-      if (!missing.length) return state;
-      // 只补前若干个种子并逐个让出事件循环：种子多时补抓会拖慢整个窗口。
-      const budget = missing.slice(0, SEED_FACT_LIMIT);
-      const task = (async (): Promise<RecommendWindowState> => {
-        const ctx = makeContext(`pe-ui-seed-facts-${(jobCounter += 1)}`, new AbortController().signal);
-        const patched = new Map<string, Partial<SeedView>>();
-        let index = 0;
-        for (const seed of budget) {
-          if (index++ > 0) await new Promise<void>(resolve => setTimeout(resolve, 0));
-          const patch: Partial<SeedView> = {};
-          try {
-            const resolved = await options.services.identity.resolve(seed.item, ctx);
-            if (resolved.value) patch.identity = resolved.value;
-          } catch { /* 本地身份解析失败时保留原值 */ }
-          if (seed.citationsCount === null) {
-            try {
-              const stats = await options.services.citations.statistics(patch.identity ?? seed.identity ?? undefined as never, ctx);
-              const count = stats.value?.citingWorks ?? null;
-              if (count !== null) patch.citationsCount = count;
-            } catch { /* 引文统计不可用时不填假数字 */ }
-          }
-          patched.set(itemKeyOf(seed.item), patch);
-        }
-        state = {
-          ...state,
-          seeds: state.seeds.map(seed => ({ ...seed, ...(patched.get(itemKeyOf(seed.item)) ?? {}) })),
-        };
-        notify();
-        return state;
-      })();
-      refreshing = task.finally(() => { refreshing = null; });
-      return refreshing;
+      // 不再联网补种子信息：信息不全的条目在 setContext/run 里直接忽略。
+      return state;
     },
 
     async run() {
-      // 种子信息还没补齐时先等它，避免网络图与热度缺数据。
-      if (refreshing) await refreshing.catch(() => undefined);
       if (state.phase === 'running' || starting) return state;
       starting = true;
-      const append=appendPage; appendPage=false;
-      if(!append)options.pageSource?.reset();
       let prefs;
       try {
         prefs = await options.preferences.read();
@@ -463,75 +437,57 @@ export function createRecommendController(options: RecommendControllerOptions): 
         notify();
         return state;
       }
-      // 窗口通过 setContext 显式给出批次时以它为准（推荐窗口固定每次 10 篇），
-    // 否则沿用「补全批量」偏好。
-    const batchSize = batchPinned && state.batchSize > 0 ? state.batchSize : prefs.batchSize > 0 ? prefs.batchSize : state.batchSize;
-      if (!state.collection && !state.seeds.length) {
+      const validSeeds = state.seeds.filter(seedIsComplete);
+      if (!state.collection && !validSeeds.length) {
         starting = false;
-        push(warningMessage('请从收藏夹或文献右键进入，先确定推荐种子。'));
+        push(warningMessage('选中的文献信息不全，已忽略；建议先「条目信息补全」再使用引文网络。'));
         notify();
         return state;
       }
+      const batchSize = batchPinned && state.batchSize > 0 ? state.batchSize : prefs.batchSize > 0 ? prefs.batchSize : state.batchSize;
       const request = buildRecommendationRequest({
         collection: state.collection,
         includeSubcollections: state.includeSubcollections,
-        seeds: state.seeds.map((seed) => seed.item),
-        ...(options.pageSource ? {maxCandidates:batchSize} : {}),
+        seeds: validSeeds.map((seed) => seed.item),
+        ...(options.pageSource ? { maxCandidates: batchSize } : {}),
       });
       jobCounter += 1;
       controller = new AbortController();
       const ctx = makeContext(`pe-ui-recommend-${jobCounter}`, controller.signal);
-      state = { ...state, phase: 'running', progress: createJobProgress(1) };
+      state = { ...state, phase: 'running', progress: createJobProgress(0) };
       notify();
       try {
-        const result = await (options.pageSource?.next(request,ctx) ?? options.services.recommendations.recommend(request, ctx));
+        const result = await (options.pageSource?.next(request, ctx) ?? options.services.recommendations.recommend(request, ctx));
         if (controller.signal.aborted) {
           state = { ...state, phase: 'cancelled' };
           push(warningMessage('已取消本次推荐。'));
-        } else if (!result.value && append && result.status==='not_found') {
-          state = {...state,phase:'ready',hasMore:false};
-          push(infoMessage('没有更多候选文献。'));
-        } else if (!result.value) {
-          state = { ...state, phase: 'failed' };
-          push(errorMessage(`推荐失败：${result.error?.message ?? result.note ?? '来源未返回结果'}`));
-        } else {
-          const known = new Set(append ? state.candidates.map((view) => view.key) : []);
-          /** 一页里命中“已在当前收藏夹”等的条目会被过滤，所以不足 5 条时继续翻页补齐。 */
-          const mapRows = (value: readonly Recommendation[]): CandidateView[] => {
-            const out: CandidateView[] = [];
-            for (const row of value) {
-              const view = toView({ ...row, provenance: row.provenance ?? result.provenance });
-              if (view.status === 'in_current_collection') continue;
-              if (known.has(view.key)) continue;
-              known.add(view.key);
-              out.push(view);
-            }
-            return out;
-          };
-          let views = mapRows(result.value);
-          let hasMorePages = Boolean(options.pageSource && result.value.length >= batchSize);
-          let guard = 0;
-          // 只要还没凑够一批“不在当前收藏夹”的候选，就继续向服务端要下一页（最多 10 页，防死循环）。
-          while (options.pageSource && views.length < batchSize && hasMorePages && guard < 10 && !controller.signal.aborted) {
-            guard += 1;
-            const more = await options.pageSource.next(request, ctx);
-            if (!more.value || !more.value.length) { hasMorePages = false; break; }
-            views.push(...mapRows(more.value));
-            hasMorePages = more.value.length >= batchSize;
+        } else if (!result.value || result.value.length === 0) {
+          if (state.candidates.length > 0) {
+            // 候选池已到底：保留当前 5 篇，按钮变「暂无更多推荐」。
+            state = { ...state, phase: 'ready', hasMore: false };
+            push(infoMessage('没有更多候选文献。'));
+          } else if (!result.value) {
+            state = { ...state, phase: 'failed' };
+            push(errorMessage(`推荐失败：${result.error?.message ?? result.note ?? '来源未返回结果'}`));
+          } else {
+            state = { ...state, phase: 'ready', hasMore: false, candidates: [], visibleCount: 0 };
+            push(infoMessage('没有找到符合条件的候选文献。'));
           }
-          const combined = append ? [...state.candidates, ...views] : views;
-          const directCount = (view: CandidateView) => new Set((view.reasonFacts ?? []).filter(f => f.kind === 'cited_by_collection_item').flatMap(f => f.relatedItemKeys)).size;
-          combined.sort((a, b) => directCount(b) - directCount(a) || a.rank - b.rank);
+        } else {
+          const views = result.value
+            .map((row) => toView({ ...row, provenance: row.provenance ?? result.provenance }))
+            .filter((view) => view.status !== 'in_current_collection');
           state = {
             ...state,
             phase: 'ready',
-            candidates: combined,
-            hasMore: Boolean(options.pageSource && hasMorePages),
+            // 每次新的 5 篇直接取代旧的：网络图与右侧列表都不叠加。
+            candidates: views,
+            hasMore: options.pageSource ? views.length >= batchSize : views.length > batchSize,
             batchSize,
-            visibleCount: options.pageSource ? combined.length : Math.min(batchSize, views.length),
-            progress: { ...state.progress, completed: 1, currentLabel: null },
+            visibleCount: options.pageSource ? views.length : Math.min(batchSize, views.length),
+            progress: { ...state.progress, currentLabel: null },
           };
-          push(successMessage(options.pageSource ? `本次新增 ${views.length} 条候选。` : `本次返回 ${views.length} 条候选，先显示前 ${Math.min(batchSize, views.length)} 条。`));
+          push(successMessage(`本次推荐 ${views.length} 篇候选。`));
           if (result.status === 'partial' || result.note) push(warningMessage(result.note ?? '引文来源仅部分覆盖，图中关系可能不完整。'));
         }
       } catch (error) {
@@ -545,9 +501,10 @@ export function createRecommendController(options: RecommendControllerOptions): 
       return state;
     },
     nextBatch() {
-      if(options.pageSource){if(state.phase==='running'||starting||!state.hasMore)return;appendPage=true;void this.run();return;}
+      if (state.phase === 'running' || starting || !state.hasMore) return;
+      if (options.pageSource) { void this.run(); return; }
       const next = Math.min(state.candidates.length, state.visibleCount + state.batchSize);
-      state = { ...state, visibleCount: next };
+      state = { ...state, visibleCount: next, hasMore: next < state.candidates.length };
       notify();
     },
     planImport(key) {

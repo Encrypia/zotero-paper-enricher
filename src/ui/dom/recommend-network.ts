@@ -63,6 +63,18 @@ export function createNetworkView(
     const width=pinnedWidth||900;
     const layout=layoutRecommendationNetwork(graph,width,pinnedHeight||undefined);
     host.replaceChildren();detail.replaceChildren();picker?.replaceChildren();
+    const seedStats = controller.state.seedStats;
+    if (seedStats && seedStats.total > 0) {
+      const badge = createElement(doc, 'div', { className: 'network-stats' });
+      badge.textContent = `有效条目 ${seedStats.valid}/${seedStats.total}`;
+      badge.setAttribute(
+        'title',
+        seedStats.valid === seedStats.total
+          ? '所有选中条目都可用于引文网络'
+          : `有 ${seedStats.total - seedStats.valid} 篇条目信息不全，已忽略；建议先用「条目信息补全」再使用引文网络`,
+      );
+      host.append(badge);
+    }
     for(const node of graph.nodes){const option=createElement(doc,'option',{text:`${node.selected?'已选':'候选'} · ${node.year??'年份未知'} · ${node.title}`});option.value=node.id;picker?.append(option);}
     if(picker)picker.value=activeId??'';
     if(!graph.nodes.length){host.append(createElement(doc,'p',{text:'请先选择文献，再发现关联文献。'}));return;}

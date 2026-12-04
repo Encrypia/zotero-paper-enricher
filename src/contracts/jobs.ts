@@ -20,6 +20,8 @@ export interface JobProgress {
   skipped: number;
   /** 当前处理对象的展示名（题名），空闲为 null。 */
   currentLabel: string | null;
+  /** 当前阶段的界面文案（如「扫描选中文献引用关系」）；没有阶段时为空。 */
+  phaseLabel?: string | null;
 }
 
 export interface Job {
@@ -86,6 +88,7 @@ export function createJobProgress(total: number): JobProgress {
     failed: 0,
     skipped: 0,
     currentLabel: null,
+    phaseLabel: null,
   };
 }
 

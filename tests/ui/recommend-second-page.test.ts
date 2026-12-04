@@ -63,7 +63,7 @@ test('加入第一批后再加载第二批：网络与列表都要正常，不�
       },
     },
   });
-  controller.setContext({ seeds: [{ item: fixtureItemRef({ itemKey: 'S1' }) }] });
+  controller.setContext({ seeds: [{ item: fixtureItemRef({ itemKey: 'S1' }), identity: fixtureIdentity({ item: fixtureItemRef({ itemKey: 'S1' }), doi: '10.1000/s1', title: 'S1', year: 2020 }) }] });
   const dispose = mountRecommendWindow({ controller, doc: doc.asDomDocument() });
 
   await controller.run();
@@ -80,8 +80,8 @@ test('加入第一批后再加载第二批：网络与列表都要正常，不�
   await new Promise(resolve => setTimeout(resolve, 30));
 
   const second = doc.getElementById('candidate-list')!;
-  assert.equal(controller.state.candidates.length, 10, '两批累计 10 条候选');
-  assert.equal(second.children.length, 10, `第二页要真的出现在列表里，实际 ${second.children.length} 张`);
+  assert.equal(controller.state.candidates.length, 5, '第二批直接取代第一批（只保留 5 条）');
+  assert.equal(second.children.length, 5, `第二批要出现在列表里，实际 ${second.children.length} 张`);
   const host = doc.getElementById('citation-network')!;
   assert.ok(host.children.length > 0, '网络必须仍然画出来，而不是被清空');
   dispose();

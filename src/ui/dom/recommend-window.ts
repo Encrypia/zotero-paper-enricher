@@ -45,7 +45,7 @@ export interface RecommendWindowOptions {
 }
 
 /** 推荐窗口每次追加的文献数；用户按一次「推荐文献」就多一批。 */
-export const RECOMMEND_BATCH_SIZE = 10;
+export const RECOMMEND_BATCH_SIZE = 5;
 
 function readArguments(win: DomWindow | null): RecommendWindowArguments {
   return (win?.arguments?.[0] as RecommendWindowArguments | undefined) ?? {};
@@ -71,6 +71,9 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
   const candidateList = requireElement(doc, 'candidate-list');
   // 只有一个动作按钮：第一次点开始寻找，之后每点一次在右栏尾部追加一批。
   const moreButton = requireElement(doc, 'btn-more');
+  const progressWrap = doc.getElementById('recommend-progress-wrap');
+  const progressBar = doc.getElementById('recommend-progress');
+  const progressText = doc.getElementById('recommend-progress-text');
   let selectedKey: string | null = null;
   const network = createNetworkView(doc, controller, {
     libraries: args.libraries ?? [],
@@ -83,15 +86,27 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
 
   const render = (): void => {
     const state = controller.state;
+    // 进度条：进度条本身 + 一行说明（阶段文案 + x/总数）。
+    if (progressWrap && progressText) {
+      const running = state.phase === 'running';
+      if (running) progressWrap.removeAttribute('hidden');
+      else progressWrap.setAttribute('hidden', 'true');
+      const total = Math.max(0, Math.trunc(state.progress.total ?? 0));
+      const completed = Math.min(total, Math.max(0, Math.trunc(state.progress.completed ?? 0)));
+      const label = state.progress.phaseLabel ?? '正在推荐';
+      progressText.textContent = total > 0 ? `${label}（${completed}/${total}）` : `${label}…`;
+      if (progressBar) {
+        progressBar.setAttribute('max', String(Math.max(1, total)));
+        progressBar.setAttribute('value', String(completed));
+      }
+    }
     if (state.phase === 'running') {
       moreButton.disabled = true;
       moreButton.textContent = '正在寻找匹配文献…';
     } else {
       const shown = state.candidates.slice(0, state.visibleCount);
-      const remaining = state.candidates.length - shown.length;
-      const hasMore = state.hasMore || remaining > 0;
-      moreButton.disabled = !hasMore && shown.length > 0;
-      moreButton.textContent = !shown.length ? '推荐文献' : hasMore ? `推荐文献（再来 ${state.batchSize} 篇）` : '暂无更多推荐';
+      moreButton.disabled = !state.hasMore && shown.length > 0;
+      moreButton.textContent = !shown.length ? '推荐文献' : state.hasMore ? `推荐文献（再来 ${state.batchSize} 篇）` : '暂无更多推荐';
       // 失败原因不再单独占一行：挂在按钮提示上，鼠标停一下就能看到。
       const lastMessage = state.messages.at(-1);
       moreButton.title = lastMessage?.text ?? '';
@@ -142,10 +157,8 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
 
   moreButton.addEventListener('click', () => {
     if (controller.state.phase === 'running') return;
-    if (!controller.state.candidates.length) {
-      // 先补齐种子的年份/题目/期刊/被引数，再找推荐；否则网络与热度都缺数据。
-      void controller.refreshSeeds().then(() => controller.run());
-    } else controller.nextBatch();
+    if (!controller.state.candidates.length) void controller.run();
+    else controller.nextBatch();
   });
 
   const unsubscribe = controller.subscribe(() => render());
@@ -159,8 +172,6 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
     setTimeout(relayout, 60);
     setTimeout(relayout, 250);
   }
-  // 打开窗口就把种子的年份/题目/期刊/被引数补齐：网络图与热度依赖它们。
-  void controller.refreshSeeds();
   return () => {
     unsubscribe();
     controller.dispose();

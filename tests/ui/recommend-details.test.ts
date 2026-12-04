@@ -15,7 +15,7 @@ test('直接引用理由区分候选被引用与候选引用所选论文', () =>
   assert.equal(formatReason({...fact,direction:null}),'与2篇选中文献有引用关联');
 });
 
-test('下一批才请求后五条，空闲不预取，末批保留已有结果', async () => {
+test('每次点推荐都是新的五篇：候选池顺序推进，最终一批保留现有结果', async () => {
   const {services}=createMockServices();
   let calls=0;
   let resets=0;
@@ -25,30 +25,31 @@ test('下一批才请求后五条，空闲不预取，末批保留已有结果',
       assert.equal(request.budget.maxCandidates,5);
       calls++;
       const rows:Recommendation[]=Array.from({length:calls<=2?5:0},(_,i)=>({
-        work:fixtureIdentity({item:null,doi:`10.1000/batch${calls}-${i}`}),rank:i+1,
+        work:fixtureIdentity({item:null,doi:`10.1000/batch${calls}-${i}`,title:`batch ${calls} #${i}`,year:2023}),rank:i+1,
         reasons:[],scoreParts:[],totalScore:0,algorithmVersion:'test',missingData:[],coverageNotes:[],statusFlags:[],
       }));
       return succeeded(rows,fixtureProvenance());
     },
   }});
-  controller.setContext({seeds:[{item:fixtureItemRef()}]});
+  controller.setContext({seeds:[{item:fixtureItemRef(),identity:fixtureIdentity({item:fixtureItemRef(),doi:'10.1000/s1',title:'S1',year:2020})}]});
   await controller.run();
   assert.equal(calls,1);
-  assert.equal(controller.state.candidates.length,5);
+  assert.equal(controller.state.candidates.length,5,'第一批 5 篇');
+  assert.equal(controller.state.visibleCount,5);
   await new Promise(resolve=>setTimeout(resolve,10));
-  assert.equal(calls,1);
+  assert.equal(calls,1,'空闲不预取');
   controller.nextBatch();
   await new Promise(resolve=>setTimeout(resolve,0));
   assert.equal(calls,2);
-  assert.equal(controller.state.visibleCount,10);
-  assert.equal(new Set(controller.state.candidates.map(v=>v.key)).size,10);
-  assert.equal(resets,2);
+  assert.equal(controller.state.candidates.length,5,'第二批直接取代第一批，不叠加');
+  assert.ok(controller.state.candidates.every(view=>view.work.doi?.startsWith('10.1000/batch2')));
   controller.nextBatch();
   await new Promise(resolve=>setTimeout(resolve,0));
-  assert.equal(controller.state.candidates.length,10);
-  assert.equal(controller.state.hasMore,false);
-  controller.nextBatch();
   assert.equal(calls,3);
+  assert.equal(controller.state.candidates.length,5,'末批没有新数据时保留已有结果');
+  assert.equal(controller.state.hasMore,false);
+  assert.equal(resets,1,'只在切换上下文时重置会话，不每次点击重置');
+  controller.dispose();
 });
 
 test('推荐理由只显示引用、共享参考文献及真实主题匹配，缺失与来源保持在记录中', async () => {
@@ -68,7 +69,7 @@ test('推荐理由只显示引用、共享参考文献及真实主题匹配，�
     coverageNotes:['引文来源仅部分覆盖'],statusFlags:[],
   }], fixtureProvenance());
   const controller = createRecommendController({services,preferences:createMemoryPreferenceStore()});
-  controller.setContext({seeds:[{item:fixtureItemRef(),coverage:'abstract_only',hasKeywords:true}]});
+  controller.setContext({seeds:[{item:fixtureItemRef(),identity:fixtureIdentity({item:fixtureItemRef(),doi:'10.1000/s1',title:'S1',year:2020}),coverage:'abstract_only',hasKeywords:true}]});
   const dispose=mountRecommendWindow({controller,doc:doc.asDomDocument()});
   assert.equal(controller.state.visibleCount,0);
   await controller.run();

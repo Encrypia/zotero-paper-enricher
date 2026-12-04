@@ -33,7 +33,7 @@ html.pe-plugin-window table tbody tr > td.recommend-reasons{white-space:normal;o
 .citation-layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:stretch;height:calc(100vh - 76px);min-height:420px}
 .citation-main{display:flex;flex-direction:column;gap:10px;min-width:0;min-height:0}
 /* 三个区域各自一个完整边框：网络、右栏列表、下方详细信息（含导入按钮）。 */
-.network-body{flex:1 1 auto;min-height:220px;overflow:hidden;border:1px solid color-mix(in srgb,CanvasText 32%,Canvas);border-radius:6px}
+.network-body{flex:1 1 auto;position:relative;min-height:220px;overflow:hidden;border:1px solid color-mix(in srgb,CanvasText 32%,Canvas);border-radius:6px}
 .citation-side{display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0;border:1px solid color-mix(in srgb,CanvasText 32%,Canvas);border-radius:6px;padding:8px}
 .candidate-list{flex:1 1 auto;overflow-y:auto;display:flex;flex-direction:column;gap:6px;min-height:0;padding-right:2px}
 .candidate{flex:0 0 auto;border:1px solid color-mix(in srgb,CanvasText 18%,Canvas);border-radius:6px;padding:6px 8px;cursor:pointer;background:Canvas}
@@ -42,6 +42,9 @@ html.pe-plugin-window table tbody tr > td.recommend-reasons{white-space:normal;o
 .candidate .candidate-title{display:block;overflow-wrap:anywhere;word-break:break-word}
 .candidate .candidate-meta{display:block;color:GrayText;font-size:.85em;margin-top:2px;overflow-wrap:anywhere}
 .more-button{flex:0 0 auto;width:100%}
+.recommend-progress{flex:0 0 auto;display:flex;flex-direction:column;gap:4px}
+.recommend-progress progress{width:100%;height:10px}
+.network-stats{position:absolute;top:6px;left:8px;z-index:5;font-size:12px;line-height:1.3;padding:2px 6px;border:1px solid color-mix(in srgb,CanvasText 30%,Canvas);border-radius:4px;background:color-mix(in srgb,Canvas 85%,transparent);color:CanvasText}
 .detail-box{flex:0 0 15vh;height:15vh;max-height:15vh;overflow:hidden;display:flex;flex-direction:column;border:1px solid color-mix(in srgb,CanvasText 32%,Canvas);border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:6px;overflow:visible}
 .detail-text{overflow-wrap:anywhere;flex:1 1 auto;min-height:0;overflow:auto}
 .detail-text h2{font-size:1.05em;margin:0 0 4px}
@@ -101,6 +104,10 @@ html.pe-plugin-window table tbody tr > td.recommend-reasons{white-space:normal;o
 <aside class="citation-side" aria-label="推荐文献">
 <div id="candidate-list" class="candidate-list"></div>
 <button id="btn-more" type="button" class="more-button">推荐文献</button>
+<div id="recommend-progress-wrap" class="recommend-progress" hidden="hidden">
+<progress id="recommend-progress" max="100" value="0"></progress>
+<div id="recommend-progress-text" class="muted" role="status"></div>
+</div>
 </aside>
 </div>
 <script src="chrome://paper-enricher/content/recommend-window.js"></script>
