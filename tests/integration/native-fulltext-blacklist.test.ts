@@ -39,6 +39,8 @@ interface Harness {
   opened(): string[];
   /** 模拟“下载归位/手动合并后条目多出 PDF”。 */
   addPdf(itemKey: string): void;
+  /** 模拟 Zotero Notifier 的 item 事件。 */
+  notify(event?: string): void;
 }
 
 function harness(
@@ -51,6 +53,7 @@ function harness(
   let captured: ProgressArgs | null = null;
   let ensureCalls = 0;
   const opened: string[] = [];
+  let observer: { notify(event: string, type: string, ids: number[]): void } | null = null;
   const pdfs = new Map<string, Set<number>>();
   let nextPdfId = 9000;
   const attachments: { addAvailableFiles?: (items: RuntimeItem[], options?: unknown) => Promise<unknown> } = {
@@ -86,12 +89,21 @@ function harness(
       },
       getAsync: async (_id: number) => ({ deleted: false, attachmentContentType: 'application/pdf' }),
     },
+    Notifier: {
+      registerObserver: (value: unknown) => {
+        observer = value as { notify(event: string, type: string, ids: number[]): void };
+        return 'observer';
+      },
+      unregisterObserver: () => {
+        observer = null;
+      },
+    },
   } as unknown as RuntimeZotero;
   const access = {
     ensureFulltext: async (ref: { libraryId: number; itemKey: string }) => {
       ensureCalls += 1;
       return mode === 'external'
-        ? ({ ok: false, added: false, message: '等待外部浏览器', pending: true, externalUrl: `https://example.test/${ref.itemKey}` } as unknown as {
+        ? ({ ok: false, added: false, message: '等待浏览器', pending: true, externalUrl: `https://example.test/${ref.itemKey}` } as unknown as {
             ok: boolean;
             added: boolean;
             message: string;
@@ -115,6 +127,9 @@ function harness(
       const set = pdfs.get(itemKey) ?? new Set<number>();
       set.add(nextPdfId++);
       pdfs.set(itemKey, set);
+    },
+    notify: (event = 'modify') => {
+      observer?.notify(event, 'item', []);
     },
   };
 }
@@ -180,7 +195,7 @@ test('行内「取消」立即生效：结束该条并写入手动取消黑名�
   const unbind = bindNativeFulltextMenu(h.zotero, h.access, jobContext, h.prefs, h.checkDoi);
 
   const run = attachments.addAvailableFiles([item]);
-  await waitFor(() => (h.progress()?.state.rows[0]?.text ?? '').includes('外部浏览器'));
+  await waitFor(() => (h.progress()?.state.rows[0]?.text ?? '').includes('浏览器'));
   const startedAt = Date.now();
   h.progress()?.cancelRow?.(item.id);
   await run;
@@ -199,7 +214,7 @@ test('整体「取消」立即中止任务，但不把条目写进黑名单', as
   const unbind = bindNativeFulltextMenu(h.zotero, h.access, jobContext, h.prefs, h.checkDoi);
 
   const run = attachments.addAvailableFiles([item]);
-  await waitFor(() => (h.progress()?.state.rows[0]?.text ?? '').includes('外部浏览器'));
+  await waitFor(() => (h.progress()?.state.rows[0]?.text ?? '').includes('浏览器'));
   h.progress()?.cancelAll?.();
   await run;
   assert.equal(h.progress()?.state.cancelled, true);
@@ -245,7 +260,7 @@ test('条目自己出现 PDF 后立刻标完成，不再依赖基线（下载归
   const unbind = bindNativeFulltextMenu(h.zotero, h.access, jobContext, h.prefs, h.checkDoi);
 
   const run = attachments.addAvailableFiles([item]);
-  await waitFor(() => (h.progress()?.state.rows[0]?.text ?? '').includes('外部浏览器'));
+  await waitFor(() => (h.progress()?.state.rows[0]?.text ?? '').includes('浏览器'));
   assert.equal(h.progress()?.state.rows[0]?.status, 'pending');
 
   // 模拟 PDF 已经挂到条目下（外部浏览器下载完成被归位，或用户手动合并）。
@@ -271,7 +286,7 @@ test('DOI 解析失败：不开浏览器、记入失败黑名单；下次勾选�
   let unbind = bindNativeFulltextMenu(h.zotero, h.access, jobContext, h.prefs, h.checkDoi);
   await attachments.addAvailableFiles([item]);
   assert.equal(h.ensureCalls(), 0, 'DOI 解析失败不应进入取全文流程');
-  assert.match(h.progress()?.state.rows[0]?.text ?? '', /未找到该 DOI/);
+  assert.equal(h.progress()?.state.rows[0]?.text, '无DOI');
   const stored = readJsonPref<Array<{ k: string; r: string }>>(h.prefs, BLACKLIST_PREF, []);
   assert.deepEqual(stored.map((entry) => entry.k), ['1/FFFF0001']);
   assert.equal(stored[0]?.r, 'doi_not_found', '失败原因写进黑名单');
@@ -312,4 +327,27 @@ test('网页门禁：打开数达到上限就暂停分析，PDF 完成（或取�
   h.progress()?.cancelAll?.();
   await run;
   unbind();
+});
+
+test('Notifier 事件触发：条目出现 PDF 后立即完成，不等 5 秒兜底轮询', async () => {
+  const h = harness('external');
+  const item = journalItem(6001, 'IIII0001');
+  const attachments = h.zotero.Attachments as unknown as { addAvailableFiles: (items: RuntimeItem[]) => Promise<unknown> };
+  const unbind = bindNativeFulltextMenu(h.zotero, h.access, jobContext, h.prefs, h.checkDoi);
+  const run = attachments.addAvailableFiles([item]);
+  try {
+    await waitFor(() => (h.progress()?.state.rows[0]?.text ?? '').includes('浏览器'));
+    assert.equal(h.progress()?.state.rows[0]?.status, 'pending');
+    // 模拟 PDF 挂到条目后 Zotero 发出 item modify 事件（兜底轮询是 5 秒一次）。
+    h.addPdf('IIII0001');
+    const started = Date.now();
+    h.notify('modify');
+    await waitFor(() => h.progress()?.state.rows[0]?.text === '已完成', 3000);
+    assert.ok(Date.now() - started < 3000, '应由事件立即触发完成');
+    assert.equal(h.progress()?.state.rows[0]?.status, 'ok');
+  } finally {
+    h.progress()?.cancelAll?.();
+    await run;
+    unbind();
+  }
 });

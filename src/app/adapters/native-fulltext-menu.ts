@@ -199,6 +199,37 @@ export function bindNativeFulltextMenu(
     const pending = new Map<number, { item: RuntimeItem; baseline: number; since?: number; opened?: boolean }>();
     /** 已经打开外部浏览器的条目 id：完成判定只查这些，排队中的不查库（几百条时也不拖慢）。 */
     const openedExternal = new Set<number>();
+
+    /** 网页门禁的 Promise 信号量：名额未满立即放行，满额时等 finish/取消唤醒。 */
+    const slotWaiters: Array<() => void> = [];
+    const wakeSlots = (force = false): void => {
+      while (slotWaiters.length && (force || openedExternal.size < externalConcurrency)) slotWaiters.shift()?.();
+    };
+    const waitForSlot = (): Promise<void> => new Promise((resolve) => {
+      if (run.signal.aborted || openedExternal.size < externalConcurrency) {
+        resolve();
+        return;
+      }
+      slotWaiters.push(resolve);
+    });
+
+    /** 收尾时等 pending 清空（由完成/取消事件唤醒，不靠定时轮询）。 */
+    const pendingWaiters: Array<() => void> = [];
+    const wakePending = (force = false): void => {
+      if (!force && pending.size > 0) return;
+      while (pendingWaiters.length) pendingWaiters.shift()?.();
+    };
+    const waitPendingEmpty = (): Promise<void> => new Promise((resolve) => {
+      if (run.signal.aborted || pending.size === 0) {
+        resolve();
+        return;
+      }
+      pendingWaiters.push(resolve);
+    });
+    run.signal.addEventListener('abort', () => {
+      wakeSlots(true);
+      wakePending(true);
+    }, { once: true });
     const queuedExternal = new Set<number>();
     const externalConcurrency = Math.max(1, Math.min(10, Math.round(access.externalConcurrency?.() ?? 3)));
     const externalQueue = new ExternalFulltextQueue(externalConcurrency);
@@ -221,11 +252,6 @@ export function bindNativeFulltextMenu(
       }
     };
     const shortName = (file: string): string => String(file).split(/[\\/]/).pop() ?? String(file);
-    /** 可被进程退出的定时等待（Node 测试/异常退出时不会吊住事件循环）。 */
-    const sleep = (ms: number): Promise<void> => new Promise((resolve) => {
-      const timer = setTimeout(resolve, ms) as unknown as { unref?: () => void };
-      timer.unref?.();
-    });
     appendRunLog('run_start', {
       items: journals.length,
       concurrency: externalConcurrency,
@@ -245,6 +271,8 @@ export function bindNativeFulltextMenu(
       openedExternal.delete(id);
       externalQueue.finish(String(id));
       queuedExternal.delete(id);
+      wakeSlots();
+      wakePending();
     };
     cancelRowRequest = cancelItem;
 
@@ -259,6 +287,8 @@ export function bindNativeFulltextMenu(
       openedExternal.delete(id);
       externalQueue.finish(String(id));
       queuedExternal.delete(id);
+      wakeSlots();
+      wakePending();
     };
 
     /** PDF 归位到某个条目后，立刻完成对应的等待行（不用等下一轮轮询）。 */
@@ -316,62 +346,68 @@ export function bindNativeFulltextMenu(
       if (key) importedDownloads.add(key);
     };
 
-    const pollPending = async (): Promise<void> => {
-      // 每轮扫描下载目录：把“本次任务启动后新写入、尚未导入”的 PDF 全部导入。
-      if (downloadEnabled && downloadDir && pending.size > 0) {
-        // 本次任务里的条目优先接住同 DOI 的下载；没有同 DOI 条目时才按最早入库的条目归位。
-        const preferredIds = new Set<number>([...pending.keys(), ...journals.map((item) => item.id)]);
-        const found = await listNewPdfs(downloadDir, scanStartedAt);
-        let handled = 0;
-        for (const entry of found) {
-          if (handled >= 10) break;
-          if (importedFiles.has(entry.file)) continue;
-          importedFiles.add(entry.file);
-          if (await isDuplicateDownload(entry.file)) continue;
-          const created = await importPdfToLibrary(entry.file);
-          appendRunLog('import', { file: entry.file, attachmentId: created?.id ?? null });
-          if (!created) continue;
-          // 先用 PDF 正文里的 DOI 直接归位到已有条目：不新建条目，也就不会触发重复条目插件
-          // 的“保留新条目”自动合并（否则原条目会被合并进新条目、进回收站）。
-          const byDoi = await adoptDownloadByTextDoi(z, created, {
+    /** 扫下载目录：把本次任务启动后新写入、尚未导入的 PDF 全部导入并归位。 */
+    const importDownloads = async (): Promise<void> => {
+      if (!downloadEnabled || !downloadDir || pending.size === 0) return;
+      // 本次任务里的条目优先接住同 DOI 的下载；没有同 DOI 条目时才按最早入库的条目归位。
+      const preferredIds = new Set<number>([...pending.keys(), ...journals.map((item) => item.id)]);
+      const found = await listNewPdfs(downloadDir, scanStartedAt);
+      let handled = 0;
+      for (const entry of found) {
+        if (handled >= 10) break;
+        if (importedFiles.has(entry.file)) continue;
+        importedFiles.add(entry.file);
+        if (await isDuplicateDownload(entry.file)) continue;
+        const created = await importPdfToLibrary(entry.file);
+        appendRunLog('import', { file: entry.file, attachmentId: created?.id ?? null });
+        if (!created) continue;
+        // 先用 PDF 正文里的 DOI 直接归位到已有条目：不新建条目，也就不会触发重复条目插件
+        // 的“保留新条目”自动合并（否则原条目会被合并进新条目、进回收站）。
+        const byDoi = await adoptDownloadByTextDoi(z, created, {
+          preferredIds,
+          onAdoptTarget: completePendingForTarget,
+        });
+        appendRunLog('adopt_doi', { file: entry.file, outcome: byDoi });
+        if (byDoi === 'unknown') {
+          await recognizePdfMetadata(created);
+          // 识别出的副本可能是文库里已有条目的重复：并回已有条目（或丢弃重复下载），
+          // 不能再留一份独立副本，否则原条目永远等不到新 PDF，进度窗口会一直卡住。
+          const outcome = await adoptRecognizedDownload(z, created, {
             preferredIds,
             onAdoptTarget: completePendingForTarget,
           });
-          appendRunLog('adopt_doi', { file: entry.file, outcome: byDoi });
-          if (byDoi === 'unknown') {
-            await recognizePdfMetadata(created);
-            // 识别出的副本可能是文库里已有条目的重复：并回已有条目（或丢弃重复下载），
-            // 不能再留一份独立副本，否则原条目永远等不到新 PDF，进度窗口会一直卡住。
-            const outcome = await adoptRecognizedDownload(z, created, {
-              preferredIds,
-              onAdoptTarget: completePendingForTarget,
-            });
-            appendRunLog('adopt_recognized', { file: entry.file, outcome });
-            if (outcome !== 'none') {
-              stagingIds.delete(created.id);
-            } else {
-              dialog.note(`已下载「${shortName(entry.file)}」，但没能自动归位：可在「全文待合并」里手动合并`);
-            }
-          } else {
+          appendRunLog('adopt_recognized', { file: entry.file, outcome });
+          if (outcome !== 'none') {
             stagingIds.delete(created.id);
-            if (byDoi === 'dropped') {
-              dialog.note(`「${shortName(entry.file)}」文库里已有同篇 PDF，已忽略重复下载`);
-            }
+          } else {
+            dialog.note(`已下载「${shortName(entry.file)}」，但没能自动归位：可在「全文待合并」里手动合并`);
           }
-          await rememberDownload(entry.file);
-          handled += 1;
+        } else {
+          stagingIds.delete(created.id);
+          if (byDoi === 'dropped') {
+            dialog.note(`「${shortName(entry.file)}」文库里已有同篇 PDF，已忽略重复下载`);
+          }
         }
+        await rememberDownload(entry.file);
+        handled += 1;
       }
+    };
+
+    /** 复查已打开的行是否已经拿到 PDF（Notifier 事件触发 + 5 秒兜底轮询共用）。 */
+    const checkPendingCompletion = async (): Promise<void> => {
       for (const id of [...openedExternal]) {
         if (cancelled.has(id)) {
           dialog.updateRow(id, 'failed', '已取消');
           pending.delete(id);
           openedExternal.delete(id);
+          wakeSlots();
+          wakePending();
           continue;
         }
         const entry = pending.get(id);
         if (!entry) {
           openedExternal.delete(id);
+          wakeSlots();
           continue;
         }
         // 条目自己已经有 PDF：立刻算完成（不依赖基线，避免“下载后一直不完成”）。
@@ -389,18 +425,71 @@ export function bindNativeFulltextMenu(
           completePending(id, '同 DOI 文献出现新 PDF');
           continue;
         }
-        // 下载文件统一在每轮开头整体导入（见 pollPending 开头），这里只更新等待文案。
+        // 下载目录缺失时提示；已打开浏览器的行保持「已在浏览器打开」，不再做超时检测。
         if (downloadEnabled && !downloadDir) {
-          dialog.updateRow(id, 'pending', '未设置浏览器下载目录');
-        } else if (entry.since && Date.now() - entry.since > 10 * 60 * 1000) {
-          dialog.updateRow(id, 'pending', '等待超时（未检测到 PDF，可取消该行）');
-        } else if (entry.since && Date.now() - entry.since > 20000 && !importedFiles.size) {
-          dialog.updateRow(id, 'pending', '等待下载的 PDF（可点取消）');
+          dialog.updateRow(id, 'pending', '未设置下载目录');
         }
-
       }
     };
 
+    /** 兜底轮询：事件漏收时每 5 秒扫一次（下载目录 + 完成复查）；同一时刻只跑一次。 */
+    let pollInFlight = false;
+    const pollPending = async (): Promise<void> => {
+      if (pollInFlight) return;
+      pollInFlight = true;
+      try {
+        await importDownloads();
+        await checkPendingCompletion();
+      } finally {
+        pollInFlight = false;
+      }
+    };
+
+    /** 事件触发：Zotero 条目新增/修改/移入回收站时，马上复查等待中的行（50ms 合并）。 */
+    let eventDebounce: ReturnType<typeof setTimeout> | null = null;
+    const scheduleEventCheck = (): void => {
+      if (eventDebounce) return;
+      eventDebounce = setTimeout(() => {
+        eventDebounce = null;
+        void checkPendingCompletion().catch(() => undefined);
+      }, 50) as unknown as ReturnType<typeof setTimeout>;
+      (eventDebounce as unknown as { unref?: () => void }).unref?.();
+    };
+    const startNotifier = (): (() => void) => {
+      const notifier = (z as unknown as {
+        Notifier?: { registerObserver?(observer: unknown, types: string[]): unknown; unregisterObserver?(observer: unknown): void };
+      }).Notifier;
+      if (!notifier?.registerObserver) return () => undefined;
+      const observer = {
+        notify: (_event: string, type: string): void => {
+          if (type === 'item') scheduleEventCheck();
+        },
+      };
+      try {
+        notifier.registerObserver(observer, ['item']);
+      } catch {
+        return () => undefined;
+      }
+      return () => {
+        try {
+          notifier.unregisterObserver?.(observer);
+        } catch {
+          // 注销失败无碍。
+        }
+      };
+    };
+    /** 兜底轮询（5 秒）；事件没覆盖到的路径由它扫尾。 */
+    let fallbackTimer: ReturnType<typeof setInterval> | null = null;
+    const startFallbackPoll = (): void => {
+      fallbackTimer = setInterval(() => {
+        if (run.signal.aborted) return;
+        void pollPending().then(drainCancels).catch(() => undefined);
+      }, 5000) as unknown as ReturnType<typeof setInterval>;
+      (fallbackTimer as unknown as { unref?: () => void }).unref?.();
+    };
+
+    const stopNotifier = startNotifier();
+    startFallbackPoll();
     active = (async () => {
       for (const item of journals) dialog.addRow({ id: item.id, label: String(item.getField('title') ?? '') });
       for (const [index, item] of journals.entries()) {
@@ -415,14 +504,9 @@ export function bindNativeFulltextMenu(
           appendRunLog('skip_blacklist', { id: item.id, itemKey: item.key });
           continue;
         }
-        // 网页门禁：已经打开的外部浏览器达到上限时暂停分析，等某一条“PDF 下载完成/取消”
-        // 释放名额后才继续——打开网页本身不释放名额。
-        while (openedExternal.size >= externalConcurrency && !run.signal.aborted) {
-          if (dialog.isCancelled()) { run.abort(); break; }
-          await sleep(300);
-          await pollPending();
-          drainCancels();
-        }
+        // 网页门禁：名额满额时 await 信号量，由完成/取消事件直接唤醒（没有定时轮询）。
+        await waitForSlot();
+        drainCancels();
         if (run.signal.aborted) break;
         if (cancelled.has(item.id)) continue;
         // 没有 DOI：直接判失败，不打开浏览器、不占外部名额（中文文献需手动检索）。
@@ -430,7 +514,7 @@ export function bindNativeFulltextMenu(
         // 中文库自有 DOI（未在 doi.org 注册）无法解析：直接失败，不开浏览器、不占名额。
         const nativeCnDoi = /^10\.(?:3969|16445|11975|11884|7524|11973|12060|16798|13245)\//i.test(doi);
         if (!doi || nativeCnDoi) {
-          dialog.updateRow(item.id, 'failed', nativeCnDoi ? '中文库自有 DOI，无法自动解析' : '没有 DOI');
+          dialog.updateRow(item.id, 'failed', nativeCnDoi ? 'DOI不支持' : '无DOI');
           recordFailure(item, nativeCnDoi ? 'native_cn_doi' : 'no_doi');
           continue;
         }
@@ -444,7 +528,7 @@ export function bindNativeFulltextMenu(
           }
           if (resolution && (resolution.status === 'invalid' || resolution.status === 'not_found')) {
             const reason = resolution.status === 'not_found' ? 'doi_not_found' : 'doi_invalid';
-            dialog.updateRow(item.id, 'failed', resolution.reason ?? 'DOI 无法解析');
+            dialog.updateRow(item.id, 'failed', '无DOI');
             recordFailure(item, reason);
             appendRunLog('doi_unresolved', { id: item.id, itemKey: item.key, doi, status: resolution.status });
             continue;
@@ -474,7 +558,7 @@ export function bindNativeFulltextMenu(
             return;
           }
           if (result.externalUrl) {
-            dialog.updateRow(item.id, 'pending', '排队等待外部浏览器');
+            dialog.updateRow(item.id, 'pending', '等待浏览器');
             pending.set(item.id, { item, baseline, since: Date.now(), opened: false });
             queuedExternal.add(item.id);
             externalQueue.enqueue(String(item.id), () => {
@@ -493,9 +577,9 @@ export function bindNativeFulltextMenu(
                 if (entry) entry.opened = true;
                 openedExternal.add(item.id);
                 appendRunLog('queue_open', { id: item.id, itemKey: item.key, opened: openedExternal.size });
-                dialog.updateRow(item.id, 'pending', '已在外部浏览器打开');
+                dialog.updateRow(item.id, 'pending', '已在浏览器打开');
               } catch {
-                dialog.updateRow(item.id, 'failed', '外部浏览器打开失败');
+                dialog.updateRow(item.id, 'failed', '浏览器打开失败');
                 recordFailure(item, 'open_failed');
                 pending.delete(item.id);
                 openedExternal.delete(item.id);
@@ -505,7 +589,7 @@ export function bindNativeFulltextMenu(
             return;
           }
           // 真正失败：不占用外部名额，并记进失败黑名单供下次跳过。
-          dialog.updateRow(item.id, 'failed', result.message ?? '');
+          dialog.updateRow(item.id, 'failed', '未知原因');
           recordFailure(item, 'ensure_failed');
           pending.delete(item.id);
           openedExternal.delete(item.id);
@@ -528,7 +612,7 @@ export function bindNativeFulltextMenu(
             dialog.updateRow(item.id, 'pending', '正在处理');
             void ensureCall.then(applyResult).catch(() => {
               if (run.signal.aborted) return;
-              dialog.updateRow(item.id, 'failed', '取全文失败');
+              dialog.updateRow(item.id, 'failed', '未知原因');
               recordFailure(item, 'ensure_error');
             });
           } else {
@@ -536,17 +620,14 @@ export function bindNativeFulltextMenu(
           }
         } catch {
           if (run.signal.aborted) continue;
-          dialog.updateRow(item.id, 'failed', '取全文失败');
+          dialog.updateRow(item.id, 'failed', '未知原因');
           recordFailure(item, 'ensure_error');
         }
       }
-      // 收尾：继续等未完成的外部条目（只能由 PDF 导入或你点取消结束）
+      // 收尾：等所有外部条目结束（PDF 完成 / 取消）。完成由事件或 5 秒兜底轮询触发。
       while (pending.size > 0 && !run.signal.aborted) {
-        await sleep(1500);
-        await pollPending();
-        drainCancels();
-        // 整体「取消」/窗口关闭后不能再干等，立刻结束。
         if (dialog.isCancelled()) { run.abort(); break; }
+        await waitPendingEmpty();
       }
       // 结束后清掉“已合并但还带标签”的残留（附件已有父条目即视为已合并）。
       try { await clearMergedStagingTags(z); } catch { }
@@ -558,6 +639,15 @@ export function bindNativeFulltextMenu(
     try {
       return await active;
     } finally {
+      stopNotifier();
+      if (fallbackTimer) {
+        clearInterval(fallbackTimer);
+        fallbackTimer = null;
+      }
+      if (eventDebounce) {
+        clearTimeout(eventDebounce);
+        eventDebounce = null;
+      }
       stopFiler();
       externalQueue.stop();
       active = undefined;
