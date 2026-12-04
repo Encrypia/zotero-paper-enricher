@@ -1017,21 +1017,26 @@ if(readJsonPref<boolean>(prefs,'fulltext.cstcloud.blockedSeededV1',false)!==true
       });
 
   const ui = createUiBridge({
-    // 插件自带的「查找全文（增强）」：只处理选中的期刊条目，原生「查找全文」不受影响。
-    fulltextAction: (win) => {
-      const selected = (win as unknown as {
-        ZoteroPane?: { getSelectedItems?(): RuntimeItem[] };
-      }).ZoteroPane?.getSelectedItems?.() ?? [];
-      const items = selected.filter((item) => !item.deleted && item.itemType === 'journalArticle');
-      if (!items.length) return;
-      void runFulltextMenuFlow(
-        zotero,
-        institutionAccess,
-        createJobContext,
-        prefs,
-        items,
-        (doi, signal) => doiResolution.check(doi, signal),
-      ).catch((error: unknown) => {
+    // 插件自带的「查找全文」：条目 / 收藏夹 / 文库范围，原生「查找全文」不受影响。
+    fulltextAction: (refs, _scope) => {
+      void (async () => {
+        const items: RuntimeItem[] = [];
+        for (const ref of refs) {
+          const loaded = await zotero.Items?.getByLibraryAndKeyAsync?.(ref.libraryId, ref.itemKey);
+          const item = Array.isArray(loaded) ? loaded[0] : loaded;
+          if (!item || item.deleted || item.itemType !== 'journalArticle') continue;
+          items.push(item);
+        }
+        if (!items.length) return;
+        await runFulltextMenuFlow(
+          zotero,
+          institutionAccess,
+          createJobContext,
+          prefs,
+          items,
+          (doi, signal) => doiResolution.check(doi, signal),
+        );
+      })().catch((error: unknown) => {
         zotero.logError?.(error);
       });
     },

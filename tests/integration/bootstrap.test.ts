@@ -411,3 +411,38 @@ test('check：菜单描述符与窗口描述符一一对应', async (t) => {  co
 
 // 让 FakeWindow 类型在本文件可见（仅类型用途）。
 export type { FakeWindow };
+
+test('查找全文入口：条目菜单 + 收藏夹/文库菜单各一处，名称就是「查找全文」', async (t) => {
+  const { zotero, first } = await boot();
+  t.after(async () => {
+    await shutdown();
+  });
+  const itemPopup = first.popupChildren('zotero-itemmenu');
+  const collectionPopup = first.popupChildren('zotero-collectionmenu');
+  const itemEntry = menuItem(itemPopup, 'pe-fulltext-menu-item');
+  assert.equal(itemEntry.getAttribute('label'), '查找全文');
+  const collectionEntry = menuItem(collectionPopup, 'pe-fulltext-menu-collection');
+  assert.equal(collectionEntry.getAttribute('label'), '查找全文');
+  assert.ok(itemEntry.getAttribute('image')?.includes('pe-16.png'), '带插件图标，和原生菜单区分');
+
+  // 没选中期刊条目时，条目菜单入口隐藏。
+  first.document.getElementById('zotero-itemmenu')?.dispatch?.('popupshowing');
+  assert.equal(itemEntry.getAttribute('hidden'), 'true');
+  // 选中期刊条目后显示。
+  const itemsApi = zotero.Items as unknown as {
+    getAll(libraryID: number, onlyTopLevel?: boolean, includeDeleted?: boolean, includeChildren?: boolean): Promise<number[]>;
+    getAsync(id: number): Promise<unknown>;
+  };
+  const ids = await itemsApi.getAll(1, true, false, true);
+  const all: Array<{ itemType?: string; isRegularItem?(): boolean }> = [];
+  for (const id of ids) {
+    const loaded = await itemsApi.getAsync(id);
+    const item = Array.isArray(loaded) ? loaded[0] : loaded;
+    if (item) all.push(item as { itemType?: string; isRegularItem?(): boolean });
+  }
+  const journal = all.find((item) => item.itemType === 'journalArticle');
+  assert.ok(journal, 'fixture 里应有期刊条目');
+  first.setSelection([journal] as never);
+  first.document.getElementById('zotero-itemmenu')?.dispatch?.('popupshowing');
+  assert.equal(itemEntry.getAttribute('hidden'), null);
+});

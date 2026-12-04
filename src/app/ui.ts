@@ -62,8 +62,8 @@ export interface UiBridgeOptions {
   cnSearchProxy?: (url: string) => string;
   /** 已核实的正文 PDF（多条 PDF 时页数按它统计）；未接线时退回最佳附件。 */
   preferredPdf?: (item: ItemRef) => Promise<AttachmentRef | null>;
-  /** 插件自带的「查找全文（增强）」：只处理选中的期刊条目，和 Zotero 原生查找全文分开。 */
-  fulltextAction?: (window: RuntimeMainWindow) => void;
+  /** 插件自带的「查找全文」：处理条目 / 收藏夹 / 文库范围内的期刊条目，和原生查找全文分开。 */
+  fulltextAction?: (items: ItemRef[], scope: { context: 'item' | 'collection' | 'library' }) => void;
 }
 
 interface WindowBinding {
@@ -520,40 +520,92 @@ export function createUiBridge(options: UiBridgeOptions) {
     const doc = win.document;
     registerForMenu(doc, ITEM_MENU_ID, 'item', menuItemsFor('item'), win, binding);
     registerForMenu(doc, COLLECTION_MENU_ID, 'collection', menuItemsFor('collection'), win, binding);
-    // 插件自己的「查找全文（增强）」：带插件图标，和 Zotero 原生「查找全文」并存。
+    // 插件自己的「查找全文」：条目菜单 + 收藏夹/文库右键菜单各一处，带插件图标。
     if (options.fulltextAction) {
-      const popup = doc.getElementById(ITEM_MENU_ID);
-      if (popup) {
-        const id = 'pe-fulltext-menu-item';
+      /** 条目列表里选中的期刊条目（收藏夹/文库右键不依赖它）。 */
+      const selectedJournalRefs = (win: RuntimeMainWindow): ItemRef[] => {
+        const selected = win.ZoteroPane?.getSelectedItems?.() ?? [];
+        return selected
+          .filter((item) => item && !item.deleted && item.itemType === 'journalArticle' && item.isRegularItem())
+          .map((item) => ({ libraryId: item.libraryID, itemKey: item.key }));
+      };
+
+      const registerEntry = (
+        popupId: string,
+        id: string,
+        resolve: (win: RuntimeMainWindow) => Promise<ItemRef[]>,
+        scope: 'item' | 'collection' | 'library',
+      ): { element: RuntimeXulElement; updateVisibility: () => void } | null => {
+        const popup = doc.getElementById(popupId);
+        if (!popup) return null;
         removeStaleNode(doc, id);
-        const menuitem = createMenuitem(doc, id, '查找全文（增强）', 'pe-fulltext');
+        const menuitem = createMenuitem(doc, id, '查找全文', 'pe-fulltext');
         const handler = (): void => {
-          try {
-            options.fulltextAction?.(win);
-          } catch (error) {
-            options.logger.error('查找全文（增强）失败', { error: error instanceof Error ? error.message : String(error) });
-            options.zotero.logError?.(error);
-          }
+          void (async () => {
+            try {
+              const items = await resolve(win);
+              if (!items.length) return;
+              options.fulltextAction?.(items, { context: scope });
+            } catch (error) {
+              options.logger.error('查找全文失败', { error: error instanceof Error ? error.message : String(error) });
+              options.zotero.logError?.(error);
+            }
+          })();
         };
         menuitem.addEventListener?.('command', handler);
         popup.appendChild(menuitem);
         binding.nodes.push(menuitem);
         binding.listeners.push({ element: menuitem, type: 'command', handler });
-
-        // 只在选中的是期刊条目时出现（其余条目交给 Zotero 原生查找全文）。
-        const updateVisibility = (): void => {
-          const selected = win.ZoteroPane?.getSelectedItems?.() ?? [];
-          const hasJournal = selected.some((item) =>
-            !item.deleted && item.itemType === 'journalArticle' && item.isRegularItem(),
-          );
-          if (hasJournal) menuitem.removeAttribute('hidden');
-          else menuitem.setAttribute('hidden', 'true');
+        return {
+          element: menuitem,
+          updateVisibility: (): void => {
+            const selected = win.ZoteroPane?.getSelectedItems?.() ?? [];
+            const hasJournal = selected.some(
+              (item) => item && !item.deleted && item.itemType === 'journalArticle' && item.isRegularItem(),
+            );
+            if (hasJournal) menuitem.removeAttribute('hidden');
+            else menuitem.setAttribute('hidden', 'true');
+          },
         };
-        popup.addEventListener?.('popupshowing', updateVisibility);
-        binding.listeners.push({ element: popup, type: 'popupshowing', handler: updateVisibility });
+      };
+
+      // 条目菜单：只处理选中的期刊条目。
+      const itemEntry = registerEntry(
+        ITEM_MENU_ID,
+        'pe-fulltext-menu-item',
+        async (win) => selectedJournalRefs(win),
+        'item',
+      );
+      if (itemEntry) {
+        const popup = doc.getElementById(ITEM_MENU_ID);
+        const updateVisibility = (): void => itemEntry.updateVisibility();
+        popup?.addEventListener?.('popupshowing', updateVisibility);
+        if (popup) binding.listeners.push({ element: popup, type: 'popupshowing', handler: updateVisibility });
         updateVisibility();
       }
+
+      // 收藏夹 / 文库右键菜单：收藏夹 → 该收藏夹条目；文库根节点 → 整个文库的条目。
+      const collectionEntry = registerEntry(
+        COLLECTION_MENU_ID,
+        'pe-fulltext-menu-collection',
+        async (win) => {
+          const collection = selectedCollection(win);
+          if (collection) {
+            const ctx = options.createContext(`paper-enricher-fulltext-collection-${Date.now()}`);
+            return collectionItems(collection, includesSubcollectionItems(), ctx);
+          }
+          const libraryID = selectedLibraryId(win);
+          if (libraryID === null) return [];
+          return libraryItems(libraryID);
+        },
+        'collection',
+      );
+      if (collectionEntry) {
+        // 收藏夹菜单只在左栏右键时出现，始终显示。
+        collectionEntry.element.removeAttribute('hidden');
+      }
     }
+
     for (const contribution of toolsContributions) {
       const popup = doc.getElementById(TOOLS_MENU_ID);
       if (!popup) continue;
