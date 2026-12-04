@@ -250,7 +250,8 @@ export function createRecommendationsService(
     degradations: string[],
   ): Promise<WorkIdentity[]> {
     const identities: WorkIdentity[] = [];
-    for (const ref of refs.slice(0, settings.maxSeedItems)) {
+    // 用户的选择范围全部参与扫描（不再按 maxSeedItems 截断）。
+    for (const ref of refs) {
       if (ctx.signal.aborted) break;
       const result = await callService(
         'storage',

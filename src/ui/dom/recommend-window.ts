@@ -88,16 +88,24 @@ export function mountRecommendWindow(options: RecommendWindowOptions): () => voi
     const state = controller.state;
     // 进度条：进度条本身 + 一行说明（阶段文案 + x/总数）。
     if (progressWrap && progressText) {
+      progressWrap.removeAttribute('hidden');
       const running = state.phase === 'running';
-      if (running) progressWrap.removeAttribute('hidden');
-      else progressWrap.setAttribute('hidden', 'true');
-      const total = Math.max(0, Math.trunc(state.progress.total ?? 0));
-      const completed = Math.min(total, Math.max(0, Math.trunc(state.progress.completed ?? 0)));
-      const label = state.progress.phaseLabel ?? '正在推荐';
-      progressText.textContent = total > 0 ? `${label}（${completed}/${total}）` : `${label}…`;
-      if (progressBar) {
-        progressBar.setAttribute('max', String(Math.max(1, total)));
-        progressBar.setAttribute('value', String(completed));
+      if (running) {
+        const total = Math.max(0, Math.trunc(state.progress.total ?? 0));
+        const completed = Math.min(total, Math.max(0, Math.trunc(state.progress.completed ?? 0)));
+        const label = state.progress.phaseLabel ?? '正在推荐';
+        progressText.textContent = total > 0 ? `${label}（${completed}/${total}）` : `${label}…`;
+        if (progressBar) {
+          progressBar.setAttribute('max', String(Math.max(1, total)));
+          progressBar.setAttribute('value', String(completed));
+        }
+      } else {
+        // 未开始 / 已结束：显示「等待开始」，等下一次点「推荐文献」。
+        progressText.textContent = state.phase === 'ready' ? '等待开始（可再点「推荐文献」取下一批）' : '等待开始';
+        if (progressBar) {
+          progressBar.setAttribute('max', '1');
+          progressBar.setAttribute('value', '0');
+        }
       }
     }
     if (state.phase === 'running') {

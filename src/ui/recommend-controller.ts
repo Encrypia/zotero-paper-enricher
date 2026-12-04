@@ -118,6 +118,8 @@ export interface RecommendWindowState {
   importedKeys: string[];
   /** 有效/选中条目数（信息不全的种子被忽略，仅用于网络左上角提示）。 */
   seedStats: { valid: number; total: number };
+  /** 六边形网络实际显示的种子（按被引/引用数挑选，最多 61 篇）。 */
+  networkSeeds: SeedView[];
   progress: JobProgress;
 }
 
@@ -263,6 +265,24 @@ function seedIsComplete(seed: SeedView): boolean {
   return Boolean(work.doi || work.arxivId || work.pmid || work.openAlexId || work.semanticScholarId);
 }
 
+/** 六边形网络里显示的种子数（正好 4 圈蜂窝：1+6+12+18+24=61）。 */
+export const RECOMMEND_NETWORK_SEED_LIMIT = 61;
+
+/** 按「被引数 → 引用数 → 年份」挑出最重要的若干篇种子用于网络显示。 */
+export function pickNetworkSeeds(seeds: readonly SeedView[], limit = RECOMMEND_NETWORK_SEED_LIMIT): SeedView[] {
+  return [...seeds]
+    .sort((left, right) => {
+      const citations = (right.citationsCount ?? -1) - (left.citationsCount ?? -1);
+      if (citations !== 0) return citations;
+      const references = (right.referencesCount ?? -1) - (left.referencesCount ?? -1);
+      if (references !== 0) return references;
+      const year = (right.identity?.year ?? -1) - (left.identity?.year ?? -1);
+      if (year !== 0) return year;
+      return left.label.localeCompare(right.label);
+    })
+    .slice(0, Math.max(1, limit));
+}
+
 export function createRecommendController(options: RecommendControllerOptions): RecommendController {
   const now = options.now ?? (() => new Date().toISOString());
   const listeners = new Set<(state: RecommendWindowState) => void>();
@@ -294,6 +314,7 @@ export function createRecommendController(options: RecommendControllerOptions): 
     messages: [infoMessage('选择文献后点击“发现关联文献”；每次加载一批，按直接关联的已选篇数优先。')],
     importedKeys: [],
     seedStats: { valid: 0, total: 0 },
+    networkSeeds: [],
     progress: createJobProgress(0),
   };
 
@@ -408,6 +429,7 @@ export function createRecommendController(options: RecommendControllerOptions): 
         visibleCount: 0,
         seeds: nextSeeds,
         seedStats: { valid: validSeedCount, total: nextSeeds.length },
+        networkSeeds: pickNetworkSeeds(nextSeeds),
         candidates: [],
         hasMore: false,
       };
@@ -437,8 +459,7 @@ export function createRecommendController(options: RecommendControllerOptions): 
         notify();
         return state;
       }
-      const validSeeds = state.seeds.filter(seedIsComplete);
-      if (!state.collection && !validSeeds.length) {
+      if (!state.collection && !state.seeds.length) {
         starting = false;
         push(warningMessage('选中的文献信息不全，已忽略；建议先「条目信息补全」再使用引文网络。'));
         notify();
@@ -448,7 +469,7 @@ export function createRecommendController(options: RecommendControllerOptions): 
       const request = buildRecommendationRequest({
         collection: state.collection,
         includeSubcollections: state.includeSubcollections,
-        seeds: validSeeds.map((seed) => seed.item),
+        seeds: state.seeds.map((seed) => seed.item),
         ...(options.pageSource ? { maxCandidates: batchSize } : {}),
       });
       jobCounter += 1;

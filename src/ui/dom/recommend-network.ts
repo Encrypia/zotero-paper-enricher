@@ -1,6 +1,6 @@
 import type { DomDocument, DomElement } from './dom-types.js';
 import { createElement } from './shared.js';
-import { buildRecommendationNetwork, heatScore, layoutRecommendationNetwork, relevanceScore, NETWORK_CAPACITY, NETWORK_LABEL_OFFSET, type NetworkNode } from '../recommend-network.js';
+import { buildRecommendationNetwork, heatScore, layoutRecommendationNetwork, relevanceScore, NETWORK_LABEL_OFFSET, type NetworkNode } from '../recommend-network.js';
 import type { RecommendController } from '../recommend-controller.js';
 
 const SVG='http://www.w3.org/2000/svg';
@@ -50,8 +50,9 @@ export function createNetworkView(
     if(!host||!detail)return;
     // 默认选中第一篇推荐文献：这样一打开就能在详情里看到「加入文献库」。
     if(!activeId&&controller.state.candidates.length){const first=controller.state.candidates[0];if(first){activeId=`candidate:${first.key}`;options.onSelect?.(activeId);}}
-    // 图上画已选文献 + 当前批次的全部候选（候选排在原始文献右上角、与蜂窝网格对齐）。
-    const graph=buildRecommendationNetwork(controller.state,{contextItems:options.networkItems,maxNodes:NETWORK_CAPACITY});
+    // 六边形里只画最重要的 61 篇种子（4 圈蜂窝正好 61 格）；其余库内条目不再补位。
+    const displaySeeds = controller.state.networkSeeds?.length ? controller.state.networkSeeds : controller.state.seeds;
+    const graph=buildRecommendationNetwork({...controller.state, seeds: displaySeeds}, {contextItems: options.networkItems, maxNodes: 61});
     if(!graph.nodes.some(n=>n.id===activeId))activeId=graph.nodes.find(n=>!n.selected)?.id??graph.nodes.find(n=>n.selected)?.id??graph.nodes[0]?.id??null;
     const active=graph.nodes.find(n=>n.id===activeId);
     const sized=host as DomElement & {clientWidth?:number; clientHeight?:number};

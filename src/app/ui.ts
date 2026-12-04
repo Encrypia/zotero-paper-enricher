@@ -252,12 +252,8 @@ export function createUiBridge(options: UiBridgeOptions) {
       return;
     }
 
-    // 引文网络只需要一小批种子：整库/大收藏夹打开时限制条目数，
-    // 否则会为上千篇逐个读身份、摘要与引文图，Zotero 主线程会长时间无响应。
-    const RECOMMEND_SEED_LIMIT = 40;
-    const materialPool = contribution.window === 'recommend' && items.length > RECOMMEND_SEED_LIMIT
-      ? items.slice(0, RECOMMEND_SEED_LIMIT)
-      : items;
+    // 引文网络按用户选择的范围扫描全部条目；显示时再从中挑最重要的 61 篇。
+    const materialPool = items;
     const materials = await collectLocalMaterials(materialPool, ctx, {
       services: options.services,
       pdfText: options.pdfText,

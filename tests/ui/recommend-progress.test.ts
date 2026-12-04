@@ -4,8 +4,9 @@ import { FakeDocument } from './helpers/fake-dom.js';
 import { createMockServices, fixtureIdentity, fixtureItemRef, fixtureProvenance } from '../../src/contracts/mocks/index.js';
 import { succeeded } from '../../src/contracts/results.js';
 import { createMemoryPreferenceStore } from '../../src/ui/settings-state.js';
-import { createRecommendController } from '../../src/ui/recommend-controller.js';
+import { createRecommendController, pickNetworkSeeds } from '../../src/ui/recommend-controller.js';
 import { mountRecommendWindow } from '../../src/ui/dom/recommend-window.js';
+import { createWorkIdentity } from '../../src/contracts/identity.js';
 import type { JobContext } from '../../src/contracts/jobs.js';
 
 function mountDoc(): FakeDocument {
@@ -35,6 +36,7 @@ test('进度条在推荐按钮下方：一行进度条 + 阶段说明（x/总数
     ],
   });
   const dispose = mountRecommendWindow({ controller, doc: doc.asDomDocument() });
+  assert.equal(doc.getElementById('recommend-progress-text')!.textContent, '等待开始', '未点击时显示等待开始');
 
   const running = controller.run();
   await new Promise((resolve) => setImmediate(resolve));
@@ -49,8 +51,8 @@ test('进度条在推荐按钮下方：一行进度条 + 阶段说明（x/总数
 
   gateRef.release?.();
   await running;
-  assert.equal(text.textContent, '扫描选中文献引用关系（1/2）', '结束后保留最后一次说明');
-  assert.equal(wrap.getAttribute('hidden'), 'true', '结束后隐藏进度条');
+  assert.equal(text.textContent, '等待开始（可再点「推荐文献」取下一批）');
+  assert.equal(wrap.getAttribute('hidden'), null, '结束后进度条仍可见，等待下一次开始');
   dispose();
   controller.dispose();
 });
@@ -76,4 +78,22 @@ test('网络左上角显示「有效条目/选中条目」，信息不全时提�
   assert.match(badge!.getAttribute('title') ?? '', /条目信息补全/);
   dispose();
   controller.dispose();
+});
+
+
+test('网络只显示最重要的 61 篇种子：按被引数 → 引用数 → 年份挑选', () => {
+  const seeds = Array.from({ length: 70 }, (_, index) => ({
+    item: fixtureItemRef({ itemKey: `S${index}` }),
+    identity: createWorkIdentity({ item: fixtureItemRef({ itemKey: `S${index}` }), doi: `10.1/s${index}`, title: `S${index}`, year: 2000 + index }),
+    label: `S${index}`,
+    coverage: 'none' as const,
+    hasKeywords: false,
+    note: null,
+    citationsCount: index,
+    referencesCount: index,
+  }));
+  const picked = pickNetworkSeeds(seeds as never);
+  assert.equal(picked.length, 61);
+  assert.equal(picked[0]!.label, 'S69', '被引数最高排第一');
+  assert.equal(picked.at(-1)!.label, 'S9', '取前 61 篇（被引数 9）');
 });
