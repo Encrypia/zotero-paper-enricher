@@ -217,16 +217,9 @@ export function bindNativeFulltextMenu(
     const prefApi = z as unknown as { Prefs?: { get(key: string, def?: unknown): unknown; set?(key: string, value: unknown): void } };
     let downloadSettings = { enabled: true, dir: '' };
     try {
-      const raw = prefApi.Prefs?.get('extensions.zotero.paper-enricher.fulltext.institution', '');
-      const config = typeof raw === 'string' && raw ? JSON.parse(raw) : null;
-      if (config?.download) downloadSettings = { enabled: config.download.enabled !== false, dir: String(config.download.dir ?? '') };
+      const raw = prefApi.Prefs?.get('extensions.zotero.paper-enricher.fulltext.downloadSettings', '');
+      if (typeof raw === 'string' && raw) downloadSettings = { ...downloadSettings, ...JSON.parse(raw) };
     } catch { }
-    if (!downloadSettings.dir) {
-      try {
-        const raw = prefApi.Prefs?.get('extensions.zotero.paper-enricher.fulltext.downloadSettings', '');
-        if (typeof raw === 'string' && raw) downloadSettings = { ...downloadSettings, ...JSON.parse(raw) };
-      } catch { }
-    }
     const downloadEnabled = downloadSettings.enabled !== false;
     let downloadDir = String(downloadSettings.dir ?? '');
     if (downloadEnabled && !downloadDir) {

@@ -1,11 +1,11 @@
 import type {InstitutionAccess,InstitutionConfig} from '../../ui/institution-access.js';
 import type {RuntimeItem,RuntimeZotero} from '../runtime.js';
-import {findNativePdf,pickLocalPdf} from './cst-native.js';
+import {pickLocalPdf} from './cst-native.js';
+import {automaticPdfDisabled} from './cst-policy.js';
 import {primaryLocalPdf,hasPdfAttachmentRecord} from './primary-pdf.js';
 import {readJsonPref,writeJsonPref,type PrefAccess} from './prefs.js';
 import {normalizeDoi} from '../../modules/storage/index.js';
 import type {ConnectorHandoff} from './connector-handoff.js';
-import {automaticPdfDisabled,AUTOMATIC_PDF_DISABLED_MESSAGE} from './cst-policy.js';
 import {isSupportedItemType} from '../item-route.js';
 
 export const INSTITUTION_KEY='fulltext.institution';
@@ -41,7 +41,7 @@ export function institutionDoiUrl(config:InstitutionConfig,doi:string):string {
 export function createInstitutionAccess(prefs:PrefAccess,zotero:RuntimeZotero,cst?:InstitutionAccess['cst'],connector?:ConnectorHandoff){
  let busy=false,stopped=false;
  let pending:Promise<unknown>=Promise.resolve();
- const ensureFulltext:NonNullable<InstitutionAccess['ensureFulltext']>=(ref,ctx,position)=>{
+ const ensureFulltext:NonNullable<InstitutionAccess['ensureFulltext']>=(ref,ctx,_position)=>{
   const task=pending.then(async()=>{
    if(ctx.signal.aborted)throw Error('已停止');
    const item=await zotero.Items?.getByLibraryAndKeyAsync(ref.libraryId,ref.itemKey);
@@ -52,11 +52,11 @@ export function createInstitutionAccess(prefs:PrefAccess,zotero:RuntimeZotero,cs
    if(await primaryLocalPdf(zotero,item))return{ok:true,added:false,message:'已有本地 PDF'};
    // 附件记录里有 PDF、本地文件没同步下来：当作已有 PDF，不取回也不重复下载。
    if(await hasPdfAttachmentRecord(zotero,item))return{ok:true,added:false,message:'已有 PDF 附件（本地文件尚未同步，按已有处理，不再下载）'};
-   if(automaticPdfDisabled(item.getField('DOI')))return{ok:false,added:false,message:AUTOMATIC_PDF_DISABLED_MESSAGE};
-   try{if(await findNativePdf(zotero,item,ctx.signal))return{ok:true,added:true,message:'已通过 Zotero 全文来源保存 PDF'}}catch(error){if(ctx.signal.aborted)throw error}
+   // 机构认证/内置浏览器已取消：查找全文只把 DOI 交给外部浏览器，由用户下载。
+   const doi=normalizeDoi(item.getField('DOI'));
+   if(!doi)return{ok:false,added:false,message:'无 DOI'};
    if(ctx.signal.aborted)throw Error('已停止');
-   if(read().provider==='cstcloud'&&cst)return cst.ensureFulltext(ref,ctx.signal,position,ctx.jobId);
-   return{ok:false,added:false,message:'Zotero 全文来源未找到可下载 PDF'};
+   return{ok:false,added:false,message:'外部浏览器',pending:true,externalUrl:`https://doi.org/${doi}`};
   });
   pending=task.catch(()=>{});return task;
  };
@@ -118,6 +118,10 @@ const items=selected.filter(i=>i.itemType==='journalArticle'&&!i.deleted);if(!it
   }}finally{busy=false;record('find_selected',{provider:config.provider,total:items.length,saved,existing,failed,stopped});}
   return `${stopped?'已停止；':''}已添加 ${saved} 篇，已有全文 ${existing} 篇，未获取 ${failed} 篇${failed?'；请通过出版社完成机构登录并确认订购权限后重试':''}`;
  },
+ downloadState(){return cst?.downloadState?.()??{enabled:true,dir:''}},
+ setDownloadEnabled(value){cst?.setDownloadEnabled?.(value)},
+ setDownloadDir(dir){cst?.setDownloadDir?.(dir)},
+ refreshDownloadDir(){return Promise.resolve(cst?.refreshDownloadDir?.()??{dir:''})},
  externalConcurrency(){return normalizeExternalConcurrency(readJsonPref<unknown>(prefs,EXTERNAL_CONCURRENCY_KEY,DEFAULT_EXTERNAL_CONCURRENCY))},
  setExternalConcurrency(value){writeJsonPref(prefs,EXTERNAL_CONCURRENCY_KEY,normalizeExternalConcurrency(value))},
  stop(){stopped=true;cst?.stop();},

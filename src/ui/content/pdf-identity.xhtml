@@ -1,9 +1,9 @@
 <?xml version="1.0"?>
 <html xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN"><head><meta charset="utf-8"/><title>PDF 标题确认</title>
 <style>:root{color-scheme:light dark}body{font:message-box;color:CanvasText;background:Canvas;margin:12px 14px;line-height:1.25}h2{font-size:1em;font-weight:400;margin:0 0 10px}p{overflow-wrap:anywhere;margin:5px 0}.actions{display:flex;gap:8px;margin-top:12px}textarea{display:block;box-sizing:border-box;width:100%;min-height:64px;resize:vertical;font:inherit;line-height:1.3;margin-top:4px}button{font:inherit;padding:3px 10px}#status{color:GrayText}#status:empty{display:none}</style>
-<script src="chrome://paper-enricher/content/pdf-identity-window.js" defer="defer"></script></head><body>
+</head><body>
 <h2>文献条目标题与PDF附件标题不一致</h2>
 <p>文献条目标题：<span id="item-title"></span></p>
 <p>PDF解析标题：<textarea id="pdf-title" rows="3" aria-label="PDF解析标题"></textarea></p>
 <div class="actions"><button id="open-pdf" type="button">打开PDF</button><button id="split" type="button">标题不符</button><button id="match" type="button">标题符合</button><button id="broken" type="button" title="把这份 PDF 移到回收站，下次补全重新获取全文">PDF损坏</button><button id="unknown" type="button">保持现状</button></div>
-<p id="status"></p></body></html>
+<p id="status"></p><script src="chrome://paper-enricher/content/pdf-identity-window.js" defer="defer"></script></body></html>
