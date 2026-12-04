@@ -35,7 +35,7 @@ button:disabled{opacity:.5;cursor:default}
 <div class="bar">
 <span class="state" id="state">正在处理</span>
 <div class="progress"><div id="bar"></div></div>
-<label class="skip" title="勾选后跳过之前手动取消过的文献（黑名单）；不勾选则照旧完整扫描"><input id="skip-failed" type="checkbox"/>跳过失败项目</label>
+<label class="skip" title="勾选后跳过此前手动取消、DOI 解析失败或取全文失败的文献；不勾选则全部重新扫描"><input id="skip-failed" type="checkbox"/>跳过此前失败项目</label>
 <button id="cancel-all" type="button">取消</button>
 </div>
 <div class="note" id="note" hidden="hidden"></div>

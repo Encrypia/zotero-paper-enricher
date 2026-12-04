@@ -2,10 +2,14 @@ import type { ItemRef } from '../../contracts/identity.js';
 import { readJsonPref, writeJsonPref, type PrefAccess } from './prefs.js';
 
 /**
- * 「查找全文」的手动取消黑名单。
+ * 「查找全文」的失败黑名单。
  *
- * 用户在进度窗口里点某一行的「取消」时，这条文献记进黑名单；下次「查找全文」时，
- * 只有勾选了「跳过失败项目」才会跳过黑名单里的文献，不勾选就照旧完整扫描一遍。
+ * 记两类条目：
+ *  - 用户在进度窗口里点某一行的「取消」（reason = `cancel`）；
+ *  - 解析/取全文直接失败的条目（reason = `no_doi`、`doi_not_found`、`ensure_failed` 等）。
+ *
+ * 下次「查找全文」勾选「跳过此前失败项目」才会跳过黑名单里的文献；不勾选就照旧完整扫描。
+ * 条目后来成功拿到全文会自动移出黑名单。
  *
  * 存在 prefs（JSON），不写 Zotero 数据库；最多保留最近 `MAX_ENTRIES` 条。
  */
@@ -19,15 +23,17 @@ const MAX_ENTRIES = 1000;
 interface StoredEntry {
   k: string;
   at: string;
+  /** 失败原因：`cancel`（手动取消）或 `no_doi` / `doi_not_found` / `ensure_failed` 等。 */
+  r: string;
 }
 
 export interface FulltextBlacklist {
   has(ref: ItemRef): boolean;
-  add(ref: ItemRef): void;
+  add(ref: ItemRef, reason?: string): void;
   remove(ref: ItemRef): void;
   clear(): void;
   size(): number;
-  list(): Array<{ libraryId: number; itemKey: string; at: string }>;
+  list(): Array<{ libraryId: number; itemKey: string; at: string; reason: string }>;
 }
 
 function refKey(ref: ItemRef): string {
@@ -43,7 +49,12 @@ function readEntries(prefs: PrefAccess): StoredEntry[] {
     const key = (row as { k?: unknown }).k;
     if (typeof key !== 'string' || !key.trim()) continue;
     const at = (row as { at?: unknown }).at;
-    entries.push({ k: key, at: typeof at === 'string' ? at : '' });
+    const reason = (row as { r?: unknown }).r;
+    entries.push({
+      k: key,
+      at: typeof at === 'string' ? at : '',
+      r: typeof reason === 'string' && reason ? reason : 'cancel',
+    });
   }
   return entries;
 }
@@ -74,11 +85,11 @@ export function createFulltextBlacklist(
       const key = refKey(ref);
       return readEntries(prefs).some((entry) => entry.k === key);
     },
-    add(ref) {
+    add(ref, reason = 'cancel') {
       const key = refKey(ref);
       if (!key.trim() || key.endsWith('/')) return;
       const entries = readEntries(prefs).filter((entry) => entry.k !== key);
-      entries.push({ k: key, at: now() });
+      entries.push({ k: key, at: now(), r: reason || 'cancel' });
       writeEntries(prefs, entries);
     },
     remove(ref) {
@@ -99,7 +110,7 @@ export function createFulltextBlacklist(
         const libraryId = Number(entry.k.slice(0, slash));
         const itemKey = entry.k.slice(slash + 1);
         if (!Number.isInteger(libraryId) || !itemKey) return [];
-        return [{ libraryId, itemKey, at: entry.at }];
+        return [{ libraryId, itemKey, at: entry.at, reason: entry.r }];
       });
     },
   };

@@ -1230,7 +1230,7 @@ if(readJsonPref<boolean>(prefs,'fulltext.cstcloud.blockedSeededV1',false)!==true
       await registry.startAll({ services: container, logger });
       const tModules = clock();
       itemColumns.register();
-      if(!options.inMemory)unbindNativeFulltextMenu=bindNativeFulltextMenu(zotero,institutionAccess,createJobContext,prefs);
+      if(!options.inMemory)unbindNativeFulltextMenu=bindNativeFulltextMenu(zotero,institutionAccess,createJobContext,prefs,(doi,signal)=>doiResolution.check(doi,signal));
       // 不再接管 Connector：钩子会让浏览器端保存 PDF 报错。
  if(false&&!options.inMemory)connectorHandoff.bind();
       // 条目被彻底删除（含"合并重复条目"）后，清理它留下的无归属记录。

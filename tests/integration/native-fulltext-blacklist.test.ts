@@ -7,6 +7,7 @@ import type { JobContext } from '../../src/contracts/jobs.js';
 import type { RuntimeItem, RuntimeZotero } from '../../src/app/runtime.js';
 import type { InstitutionAccess } from '../../src/ui/institution-access.js';
 import type { ProgressArgs } from '../../src/app/windows/progress.js';
+import type { DoiResolution } from '../../src/app/adapters/doi-resolution.js';
 
 function journalItem(id: number, key: string): RuntimeItem {
   return {
@@ -32,6 +33,7 @@ interface Harness {
   zotero: RuntimeZotero;
   access: InstitutionAccess;
   prefs: ReturnType<typeof createMemoryPrefAccess>;
+  checkDoi?: (doi: string, signal?: AbortSignal) => Promise<DoiResolution>;
   progress(): ProgressArgs | null;
   ensureCalls(): number;
   opened(): string[];
@@ -39,7 +41,13 @@ interface Harness {
   addPdf(itemKey: string): void;
 }
 
-function harness(mode: 'ok' | 'external', options: { concurrency?: number } = {}): Harness {
+function harness(
+  mode: 'ok' | 'external',
+  options: {
+    concurrency?: number;
+    checkDoi?: (doi: string, signal?: AbortSignal) => Promise<DoiResolution>;
+  } = {},
+): Harness {
   let captured: ProgressArgs | null = null;
   let ensureCalls = 0;
   const opened: string[] = [];
@@ -99,6 +107,7 @@ function harness(mode: 'ok' | 'external', options: { concurrency?: number } = {}
     zotero,
     access,
     prefs: createMemoryPrefAccess(),
+    checkDoi: options.checkDoi,
     progress: () => captured,
     ensureCalls: () => ensureCalls,
     opened: () => opened,
@@ -136,7 +145,7 @@ test('勾选「跳过失败项目」时跳过黑名单里的文献，不调用�
   createFulltextBlacklist(h.prefs).add({ libraryId: 1, itemKey: 'AAAA1111' });
   const item = journalItem(1001, 'AAAA1111');
   const attachments = h.zotero.Attachments as unknown as { addAvailableFiles: (items: RuntimeItem[]) => Promise<unknown> };
-  const unbind = bindNativeFulltextMenu(h.zotero, h.access, jobContext, h.prefs);
+  const unbind = bindNativeFulltextMenu(h.zotero, h.access, jobContext, h.prefs, h.checkDoi);
 
   await attachments.addAvailableFiles([item]);
 
@@ -155,7 +164,7 @@ test('不勾选「跳过失败项目」时照旧完整扫描黑名单条目', as
   createFulltextBlacklist(h.prefs).add({ libraryId: 1, itemKey: 'BBBB2222' });
   const item = journalItem(1002, 'BBBB2222');
   const attachments = h.zotero.Attachments as unknown as { addAvailableFiles: (items: RuntimeItem[]) => Promise<unknown> };
-  const unbind = bindNativeFulltextMenu(h.zotero, h.access, jobContext, h.prefs);
+  const unbind = bindNativeFulltextMenu(h.zotero, h.access, jobContext, h.prefs, h.checkDoi);
 
   await attachments.addAvailableFiles([item]);
 
@@ -168,7 +177,7 @@ test('行内「取消」立即生效：结束该条并写入手动取消黑名�
   const h = harness('external');
   const item = journalItem(1003, 'CCCC3333');
   const attachments = h.zotero.Attachments as unknown as { addAvailableFiles: (items: RuntimeItem[]) => Promise<unknown> };
-  const unbind = bindNativeFulltextMenu(h.zotero, h.access, jobContext, h.prefs);
+  const unbind = bindNativeFulltextMenu(h.zotero, h.access, jobContext, h.prefs, h.checkDoi);
 
   const run = attachments.addAvailableFiles([item]);
   await waitFor(() => (h.progress()?.state.rows[0]?.text ?? '').includes('外部浏览器'));
@@ -187,7 +196,7 @@ test('整体「取消」立即中止任务，但不把条目写进黑名单', as
   const h = harness('external');
   const item = journalItem(1004, 'DDDD4444');
   const attachments = h.zotero.Attachments as unknown as { addAvailableFiles: (items: RuntimeItem[]) => Promise<unknown> };
-  const unbind = bindNativeFulltextMenu(h.zotero, h.access, jobContext, h.prefs);
+  const unbind = bindNativeFulltextMenu(h.zotero, h.access, jobContext, h.prefs, h.checkDoi);
 
   const run = attachments.addAvailableFiles([item]);
   await waitFor(() => (h.progress()?.state.rows[0]?.text ?? '').includes('外部浏览器'));
@@ -200,38 +209,40 @@ test('整体「取消」立即中止任务，但不把条目写进黑名单', as
   unbind();
 });
 
-test('外部浏览器满额后继续分析后续条目，DOI 入队等待，名额空出自动打开下一条', async () => {
+test('网页门禁：打开数到上限就暂停分析，名额释放（PDF 完成/取消）后继续下一条', async () => {
   const h = harness('external', { concurrency: 2 });
   const items = ['AAAA0001', 'BBBB0002', 'CCCC0003', 'DDDD0004'].map((key, index) => journalItem(2000 + index, key));
   const attachments = h.zotero.Attachments as unknown as { addAvailableFiles: (items: RuntimeItem[]) => Promise<unknown> };
-  const unbind = bindNativeFulltextMenu(h.zotero, h.access, jobContext, h.prefs);
+  const unbind = bindNativeFulltextMenu(h.zotero, h.access, jobContext, h.prefs, h.checkDoi);
 
   const run = attachments.addAvailableFiles(items);
-  await waitFor(() => h.opened().length === 2);
-  // 关键：闸门去掉后，4 条都在“开门”之前就分析完了（旧的实现会停在 2 条）。
-  await waitFor(() => h.ensureCalls() === 4);
-  assert.equal(h.opened().length, 2, '只同时打开上限数量的浏览器');
-  const rows = h.progress()?.state.rows ?? [];
-  assert.ok(rows.some((row) => row.text === '排队等待外部浏览器'), '其余条目标记为排队等待');
+  try {
+    await waitFor(() => h.opened().length === 2);
+    // 已打开 2 个页面（=上限），后面的条目应停在门禁上，不会继续打开。
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal(h.opened().length, 2, '只同时打开上限数量的浏览器');
+    assert.equal(h.ensureCalls(), 2, '满额时不再分析后续条目');
 
-  // 取消一个已经打开的条目 → 名额空出 → 队首自动打开。
-  const openedKey = h.opened()[0] ?? '';
-  const openedItem = items.find((item) => `https://example.test/${item.key}` === openedKey);
-  assert.ok(openedItem);
-  h.progress()?.cancelRow?.(openedItem.id);
-  await waitFor(() => h.opened().length === 3, 8000);
-  assert.equal(h.progress()?.state.rows.find((row) => row.id === openedItem.id)?.text, '已取消');
-
-  h.progress()?.cancelAll?.();
-  await run;
-  unbind();
+    // 取消一个已经打开的条目 → 名额空出 → 下一条才会被分析并打开。
+    const openedKey = h.opened()[0] ?? '';
+    const openedItem = items.find((item) => `https://example.test/${item.key}` === openedKey);
+    assert.ok(openedItem);
+    h.progress()?.cancelRow?.(openedItem.id);
+    await waitFor(() => h.ensureCalls() === 3, 8000);
+    await waitFor(() => h.opened().length === 3, 8000);
+    assert.equal(h.progress()?.state.rows.find((row) => row.id === openedItem.id)?.text, '已取消');
+  } finally {
+    h.progress()?.cancelAll?.();
+    await run;
+    unbind();
+  }
 });
 
 test('条目自己出现 PDF 后立刻标完成，不再依赖基线（下载归位/手动合并都能收尾）', async () => {
   const h = harness('external');
   const item = journalItem(3001, 'EEEE0001');
   const attachments = h.zotero.Attachments as unknown as { addAvailableFiles: (items: RuntimeItem[]) => Promise<unknown> };
-  const unbind = bindNativeFulltextMenu(h.zotero, h.access, jobContext, h.prefs);
+  const unbind = bindNativeFulltextMenu(h.zotero, h.access, jobContext, h.prefs, h.checkDoi);
 
   const run = attachments.addAvailableFiles([item]);
   await waitFor(() => (h.progress()?.state.rows[0]?.text ?? '').includes('外部浏览器'));
@@ -241,6 +252,62 @@ test('条目自己出现 PDF 后立刻标完成，不再依赖基线（下载归
   h.addPdf('EEEE0001');
   await waitFor(() => h.progress()?.state.rows[0]?.text === '已完成', 8000);
   assert.equal(h.progress()?.state.rows[0]?.status, 'ok');
+
+  h.progress()?.cancelAll?.();
+  await run;
+  unbind();
+});
+
+test('DOI 解析失败：不开浏览器、记入失败黑名单；下次勾选后直接跳过', async () => {
+  const checkDoi = async (doi: string): Promise<{ status: 'not_found'; doi: string; reason: string; checkedAt: string }> => ({
+    status: 'not_found',
+    doi,
+    reason: 'doi.org 未找到该 DOI（可能写错或未注册）',
+    checkedAt: '2026-12-04T00:00:00.000Z',
+  });
+  const h = harness('external', { checkDoi: checkDoi as never });
+  const item = journalItem(4001, 'FFFF0001');
+  const attachments = h.zotero.Attachments as unknown as { addAvailableFiles: (items: RuntimeItem[]) => Promise<unknown> };
+  let unbind = bindNativeFulltextMenu(h.zotero, h.access, jobContext, h.prefs, h.checkDoi);
+  await attachments.addAvailableFiles([item]);
+  assert.equal(h.ensureCalls(), 0, 'DOI 解析失败不应进入取全文流程');
+  assert.match(h.progress()?.state.rows[0]?.text ?? '', /未找到该 DOI/);
+  const stored = readJsonPref<Array<{ k: string; r: string }>>(h.prefs, BLACKLIST_PREF, []);
+  assert.deepEqual(stored.map((entry) => entry.k), ['1/FFFF0001']);
+  assert.equal(stored[0]?.r, 'doi_not_found', '失败原因写进黑名单');
+  unbind();
+
+  // 下次勾选「跳过此前失败项目」：直接跳过，不再走到 ensure。
+  writeSkipFailed(h.prefs, true);
+  const again = harness('external', { checkDoi: checkDoi as never });
+  again.prefs.values.set(BLACKLIST_PREF, h.prefs.values.get(BLACKLIST_PREF));
+  again.prefs.values.set(SKIP_FAILED_PREF, h.prefs.values.get(SKIP_FAILED_PREF));
+  unbind = bindNativeFulltextMenu(again.zotero, again.access, jobContext, again.prefs, again.checkDoi);
+  const againAttachments = again.zotero.Attachments as unknown as { addAvailableFiles: (items: RuntimeItem[]) => Promise<unknown> };
+  await againAttachments.addAvailableFiles([item]);
+  assert.equal(again.ensureCalls(), 0);
+  assert.equal(again.progress()?.state.rows[0]?.status, 'skipped');
+  assert.equal(again.progress()?.state.rows[0]?.text, '已跳过');
+  unbind();
+});
+
+test('网页门禁：打开数达到上限就暂停分析，PDF 完成（或取消）后才继续下一条', async () => {
+  const h = harness('external', { concurrency: 1 });
+  const items = [journalItem(5001, 'GGGG0001'), journalItem(5002, 'HHHH0002')];
+  const attachments = h.zotero.Attachments as unknown as { addAvailableFiles: (items: RuntimeItem[]) => Promise<unknown> };
+  const unbind = bindNativeFulltextMenu(h.zotero, h.access, jobContext, h.prefs, h.checkDoi);
+
+  const run = attachments.addAvailableFiles(items);
+  await waitFor(() => h.opened().length === 1);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.equal(h.ensureCalls(), 1, '已打开 1 个页面时，下一条要等门禁');
+  assert.equal(h.progress()?.state.rows[1]?.status, 'pending');
+
+  // 取消这一条 → 名额释放 → 下一条才会被分析并打开。
+  const openedItem = items[0]!;
+  h.progress()?.cancelRow?.(openedItem.id);
+  await waitFor(() => h.ensureCalls() === 2, 8000);
+  await waitFor(() => h.opened().length === 2, 8000);
 
   h.progress()?.cancelAll?.();
   await run;

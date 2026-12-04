@@ -9,7 +9,7 @@ import {
 } from '../../src/app/adapters/fulltext-blacklist.js';
 import { createMemoryPrefAccess, writeJsonPref } from '../../src/app/adapters/prefs.js';
 
-test('手动取消黑名单：记录、去重、删除、清空', () => {
+test('失败黑名单：记录、去重、原因、删除、清空', () => {
   const prefs = createMemoryPrefAccess();
   const blacklist = createFulltextBlacklist(prefs, () => '2026-12-03T00:00:00.000Z');
   const ref = { libraryId: 1, itemKey: 'AAAA1111' };
@@ -17,13 +17,14 @@ test('手动取消黑名单：记录、去重、删除、清空', () => {
   blacklist.add(ref);
   assert.equal(blacklist.has(ref), true);
   assert.equal(blacklist.size(), 1);
-  assert.deepEqual(blacklist.list(), [{ libraryId: 1, itemKey: 'AAAA1111', at: '2026-12-03T00:00:00.000Z' }]);
+  assert.deepEqual(blacklist.list(), [{ libraryId: 1, itemKey: 'AAAA1111', at: '2026-12-03T00:00:00.000Z', reason: 'cancel' }]);
 
-  // 同一条重复取消只保留一条（时间更新为最后一次）。
+  // 同一条重复取消只保留一条（时间更新为最后一次，原因覆盖）。
   const later = createFulltextBlacklist(prefs, () => '2026-12-03T01:00:00.000Z');
-  later.add(ref);
+  later.add(ref, 'doi_not_found');
   assert.equal(later.size(), 1);
   assert.equal(later.list()[0]?.at, '2026-12-03T01:00:00.000Z');
+  assert.equal(later.list()[0]?.reason, 'doi_not_found');
 
   const other = { libraryId: 1, itemKey: 'BBBB2222' };
   later.add(other);

@@ -7,6 +7,7 @@ import { ExternalFulltextQueue } from './external-fulltext-queue.js';
 import { listNewPdfs, detectDownloadDir } from './download-dir.js';
 import { adoptDownloadByTextDoi, adoptRecognizedDownload, countPdfAttachments, countWorkPdfs } from './downloaded-pdf-adopt.js';
 import { createFulltextBlacklist, readSkipFailed, writeSkipFailed } from './fulltext-blacklist.js';
+import type { DoiResolution } from './doi-resolution.js';
 import { createMemoryPrefAccess, type PrefAccess } from './prefs.js';
 import { ensureStagingSearch, markStagingItem, clearStagingItem, clearMergedStagingTags } from './staging-search.js';
 
@@ -26,12 +27,14 @@ export function bindNativeFulltextMenu(
   access: InstitutionAccess,
   context: (id: string, signal: AbortSignal) => JobContext,
   preferences?: PrefAccess,
+  checkDoi?: (doi: string, signal?: AbortSignal) => Promise<DoiResolution>,
 ): () => void {
   const attachments = z.Attachments as { addAvailableFiles?(items: RuntimeItem[], options?: unknown): Promise<unknown> } | undefined;
   const original = attachments?.addAvailableFiles;
   if (!attachments || !original || !access.ensureFulltext) return () => {};
   const ensure = access.ensureFulltext;
   const prefAccess: PrefAccess = preferences ?? createMemoryPrefAccess();
+  const doiCheck = checkDoi;
   let controller: AbortController | undefined;
   let active: Promise<unknown> | undefined;
 
@@ -218,6 +221,11 @@ export function bindNativeFulltextMenu(
       }
     };
     const shortName = (file: string): string => String(file).split(/[\\/]/).pop() ?? String(file);
+    /** 可被进程退出的定时等待（Node 测试/异常退出时不会吊住事件循环）。 */
+    const sleep = (ms: number): Promise<void> => new Promise((resolve) => {
+      const timer = setTimeout(resolve, ms) as unknown as { unref?: () => void };
+      timer.unref?.();
+    });
     appendRunLog('run_start', {
       items: journals.length,
       concurrency: externalConcurrency,
@@ -262,6 +270,12 @@ export function bindNativeFulltextMenu(
           completePending(id, '已归位 PDF');
         }
       }
+    };
+
+    /** 写入失败黑名单：下次勾选「跳过此前失败项目」时不再浪费时间。 */
+    const recordFailure = (item: RuntimeItem, reason: string): void => {
+      blacklist.add({ libraryId: item.libraryID, itemKey: item.key }, reason);
+      appendRunLog('failed_item', { id: item.id, itemKey: item.key, reason });
     };
 
     /** 取走所有已登记的取消 id（即时回调之外的轮询兜底）。 */
@@ -397,20 +411,44 @@ export function bindNativeFulltextMenu(
         if (dialog.isCancelled()) { run.abort(); break; }
         // 「跳过失败项目」勾选时才跳过黑名单；不勾选就照旧完整扫描。
         if (dialog.skipFailed() && blacklist.has({ libraryId: item.libraryID, itemKey: item.key })) {
-          dialog.updateRow(item.id, 'skipped', '已跳过（此前手动取消过）');
+          dialog.updateRow(item.id, 'skipped', '已跳过');
+          appendRunLog('skip_blacklist', { id: item.id, itemKey: item.key });
           continue;
         }
-        // 分析不阻塞：外部浏览器占满时继续分析后续条目，外部 URL 全部交给队列排队，
-        // 名额空出（PDF 检测完成/取消）时队列自动打开下一条。
-        if (cancelled.has(item.id)) continue;
+        // 网页门禁：已经打开的外部浏览器达到上限时暂停分析，等某一条“PDF 下载完成/取消”
+        // 释放名额后才继续——打开网页本身不释放名额。
+        while (openedExternal.size >= externalConcurrency && !run.signal.aborted) {
+          if (dialog.isCancelled()) { run.abort(); break; }
+          await sleep(300);
+          await pollPending();
+          drainCancels();
+        }
         if (run.signal.aborted) break;
+        if (cancelled.has(item.id)) continue;
         // 没有 DOI：直接判失败，不打开浏览器、不占外部名额（中文文献需手动检索）。
         const doi = String(item.getField('DOI') ?? '').trim();
         // 中文库自有 DOI（未在 doi.org 注册）无法解析：直接失败，不开浏览器、不占名额。
         const nativeCnDoi = /^10\.(?:3969|16445|11975|11884|7524|11973|12060|16798|13245)\//i.test(doi);
         if (!doi || nativeCnDoi) {
-          dialog.updateRow(item.id, 'failed', '');
+          dialog.updateRow(item.id, 'failed', nativeCnDoi ? '中文库自有 DOI，无法自动解析' : '没有 DOI');
+          recordFailure(item, nativeCnDoi ? 'native_cn_doi' : 'no_doi');
           continue;
+        }
+        // 先确认 DOI 在 doi.org 真的能解析：解析失败的直接记黑名单，不再开浏览器浪费时间。
+        if (doiCheck) {
+          let resolution: DoiResolution | null = null;
+          try {
+            resolution = await doiCheck(doi, ctx.signal);
+          } catch {
+            resolution = null;
+          }
+          if (resolution && (resolution.status === 'invalid' || resolution.status === 'not_found')) {
+            const reason = resolution.status === 'not_found' ? 'doi_not_found' : 'doi_invalid';
+            dialog.updateRow(item.id, 'failed', resolution.reason ?? 'DOI 无法解析');
+            recordFailure(item, reason);
+            appendRunLog('doi_unresolved', { id: item.id, itemKey: item.key, doi, status: resolution.status });
+            continue;
+          }
         }
         const baseline = await countWorkPdfs(z, item);
         dialog.updateRow(item.id, 'pending', '正在处理');
@@ -454,9 +492,11 @@ export function bindNativeFulltextMenu(
                 const entry = pending.get(item.id);
                 if (entry) entry.opened = true;
                 openedExternal.add(item.id);
+                appendRunLog('queue_open', { id: item.id, itemKey: item.key, opened: openedExternal.size });
                 dialog.updateRow(item.id, 'pending', '已在外部浏览器打开');
               } catch {
-                dialog.updateRow(item.id, 'failed', '');
+                dialog.updateRow(item.id, 'failed', '外部浏览器打开失败');
+                recordFailure(item, 'open_failed');
                 pending.delete(item.id);
                 openedExternal.delete(item.id);
                 externalQueue.finish(String(item.id));
@@ -464,8 +504,9 @@ export function bindNativeFulltextMenu(
             });
             return;
           }
-          // 真正失败：不占用外部名额。
-          dialog.updateRow(item.id, 'failed', '');
+          // 真正失败：不占用外部名额，并记进失败黑名单供下次跳过。
+          dialog.updateRow(item.id, 'failed', result.message ?? '');
+          recordFailure(item, 'ensure_failed');
           pending.delete(item.id);
           openedExternal.delete(item.id);
         };
@@ -478,23 +519,30 @@ export function bindNativeFulltextMenu(
           ) as Promise<{ ok?: boolean; pending?: boolean; externalUrl?: string }>;
           const raced = await Promise.race([
             ensureCall,
-            new Promise((resolve) => setTimeout(() => resolve({ __timeout: true }), 15000)),
+            new Promise((resolve) => {
+              const timer = setTimeout(() => resolve({ __timeout: true }), 15000) as unknown as { unref?: () => void };
+              timer.unref?.();
+            }),
           ]);
           if ((raced as { __timeout?: boolean }).__timeout) {
             dialog.updateRow(item.id, 'pending', '正在处理');
             void ensureCall.then(applyResult).catch(() => {
-              if (!run.signal.aborted) dialog.updateRow(item.id, 'failed', '');
+              if (run.signal.aborted) return;
+              dialog.updateRow(item.id, 'failed', '取全文失败');
+              recordFailure(item, 'ensure_error');
             });
           } else {
             applyResult(raced as { ok?: boolean; pending?: boolean; externalUrl?: string });
           }
         } catch {
-          if (!run.signal.aborted) dialog.updateRow(item.id, 'failed', '');
+          if (run.signal.aborted) continue;
+          dialog.updateRow(item.id, 'failed', '取全文失败');
+          recordFailure(item, 'ensure_error');
         }
       }
       // 收尾：继续等未完成的外部条目（只能由 PDF 导入或你点取消结束）
       while (pending.size > 0 && !run.signal.aborted) {
-        await new Promise((resolve) => setTimeout(resolve, 1500));
+        await sleep(1500);
         await pollPending();
         drainCancels();
         // 整体「取消」/窗口关闭后不能再干等，立刻结束。
