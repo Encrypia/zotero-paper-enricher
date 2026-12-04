@@ -8,7 +8,7 @@ import { listNewPdfs, detectDownloadDir } from './download-dir.js';
 import { adoptDownloadByTextDoi, adoptRecognizedDownload, countPdfAttachments, countWorkPdfs } from './downloaded-pdf-adopt.js';
 import { createFulltextBlacklist, readSkipFailed, writeSkipFailed } from './fulltext-blacklist.js';
 import type { DoiResolution } from './doi-resolution.js';
-import { createMemoryPrefAccess, type PrefAccess } from './prefs.js';
+import { createMemoryPrefAccess, readJsonPref, type PrefAccess } from './prefs.js';
 import { ensureStagingSearch, markStagingItem, clearStagingItem, clearMergedStagingTags } from './staging-search.js';
 
 /**
@@ -22,6 +22,34 @@ import { ensureStagingSearch, markStagingItem, clearStagingItem, clearMergedStag
  *  - 行内「取消」立即结束该条，不需要等任何超时，并把该条记进「手动取消黑名单」；
  *  - 进度窗口勾选「跳过失败项目」时，跳过黑名单里的文献；不勾选则照旧完整扫描。
  */
+/**
+ * 独立运行一次「查找全文（增强）」（供我们自己的右键菜单项使用）。
+ *
+ * 不长期替换 Zotero 原生的 `addAvailableFiles`：临时安装包装器 → 运行 → 立即恢复，
+ * 这样原版「查找全文」菜单仍走 Zotero 原生实现，两个入口互不干扰。
+ */
+let standaloneRunning = false;
+export async function runFulltextMenuFlow(
+  z: RuntimeZotero,
+  access: InstitutionAccess,
+  context: (id: string, signal: AbortSignal) => JobContext,
+  preferences: PrefAccess | undefined,
+  items: RuntimeItem[],
+  checkDoi?: (doi: string, signal?: AbortSignal) => Promise<DoiResolution>,
+): Promise<unknown> {
+  if (standaloneRunning) return undefined;
+  standaloneRunning = true;
+  const unbind = bindNativeFulltextMenu(z, access, context, preferences, checkDoi);
+  const attachments = z.Attachments as { addAvailableFiles?: (items: RuntimeItem[], options?: unknown) => Promise<unknown> } | undefined;
+  const runner = attachments?.addAvailableFiles;
+  try {
+    return await runner?.call(attachments, items);
+  } finally {
+    unbind();
+    standaloneRunning = false;
+  }
+}
+
 export function bindNativeFulltextMenu(
   z: RuntimeZotero,
   access: InstitutionAccess,
@@ -242,6 +270,11 @@ export function bindNativeFulltextMenu(
     }, { once: true });
     const queuedExternal = new Set<number>();
     const externalConcurrency = Math.max(1, Math.min(10, Math.round(access.externalConcurrency?.() ?? 3)));
+    const externalTimeoutMs = (() => {
+      const raw = readJsonPref<unknown>(prefAccess, 'fulltext.externalTimeoutMs', 5 * 60 * 1000);
+      const value = typeof raw === 'number' ? raw : Number(raw);
+      return Number.isFinite(value) && value >= 1000 ? value : 5 * 60 * 1000;
+    })();
     const externalQueue = new ExternalFulltextQueue(externalConcurrency);
     const cancelled = new Set<number>();
     const blacklist = createFulltextBlacklist(prefAccess);
@@ -249,14 +282,31 @@ export function bindNativeFulltextMenu(
 
     /** 轻量运行日志：排查“下载了但没反应”时可直接看数据目录下的 fulltext-run.log。 */
     const runLogLines: string[] = [];
-    const runLogPath = z.DataDirectory?.dir ? `${z.DataDirectory.dir}/paper-enricher/fulltext-run.log` : null;
+    const dataDir = z.DataDirectory?.dir ?? '';
+    const sep = dataDir.includes('\\') ? '\\' : '/';
+    const runLogDir = dataDir ? `${dataDir}${dataDir.endsWith(sep) ? '' : sep}paper-enricher` : '';
+    const runLogPath = runLogDir ? `${runLogDir}${sep}fulltext-run.log` : null;
     const appendRunLog = (event: string, fields: Record<string, unknown> = {}): void => {
       try {
         if (!runLogPath) return;
         runLogLines.push(JSON.stringify({ at: new Date().toISOString(), event, ...fields }));
         if (runLogLines.length > 500) runLogLines.splice(0, runLogLines.length - 500);
-        const file = (z as unknown as { File?: { putContentsAsync?(path: string, text: string): Promise<unknown> } }).File;
-        void file?.putContentsAsync?.(runLogPath, runLogLines.join('\n'));
+        const text = runLogLines.join('\n');
+        const file = (z as unknown as { File?: { putContentsAsync?(path: string, text: string): Promise<unknown>; createDirectoryIfMissingAsync?(path: string): Promise<unknown> } }).File;
+        const globals = globalThis as unknown as { IOUtils?: { writeUTF8?(path: string, text: string): Promise<unknown>; makeDirectory?(path: string): Promise<unknown> } };
+        void (async () => {
+          try {
+            await file?.createDirectoryIfMissingAsync?.(runLogDir);
+            if (file?.putContentsAsync) {
+              await file.putContentsAsync(runLogPath, text);
+              return;
+            }
+            await globals.IOUtils?.makeDirectory?.(runLogDir);
+            await globals.IOUtils?.writeUTF8?.(runLogPath, text);
+          } catch {
+            // 日志失败不影响主流程。
+          }
+        })();
       } catch {
         // 日志失败不影响主流程。
       }
@@ -435,7 +485,20 @@ export function bindNativeFulltextMenu(
           completePending(id, '同 DOI 文献出现新 PDF');
           continue;
         }
-        // 下载目录缺失时提示；已打开浏览器的行保持「已在浏览器打开」，不再做超时检测。
+        // 打开浏览器后长时间没检测到 PDF：判失败并记黑名单（下次勾选「跳过此前失败项目」直接跳过），
+        // 同时释放名额，避免整轮运行一直卡在这一条上。
+        if (entry.since && Date.now() - entry.since > externalTimeoutMs) {
+          dialog.updateRow(id, 'failed', '超时未检测到 PDF');
+          recordFailure(entry.item, 'timeout');
+          pending.delete(id);
+          openedExternal.delete(id);
+          externalQueue.finish(String(id));
+          queuedExternal.delete(id);
+          wakeSlots();
+          wakePending();
+          continue;
+        }
+        // 下载目录缺失时提示；已打开浏览器的行保持「已在浏览器打开」。
         if (downloadEnabled && !downloadDir) {
           dialog.updateRow(id, 'pending', '未设置下载目录');
         }
@@ -519,6 +582,14 @@ export function bindNativeFulltextMenu(
         if (dialog.skipFailed() && blacklist.has({ libraryId: item.libraryID, itemKey: item.key })) {
           dialog.updateRow(item.id, 'skipped', '已跳过');
           appendRunLog('skip_blacklist', { id: item.id, itemKey: item.key });
+          continue;
+        }
+        // 条目自己已经有 PDF：直接完成，不排队、不占浏览器名额（有 PDF 就直接跳过）。
+        if ((await countPdfAttachments(z, item)) > 0) {
+          try { await clearStagingItem(item); } catch { }
+          blacklist.remove({ libraryId: item.libraryID, itemKey: item.key });
+          dialog.updateRow(item.id, 'ok', '已完成');
+          appendRunLog('complete', { id: item.id, itemKey: item.key, reason: 'local_pdf' });
           continue;
         }
         // 网页门禁：名额满额时 await 信号量，由完成/取消事件直接唤醒（没有定时轮询）。

@@ -62,6 +62,8 @@ export interface UiBridgeOptions {
   cnSearchProxy?: (url: string) => string;
   /** 已核实的正文 PDF（多条 PDF 时页数按它统计）；未接线时退回最佳附件。 */
   preferredPdf?: (item: ItemRef) => Promise<AttachmentRef | null>;
+  /** 插件自带的「查找全文（增强）」：只处理选中的期刊条目，和 Zotero 原生查找全文分开。 */
+  fulltextAction?: (window: RuntimeMainWindow) => void;
 }
 
 interface WindowBinding {
@@ -518,6 +520,40 @@ export function createUiBridge(options: UiBridgeOptions) {
     const doc = win.document;
     registerForMenu(doc, ITEM_MENU_ID, 'item', menuItemsFor('item'), win, binding);
     registerForMenu(doc, COLLECTION_MENU_ID, 'collection', menuItemsFor('collection'), win, binding);
+    // 插件自己的「查找全文（增强）」：带插件图标，和 Zotero 原生「查找全文」并存。
+    if (options.fulltextAction) {
+      const popup = doc.getElementById(ITEM_MENU_ID);
+      if (popup) {
+        const id = 'pe-fulltext-menu-item';
+        removeStaleNode(doc, id);
+        const menuitem = createMenuitem(doc, id, '查找全文（增强）', 'pe-fulltext');
+        const handler = (): void => {
+          try {
+            options.fulltextAction?.(win);
+          } catch (error) {
+            options.logger.error('查找全文（增强）失败', { error: error instanceof Error ? error.message : String(error) });
+            options.zotero.logError?.(error);
+          }
+        };
+        menuitem.addEventListener?.('command', handler);
+        popup.appendChild(menuitem);
+        binding.nodes.push(menuitem);
+        binding.listeners.push({ element: menuitem, type: 'command', handler });
+
+        // 只在选中的是期刊条目时出现（其余条目交给 Zotero 原生查找全文）。
+        const updateVisibility = (): void => {
+          const selected = win.ZoteroPane?.getSelectedItems?.() ?? [];
+          const hasJournal = selected.some((item) =>
+            !item.deleted && item.itemType === 'journalArticle' && item.isRegularItem(),
+          );
+          if (hasJournal) menuitem.removeAttribute('hidden');
+          else menuitem.setAttribute('hidden', 'true');
+        };
+        popup.addEventListener?.('popupshowing', updateVisibility);
+        binding.listeners.push({ element: popup, type: 'popupshowing', handler: updateVisibility });
+        updateVisibility();
+      }
+    }
     for (const contribution of toolsContributions) {
       const popup = doc.getElementById(TOOLS_MENU_ID);
       if (!popup) continue;

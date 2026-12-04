@@ -96,10 +96,10 @@ import { reapplyTopFlags as reapplyTopFlagsToStorage } from './top-reapply.js';
 import { createJournalMaintenance } from './journal-maintenance.js';
 import { pruneExpiredHistory } from './store-retention.js';
 import { createItemTreeColumns, type ItemTreeColumnHandle } from './item-tree-columns.js';
-import { assertRuntimeCapabilities, type RuntimeMainWindow, type RuntimeScope, type RuntimeZotero } from './runtime.js';
+import { assertRuntimeCapabilities, type RuntimeItem, type RuntimeMainWindow, type RuntimeScope, type RuntimeZotero } from './runtime.js';
 import { createUiBridge } from './ui.js';
 import {applyInstitutionProxy,createInstitutionAccess} from './adapters/institution-access.js';
-import {bindNativeFulltextMenu} from './adapters/native-fulltext-menu.js';
+import {runFulltextMenuFlow} from './adapters/native-fulltext-menu.js';
 import {createConnectorHandoff} from './adapters/connector-handoff.js';
 import {createCstVault} from './adapters/cst-vault.js';
 import { ensureStagingSearchDetailed, clearMergedStagingTags, createStagingMergeWatcher } from './adapters/staging-search.js';
@@ -524,7 +524,6 @@ if(readJsonPref<boolean>(prefs,'fulltext.cstcloud.blockedSeededV1',false)!==true
   });
   const connectorHandoff=createConnectorHandoff(zotero,prefs);
   const institutionAccess=createInstitutionAccess(prefs,zotero,cst as unknown as import('../ui/cst-access.js').CstAccess,connectorHandoff);
-  let unbindNativeFulltextMenu: (()=>void)|undefined;
   let unbindStagingWatcher: (()=>void)|undefined;
   // 启动即确保「全文待合并」虚拟收藏夹存在，用户不需要等第一次导入才看到。
   void (async () => {
@@ -1018,6 +1017,24 @@ if(readJsonPref<boolean>(prefs,'fulltext.cstcloud.blockedSeededV1',false)!==true
       });
 
   const ui = createUiBridge({
+    // 插件自带的「查找全文（增强）」：只处理选中的期刊条目，原生「查找全文」不受影响。
+    fulltextAction: (win) => {
+      const selected = (win as unknown as {
+        ZoteroPane?: { getSelectedItems?(): RuntimeItem[] };
+      }).ZoteroPane?.getSelectedItems?.() ?? [];
+      const items = selected.filter((item) => !item.deleted && item.itemType === 'journalArticle');
+      if (!items.length) return;
+      void runFulltextMenuFlow(
+        zotero,
+        institutionAccess,
+        createJobContext,
+        prefs,
+        items,
+        (doi, signal) => doiResolution.check(doi, signal),
+      ).catch((error: unknown) => {
+        zotero.logError?.(error);
+      });
+    },
     zotero,
     services,
     preferences,
@@ -1230,7 +1247,7 @@ if(readJsonPref<boolean>(prefs,'fulltext.cstcloud.blockedSeededV1',false)!==true
       await registry.startAll({ services: container, logger });
       const tModules = clock();
       itemColumns.register();
-      if(!options.inMemory)unbindNativeFulltextMenu=bindNativeFulltextMenu(zotero,institutionAccess,createJobContext,prefs,(doi,signal)=>doiResolution.check(doi,signal));
+
       // 不再接管 Connector：钩子会让浏览器端保存 PDF 报错。
  if(false&&!options.inMemory)connectorHandoff.bind();
       // 条目被彻底删除（含"合并重复条目"）后，清理它留下的无归属记录。
@@ -1333,8 +1350,7 @@ if(readJsonPref<boolean>(prefs,'fulltext.cstcloud.blockedSeededV1',false)!==true
       }
     },
     async stop() {
-      unbindNativeFulltextMenu?.();
-      unbindNativeFulltextMenu=undefined;
+
       unbindStagingWatcher?.();
       unbindStagingWatcher=undefined;
       connectorHandoff.dispose();

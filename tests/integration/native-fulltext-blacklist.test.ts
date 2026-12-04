@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bindNativeFulltextMenu } from '../../src/app/adapters/native-fulltext-menu.js';
+import { bindNativeFulltextMenu, runFulltextMenuFlow } from '../../src/app/adapters/native-fulltext-menu.js';
 import { BLACKLIST_PREF, SKIP_FAILED_PREF, createFulltextBlacklist, writeSkipFailed } from '../../src/app/adapters/fulltext-blacklist.js';
 import { createMemoryPrefAccess, readJsonPref } from '../../src/app/adapters/prefs.js';
 import type { JobContext } from '../../src/contracts/jobs.js';
@@ -387,4 +387,59 @@ test('进度窗口行标题带 DOI，点击标题走外部浏览器打开', asyn
   } finally {
     unbind();
   }
+});
+
+test('条目本来就有 PDF：运行一开始就直接完成，不排队、不占浏览器名额', async () => {
+  const h = harness('external', { concurrency: 1 });
+  const withPdf = journalItem(9101, 'HAVEPDF1');
+  const needsBrowser = journalItem(9102, 'NEEDBRW1');
+  h.addPdf('HAVEPDF1');
+  const attachments = h.zotero.Attachments as unknown as { addAvailableFiles: (items: RuntimeItem[]) => Promise<unknown> };
+  const unbind = bindNativeFulltextMenu(h.zotero, h.access, jobContext, h.prefs, h.checkDoi);
+  const run = attachments.addAvailableFiles([withPdf, needsBrowser]);
+  try {
+    await waitFor(() => h.opened().length === 1, 8000);
+    const rows = h.progress()?.state.rows ?? [];
+    assert.equal(rows.find((row) => row.id === withPdf.id)?.status, 'ok', '有 PDF 的条目直接完成');
+    assert.equal(rows.find((row) => row.id === withPdf.id)?.text, '已完成');
+    assert.deepEqual(h.opened(), [`https://example.test/NEEDBRW1`], '只应为没有 PDF 的条目打开浏览器');
+    assert.equal(h.ensureCalls(), 1, '有 PDF 的条目不进入取全文流程');
+  } finally {
+    h.progress()?.cancelAll?.();
+    await run;
+    unbind();
+  }
+});
+
+test('打开浏览器后超时没检测到 PDF：判失败、记黑名单，不再让整轮卡住', async () => {
+  const h = harness('external');
+  h.prefs.set('fulltext.externalTimeoutMs', '1000');
+  const item = journalItem(9201, 'TIMEOUT1');
+  const attachments = h.zotero.Attachments as unknown as { addAvailableFiles: (items: RuntimeItem[]) => Promise<unknown> };
+  const unbind = bindNativeFulltextMenu(h.zotero, h.access, jobContext, h.prefs, h.checkDoi);
+  const run = attachments.addAvailableFiles([item]);
+  try {
+    await waitFor(() => h.opened().length === 1, 8000);
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    h.notify('modify');
+    await waitFor(() => h.progress()?.state.rows[0]?.status === 'failed', 8000);
+    await run;
+    assert.equal(h.progress()?.state.rows[0]?.status, 'failed');
+    assert.equal(h.progress()?.state.rows[0]?.text, '超时未检测到 PDF');
+    const stored = readJsonPref<Array<{ k: string; r: string }>>(h.prefs, BLACKLIST_PREF, []);
+    assert.deepEqual(stored.map((entry) => [entry.k, entry.r]), [['1/TIMEOUT1', 'timeout']], '超时条目进入失败黑名单');
+  } finally {
+    unbind();
+  }
+});
+
+test('独立菜单入口：运行结束后恢复原生 addAvailableFiles，原生查找全文不受影响', async () => {
+  const h = harness('ok');
+  const item = journalItem(9301, 'STANDAL1');
+  const attachments = h.zotero.Attachments as unknown as { addAvailableFiles: (items: RuntimeItem[]) => Promise<unknown> };
+  const nativeBefore = attachments.addAvailableFiles;
+  await runFulltextMenuFlow(h.zotero, h.access, jobContext, h.prefs, [item], h.checkDoi);
+  assert.equal(attachments.addAvailableFiles, nativeBefore, '结束后恢复原生实现');
+  assert.equal(h.progress()?.state.rows[0]?.status, 'ok');
+  assert.equal(h.progress()?.state.rows[0]?.text, '已完成');
 });
