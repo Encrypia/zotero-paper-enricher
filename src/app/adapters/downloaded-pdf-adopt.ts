@@ -134,6 +134,13 @@ export async function countPdfAttachments(zotero: RuntimeZotero, item: RuntimeIt
       if (fresh && typeof fresh === 'object' && !Array.isArray(fresh)) target = fresh;
     }
     if (!target) target = item as unknown as AdoptableItem;
+    // 子附件列表可能被 Zotero 缓存；刚挂上的 PDF 用缓存会看不到。这里强制从库里重载一次。
+    try {
+      const reload = (target as { reload?(types: string[], reloadUnchanged?: boolean): Promise<unknown> }).reload;
+      if (typeof reload === 'function') await reload.call(target, ['childItems'], true);
+    } catch {
+      // 某些条目类型不支持 reload，退回普通 loadDataType。
+    }
     await target.loadDataType?.('childItems');
     const ids = target.getAttachments?.() ?? [];
     let count = 0;

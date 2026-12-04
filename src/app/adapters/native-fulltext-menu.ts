@@ -569,22 +569,34 @@ export function bindNativeFulltextMenu(
                 externalQueue.finish(String(item.id));
                 return;
               }
-              try {
-                const opener = access as InstitutionAccess & { openUrl?: (url: string) => void };
-                if (!opener.openUrl) throw Error('外部浏览器打开通道不可用');
-                opener.openUrl(result.externalUrl!);
-                const entry = pending.get(item.id);
-                if (entry) entry.opened = true;
-                openedExternal.add(item.id);
-                appendRunLog('queue_open', { id: item.id, itemKey: item.key, opened: openedExternal.size });
-                dialog.updateRow(item.id, 'pending', '已在浏览器打开');
-              } catch {
-                dialog.updateRow(item.id, 'failed', '浏览器打开失败');
-                recordFailure(item, 'open_failed');
-                pending.delete(item.id);
-                openedExternal.delete(item.id);
-                externalQueue.finish(String(item.id));
-              }
+              void (async () => {
+                // 排队/等待期间可能已经检测到这篇的 PDF：打开前再确认一次，避免多余打开浏览器。
+                try {
+                  if ((await countPdfAttachments(z, item)) > 0) {
+                    appendRunLog('queue_open_skipped', { id: item.id, itemKey: item.key, reason: 'pdf_detected' });
+                    completePending(item.id, '打开前已检测到 PDF');
+                    return;
+                  }
+                } catch {
+                  // 检查失败就按原逻辑打开。
+                }
+                try {
+                  const opener = access as InstitutionAccess & { openUrl?: (url: string) => void };
+                  if (!opener.openUrl) throw Error('外部浏览器打开通道不可用');
+                  opener.openUrl(result.externalUrl!);
+                  const entry = pending.get(item.id);
+                  if (entry) entry.opened = true;
+                  openedExternal.add(item.id);
+                  appendRunLog('queue_open', { id: item.id, itemKey: item.key, opened: openedExternal.size });
+                  dialog.updateRow(item.id, 'pending', '已在浏览器打开');
+                } catch {
+                  dialog.updateRow(item.id, 'failed', '浏览器打开失败');
+                  recordFailure(item, 'open_failed');
+                  pending.delete(item.id);
+                  openedExternal.delete(item.id);
+                  externalQueue.finish(String(item.id));
+                }
+              })();
             });
             return;
           }

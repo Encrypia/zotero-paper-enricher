@@ -351,3 +351,20 @@ test('Notifier 事件触发：条目出现 PDF 后立即完成，不等 5 秒兜
     unbind();
   }
 });
+
+test('打开浏览器前已检测到 PDF：不再打开页面，直接标已完成', async () => {
+  const h = harness('external');
+  const item = journalItem(7001, 'JJJJ0001');
+  // 模拟“ensure 已返回外部 URL，但真正打开前 PDF 已经归位”的竞态。
+  h.addPdf('JJJJ0001');
+  const attachments = h.zotero.Attachments as unknown as { addAvailableFiles: (items: RuntimeItem[]) => Promise<unknown> };
+  const unbind = bindNativeFulltextMenu(h.zotero, h.access, jobContext, h.prefs, h.checkDoi);
+  try {
+    await attachments.addAvailableFiles([item]);
+    assert.equal(h.opened().length, 0, '已经检测到 PDF 就不该再打开浏览器');
+    assert.equal(h.progress()?.state.rows[0]?.text, '已完成');
+    assert.equal(h.progress()?.state.rows[0]?.status, 'ok');
+  } finally {
+    unbind();
+  }
+});
