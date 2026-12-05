@@ -38,6 +38,8 @@ export function mountPdfIdentityWindow(win:PdfIdentityWindow):void{
   byId('open-pdf').addEventListener('click',()=>{void args.openPdf().catch(()=>text('status','无法打开 PDF，请从 Zotero 附件中打开'));});
   byId('match').addEventListener('click',()=>args.choose('match',title.value));
   byId('unknown').addEventListener('click',()=>args.choose('unknown',title.value));
+  // 「稍后处理」：不产生结论，本次运行内重新排队（队列同时仍然只弹一个）。
+  byId('defer').addEventListener('click',()=>args.choose('defer',title.value));
   byId('split').addEventListener('click',()=>{
    if(!title.value.trim()){
     text('status','标题不符需要填写 PDF 题名（拆分出的新条目用它命名）；如果这份 PDF 已损坏无法读取，请点「PDF损坏」。');
@@ -53,7 +55,7 @@ export function mountPdfIdentityWindow(win:PdfIdentityWindow):void{
 
   const width=Math.min(760,win.screen.availWidth-60);
   win.resizeTo(width,Math.min(win.screen.availHeight-60,document.body.scrollHeight+28+win.outerHeight-win.innerHeight));
-  win.addEventListener('keydown',event=>{if(event.key==='Escape')args.choose('unknown');});
+  win.addEventListener('keydown',event=>{if(event.key==='Escape')args.choose('defer');});
  });
 }
 

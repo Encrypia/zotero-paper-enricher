@@ -42,6 +42,7 @@ export function createPdfIdentityWorkflow(zotero:RuntimeZotero,storage:StorageSe
   const choice=typeof answer==='string'?answer:answer.choice;
   const manualTitle=typeof answer==='object'?answer.pdfTitle.trim():null;
   if(ctx.signal.aborted)throw new TaskCancelledError();
+  if(choice==='defer')return {ok:false,message:'PDF 稍后处理，保留待确认状态'};
   if(choice==='unknown')return {ok:false,message:'PDF 对应关系尚未确认，保留 *，下次抓取时重新核验'};
   const identity=(await storage.resolveIdentity(item,ctx)).value;
   const pdf=await zotero.Items?.getByLibraryAndKeyAsync(issue.attachment.libraryId,issue.attachment.itemKey) as (RuntimeItem&{parentID?:number})|false|undefined;

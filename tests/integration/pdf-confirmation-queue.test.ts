@@ -145,3 +145,43 @@ test('补全停止后已排队的确认仍按用户选择结束', async () => {
   await queue.idle();
   assert.deepEqual(applied, ['ok'], '队列自带独立上下文，不跟随某一批补全的取消信号');
 });
+
+
+test('「稍后处理」把任务排到队尾，本次运行继续弹（同时仍只有一个窗口）', async () => {
+  const asked: string[] = [];
+  const deferred: Array<{ id: string; position: number }> = [];
+  let secondAsked = false;
+  const queue = createPdfConfirmationQueue({
+    ask: async (issue) => {
+      asked.push(String(issue.itemTitle));
+      if (asked.length === 1) return 'defer';
+      secondAsked = true;
+      return 'match';
+    },
+    createContext: (id: string) => createMockJobContext({ jobId: id }),
+    onDeferred: (task, position) => { deferred.push({ id: task.id, position }); },
+  });
+  const task = (id: string): PdfConfirmationTask => ({ id, item: fixtureItemRef(), issue: issueOf(id), apply: async () => ({ ok: true, message: id }) });
+  queue.enqueue(task('a'));
+  queue.enqueue(task('b'));
+  await queue.idle();
+  assert.deepEqual(asked, ['a', 'b', 'a'], 'a 稍后处理后先让 b，再回来问 a');
+  assert.ok(secondAsked);
+  assert.deepEqual(deferred.map((entry) => entry.id), ['a']);
+  assert.equal(deferred[0]!.position, 2, '排到队尾后前面还有 b，本次排第 2 位');
+});
+
+test('多次「稍后处理」达到上限后保留待确认，不再无限重弹', async () => {
+  let asks = 0;
+  let applied = 0;
+  const queue = createPdfConfirmationQueue({
+    ask: async () => { asks += 1; return 'defer'; },
+    createContext: (id: string) => createMockJobContext({ jobId: id }),
+    maxDeferrals: 2,
+  });
+  queue.enqueue({ id: 'x', item: fixtureItemRef(), issue: issueOf('x'), apply: async () => { applied += 1; return { ok: true, message: '' }; } });
+  await queue.idle();
+  assert.equal(asks, 2, '最多问 2 次（首次 + 重新排队 1 次）');
+  assert.equal(applied, 0, '稍后处理不执行 apply，保留待确认');
+  assert.equal(queue.pending(), 0);
+});

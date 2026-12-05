@@ -33,6 +33,10 @@ export interface PdfConfirmationQueueOptions {
   /** 每个任务独立上下文：补全批次被停止或取消时，已排队的确认仍然由用户自己结束。 */
   createContext(id: string): JobContext;
   onSettled?(task: PdfConfirmationTask, outcome: PdfConfirmationOutcome | null, error: unknown): void;
+  /** 用户选「稍后处理」：任务已重新排到队尾（position 为 1 起的队列位置）。 */
+  onDeferred?(task: PdfConfirmationTask, position: number): void;
+  /** 每个任务本次运行最多被「稍后处理」几次；默认 3（首次 + 重新排队 2 次）。 */
+  maxDeferrals?: number;
 }
 
 /**
@@ -44,6 +48,9 @@ export interface PdfConfirmationQueueOptions {
 export function createPdfConfirmationQueue(options: PdfConfirmationQueueOptions): PdfConfirmationQueue {
   const waiting: PdfConfirmationTask[] = [];
   const known = new Set<string>();
+  /** 每个任务本次运行已「稍后处理」的次数：用完上限后保留待确认状态，不再重复弹。 */
+  const deferrals = new Map<string, number>();
+  const maxDeferrals = Math.max(1, options.maxDeferrals ?? 3);
   let running = false;
   let idleWaiters: Array<() => void> = [];
 
@@ -77,6 +84,24 @@ export function createPdfConfirmationQueue(options: PdfConfirmationQueueOptions)
         const ctx = options.createContext(`pdf-confirm-${task.item.itemKey}`);
         try {
           const answer = await options.ask(task.issue, ctx);
+          if (answer === 'defer' && !ctx.signal.aborted) {
+            const attempts = (deferrals.get(task.id) ?? 0) + 1;
+            if (attempts < maxDeferrals) {
+              deferrals.set(task.id, attempts);
+              try {
+                options.onDeferred?.(task, waiting.length + 1);
+              } catch {
+                // 观察者异常不影响队列。
+              }
+              waiting.push(task);
+              continue;
+            }
+            // 多次「稍后处理」后本次不再弹：保留待确认状态，不当作已处理。
+            deferrals.delete(task.id);
+            settle(task, null, null);
+            continue;
+          }
+          deferrals.delete(task.id);
           const outcome = ctx.signal.aborted ? null : await task.apply(answer, ctx);
           settle(task, outcome, null);
         } catch (error) {

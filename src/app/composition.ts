@@ -569,6 +569,7 @@ if(readJsonPref<boolean>(prefs,'fulltext.cstcloud.blockedSeededV1',false)!==true
       if(error)logger.warn('待确认 PDF 处理失败',{item:task.item,error:error instanceof Error?error.message:String(error)});
       else if(outcome?.message)logger.info('待确认 PDF 已处理',{item:task.item,message:outcome.message});
     },
+    onDeferred:(task,position)=>{logger.info('PDF 待确认：稍后处理，已重新排队',{item:task.item,position});},
   });
   const pdfIdentity=createPdfIdentityWorkflow(zotero,storage,gateway,readPdfLayout,pdfIssues,undefined,pdfConfirmationQueue);
   const pdfText: PdfTextSource = createPdfTextSource(gateway,{guardedExtract:pdfIdentity.guardExtract,preferredAttachment:(item)=>readPreferredPdf(zotero,pdfIssues,item)});

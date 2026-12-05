@@ -5,5 +5,5 @@
 <h2>文献条目标题与PDF附件标题不一致</h2>
 <p>文献条目标题：<span id="item-title"></span></p>
 <p>PDF解析标题：<textarea id="pdf-title" rows="3" aria-label="PDF解析标题"></textarea></p>
-<div class="actions"><button id="open-pdf" type="button">打开PDF</button><button id="split" type="button">标题不符</button><button id="match" type="button">标题符合</button><button id="broken" type="button" title="把这份 PDF 移到回收站，下次补全重新获取全文">PDF损坏</button><button id="unknown" type="button">保持现状</button></div>
+<div class="actions"><button id="open-pdf" type="button">打开PDF</button><button id="split" type="button">标题不符</button><button id="match" type="button">标题符合</button><button id="broken" type="button" title="把这份 PDF 移到回收站，下次补全重新获取全文">PDF损坏</button><button id="defer" type="button" title="先不处理：关闭窗口或点这里，本次运行内会重新排队核对">稍后处理</button><button id="unknown" type="button" title="本次不核对；下次补全会重新核对">保持现状</button></div>
 <p id="status"></p><script src="chrome://paper-enricher/content/pdf-identity-window.js" defer="defer"></script></body></html>

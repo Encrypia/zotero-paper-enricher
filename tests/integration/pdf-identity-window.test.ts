@@ -7,7 +7,7 @@ const issueTemplate={attachment:{libraryId:1,itemKey:'PDF'},itemTitle:'Original 
 
 function harness(pdfTitle:string,confirmAnswer=true){
  const doc=new FakeDocument();
- for(const id of ['item-title','pdf-title','open-pdf','split','match','broken','unknown','status'])doc.addElement(id,'input');
+ for(const id of ['item-title','pdf-title','open-pdf','split','match','broken','defer','unknown','status'])doc.addElement(id,'input');
  const choices:Array<{choice:PdfIdentityChoice;title?:string}>=[];
  const asked:string[]=[];
  let closes=0;
@@ -56,6 +56,6 @@ test('「PDF损坏」确认后按 delete 选项返回，标题一并带回',()=>
 
 test('Esc 仍是保持现状，其余按钮不受影响',()=>{
  const {choices,fire,key}=harness('Some title');
- fire('match');fire('unknown');key('Escape');
- assert.deepEqual(choices.map(entry=>entry.choice),['match','unknown','unknown']);
+ fire('match');fire('defer');fire('unknown');key('Escape');
+ assert.deepEqual(choices.map(entry=>entry.choice),['match','defer','unknown','defer']);
 });
