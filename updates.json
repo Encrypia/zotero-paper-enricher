@@ -12,6 +12,17 @@
               "strict_max_version": "10.*"
             }
           }
+        },
+        {
+          "version": "0.7.22",
+          "update_link": "https://github.com/Encrypia/zotero-paper-enricher/releases/download/v0.7.22/paper-enricher-0.7.22.xpi",
+          "update_hash": "sha256:db91b3cd7f5c8841dc4c3b2c16dcddcc8253459c4edcf00344287a7c4405ea25",
+          "applications": {
+            "zotero": {
+              "strict_min_version": "10.0",
+              "strict_max_version": "10.*"
+            }
+          }
         }
       ]
     }
