@@ -1,1 +1,19 @@
-{"addons":{"paper-enricher@local.research":{"updates":[]}}}
+{
+  "addons": {
+    "paper-enricher@local.research": {
+      "updates": [
+        {
+          "version": "0.7.21",
+          "update_link": "https://github.com/Encrypia/zotero-paper-enricher/releases/download/v0.7.21/paper-enricher-0.7.21.xpi",
+          "update_hash": "sha256:b84e3b0f1b4145d6a7d5b07363dfee078f2b57b1da6c5eb20cbb0c9dfb03cc45",
+          "applications": {
+            "zotero": {
+              "strict_min_version": "10.0",
+              "strict_max_version": "10.*"
+            }
+          }
+        }
+      ]
+    }
+  }
+}
