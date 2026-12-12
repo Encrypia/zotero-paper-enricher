@@ -1,22 +1,56 @@
-# Zotero Paper Enricher
+# Zotero Paper Enricher（论文摘要与全文补全）
 
-目标：统一全文、原文摘要、引用网络、期刊指标、AI 简记、关键词及分类阅读推荐。
+> **个人项目声明 · Personal project notice（请先读）**
+>
+> 这是作者**个人自用**的 Zotero 插件，按“自己够用”的标准维护，**不是**一个提供支持的公共项目：
+>
+> - **不保证及时处理他人的 issue / pull request**，可能长期不回复、不合并、不解释；
+> - **不承诺**接口、数据格式、界面文案或行为向后兼容；升级前请自行备份 Zotero 资料库；
+> - 代码按现状提供（AS IS），使用风险自负；需要稳定支持请 fork 后自行维护。
+>
+> 仓库转为公开只是为了能使用 GitHub Releases / Pages 提供自动更新，方便自己换机器安装；
+> 不代表接受需求排期或维护承诺。
 
-当前状态：仓库内为已验证的单体插件 0.1.6 基线（[src/main.js](src/main.js) 等；`node --test tests/runner.test.cjs tests/startup.test.cjs` 27 项通过，XPI 与 Zotero 运行验证记录一致）。todolist 的模块化重构尚未开始，各模块目录只有占位 HANDOFF。本机已安装的自定义插件 0.1.2 可由基础任务只读提取到 `legacy/0.1.2`。
+功能概览：预览并批量补齐条目摘要、引用与被引、期刊指标、AI 简记、关键词，并支持「查找全文（外部浏览器）」
+与引文网络推荐。
 
-- 任务入口：[todolist/README.md](todolist/README.md)
-- 结构与接口边界：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- 公共协作规则：[AGENTS.md](AGENTS.md)
-- 0.1.6 安装与使用：[使用说明.md](使用说明.md)；真实网络试抓记录见 [试抓与验证报告.md](试抓与验证报告.md)
+## 安装
 
-建议先完成 01 的公共契约，再在多个对话开发各模块。目录骨架不是已实现接口，不能据此声称重构后的插件可运行；01 也不应假定 `src/` 为空。
+1. 打开 [Releases](https://github.com/Encrypia/zotero-paper-enricher/releases/latest)，下载最新的
+   `paper-enricher-<version>.xpi`；
+2. Zotero →「工具 → 插件」→ 齿轮 →「从文件安装插件」，选择该 XPI；
+3. 重启 Zotero。
 
-**公共契约已冻结：v1.2.0**（`src/contracts/README.md`）。业务模块按 `src/contracts/index.ts` 的类型与服务接口开发，用 `src/contracts/mocks/` 离线开发，公共接口变更只走 01。
+手动替换 XPI 时若插件未生效，可删除 profile 下的 `addonStartup.json.lz4` 缓存后重启。
 
-开发命令（Node v24.22.1、TypeScript 7.0.2）：
+## 自动更新
+
+插件清单里的 `update_url` 指向：
 
 ```text
-npm run typecheck
-npm test
+https://encrypia.github.io/zotero-paper-enricher/updates.json
 ```
 
+每次发版，`scripts/publish-release.mjs` 会：
+
+- 创建 GitHub Release 并上传 XPI；
+- 更新仓库根目录的 `updates.json`（版本、下载地址、SHA256、Zotero 兼容范围；保留最近 20 个版本）；
+- 提交并推送该清单；GitHub Pages 在一分钟左右重新发布后，Zotero 的「检查更新」即可看到新版本。
+
+## 目录
+
+- 结构与接口边界：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- 安装/迁移说明：[docs/release/INSTALL.md](docs/release/INSTALL.md)
+- 兼容性：[docs/release/COMPATIBILITY.md](docs/release/COMPATIBILITY.md)
+- 每次版本改动：[docs/release/](docs/release/)
+
+## 开发
+
+```text
+npm run typecheck        # tsc 类型检查
+npm test                 # 单元/集成测试（node --test）
+python build.py          # 生成 release/paper-enricher-<version>.xpi
+node scripts/check-imports.mjs   # 导入边界检查
+```
+
+版本号只改 `package.json` 与 `src/manifest.json`；发版流程见 `scripts/publish-release.mjs`。

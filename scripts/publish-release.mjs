@@ -65,6 +65,31 @@ function commitAndPushFeed(version) {
   return result;
 }
 
+/** 尽力核验公开的更新清单（GitHub Pages 有约 1 分钟构建延迟）。 */
+async function verifyPublishedFeed(updateUrl, version) {
+  const result = { url: updateUrl, reachable: false, feedHasVersion: false, status: null, error: null };
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      const response = await fetch(updateUrl, {
+        method: 'GET',
+        headers: { 'User-Agent': 'paper-enricher-publish' },
+        signal: AbortSignal.timeout(20_000),
+      });
+      result.status = response.status;
+      if (response.ok) {
+        result.reachable = true;
+        const text = await response.text();
+        result.feedHasVersion = text.includes('"version": "' + version + '"');
+        if (result.feedHasVersion) break;
+      }
+    } catch (error) {
+      result.error = error instanceof Error ? error.message : String(error);
+    }
+    if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 20_000));
+  }
+  return result;
+}
+
 async function main() {
   const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
   const manifest = JSON.parse(await readFile(path.join(root, 'src/manifest.json'), 'utf8'));
@@ -137,7 +162,10 @@ async function main() {
     return response.json();
   };
   const repo = await api('');
-  if (!repo?.private) throw Error('Authorized repository is unavailable or is not private');
+  // 仓库已改为 public；这里只校验目标仓库身份，避免把发布包发到错误仓库。
+  if (!repo || String(repo.full_name ?? '').toLowerCase() !== repository.toLowerCase()) {
+    throw Error('Authorized repository is unavailable or is not the expected repository');
+  }
   const revision = git('rev-parse', 'HEAD');
   if (!(await api('/commits/' + revision))) throw Error('Push the version commit before publishing');
   let release = await api('/releases/tags/' + tag);
@@ -197,6 +225,8 @@ async function main() {
   validateUpdatesManifest(merged, addonId);
   await writeFile(feedPath, JSON.stringify(merged, null, 2) + '\n', 'utf8');
   const feedResult = commitAndPushFeed(version);
+  const feedUrl = manifest.applications?.zotero?.update_url;
+  const feedCheck = feedUrl ? await verifyPublishedFeed(feedUrl, version) : null;
   console.log(
     JSON.stringify({
       version,
@@ -205,7 +235,14 @@ async function main() {
       bytes: asset?.size ?? bytes.length,
       sha256: hash,
       ...(alreadyUploaded ? { alreadyUploaded: true } : {}),
-      updates: { path: 'updates.json', entryVersion: version, ...feedResult },
+      updates: {
+        path: 'updates.json',
+        entryVersion: version,
+        ...feedResult,
+        ...(feedCheck
+          ? { feedUrl: feedCheck.url, feedReachable: feedCheck.reachable, feedHasVersion: feedCheck.feedHasVersion }
+          : {}),
+      },
     }),
   );
   if (!feedResult.pushed && feedResult.committed) {
