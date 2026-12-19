@@ -20,6 +20,7 @@ import { collectLocalMaterials, toAiWindowItems, titlesOf } from './material.js'
 import { keywordTagsOf } from '../contracts/abstract.js';
 import { inspectLocalItem } from './local-item-facts.js';
 import { isSupportedItemType, routeHintText } from './item-route.js';
+import { articlePdf } from './adapters/primary-pdf.js';
 import { cnSearchTargets } from './cn-library.js';
 import type { PdfTextSource } from '../modules/abstract/index.js';
 
@@ -403,6 +404,16 @@ export function createUiBridge(options: UiBridgeOptions) {
       ),
       createContext: options.createContext,
       verifyPdf:options.verifyPdf,
+      openLocalPdf: async (ref: ItemRef): Promise<void> => {
+        const parent = await options.zotero.Items?.getByLibraryAndKeyAsync(ref.libraryId, ref.itemKey);
+        if (!parent) throw Error('条目已不可用');
+        const preferred = await options.preferredPdf?.(ref);
+        const pdf = await articlePdf(options.zotero, parent, preferred);
+        if (!pdf) throw Error('这篇文献没有可打开的本地正文 PDF');
+        const pane = options.zotero.getMainWindow?.()?.ZoteroPane as unknown as { viewAttachment?(ids: number[]): Promise<unknown> } | undefined;
+        if (!pane?.viewAttachment) throw Error('Zotero PDF 阅读器不可用');
+        await pane.viewAttachment([pdf.id]);
+      },
       // 窗口脚本不能在主窗口之外直接调 Zotero，这里把「用系统浏览器打开链接」传进去。
       openExternal: (url: string): boolean => {
         try {

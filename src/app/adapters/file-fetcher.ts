@@ -1,4 +1,3 @@
-import { TaskCancelledError } from '../../core/index.js';
 import type { FileFetchRequest, FileFetchResponse, FileFetcher } from '../../modules/fulltext/index.js';
 import type { RuntimeZotero } from '../runtime.js';
 
@@ -44,11 +43,8 @@ export function createZoteroFileFetcher(zotero: RuntimeZotero): FileFetcher {
     async fetch(request: FileFetchRequest): Promise<FileFetchResponse> {
       const http = zotero.HTTP;
       if (!http) throw new Error('Zotero.HTTP 不可用');
-      if (request.signal?.aborted) throw new TaskCancelledError();
-
       const pending = http.request('GET', request.url, {
         responseType: 'arraybuffer',
-        timeout: request.timeoutMs,
         headers: {
           ...(request.headers ?? {}),
           ...(request.accept ? { Accept: request.accept } : {}),
@@ -59,14 +55,7 @@ export function createZoteroFileFetcher(zotero: RuntimeZotero): FileFetcher {
         noRetryOnThrottle: true,
       });
 
-      const response = request.signal
-        ? await Promise.race([
-            pending,
-            new Promise<never>((_resolve, reject) => {
-              request.signal?.addEventListener('abort', () => reject(new TaskCancelledError()), { once: true });
-            }),
-          ])
-        : await pending;
+      const response = await pending;
 
       const declared = contentLength(response);
       if (declared !== null && declared > request.maxBytes) {

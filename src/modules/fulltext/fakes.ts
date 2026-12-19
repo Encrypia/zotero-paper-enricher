@@ -148,7 +148,7 @@ export function createFakeFileFetcher(routes: Record<string, FakeFileResponseSpe
           bytes: new Uint8Array(0),
         };
       }
-      await waitWithSignal(spec.delayMs ?? 0, request.signal);
+      await waitWithSignal(spec.delayMs ?? 0, undefined);
       if (spec.failure) {
         throw new FulltextFetchError(spec.failure.reason, spec.failure.message ?? '模拟下载失败');
       }

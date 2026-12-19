@@ -9,13 +9,11 @@ import { FulltextFetchError } from './errors.js';
  */
 export interface FileFetchRequest {
   url: string;
-  timeoutMs: number;
   maxBytes: number;
   /** 期望的内容类型，用于 Accept 头。 */
   accept?: string;
   /** 附加请求头（自定义来源的凭据头由集成层解析后传入）。 */
   headers?: Record<string, string>;
-  signal?: AbortSignal;
 }
 
 export interface FileFetchResponse {
@@ -101,8 +99,6 @@ export function createHttpClientFileFetcher(
       if (request.accept) headers.Accept = request.accept;
       const response: HttpResponse = await client.request(request.url, {
         method: 'GET',
-        timeoutMs: request.timeoutMs,
-        signal: request.signal,
         maxBytes: request.maxBytes,
         headers,
       });

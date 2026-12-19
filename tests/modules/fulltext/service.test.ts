@@ -176,16 +176,16 @@ describe('下载内容校验与错误边界', () => {
     assert.equal(result.error?.retryable, true);
   });
 
-  it('任务已取消时立即返回 cancelled，不发请求', async () => {
+  it('即使任务已取消，全文下载仍等待来源返回', async () => {
     const h = harness({ routes: { [DOI_URL]: { bytes: pdfFixtureBytes(), contentType: 'application/pdf' } } });
     h.ctx.cancel();
     const result = await h.service.findFulltext(identityWith(), h.ctx);
     assertValid(result);
-    assert.equal(result.status, 'cancelled');
-    assert.equal(h.fetcher.calls.length, 0);
+    assert.equal(result.status, 'success');
+    assert.equal(h.fetcher.calls.length, 1);
   });
 
-  it('下载进行中取消时终止并返回 cancelled', async () => {
+  it('下载进行中收到取消信号时不终止请求', async () => {
     const h = harness({
       routes: { [DOI_URL]: { delayMs: 60, bytes: pdfFixtureBytes(), contentType: 'application/pdf' } },
     });
@@ -193,8 +193,8 @@ describe('下载内容校验与错误边界', () => {
     setTimeout(() => h.ctx.cancel(), 10);
     const result = await pending;
     assertValid(result);
-    assert.equal(result.status, 'cancelled');
-    assert.equal(result.attempts[0]?.status, 'cancelled');
+    assert.equal(result.status, 'success');
+    assert.equal(result.attempts[0]?.status, 'success');
   });
 
   it('非 PDF 全文返回 partial 并标注类型', async () => {

@@ -411,7 +411,7 @@ test('条目本来就有 PDF：运行一开始就直接完成，不排队、不�
   }
 });
 
-test('打开浏览器后超时没检测到 PDF：判失败、记黑名单，不再让整轮卡住', async () => {
+test('打开浏览器后等待 PDF 不自动超时或进黑名单，用户可以取消', async () => {
   const h = harness('external');
   h.prefs.set('fulltext.externalTimeoutMs', '1000');
   const item = journalItem(9201, 'TIMEOUT1');
@@ -422,13 +422,13 @@ test('打开浏览器后超时没检测到 PDF：判失败、记黑名单，不�
     await waitFor(() => h.opened().length === 1, 8000);
     await new Promise((resolve) => setTimeout(resolve, 1100));
     h.notify('modify');
-    await waitFor(() => h.progress()?.state.rows[0]?.status === 'failed', 8000);
-    await run;
-    assert.equal(h.progress()?.state.rows[0]?.status, 'failed');
-    assert.equal(h.progress()?.state.rows[0]?.text, '超时未检测到 PDF');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.notEqual(h.progress()?.state.rows[0]?.status, 'failed');
     const stored = readJsonPref<Array<{ k: string; r: string }>>(h.prefs, BLACKLIST_PREF, []);
-    assert.deepEqual(stored.map((entry) => [entry.k, entry.r]), [['1/TIMEOUT1', 'timeout']], '超时条目进入失败黑名单');
+    assert.deepEqual(stored, []);
   } finally {
+    h.progress()?.cancelAll?.();
+    await run;
     unbind();
   }
 });

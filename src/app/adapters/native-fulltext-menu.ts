@@ -8,7 +8,7 @@ import { listNewPdfs, detectDownloadDir } from './download-dir.js';
 import { adoptDownloadByTextDoi, adoptRecognizedDownload, countPdfAttachments, countWorkPdfs } from './downloaded-pdf-adopt.js';
 import { createFulltextBlacklist, readSkipFailed, writeSkipFailed } from './fulltext-blacklist.js';
 import type { DoiResolution } from './doi-resolution.js';
-import { createMemoryPrefAccess, readJsonPref, type PrefAccess } from './prefs.js';
+import { createMemoryPrefAccess, type PrefAccess } from './prefs.js';
 import { ensureStagingSearch, markStagingItem, clearStagingItem, clearMergedStagingTags } from './staging-search.js';
 
 /**
@@ -263,11 +263,6 @@ export function bindNativeFulltextMenu(
     }, { once: true });
     const queuedExternal = new Set<number>();
     const externalConcurrency = Math.max(1, Math.min(10, Math.round(access.externalConcurrency?.() ?? 3)));
-    const externalTimeoutMs = (() => {
-      const raw = readJsonPref<unknown>(prefAccess, 'fulltext.externalTimeoutMs', 5 * 60 * 1000);
-      const value = typeof raw === 'number' ? raw : Number(raw);
-      return Number.isFinite(value) && value >= 1000 ? value : 5 * 60 * 1000;
-    })();
     const externalQueue = new ExternalFulltextQueue(externalConcurrency);
     const cancelled = new Set<number>();
     const blacklist = createFulltextBlacklist(prefAccess);
@@ -478,19 +473,7 @@ export function bindNativeFulltextMenu(
           completePending(id, '同 DOI 文献出现新 PDF');
           continue;
         }
-        // 打开浏览器后长时间没检测到 PDF：判失败并记黑名单（下次勾选「跳过此前失败项目」直接跳过），
-        // 同时释放名额，避免整轮运行一直卡在这一条上。
-        if (entry.since && Date.now() - entry.since > externalTimeoutMs) {
-          dialog.updateRow(id, 'failed', '超时未检测到 PDF');
-          recordFailure(entry.item, 'timeout');
-          pending.delete(id);
-          openedExternal.delete(id);
-          externalQueue.finish(String(id));
-          queuedExternal.delete(id);
-          wakeSlots();
-          wakePending();
-          continue;
-        }
+        // 外部下载由用户控制；未出现 PDF 时持续等待，直到用户取消或附件导入。
         // 下载目录缺失时提示；已打开浏览器的行保持「已在浏览器打开」。
         if (downloadEnabled && !downloadDir) {
           dialog.updateRow(id, 'pending', '未设置下载目录');

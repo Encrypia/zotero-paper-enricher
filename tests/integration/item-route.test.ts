@@ -40,8 +40,10 @@ test('路线判定：学位论文按条目类型、中文条目按 language 或�
   assert.equal(resolveItemRoute({ itemType: 'thesis', title: 'A study of things' }), 'thesis');
   assert.equal(resolveItemRoute({ itemType: 'journalArticle', language: 'zh-CN', title: 'Deep learning' }), 'chinese-journal');
   assert.equal(resolveItemRoute({ itemType: 'journalArticle', language: '中文' }), 'chinese-journal');
-  // 题名中文不能单独作为依据：英文论文常被改成中文译名。
+  // 英文刊名优先于中文译名；只有语言和刊名均空时中文题名兜底。
   assert.equal(resolveItemRoute({ itemType: 'journalArticle', title: '基于深度学习的中文分词方法研究', journalTitle: 'Journal of NLP' }), 'international');
+  assert.equal(resolveItemRoute({ itemType: 'journalArticle', title: '基于深度学习的中文分词方法研究' }), 'chinese-journal');
+  assert.equal(resolveItemRoute({ itemType: 'journalArticle', title: '基于深度学习的中文分词方法研究', doi: '10.1234/translated' }), 'international');
   assert.equal(resolveItemRoute({ itemType: 'journalArticle', title: 'Deep learning', journalTitle: '计算机学报' }), 'chinese-journal');
   assert.equal(resolveItemRoute({ itemType: 'journalArticle', language: 'en-US', title: 'Deep learning', journalTitle: 'Nature' }), 'international');
   assert.equal(resolveItemRoute({ itemType: 'journalArticle', title: null, journalTitle: null }), 'international');
@@ -62,6 +64,7 @@ test('身份近似判定只看题名与刊名，服务层也能区分中文条�
   assert.equal(routeFromIdentity(identityOf({ title: '中文文献题名', journalTitle: 'Nature' })), 'international');
   assert.equal(routeFromIdentity(identityOf({ title: 'English title', journalTitle: '中国科学' })), 'chinese-journal');
   assert.equal(routeFromIdentity(identityOf({ title: 'English title', journalTitle: 'Science' })), 'international');
+  assert.equal(routeFromIdentity(identityOf({ title: '中文文献题名' })), 'chinese-journal');
   assert.equal(routeFromIdentity(null), 'international');
 });
 

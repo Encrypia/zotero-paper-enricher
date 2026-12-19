@@ -53,6 +53,7 @@ export interface ScanWindowOptions {
   /** 在系统浏览器里打开链接（窗口脚本用 Zotero.launchURL 提供）；返回 false 表示打不开。 */
   openExternal?: ((url: string) => boolean) | null;
   openFulltext?:(item:ItemRef,position:{number:number;total:number})=>Promise<void>;
+  openLocalPdf?:(item:ItemRef)=>Promise<void>;
   /** 校验 DOI 能否真正解析（doi.org handle API）；展开条目时才调用。 */
   checkDoi?:(doi:string)=>Promise<{status:'valid'|'not_found'|'invalid'|'unknown';reason:string|null}>;
 }
@@ -466,7 +467,13 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
       tr.append(withProgress(cellFromView(doc, keywordCell(row)), 'keywords', true));
 
       let openPdfMenu=():void=>undefined;
-      const fulltextTd=withProgress(makeClickable(cellFromView(doc,fulltextView),'点击查看全文信息',()=>openPdfMenu()),'fulltext');
+      const fulltextTd=withProgress(makeClickable(cellFromView(doc,fulltextView),'点击在 Zotero 中打开正文 PDF',()=>{
+        // 缺正文或身份异常时仍提供原有的导入、拆分与浏览器入口。
+        if (!row.localFulltext || row.pdfIssue) { openPdfMenu(); return; }
+        if (!options.openLocalPdf) { pdfMessages.set(key,'Zotero PDF 阅读器不可用'); render(); return; }
+        void options.openLocalPdf(row.item).catch(error=>{pdfMessages.set(key,String(error));render();});
+      }),'fulltext');
+      if (pdfMessages.has(key)) fulltextTd.title = `${fulltextTd.title}；${pdfMessages.get(key)}`;
       tr.append(fulltextTd);
       for (const [view, field, quiet, editKind] of [
         [citingView, 'citations', true],
@@ -623,6 +630,7 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
         if (open) expandedKeys.add(key);
         else expandedKeys.delete(key);
       };
+      openPdfMenu=()=>{manualKeys.delete(key);if(manual)manual.element.hidden=true;pdfMenuKeys.add(key);if(pdfMenu)pdfMenu.hidden=false;setOpen(false);};
       openManual = () => {
         pdfMenuKeys.delete(key);if(pdfMenu)pdfMenu.hidden=true;
         manualKeys.add(key);
@@ -630,7 +638,6 @@ export function mountScanWindow(options: ScanWindowOptions): () => void {
         setOpen(false);
         manual?.textarea.focus();
       };
-      openPdfMenu=()=>{manualKeys.delete(key);if(manual)manual.element.hidden=true;pdfMenuKeys.add(key);if(pdfMenu)pdfMenu.hidden=false;setOpen(false);};
       attachRowExpand(tr, (open) => {
         pdfMenuKeys.delete(key);if(pdfMenu)pdfMenu.hidden=true;
         manualKeys.delete(key);

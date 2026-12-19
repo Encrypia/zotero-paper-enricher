@@ -15,12 +15,11 @@ import type { WorkIdentity } from '../../contracts/identity.js';
 import type { JobContext } from '../../contracts/jobs.js';
 import { createProvenance } from '../../contracts/provenance.js';
 import type { Provenance, ProvenanceInput } from '../../contracts/provenance.js';
-import { cancelled, failed, notFound, notRequested, partial, succeeded } from '../../contracts/results.js';
+import { failed, notFound, notRequested, partial, succeeded } from '../../contracts/results.js';
 import type { ProviderAttempt, ProviderResult } from '../../contracts/results.js';
 import type { FulltextService } from '../../contracts/services.js';
 import { enabledProviders, extractByPath } from '../../contracts/settings.js';
 import type { CustomHttpSource, SettingsStore } from '../../contracts/settings.js';
-import { isAborted } from '../../core/cancellation.js';
 import { errorFromUnknown, moduleProviderError } from './errors.js';
 import type { FileFetchResponse, FileFetcher } from './fetcher.js';
 import type { FulltextGateway, LocalAttachmentRecord, ResolverMethod } from './gateway.js';
@@ -37,7 +36,6 @@ export const FULLTEXT_MODULE_ID = 'fulltext';
 export const DEFAULT_RESOLVER_METHODS: readonly ResolverMethod[] = ['doi', 'url', 'oa'];
 
 export const FULLTEXT_DEFAULTS = {
-  timeoutMs: 20_000,
   maxBytes: 20 * 1024 * 1024,
   maxFragments: 40,
   fragmentSize: 1200,
@@ -46,7 +44,6 @@ export const FULLTEXT_DEFAULTS = {
 export interface FulltextServiceConfig {
   /** 设置存储里的模块 id，默认 'fulltext'。 */
   moduleId?: string;
-  timeoutMs?: number;
   maxBytes?: number;
   /** 找到本地 PDF 时探测文本层，用于标记扫描件（默认关闭，避免每次都跑 PDFWorker）。 */
   probeTextLayer?: boolean;
@@ -94,7 +91,6 @@ interface ProbeOutcome {
 function resolveConfig(config: FulltextServiceConfig | undefined): ResolvedConfig {
   return {
     moduleId: config?.moduleId ?? FULLTEXT_MODULE_ID,
-    timeoutMs: config?.timeoutMs ?? FULLTEXT_DEFAULTS.timeoutMs,
     maxBytes: config?.maxBytes ?? FULLTEXT_DEFAULTS.maxBytes,
     probeTextLayer: config?.probeTextLayer ?? false,
     allowNetwork: config?.allowNetwork ?? true,
@@ -228,9 +224,7 @@ export function createFulltextService(deps: FulltextServiceDeps): FulltextServic
           ocrRequired = true;
           notes.push('本地 PDF 没有可抽取的文本层，需要 OCR；首版未提供 OCR');
         }
-      } catch (error) {
-        const providerError = errorFromUnknown(error, 'local_attachment', { cancelled: isAborted(ctx.signal) });
-        if (providerError.code === 'cancelled') return cancelled<FulltextCandidate>(attempts);
+      } catch {
         notes.push('文本层探测失败，未判定是否需要 OCR');
       }
     }
@@ -240,7 +234,6 @@ export function createFulltextService(deps: FulltextServiceDeps): FulltextServic
 
   async function resolveCustomSourceUrl(
     target: CustomProbeTarget,
-    ctx: JobContext,
   ): Promise<{ url: string } | { error: ProviderError }> {
     if (!deps.http) {
       return {
@@ -255,9 +248,7 @@ export function createFulltextService(deps: FulltextServiceDeps): FulltextServic
     try {
       const response = await deps.http.request(target.url, {
         method: target.custom.method,
-        timeoutMs: target.custom.timeoutMs || config.timeoutMs,
         headers: target.headers,
-        signal: ctx.signal,
       });
       if (!isSuccessStatus(response.status)) {
         return {
@@ -270,7 +261,7 @@ export function createFulltextService(deps: FulltextServiceDeps): FulltextServic
       }
       body = response.body;
     } catch (error) {
-      return { error: errorFromUnknown(error, target.providerId, { cancelled: isAborted(ctx.signal) }) };
+      return { error: errorFromUnknown(error, target.providerId) };
     }
 
     let parsed: unknown;
@@ -311,16 +302,13 @@ export function createFulltextService(deps: FulltextServiceDeps): FulltextServic
     providerId: string,
     headers: Record<string, string>,
     accept: string | null,
-    ctx: JobContext,
   ): Promise<{ response: FileFetchResponse } | { error: ProviderError }> {
     try {
       const response = await deps.fetcher.fetch({
         url,
-        timeoutMs: config.timeoutMs,
         maxBytes: config.maxBytes,
         accept: accept ?? undefined,
         headers,
-        signal: ctx.signal,
       });
       if (!isSuccessStatus(response.status)) {
         return {
@@ -333,7 +321,7 @@ export function createFulltextService(deps: FulltextServiceDeps): FulltextServic
       }
       return { response };
     } catch (error) {
-      return { error: errorFromUnknown(error, providerId, { cancelled: isAborted(ctx.signal) }) };
+      return { error: errorFromUnknown(error, providerId) };
     }
   }
 
@@ -374,18 +362,11 @@ export function createFulltextService(deps: FulltextServiceDeps): FulltextServic
 
   async function runProbe(target: ProbeTarget, identity: WorkIdentity, ctx: JobContext): Promise<ProbeOutcome> {
     const startedAt = Date.now();
-    if (isAborted(ctx.signal)) {
-      return {
-        attempt: failedAttempt(target.providerId, moduleProviderError('cancelled', '任务已取消', target.providerId), 0),
-        candidate: null,
-      };
-    }
-
     let url = target.url;
     let headers: Record<string, string> = {};
     let accept: string | null = null;
     if (target.kind === 'custom') {
-      const resolved = await resolveCustomSourceUrl(target, ctx);
+      const resolved = await resolveCustomSourceUrl(target);
       if ('error' in resolved) {
         return {
           attempt: failedAttempt(target.providerId, resolved.error, Date.now() - startedAt),
@@ -398,7 +379,7 @@ export function createFulltextService(deps: FulltextServiceDeps): FulltextServic
       accept = target.accept;
     }
 
-    const fetched = await fetchUrl(url, target.providerId, headers, accept, ctx);
+    const fetched = await fetchUrl(url, target.providerId, headers, accept);
     if ('error' in fetched) {
       return { attempt: failedAttempt(target.providerId, fetched.error, Date.now() - startedAt), candidate: null };
     }
@@ -467,9 +448,7 @@ export function createFulltextService(deps: FulltextServiceDeps): FulltextServic
         return { attempt: okAttempt(provider, 'not_found', Date.now() - startedAt), candidate: null };
       }
       const created = await deps.gateway.addFileFromURLs(item, resolvers, {
-        onBeforeRequest: () => {
-          if (isAborted(ctx.signal)) throw new Error('任务已取消');
-        },
+        onBeforeRequest: () => undefined,
         onAccessMethodStart: (method) => {
           ctx.logger.debug('Zotero 解析器开始尝试访问方式', { provider, method });
         },
@@ -517,15 +496,13 @@ export function createFulltextService(deps: FulltextServiceDeps): FulltextServic
       };
       return { attempt: okAttempt(provider, 'success', durationMs), candidate };
     } catch (error) {
-      const providerError = errorFromUnknown(error, provider, { cancelled: isAborted(ctx.signal) });
+      const providerError = errorFromUnknown(error, provider);
       return { attempt: failedAttempt(provider, providerError, Date.now() - startedAt), candidate: null };
     }
   }
 
   async function findFulltext(identity: WorkIdentity, ctx: JobContext): Promise<FulltextResult> {
     const attempts: ProviderAttempt[] = [];
-    if (isAborted(ctx.signal)) return cancelled<FulltextCandidate>(attempts);
-
     const notes: string[] = [];
     ctx.reportProgress({ currentLabel: identity.title ?? null });
 
@@ -537,8 +514,7 @@ export function createFulltextService(deps: FulltextServiceDeps): FulltextServic
           return findLocalPdf(identity, inspection.readablePdf, notes, ctx, attempts);
         }
       } catch (error) {
-        const providerError = errorFromUnknown(error, 'local_attachment', { cancelled: isAborted(ctx.signal) });
-        if (providerError.code === 'cancelled') return cancelled<FulltextCandidate>(attempts);
+        const providerError = errorFromUnknown(error, 'local_attachment');
         notes.push('读取本地附件失败，继续查找外部来源');
         ctx.logger.warn('读取本地附件失败', { error: providerError.message });
       }
@@ -562,12 +538,8 @@ export function createFulltextService(deps: FulltextServiceDeps): FulltextServic
       notes.push(...plan.notes);
 
       for (const target of plan.targets) {
-        if (isAborted(ctx.signal)) return cancelled<FulltextCandidate>(attempts);
         const outcome = await probeTarget(target, identity, ctx);
         attempts.push(outcome.attempt);
-        if (outcome.attempt.status === 'cancelled' || outcome.attempt.error?.code === 'cancelled') {
-          return cancelled<FulltextCandidate>(attempts);
-        }
         if (outcome.candidate) {
           const candidate: FulltextCandidate = { ...outcome.candidate, notes: uniqueNotes([...notes, ...outcome.candidate.notes]) };
           if (candidate.file?.isPdf) return succeeded(candidate, candidate.provenance, attempts);
@@ -578,9 +550,6 @@ export function createFulltextService(deps: FulltextServiceDeps): FulltextServic
       if (config.allowZoteroAttachmentCreation && identity.item) {
         const outcome = await resolveWithZotero(identity, ctx);
         attempts.push(outcome.attempt);
-        if (outcome.attempt.status === 'cancelled' || outcome.attempt.error?.code === 'cancelled') {
-          return cancelled<FulltextCandidate>(attempts);
-        }
         if (outcome.candidate) {
           const candidate: FulltextCandidate = { ...outcome.candidate, notes: uniqueNotes([...notes, ...outcome.candidate.notes]) };
           if (candidate.file?.isPdf) return succeeded(candidate, candidate.provenance, attempts);
@@ -589,7 +558,6 @@ export function createFulltextService(deps: FulltextServiceDeps): FulltextServic
       }
     }
 
-    if (isAborted(ctx.signal)) return cancelled<FulltextCandidate>(attempts);
     if (fallback) {
       const note = fallback.attachmentRecordOnly
         ? '只有附件记录、本地没有文件，需重新获取全文'
@@ -620,15 +588,11 @@ export function createFulltextService(deps: FulltextServiceDeps): FulltextServic
   async function extractText(request: TextExtractionRequest, ctx: JobContext): Promise<LocatedTextResult> {
     const provider = 'local_attachment';
     const startedAt = Date.now();
-    if (isAborted(ctx.signal)) {
-      return cancelled<LocatedText>([failedAttempt(provider, moduleProviderError('cancelled', '任务已取消', provider), 0)]);
-    }
-
     let layer: Awaited<ReturnType<FulltextGateway['extractPdfText']>>;
     try {
       layer = await deps.gateway.extractPdfText(request.attachment, request.maxPages);
     } catch (error) {
-      const providerError = errorFromUnknown(error, provider, { cancelled: isAborted(ctx.signal) });
+      const providerError = errorFromUnknown(error, provider);
       return failed<LocatedText>(providerError, [failedAttempt(provider, providerError, Date.now() - startedAt)]);
     }
     const durationMs = Date.now() - startedAt;

@@ -27,6 +27,11 @@ function baseState(patch: Partial<ScanWindowState> = {}) {
 }
 
 describe('补全窗口状态机守卫', () => {
+  it('重复派发相同选项不作废预览或追加警告', () => {
+    const paused = baseState({ phase: 'paused', pauseReason: 'awaiting_confirmation' });
+    assert.equal(reduceScan(paused, { type: 'field_toggled', field: 'abstract', enabled: true }), paused);
+    assert.equal(reduceScan(paused, { type: 'options_reset', fields: paused.fields }), paused);
+  });
   it('引文来源暂停是 paused + 原因，不改写已完成/已取消，也不在运行中生效', () => {
     const completed = baseState({ phase: 'completed' });
     const paused = reduceScan(completed, { type: 'citation_sources_paused', message: '来源均被限流' });

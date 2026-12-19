@@ -47,25 +47,26 @@ export function isChineseLanguage(language: string | null | undefined): boolean 
 /**
  * 是否属于「海外库不覆盖」的条目。
  *
- * 只看 language、itemType 与**刊名**，不看题名：很多人会把英文论文的题名改成中文译名，
- * 按题名判定会把这些正常条目误判成中文期刊，连 Crossref/OpenAlex 都不再查。
+ * 优先看 language、itemType 与刊名；仅语言、刊名和 DOI 都缺失时，以中文题名兜底。
+ * 已知英文刊名的中文译名不会因此误判成中文期刊。
  */
 export function resolveItemRoute(input: RouteInput): ItemRoute {
   if ((input.itemType ?? '').trim() === 'thesis') return 'thesis';
   if (isChineseLanguage(input.language)) return 'chinese-journal';
   if (cjkRatio(input.journalTitle) >= CJK_ROUTE_THRESHOLD) return 'chinese-journal';
+  // 仅在语言和刊名均缺失时才用中文题名兜底，避免把已知英文期刊的中文译名误判。
+  if (!input.language?.trim() && !input.journalTitle?.trim() && !input.doi?.trim() && cjkRatio(input.title) >= CJK_ROUTE_THRESHOLD) return 'chinese-journal';
   return 'international';
 }
 
 /**
- * 服务层只有身份可用时的近似判定：只看刊名是否中文。
- *
- * 和 `resolveItemRoute` 一样不看题名：题名中文很常见于英文论文的译名，
- * 不能当成「海外库不覆盖」的证据。
+ * 服务层只有身份可用时的近似判定：优先刊名，仅缺刊名和 DOI 时以中文题名兜底。
  */
-export function routeFromIdentity(identity: Pick<WorkIdentity, 'title' | 'journal'> | null | undefined): ItemRoute {
+export function routeFromIdentity(identity: Pick<WorkIdentity, 'title' | 'journal'> & Partial<Pick<WorkIdentity, 'doi'>> | null | undefined): ItemRoute {
   if (!identity) return 'international';
-  return cjkRatio(identity.journal?.title) >= CJK_ROUTE_THRESHOLD ? 'chinese-journal' : 'international';
+  if (cjkRatio(identity.journal?.title) >= CJK_ROUTE_THRESHOLD) return 'chinese-journal';
+  if (!identity.journal?.title?.trim() && !identity.doi?.trim() && cjkRatio(identity.title) >= CJK_ROUTE_THRESHOLD) return 'chinese-journal';
+  return 'international';
 }
 
 export function routeNeedsOverseasSources(route: ItemRoute): boolean {

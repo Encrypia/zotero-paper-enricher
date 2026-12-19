@@ -29,6 +29,7 @@ function setup(options: {
   localFacts?: Record<string, { hasFulltext: boolean; journalTitle?: string | null }>;
   controller?:Partial<ScanControllerOptions>;
   checkDoi?:(doi:string)=>Promise<{status:'valid'|'not_found'|'invalid'|'unknown';reason:string|null}>;
+  openLocalPdf?:(item:ItemRef)=>Promise<void>;
 } = {}) {
   const mock = createMockServices({
     identity: {
@@ -69,6 +70,7 @@ function setup(options: {
     doc: doc.asDomDocument(),
     win: options.win ?? null,
     ...(options.checkDoi ? { checkDoi: options.checkDoi } : {}),
+    openLocalPdf: options.openLocalPdf,
     openExternal: (url) => {
       opened.push(url);
       return true;
@@ -857,7 +859,18 @@ it('取消手动排序保留*，排序期间阻止补全且停止可以传到窗
  assert.equal(controller.state.rows[0]!.stored.referenceOrderConfirmed,false);dispose();
 });
 
-it('缺PDF的全文格提供浏览器与导入入口，导入刷新原行不创建新行',async()=>{
+it('已有正文 PDF 时点击全文格直接打开 Zotero 阅读器，不展开菜单',async()=>{
+  const opened:ItemRef[]=[];
+  const {doc,controller,dispose}=setup({localFacts:{'1/K1':{hasFulltext:true}},openLocalPdf:async item=>{opened.push(item)}});
+  await controller.refreshLocal();const rows=node(doc,'rows');
+  rows.children.find(row=>row.getAttribute('data-key'))!.children[4]!.fire('click');
+  await new Promise(r=>setTimeout(r,0));
+  assert.equal(opened.length,1);assert.equal(opened[0]!.itemKey,'K1');
+  assert.ok(rows.findAll(el=>el.className==='pdf-issue-menu').every(menu=>menu.hidden));
+  dispose();
+ });
+
+ it('缺PDF的全文格提供浏览器与导入入口，导入刷新原行不创建新行',async()=>{
  let imports=0;
  const {doc,controller,dispose,opened}=setup({localFacts:{'1/K1':{hasFulltext:false}},controller:{
   importLocalPdf:async(ref)=>{assert.equal(ref.itemKey,'K1');imports++;return{ok:true,message:'PDF 已保存到原条目'}},

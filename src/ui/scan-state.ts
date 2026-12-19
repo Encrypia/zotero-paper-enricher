@@ -13,6 +13,7 @@ import {
   validateScope,
   type FieldSelection,
   type ScanField,
+  type ScanColumn,
   type ScannedItem,
   type ScopeSelection,
 } from './types.js';
@@ -183,6 +184,14 @@ function busy(state: ScanWindowState): boolean {
   return state.phase === 'scanning' || state.phase === 'running' || state.phase === 'cancelling';
 }
 
+/** 相同选项的重复派发不应使预览失效。 */
+function sameFields(left: FieldSelection, right: FieldSelection): boolean {
+  const keys: Array<keyof FieldSelection> = ['abstract', 'keywords', 'fulltext', 'citations', 'metrics', 'affiliation'];
+  if (keys.some(key => left[key] !== right[key])) return false;
+  const columns = new Set([...Object.keys(left.columns ?? {}), ...Object.keys(right.columns ?? {})]);
+  return [...columns].every(key => left.columns?.[key as ScanColumn] === right.columns?.[key as ScanColumn]);
+}
+
 /**
  * 每个动作允许的相位。
  *
@@ -246,10 +255,11 @@ export function reduceScan(state: ScanWindowState, action: ScanAction): ScanWind
     }
     case 'field_toggled': {
       const fields = { ...state.fields, [action.field]: action.enabled };
-      return invalidate({ ...state, fields });
+      return sameFields(state.fields, fields) ? state : invalidate({ ...state, fields });
     }
     case 'options_reset': {
-      return invalidate({ ...state, fields: createFieldSelection(action.fields) });
+      const fields = createFieldSelection(action.fields);
+      return sameFields(state.fields, fields) ? state : invalidate({ ...state, fields });
     }
     case 'local_loaded': {
       return {

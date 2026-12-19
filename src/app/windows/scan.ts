@@ -52,6 +52,7 @@ import type { ItemRef } from '../../contracts/identity.js';interface ScanArgs {
   catalog?: { freshMetrics(journalKey: string): Promise<unknown[] | null> };
   /** 主窗口提供的「在系统浏览器打开链接」；返回 false 表示打不开。 */
   openExternal?: (url: string) => boolean;
+  openLocalPdf?: (item: ItemRef) => Promise<void>;
   createContext?: (
     jobId: string,
     signal: AbortSignal,
@@ -108,6 +109,7 @@ if (!services) {
     resolveTitle: (item) => titles[`${item.libraryId}/${item.itemKey}`] ?? null,
     openExternal: args?.openExternal ?? null,
     openFulltext: args?.institutionAccess?.openFulltext,
+    openLocalPdf: args?.openLocalPdf,
     checkDoi: args?.checkDoi,
   });
   const unsubscribeFulltext=args?.institutionAccess?.subscribeFulltext?.(event=>{void controller.refreshFulltext(event.item,event.message)});
