@@ -145,3 +145,25 @@ export function citationGraphPending(
   const reported = Math.max(...counts.map(value => value.count as number));
   return (graph.edges?.length ?? 0) < reported;
 }
+
+/**
+ * 参考文献排序是否仍需等待引文抓完。
+ *
+ * `pending` 继续表示“下次补全还能续抓”，界面上的 `+` 和续抓调度不变。
+ * 排序使用的是已经落盘的 DOI 对照集，不应被一份本轮抓到 0 条、没有游标、
+ * 仅因限流或超时停下的来源拖住；只要真正有进度或还有游标的来源都完成后，
+ * 就可以先读 PDF 复核编号。来源下次仍会按 pending 继续补抓。
+ */
+export function citationOrderBlocked(
+  pending: boolean,
+  coverage: readonly CitationCoverage[],
+): boolean {
+  if (!pending) return false;
+  if (!coverage.length) return true; // 老记录只能按 pending/数量判断
+  const resumable = coverage.filter(
+    value => !value.exhausted && (value.cursor !== null || TRANSIENT_COVERAGE.test(value.truncatedReason ?? '')),
+  );
+  // pending 与覆盖信息矛盾时保守等待，不跳过任何仍可能影响 DOI 集合的来源。
+  if (!resumable.length) return true;
+  return resumable.some(value => value.cursor !== null || value.fetched > 0);
+}

@@ -22,7 +22,7 @@ test('接口返回位置不作为原文编号；无序DOI保留待编号池，�
   assert.deepEqual(packed.unpositionedDois,['10.1000/third','10.1000/first']);
   assert.equal(citationCacheSummary(packed).referenceOrderConfirmed,false);
   assert.equal(citationCacheSummary(packed).edgeCount,2);
-  assert.equal(renderCitationCountCell(3,'referenced',true,true).text,'3*+');
+  assert.equal(renderCitationCountCell(3,'referenced',true,true).text,'3🟨+');
   assert.equal(renderCitationCountCell(3,'citing',true,true).text,'3+');
 });
 test('被引只保留去重DOI，报告总数不被DOI数量替换，不保存无DOI文献元数据',()=>{

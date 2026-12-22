@@ -1,4 +1,4 @@
-﻿import assert from 'node:assert/strict';
+import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setup,seedItem } from '../modules/storage/helpers.js';
 import { createCitationsService } from '../../src/modules/citations/service.js';
@@ -82,7 +82,7 @@ test('老记录没有覆盖信息但计数与关系齐全时不算待补全，�
 });
 
 test('来源持续报错不算待续抓，只有游标或临时受限才算',async()=>{
-  const {citationGraphPending}=await import('../../src/contracts/citations.js');
+  const {citationGraphPending,citationOrderBlocked}=await import('../../src/contracts/citations.js');
   const base={counts:[{provider:'openalex',count:5,fetchedAt:'2026-01-02T00:00:00.000Z'}],edges:[{},{},{},{},{}]};
   assert.equal(citationGraphPending({...base,coverage:[{provider:'openalex',cursor:null,fetched:5,exhausted:true,truncatedReason:null}]}),false);
   assert.equal(citationGraphPending({...base,coverage:[{provider:'openalex',cursor:'next',fetched:50,exhausted:false,truncatedReason:'达到每来源分页上限 20 页'}]}),true,'有游标就能接着抓');
@@ -90,6 +90,14 @@ test('来源持续报错不算待续抓，只有游标或临时受限才算',asy
   assert.equal(citationGraphPending({...base,coverage:[{provider:'openalex',cursor:null,fetched:0,exhausted:false,truncatedReason:'来源暂未完成：access_denied (403)'}]}),false,'Key 无效重试也不会变好');
   assert.equal(citationGraphPending({...base,coverage:[{provider:'openalex',cursor:null,fetched:0,exhausted:false,truncatedReason:null}]}),false,'没参与过的来源不算待续抓');
   assert.equal(citationGraphPending({...base,edges:[],coverage:[]}),true,'老记录数量不够时仍要续抓');
+  const exhausted={provider:'openalex',cursor:null,fetched:5,exhausted:true,truncatedReason:null};
+  const limitedEmpty={provider:'semantic_scholar',cursor:null,fetched:0,exhausted:false,truncatedReason:'来源处于限流等待，保留断点'};
+  assert.equal(citationOrderBlocked(true,[exhausted,limitedEmpty]),false,'仅本轮抓到 0 条且无游标的限流来源不阻塞排序');
+  assert.equal(citationOrderBlocked(true,[exhausted,{...limitedEmpty,fetched:2}]),true,'已经抓到部分内容的来源仍要等待');
+  assert.equal(citationOrderBlocked(true,[exhausted,{...limitedEmpty,cursor:'next'}]),true,'仍有游标的来源仍要等待');
+  assert.equal(citationOrderBlocked(true,[exhausted]),true,'pending 与覆盖信息矛盾时保守等待');
+  assert.equal(citationOrderBlocked(true,[]),true,'老记录无法判断时保守等待');
+  assert.equal(citationOrderBlocked(false,[limitedEmpty]),false,'没有 pending 时直接排序');
 });
 
 test('顶部状态行不再重复进度条里的数字与当前条目',async()=>{

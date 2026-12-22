@@ -1,5 +1,22 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-12-23：0.7.24 参考文献排序门禁
+
+- **背景**：12 月缓存中 344 条有本地 PDF 的参考文献记录被 pending 拦住未排序；其中 343 条
+  只有 Semantic Scholar 本轮抓到 0 条且限流/无游标，OpenAlex 与 Crossref 均已 exhausted。
+- **修法**：新增 `citationOrderBlocked(pending, coverage)`（`contracts/citations.ts`）。`pending`
+  语义、界面 `+` 与下次续抓不变；排序门禁忽略“本轮零进度、无游标、仅临时受限”的来源，
+  仍有进度/游标或 coverage 不一致时保守等待。`withPdfReferenceOrder` 两处与
+  `scan-controller` 的仅排序列入口改用该判断。
+- **验证**：直接相关 8 个测试文件 93 项通过；修正旧测试中的 `10.1000/...` 示例 DOI 与旧版
+  未确认图标预期。安装 0.7.24 后对 `CMFIG2N8` 做真实排序：排序前 pending=true、
+  confirmed=false；排序后 confirmed=true，PDF 6 条参考文献 6 个 DOI 全部落位、0 空位。
+  探针结果在 `work/0.7.24-sort-probe-result.json`。测试期间 S2 重试返回 `invalid_response`
+  （非限流），所以本次真实运行最终 pending=false；限流仍保持 pending 的门禁分支由单测覆盖。
+  最终正式包已重新安装，健康接口为 0.7.24，安装包与发布包哈希一致。
+- **限制**：“排序确认”仍不等于每条参考文献都有 DOI；确认条件允许空位和未定位 API DOI。
+  真实测试只操作了该篇条目的引用缓存；启动时回放了 22 条早于本次测试的 journal 记录。
+
 ## 2026-12-02：0.7.6 补全窗口校验 DOI 能否解析
 
 - **背景**：用户指出 `10.1364/COL.17.020007` 与 `10.1000/zoterotest` 都是无效 DOI，插件却没识别，
@@ -2274,5 +2291,4 @@ UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器�
   - 这样“试过但失败”的诊断信息不会无限增长，也不会长期占用云同步记录；清理不影响重试语义（失败迁移下次仍会重试）。
   - 测试：`tests/integration/migration-ledger.test.ts` 新增 prefs/storage 两种后端的清理用例与非法时间用例。
 - 验证：`tests/integration/migration-ledger.test.ts` **9/9**（含 storage 标记台账并集、读取失败抛错、云同步记录校验）；`tests/modules/storage/state-markers.test.ts` **3/3**；integration **491/496**（5 项既有失败）；core 118/119、ui 286/288、agent 163/163；storage 模块 120/121（1 项既有图标期望失败）；`npm run typecheck`、`npm run check:imports` 通过。
-
 

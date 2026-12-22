@@ -11,6 +11,7 @@ import { createProvenance } from '../../contracts/provenance.js';
 import { succeeded, cancelled } from '../../contracts/results.js';
 import { TaskCancelledError } from '../../core/cancellation.js';
 import {extractDoiCandidates} from '../../modules/storage/index.js';
+import { citationOrderBlocked } from '../../contracts/citations.js';
 
 /** Parse only explicitly numbered reference blocks. Unresolved positions stay null. */
 export function numberedReferenceDois(text:string): Array<string|null>|null {
@@ -71,7 +72,7 @@ export function withPdfReferenceOrder<T extends CitationsService>(base:T,storage
     if(ctx.signal.aborted)return cancelled();
     const summary=await storage.readCitationSummary?.(identity,direction,ctx);
     // '+' always takes precedence. No PDF read when interrupted or incomplete.
-    if(!identity.item||!summary?.value||summary.value.pending||summary.value.count===0||summary.value.referenceOrderConfirmed)return result;
+    if(!identity.item||!summary?.value||citationOrderBlocked(summary.value.pending,summary.value.coverage)||summary.value.count===0||summary.value.referenceOrderConfirmed)return result;
     const orderNote = (note:string) => ({...result,status:'partial' as const,note:`参考文献排序：${note}`});
     try{
       const attachments=await abortable(gateway.listLocalAttachments(identity.item!),ctx.signal);
@@ -94,7 +95,7 @@ export function withPdfReferenceOrder<T extends CitationsService>(base:T,storage
        if(ctx.signal.aborted)return cancelled();
        // Re-read after network matching; preserve all concurrent cached DOI additions.
        const current=await storage.readCitationGraph(identity,direction,ctx);if(!current.value)return orderNote('保存前无法复核缓存，保留 🟨');
-       const live=await storage.readCitationSummary?.(identity,direction,ctx);if(live?.value?.pending)return orderNote('引文又有未完成分页，先继续 +');
+        const live=await storage.readCitationSummary?.(identity,direction,ctx);if(live?.value&&citationOrderBlocked(live.value.pending,live.value.coverage))return orderNote('引文又有未完成分页，先继续 +');
        const placed=new Set(match.doiList.filter((d):d is string=>!!d));
        const unknown=[...new Set(current.value.edges.map(e=>e.citedWork.doi).filter((d):d is string=>!!d&&!placed.has(d)))];
        if(!placed.size&&known.length)return orderNote(`PDF ${match.doiList.length} 条，已有 ${unknown.length} 个 API DOI 均未定位，未覆盖原有数量与排序，保留 🟨`);

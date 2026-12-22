@@ -3,7 +3,7 @@ import { SCAN_COLUMNS, columnEnabled, type ScanColumn, type ScanItemRoute } from
 import { selectedMetrics, selectedAffiliation } from './scan-columns.js';
 import { CONTRACTS_VERSION } from '../contracts/version.js';
 import { keywordTagOf, keywordTagsOf } from '../contracts/abstract.js';
-import type { CitationDirection, CitationBudget } from '../contracts/citations.js';
+import { citationOrderBlocked, type CitationDirection, type CitationBudget } from '../contracts/citations.js';
 import type { WorkIdentity } from '../contracts/identity.js';
 import { assessDoi, doiIssueOf, identityIssueReason } from '../contracts/identity.js';
 import type { JobContext, JobProgress } from '../contracts/jobs.js';
@@ -452,7 +452,8 @@ export function createScanController(options: ScanControllerOptions): ScanContro
     if(columnEnabled(fields,'referenceOrder')&&!columnEnabled(fields,'referenced')&&!columnEnabled(fields,'citing')){
       const summary=(await options.services.storage.readCitationSummary?.(identity,'references',ctx))?.value;
       const pending=summary?.pending??scanned.stored.citationPending?.referenced;
-      if(pending||(summary?.count??scanned.stored.citationCounts.referenced)===null)return{outcome:{status:'skipped',writtenFields:[],reason:'参考文献尚未补齐，请先勾选文献继续抓取',conflictPreview:null,undoToken:null},used:0};
+      const blocked=citationOrderBlocked(Boolean(pending),summary?.coverage??[]);
+      if(blocked||(summary?.count??scanned.stored.citationCounts.referenced)===null)return{outcome:{status:'skipped',writtenFields:[],reason:'参考文献尚未补齐，请先勾选文献继续抓取',conflictPreview:null,undoToken:null},used:0};
       if(!options.orderReferenceList)return{outcome:{status:'failed',writtenFields:[],reason:'参考文献排序通道未接入',conflictPreview:null,undoToken:null},used:0};
       const result=await options.orderReferenceList(identity,'references',CITATION_ORDER_BUDGET,ctx);
       if(ctx.signal.aborted)return{outcome:'cancelled',used:1};
