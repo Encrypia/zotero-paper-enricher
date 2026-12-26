@@ -1,5 +1,18 @@
 # 集成、兼容性与发布交接（12-integration）
 
+## 2026-12-26：0.7.25 AI总结窗口不出现/落在主窗口后
+
+- **现象**：右键「我的文库」打开 AI总结后看不到弹窗；实际窗口已经打开，但可能停在主窗口后面，或在等待整库材料扫描。
+- **根因**：`openWindow` 在 `openDialog` 前等待 `collectLocalMaterials`；整库 1414 篇时窗口迟迟不出现，
+  且 `openDialog` 返回后没有聚焦。另有整库条目逐条 `getAsync` 的枚举开销。
+- **修法**：AI窗口先打开并聚焦，再通过内部 `loadAiItems` 参数异步读取本地材料与标题；加载期间显示状态并禁用开始。
+  `libraryItems` 改为每批 200 条批量 `getAsync`；通用 `openWindow` 在 `openDialog` 后调用 `dialog.focus()`（所有窗口受益）。
+- **验证**：直接相关测试 7 文件 56 项通过；typecheck、check:imports、build 通过。
+  0.7.25 实机探针模拟右键「我的文库」：`openWindow` 22ms，AI窗口位于最前并获得焦点，1414 篇列表约 5.6s 载入
+  （2751 行，含详情行）。证据在 `work/0.7.25-ai-open-probe-result.json` 和 `work/0.7.25-ai-window.png`。
+  已验证探针从源码和正式包移除；最终安装包与发布包哈希一致，健康接口报告 0.7.25。
+- **限制**：本次只修改打开窗口和列表加载，不改变 AI 生成、材料来源或预算；测试没有触发 AI 请求，也没有写入文库。
+
 ## 2026-12-23：0.7.24 参考文献排序门禁
 
 - **背景**：12 月缓存中 344 条有本地 PDF 的参考文献记录被 pending 拦住未排序；其中 343 条
@@ -2291,4 +2304,3 @@ UI内接口`InstitutionAccess.ensureFulltext`经scan窗口参数接至控制器�
   - 这样“试过但失败”的诊断信息不会无限增长，也不会长期占用云同步记录；清理不影响重试语义（失败迁移下次仍会重试）。
   - 测试：`tests/integration/migration-ledger.test.ts` 新增 prefs/storage 两种后端的清理用例与非法时间用例。
 - 验证：`tests/integration/migration-ledger.test.ts` **9/9**（含 storage 标记台账并集、读取失败抛错、云同步记录校验）；`tests/modules/storage/state-markers.test.ts` **3/3**；integration **491/496**（5 项既有失败）；core 118/119、ui 286/288、agent 163/163；storage 模块 120/121（1 项既有图标期望失败）；`npm run typecheck`、`npm run check:imports` 通过。
-

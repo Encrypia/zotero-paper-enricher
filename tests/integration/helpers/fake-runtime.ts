@@ -192,6 +192,7 @@ export class FakeWindow implements RuntimeMainWindow {
   readonly document = new FakeDocument();
   readonly openDialogs: Array<{ url: string; name: string; features: string; args: unknown }> = [];
   readonly alerts: string[] = [];
+  focusCalls = 0;
   arguments?: unknown[];
   readonly ZoteroPane: {
     getSelectedItems(): FakeItem[];
@@ -231,6 +232,10 @@ export class FakeWindow implements RuntimeMainWindow {
   openDialog(url: string, name: string, features: string, args?: unknown): FakeWindow {
     this.openDialogs.push({ url, name, features, args });
     return this;
+  }
+
+  focus(): void {
+    this.focusCalls += 1;
   }
 
   alert(message: string): void {

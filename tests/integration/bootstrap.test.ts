@@ -180,6 +180,7 @@ test('菜单命令：文献右键打开补全窗口并带上范围与标题', as
   await flush(10);
 
   assert.equal(first.openDialogs.length, 1);
+  assert.equal(first.focusCalls, 1, '窗口打开后应取得焦点');
   const dialog = first.openDialogs[0]!;
   assert.equal(dialog.url, 'chrome://paper-enricher/content/scan.xhtml');
   assert.equal(dialog.name, 'pe-scan-window');
@@ -193,6 +194,38 @@ test('菜单命令：文献右键打开补全窗口并带上范围与标题', as
   assert.equal(args.mode, 'selected_items');
   assert.deepEqual(args.items, [{ libraryId: 1, itemKey: 'ITEM1' }]);
   assert.equal(args.titles['1/ITEM1'], '示例论文一');
+});
+
+test('AI总结先打开窗口再异步读取列表；不先扫描大范围，且打开后取得焦点', async (t) => {
+  const { zotero, first } = await boot();
+  t.after(async () => {
+    await shutdown();
+  });
+  const item = zotero.findItem('ITEM1');
+  assert.ok(item);
+  first.setSelection([item]);
+  const focusBefore = first.focusCalls;
+
+  menuItem(first.popupChildren('zotero-itemmenu'), 'pe-ai-menu-item').dispatch('command');
+  await flush(10);
+
+  assert.equal(first.openDialogs.length, 1);
+  assert.equal(first.focusCalls, focusBefore + 1);
+  const dialog = first.openDialogs[0]!;
+  assert.equal(dialog.url, 'chrome://paper-enricher/content/ai.xhtml');
+  const args = dialog.args as {
+    aiItems?: unknown[];
+    items?: Array<{ libraryId: number; itemKey: string }>;
+    loadAiItems?: () => Promise<{ items: Array<{ label?: string }>; titles: Record<string, string> }>;
+  };
+  assert.deepEqual(args.aiItems, [], '开窗时还不读取本地材料');
+  assert.equal(typeof args.loadAiItems, 'function');
+  assert.deepEqual(args.items, [{ libraryId: 1, itemKey: 'ITEM1' }]);
+
+  const loaded = await args.loadAiItems!();
+  assert.equal(loaded.items.length, 1);
+  assert.equal(loaded.items[0]?.label, '示例论文一');
+  assert.equal(loaded.titles['1/ITEM1'], '示例论文一');
 });
 
 test('收藏夹右键但选的是「我的文库」：按整个文库处理，不报未选择收藏夹', async (t) => {

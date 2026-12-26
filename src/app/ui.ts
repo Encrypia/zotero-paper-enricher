@@ -159,12 +159,14 @@ export function createUiBridge(options: UiBridgeOptions) {
     }
     const ids = await itemsApi.getAll(libraryID, true, false, true);
     const refs: ItemRef[] = [];
-    for (const id of ids) {
-      const ready = await itemsApi.getAsync(id);
-      const item = Array.isArray(ready) ? ready[0] : ready;
-      if (!item || item.deleted) continue;
-      if (!item.isRegularItem()) continue;
-      refs.push({ libraryId: item.libraryID, itemKey: item.key });
+    // 批量取条目；逐条 getAsync 在整库范围要跑上千次，会拖慢所有文库菜单窗口。
+    for (let offset = 0; offset < ids.length; offset += 200) {
+      const ready = await itemsApi.getAsync(ids.slice(offset, offset + 200));
+      for (const item of Array.isArray(ready) ? ready : [ready]) {
+        if (!item || item.deleted) continue;
+        if (!item.isRegularItem()) continue;
+        refs.push({ libraryId: item.libraryID, itemKey: item.key });
+      }
     }
     return refs;
   };
@@ -255,13 +257,17 @@ export function createUiBridge(options: UiBridgeOptions) {
 
     // 引文网络按用户选择的范围扫描全部条目；显示时再从中挑最重要的 61 篇。
     const materialPool = items;
-    const materials = await collectLocalMaterials(materialPool, ctx, {
-      services: options.services,
-      pdfText: options.pdfText,
-      includeFulltext: contribution.window !== 'ai' && contribution.window !== 'scan' && contribution.window !== 'recommend',
-      inspectItem: contribution.window === 'ai' || contribution.window === 'scan' || contribution.window === 'recommend'
-        ? (ref) => inspectItem(ref) : undefined,
-    });
+    // AI 总结先把窗口开出来，再在窗口里读取整个范围的本地状态；
+    // 否则右键「我的文库」时会先扫描全部条目，用户长时间看不到窗口。
+    const materials = contribution.window === 'ai'
+      ? []
+      : await collectLocalMaterials(materialPool, ctx, {
+          services: options.services,
+          pdfText: options.pdfText,
+          includeFulltext: contribution.window !== 'scan' && contribution.window !== 'recommend',
+          inspectItem: contribution.window === 'scan' || contribution.window === 'recommend'
+            ? (ref) => inspectItem(ref) : undefined,
+        });
     const preferences = await options.preferences.read();
     const titles = titlesOf(materials);
     const libraryName = libraryID !== null ? libraryLabel(libraryID) : null;
@@ -427,6 +433,18 @@ export function createUiBridge(options: UiBridgeOptions) {
         }
       },
       aiItems: toAiWindowItems(materials),
+      ...(contribution.window === 'ai' ? {
+        loadAiItems: async () => {
+          const loaderCtx = options.createContext('window-ai-items');
+          const loaded = await collectLocalMaterials(items, loaderCtx, {
+            services: options.services,
+            pdfText: options.pdfText,
+            includeFulltext: false,
+            inspectItem: (ref) => inspectItem(ref),
+          });
+          return { items: toAiWindowItems(loaded), titles: titlesOf(loaded) };
+        },
+      } : {}),
       // 引文网络的「加入文献库」下拉：列出可写入的文库与全部收藏夹，默认停在当前收藏夹。
       libraries: contribution.window === 'recommend' ? recommendLibraries() : [],
       collections: contribution.window === 'recommend' ? recommendCollections() : [],
@@ -454,7 +472,14 @@ export function createUiBridge(options: UiBridgeOptions) {
       options.logger.warn('窗口不支持 openDialog，无法打开界面', { kind: contribution.window });
       return;
     }
-    win.openDialog(url, descriptor.id, features, args);
+    const dialog = win.openDialog(url, descriptor.id, features, args) as
+      | (RuntimeMainWindow & { focus?: () => void })
+      | null;
+    try {
+      dialog?.focus?.();
+    } catch {
+      // 窗口已打开但未取得焦点时不影响功能，用户仍可在任务栏切换。
+    }
   };
 
   /** 热更新后旧实例可能留下同名节点：先删再建，避免"菜单还在但点了没反应"。 */
