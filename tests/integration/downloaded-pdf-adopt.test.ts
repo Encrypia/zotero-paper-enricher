@@ -121,7 +121,13 @@ class FakeWorld {
           .filter((item) => {
             for (const entry of this.conditions) {
               if (entry.condition !== 'DOI') continue;
-              if (item.doi !== entry.value) return false;
+              if (entry.operator === 'is') {
+                if (item.doi !== entry.value) return false;
+              } else if (entry.operator === 'contains') {
+                if (!item.doi.toLowerCase().includes(String(entry.value).toLowerCase())) return false;
+              } else if (entry.operator === 'beginsWith') {
+                if (!item.doi.toLowerCase().startsWith(String(entry.value).toLowerCase())) return false;
+              }
             }
             return true;
           })
@@ -285,6 +291,34 @@ test('PDF 正文 DOI 命中但目标条目已有 PDF：丢弃这份重复下载'
   assert.equal(outcome, 'dropped');
   assert.equal(attachment.deleted, true);
   assert.equal(await countPdfAttachments(world.zotero(), existing as unknown as RuntimeItem), 1);
+});
+
+test('PDF 正文 DOI 与条目 DOI 大小写不一致时仍能自动归位', async () => {
+  const world = new FakeWorld();
+  const existing = world.add({ id: 400, doi: '10.3788/AOS202141.0823006' });
+  const attachment = world.add({ id: 500, type: 'attachment', tags: [STAGING_TAG] });
+  world.pdfText.set(500, '光学学报 2021\n中图分类号 O436 doi:10.3788/AOS202141.0823006');
+
+  const outcome = await adoptDownloadByTextDoi(world.zotero(), attachment as unknown as RuntimeItem);
+
+  assert.equal(outcome, 'attached');
+  assert.equal(attachment.parentItemID, existing.id);
+  assert.equal(attachment.tags.includes(STAGING_TAG), false);
+});
+
+test('DOI 模糊召回的前缀条目不会误挂，仍归位到精确同 DOI 的条目', async () => {
+  const world = new FakeWorld();
+  const exact = world.add({ id: 400, doi: '10.1000/ABC' });
+  const prefix = world.add({ id: 450, doi: '10.1000/ABCDEF' });
+  const attachment = world.add({ id: 500, type: 'attachment', tags: [STAGING_TAG] });
+  world.pdfText.set(500, 'https://doi.org/10.1000/abc');
+
+  const outcome = await adoptDownloadByTextDoi(world.zotero(), attachment as unknown as RuntimeItem, {
+    preferredIds: new Set([prefix.id]),
+  });
+
+  assert.equal(outcome, 'attached');
+  assert.equal(attachment.parentItemID, exact.id);
 });
 
 test('PDF 抽不出文本或 DOI 不在文库：返回 unknown，交给识别器', async () => {

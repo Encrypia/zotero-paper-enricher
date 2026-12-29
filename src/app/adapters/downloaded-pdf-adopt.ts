@@ -96,6 +96,16 @@ export function extractDoiFromText(text: string): string | null {
   return null;
 }
 
+/** 比较和搜索 DOI 时统一去掉前缀、空白并忽略大小写（Zotero 的 DOI "is" 查询区分大小写）。 */
+export function normalizeDoiForMatch(value: string | null | undefined): string {
+  return String(value ?? '')
+    .trim()
+    .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '')
+    .replace(/^doi\s*:\s*/i, '')
+    .trim()
+    .toLowerCase();
+}
+
 async function loadItem(api: AdoptableApi, id: number): Promise<AdoptableItem | null> {
   try {
     const item = (await api.Items?.getAsync?.(id)) as AdoptableItem | null | undefined;
@@ -168,20 +178,15 @@ export async function countWorkPdfs(zotero: RuntimeZotero, item: RuntimeItem): P
   const own = await countPdfAttachments(zotero, item);
   try {
     const doi = String(item.getField?.('DOI') ?? '').trim();
-    if (!doi || !api.Search) return own;
-    const search = new api.Search();
-    try {
-      search.libraryID = item.libraryID;
-    } catch {
-      // 某些版本在构造时已绑定文库。
-    }
-    search.addCondition?.('DOI', 'is', doi);
-    const ids = (await search.search?.()) ?? [];
+    if (!doi) return own;
+    const siblings = await sameDoiCandidates(
+      api,
+      doi,
+      item.libraryID ?? 1,
+      new Set([item.id]),
+    );
     let total = own;
-    for (const id of ids) {
-      if (id === item.id) continue;
-      const sibling = await loadItem(api, id);
-      if (!sibling || sibling.deleted) continue;
+    for (const sibling of siblings) {
       total += await countPdfAttachments(zotero, sibling as unknown as RuntimeItem);
     }
     return total;
@@ -198,13 +203,17 @@ async function sameDoiCandidates(
   excludeIds: ReadonlySet<number>,
 ): Promise<AdoptableItem[]> {
   if (!api.Search) return [];
+  const targetDoi = normalizeDoiForMatch(doi);
+  if (!targetDoi) return [];
   const search = new api.Search();
   try {
     search.libraryID = libraryId;
   } catch {
     // 某些版本在构造时已绑定文库。
   }
-  search.addCondition?.('DOI', 'is', doi);
+  // Zotero 的 "is" 是精确比较，DOI 大小写不同会漏掉条目；用 LIKE 的 contains
+  // 做一次候选召回，再逐个归一化后精确确认。
+  search.addCondition?.('DOI', 'contains', targetDoi);
   const ids = (await search.search?.()) ?? [];
   const candidates: AdoptableItem[] = [];
   for (const id of ids) {
@@ -212,6 +221,7 @@ async function sameDoiCandidates(
     const item = await loadItem(api, id);
     if (!item || item.deleted) continue;
     if (item.isRegularItem && !item.isRegularItem()) continue;
+    if (normalizeDoiForMatch(String(item.getField?.('DOI') ?? '')) !== targetDoi) continue;
     candidates.push(item);
   }
   return candidates;
